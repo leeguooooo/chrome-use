@@ -555,6 +555,13 @@ EOF</code></pre>
         浏览器命令通常要求所选 Chrome profile 已有打开的窗口。如果 Chrome 正在运行、relay 未连接，且 Local State 未把该 profile 列为 active，恢复流程会先等同一个 profile 持续未列出满 20 秒，给刚打开的窗口或 relay 留出启动时间；状态变为 active 或无法判断时，会取消待发出的开窗请求。之后最多请求打开一个 profile 窗口，并在请求后 20 秒再次检查，总等待仍不超过原有的 45 秒。打开窗口不代表 relay 已连接。这项恢复在 macOS 上可能短暂把 Chrome 提到前台；焦点恢复只是尽力而为，不保证回到原来的另一个 Chrome 窗口。这个例外仅限 profile 恢复，普通标签页操作仍留在后台。<code>status</code> 只读元数据，不会打开窗口。<code>AGENT_BROWSER_NO_AUTO_RECONNECT</code> 可关闭自动恢复。元数据缺失或格式错误时不会请求开窗。进程参数有歧义时，仍按用户浏览器正在运行处理；只有能明确识别为其他数据目录下的自动化实例才会排除。恢复后仍未连接时，按错误中给出的 profile 或 relay 状态处理，不要只因 relay 断开就重启 Chrome。
       </p>
       <p>
+        在 Vivaldi 8.3 中，新建后台标签时可能报 <code>CDP error (Page.enable): relay timeout</code>。
+        这种恢复只用于普通浏览器窗口中的默认标签组，专用窗口模式（<code>--window dedicated</code>）会跳过。
+        ab-connect 0.5.110 及以上版本会在操作前确认它仍是本会话创建的同一个后台标签，
+        没有用户接手记录，当前网址和待加载网址也都是空白。确认后，chrome-use 会在该标签打开
+        <code>about:blank</code>，再试一次初始化。如果提示扩展版本太旧，请在当前连接的浏览器配置文件中更新 ab-connect。
+      </p>
+      <p>
         如果第一个标签页已经建了但没设置成功，错误会说明清理的结果。<code>first_tab_setup_failed</code> 表示 Chrome
         确认那个标签页已经没了，可以放心重跑。<code>first_tab_cleanup_incomplete</code> 表示它可能还开着（光有关闭确认不算数）。
         会话保留着删除权，所以再次打开前先在同一个会话里跑 <code>chrome-use close</code>。如果错误说删除权没能写到磁盘，那它只在这个会话正在运行的守护进程里：马上跑 <code>close</code>；守护进程已经退出的话，就自己在 Chrome 里关掉那个空白标签页。

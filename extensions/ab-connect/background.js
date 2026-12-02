@@ -39,6 +39,7 @@ import {
 import { attachTabById } from './attach-by-id.js';
 import { attachCreatedTab, createTabAttachmentQueue } from './tab-attachment.js';
 import { releaseTab } from './release-tab.js';
+import { createBlankTargetRecovery } from './blank-target.js';
 import { blurFocusedField } from './menu-blur.js';
 import { clearExtensionFrames } from './extension-frames.js';
 import { NativeFocusBridge, prepareNativeFocusRecovery } from './native-focus.js';
@@ -545,6 +546,7 @@ if (chrome.windows && chrome.windows.onFocusChanged) {
 // not the whole window. (Issue: banner occludes the user's foreground tab.)
 const ownedTabs = new Set();
 
+const blankTargetRecovery = createBlankTargetRecovery();
 // Agent tabs the user switched to and stayed on (see user-touched.js). The
 // CLI's cleanup of an ended session leaves these open for the user. Kept in
 // storage.session: a tab id means nothing after Chrome restarts.
@@ -629,6 +631,7 @@ async function markOwned(tabId) {
 }
 
 async function unmarkOwned(tabId) {
+  blankTargetRecovery.forget(tabId);
   await loadOwnedTabs();
   if (ownedTabs.delete(tabId)) persistOwnedTabs();
 }
@@ -1721,6 +1724,23 @@ async function handleForwardCdpCommand(msg) {
     return { targets: attachedTargetsFrom(tabs.entries()) };
   }
 
+  if (method === 'ABExt.initializeBlankTarget') {
+    await Promise.all([loadOwnedTabs(), userTouchedLoaded]);
+    return blankTargetRecovery.initialize(params, sessionId, agentSession, {
+      bound(id, targetId, sid, owner) {
+        guardTab(id, owner);
+        const entry = tabs.get(id);
+        return entry?.targetId === targetId && entry.sessionId === sid && entry.attached === true &&
+          sessionToTab.get(sid) === id && !childSessionToTab.has(sid) &&
+          ownedTabs.has(id) && !tabGrants.get(id) && !userTouched.list().includes(id) &&
+          attachmentHealth.isUnhealthy(id) && !attachmentHealth.isRecovering(id);
+      },
+      getTargets: () => withRelayTimeout(chrome.debugger.getTargets(), 'blank target registry'),
+      getTab: id => withRelayTimeout(chrome.tabs.get(id), 'blank target metadata'),
+      initializeTab: id => withRelayTimeout(chrome.tabs.update(id, { url: 'about:blank' }), 'initialize blank target'),
+    });
+  }
+
   // Whether the tab holding a target is still open (#496), for `close` to
   // confirm a tab is gone before the CLI drops its right to close it. A
   // structured answer (`tabPresenceVersion`): `absent` only when Chrome's own
@@ -2018,6 +2038,7 @@ async function handleForwardCdpCommand(msg) {
       version: chrome.runtime.getManifest().version,
       relayHealth: getRelayHealth(),
       policy: policySummary(),
+      blankTargetInitializationVersion: 1,
       userTabGroupsVersion: USER_TAB_GROUPS_VERSION,
       userTabGroupsJoin: USER_TAB_GROUPS_JOIN,
       userTabGroupsRename: USER_TAB_GROUPS_RENAME,
@@ -2098,6 +2119,10 @@ async function handleForwardCdpCommand(msg) {
       ? await createAgentTab(url)
       : await chrome.tabs.create({ url, active: false });
     if (!tab || !tab.id) throw new Error('createTarget: no tab id');
+    // The dedicated-window queue may return an old create() snapshot after a
+    // user activation or navigation. Only the direct create() reply can confer recovery.
+    const blankCreation = !dedicated && url === 'about:blank' && tab.active === false && agentSession &&
+      blankTargetRecovery.remember(tab.id, agentSession);
     const group = typeof params?.agentGroup === 'string' ? params.agentGroup.trim() : '';
     if (group) creatingTabGroups.set(tab.id, group);
     try {
@@ -2113,6 +2138,7 @@ async function handleForwardCdpCommand(msg) {
         wait: ms => new Promise(r => setTimeout(r, ms)),
         permanent: isPermanentAttachError,
       });
+      if (blankCreation) blankCreation.targetId = t.targetId;
       return { targetId: t.targetId };
     } finally {
       creatingTabGroups.delete(tab.id);
@@ -2317,6 +2343,8 @@ async function dispatchToTab(tabId, method, params, childSid, agentSession = '')
       },
     });
   }
+  if (method === 'Page.enable' && !childSid)
+    return blankTargetRecovery.pageEnable(tabId, agentSession, () => sendCdpToTab(tabId, method, params, childSid));
   return await sendCdpToTab(tabId, method, params, childSid);
 }
 
@@ -3527,6 +3555,22 @@ const bringBack = tabId => { if (Number.isInteger(tabId)) void chrome.tabs.updat
 void chrome.tabs.query({ active: true }).then(list => { for (const tab of list) frontTabGuard.activated(tab.windowId, tab.id); }).catch(() => {});
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => bringBack(frontTabGuard.activated(windowId, tabId)));
 chrome.tabs.onRemoved.addListener(tabId => frontTabGuard.removed(tabId));
+chrome.tabs.onActivated.addListener(({ tabId }) => blankTargetRecovery.forget(tabId));
+chrome.tabs.onRemoved.addListener(tabId => blankTargetRecovery.forget(tabId));
+chrome.tabs.onReplaced.addListener((added, removed) => {
+  blankTargetRecovery.forget(removed);
+  blankTargetRecovery.forget(added);
+});
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId, url }) => {
+  if (frameId === 0) blankTargetRecovery.navigated(tabId, url);
+});
+chrome.tabs.onUpdated.addListener((id, change, tab) => {
+  if ('url' in change) blankTargetRecovery.navigated(id, change.url);
+  if (tab?.pendingUrl !== undefined) blankTargetRecovery.navigated(id, tab.pendingUrl);
+  if (change.discarded || change.frozen) blankTargetRecovery.forget(id);
+});
+
+chrome.debugger.onDetach.addListener(({ tabId }) => blankTargetRecovery.forget(tabId));
 // Which agent tabs the user switched to and stayed on (see userTouched).
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   void (async () => {
