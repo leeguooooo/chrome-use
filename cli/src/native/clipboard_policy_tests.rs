@@ -106,7 +106,12 @@ async fn fixture_with_origin(
                 "DOM.describeNode"
                     if fields.contains_key(request["sessionId"].as_str().unwrap_or("")) =>
                 {
-                    json!({"node":{"attributes":fields[request["sessionId"].as_str().unwrap()]}})
+                    let descriptor = &fields[request["sessionId"].as_str().unwrap()];
+                    if descriptor.is_object() {
+                        json!({"node": descriptor})
+                    } else {
+                        json!({"node":{"attributes": descriptor}})
+                    }
                 }
                 "Browser.getVersion" => json!({"product":"Chrome/156.0.0.0"}),
                 _ => {
@@ -610,6 +615,108 @@ async fn named_css_field_policy_reads_only_the_intended_renderer_in_both_directi
         assert_eq!(
             state.browser.as_ref().unwrap().active_target_id().unwrap(),
             "other"
+        );
+        server.abort();
+    }
+}
+
+#[tokio::test]
+async fn smart_effort_prompt_source_code_example_does_not_describe_a_payment_field() {
+    // #915: the deployed Bugbot component labels this textarea "New prompt";
+    // its example talks about changing source code, not entering a card code.
+    let example = "Use high effort on PRs that touch billing and security code.";
+    let attrs = json!(["id", "bugbot-smart-mode-new-prompt", "placeholder", example]);
+    for (node, label, expected) in [
+        (
+            json!({"localName":"textarea","attributes":attrs}),
+            "New prompt",
+            None,
+        ),
+        (
+            json!({"localName":"input","attributes":attrs}),
+            "New prompt",
+            Some("placeholder"),
+        ),
+        (
+            json!({"attributes":attrs}),
+            "New prompt",
+            Some("placeholder"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":attrs}),
+            "Security code",
+            Some("snapshot label"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["name","review-prompt","placeholder",example,"autocomplete","cc-csc"]}),
+            "New prompt",
+            Some("autocomplete"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["name","review-prompt","placeholder","Enter the security code for your transaction."]}),
+            "New prompt",
+            Some("placeholder"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["name","review-prompt","placeholder","PRs that modify security code: enter your security code here."]}),
+            "New prompt",
+            Some("placeholder"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["name","review-prompt","placeholder","PRs that change CVV and security code."]}),
+            "New prompt",
+            Some("placeholder"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["id","review-field","placeholder",example]}),
+            "New prompt",
+            Some("placeholder"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["id","docsConfig","name","review-prompt","placeholder",example]}),
+            "New prompt",
+            Some("id"),
+        ),
+        (
+            json!({"localName":"textarea","attributes":["aria-label","Review prompt","placeholder","Use high effort for pull requests which modify security code."]}),
+            "Review prompt",
+            None,
+        ),
+    ] {
+        let (mut state, server, commands, _mode) = fixture_with_fields(
+            field_policy(),
+            "fixture.test",
+            "once",
+            [("cb-tab-1".into(), node)].into_iter().collect(),
+        )
+        .await;
+        state
+            .ref_map
+            .add("e1".into(), Some(41), "textbox", label, None);
+        let cmd = json!({"id":"prompt","action":"fill","selector":"@e1","value":"Review the payment code."});
+        let gate = site_gate(&cmd, "fill", "prompt", &mut state).await;
+        match expected {
+            Some(source) => {
+                let data = &gate.unwrap()["data"];
+                assert_eq!(data["reason"], "payment_input");
+                assert!(
+                    data["description"]
+                        .as_str()
+                        .unwrap()
+                        .ends_with(&format!(" in {source})")),
+                    "{data}"
+                );
+            }
+            None => assert!(gate.is_none(), "{gate:?}"),
+        }
+        assert_eq!(
+            commands
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r["method"] == "DOM.describeNode")
+                .count(),
+            1
         );
         server.abort();
     }

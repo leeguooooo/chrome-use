@@ -168,7 +168,29 @@ impl SiteActionKind {
     }
 }
 
-fn classify_field_text(parts: &[(&'static str, String)]) -> Option<SiteActionKind> {
+/// In a code-review prompt's example, "PRs that touch ... security code"
+/// describes the source being changed. Remove only that grammatical phrase
+/// when looking for this ambiguous marker. A second request to enter a
+/// security code in the same placeholder still matches.
+fn placeholder_requests_security_code(text: &str) -> bool {
+    static REVIEWED_CODE: OnceLock<regex_lite::Regex> = OnceLock::new();
+    let reviewed_code = REVIEWED_CODE.get_or_init(|| {
+        regex_lite::Regex::new(concat!(
+            r"\b(?:prs?|pull requests?)\s+(?:that|which)\s+",
+            r"(?:touch(?:es)?|changes?|modif(?:y|ies)|edits?|updates?)\s+",
+            r"(?:[a-z0-9_-]+\s+(?:and|or)\s+)*security code\b"
+        ))
+        .unwrap()
+    });
+    reviewed_code
+        .replace_all(text, "\n")
+        .contains("security code")
+}
+
+fn classify_field_text(
+    parts: &[(&'static str, String)],
+    prompt_textarea: bool,
+) -> Option<SiteActionKind> {
     let one_time_code = parts
         .iter()
         .any(|(_, t)| ONE_TIME_CODE_MARKERS.iter().any(|p| t.contains(p)));
@@ -176,10 +198,15 @@ fn classify_field_text(parts: &[(&'static str, String)]) -> Option<SiteActionKin
         .iter()
         .chain((!one_time_code).then_some(&("card security-code marker", PAYMENT_AMBIGUOUS)))
     {
-        if let Some((source, _)) = parts
-            .iter()
-            .find(|(_, t)| markers.iter().any(|p| t.contains(p)))
-        {
+        if let Some((source, _)) = parts.iter().find(|(source, text)| {
+            markers.iter().any(|&marker| {
+                text.contains(marker)
+                    && !(prompt_textarea
+                        && *source == "placeholder"
+                        && marker == "security code"
+                        && !placeholder_requests_security_code(text))
+            })
+        }) {
             return Some(SiteActionKind::payment(source, rule));
         }
     }
@@ -198,18 +225,19 @@ fn classify_field_text(parts: &[(&'static str, String)]) -> Option<SiteActionKin
 
 /// A bulk form map has no single inspected field to attribute a rule to.
 pub fn field_kind_from_text(text: &str) -> Option<&'static str> {
-    classify_field_text(&[("form map", text.to_lowercase())]).map(|m| m.name)
+    classify_field_text(&[("form map", text.to_lowercase())], false).map(|m| m.name)
 }
 
 #[cfg(test)]
 fn field_kind_from_attributes(attrs: &[String]) -> Option<&'static str> {
-    field_kind(attrs, "", ("snapshot label", "")).map(|m| m.name)
+    field_kind("", attrs, "", ("snapshot label", "")).map(|m| m.name)
 }
 
 /// Classify the typed-into node using its DOM attributes, selector and snapshot
 /// label. An OTP marker anywhere suppresses ambiguous card security-code terms
 /// (#846); explicit card markers and card autocomplete still take precedence.
 pub fn field_kind(
+    local_name: &str,
     attrs: &[String],
     selector: &str,
     (label_source, label): (&'static str, &str),
@@ -252,7 +280,13 @@ pub fn field_kind(
     // Prefer the node's own static attributes when more than one source matches.
     parts.push((label_source, label.to_lowercase()));
     parts.push(("selector", selector.to_lowercase()));
-    classify_field_text(&parts)
+    // The control must independently identify itself as a multiline prompt.
+    // A placeholder, selector or inferred snapshot label alone is insufficient.
+    let prompt_textarea = local_name == "textarea"
+        && parts.iter().any(|(source, text)| {
+            matches!(*source, "id" | "name" | "aria-label") && has_word(text, "prompt")
+        });
+    classify_field_text(&parts, prompt_textarea)
         .or_else(|| password.then_some(SiteActionKind::new("password_input")))
 }
 
@@ -889,7 +923,7 @@ mod tests {
     fn payment_field_explanation_names_the_source_and_rule_with_existing_precedence() {
         let classify = |attrs: &[&str], selector: &str, label: &str| {
             let attrs: Vec<_> = attrs.iter().map(|s| (*s).into()).collect();
-            field_kind(&attrs, selector, ("snapshot label", label))
+            field_kind("", &attrs, selector, ("snapshot label", label))
         };
         assert_eq!(classify(&["name", "rule"], "@e1", "New prompt"), None);
         assert_eq!(
@@ -998,6 +1032,7 @@ mod tests {
         );
         assert_eq!(
             field_kind(
+                "",
                 &attrs(&[("autocomplete", "one-time-code")]),
                 "",
                 ("snapshot label", "Security code")
@@ -1007,6 +1042,7 @@ mod tests {
         );
         assert_eq!(
             field_kind(
+                "",
                 &attrs(&[("maxlength", "6")]),
                 "",
                 ("snapshot label", "安全码")
@@ -1023,6 +1059,7 @@ mod tests {
         assert_eq!(field_kind_from_text("安全码"), Some("payment_input"));
         assert_eq!(
             field_kind(
+                "",
                 &attrs(&[("autocomplete", "cc-csc")]),
                 "",
                 ("snapshot label", "one-time code")
@@ -1032,6 +1069,7 @@ mod tests {
         );
         assert_eq!(
             field_kind(
+                "",
                 &attrs(&[("maxlength", "6"), ("name", "cvv")]),
                 "",
                 ("snapshot label", "")

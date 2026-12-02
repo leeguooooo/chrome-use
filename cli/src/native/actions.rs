@@ -10142,7 +10142,7 @@ pub(crate) struct DeferredClickTabCheck {
 
 /// How long after a click a tab it opened is given to register before we
 /// look for it.
-const CLICK_NEW_TAB_GRACE_MS: u64 = 150;
+pub(super) const CLICK_NEW_TAB_GRACE_MS: u64 = 150;
 
 /// Where a click's pop-up guard goes (#468): the frame of the `@ref` being
 /// clicked (its own session for an out-of-process iframe), else the top frame
@@ -27038,7 +27038,11 @@ async fn site_gate_kind(
                 };
                 (source, entry.name.as_str())
             });
-            Ok(field_kind(&attrs, selector, label))
+            let local_name = described
+                .pointer("/node/localName")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Ok(field_kind(local_name, &attrs, selector, label))
         }
         "click" => {
             let name = entry.map(|e| e.name.as_str()).unwrap_or_else(|| {

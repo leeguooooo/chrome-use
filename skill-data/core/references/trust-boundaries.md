@@ -126,7 +126,8 @@ default, so `auth login` and `fill --from-env` into a password field run). The c
 run; it prints `Confirmation required:` with a `Site:` line and a
 confirmation id, and exits with code 3 (`--json`: `confirmation_required`,
 `site`, `reason`, `approval`).
-For a payment-field prompt on a resolved field, the reason can identify the
+Cursor’s Smart Effort rule editor can describe a PR touching security code in
+its example text. For a payment-field prompt on a resolved field, the description can identify the
 attribute or snapshot label and the kind of payment cue. In JSON this is in
 `description`; the policy `reason` remains `payment_input`. That description
 is sufficient to report a suspected misclassification.

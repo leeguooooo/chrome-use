@@ -5950,12 +5950,14 @@ impl BrowserManager {
                 // a user tab taken with `tab adopt`: its pop-up still raises
                 // Chrome over the user's app.
                 let mut ours = self.relay_own_chrome_tabs();
-                ours.extend(self.active_session_id().ok().and_then(relay_chrome_tab_id));
+                let clicked = self.active_session_id().ok().and_then(relay_chrome_tab_id);
+                ours.extend(clicked);
                 relay_before.map(|b| {
                     (
                         NewTabProbe::RelayTabs {
                             before: b.tab_ids().clone(),
                             ours,
+                            clicked,
                         },
                         None,
                     )

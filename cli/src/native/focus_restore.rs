@@ -43,6 +43,7 @@
 //! Linux it depends on the window manager; the click says so.
 
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -227,13 +228,14 @@ pub enum NewTabProbe {
     RelayTabs {
         before: HashSet<i64>,
         ours: HashSet<i64>,
+        clicked: Option<i64>,
     },
     /// A browser the daemon launched: page target ids before the click.
     Targets(HashSet<String>),
 }
 
 impl NewTabProbe {
-    async fn confirm_new_tab(&self, client: &CdpClient) -> Result<(), Reason> {
+    async fn confirm_new_tab(&self, client: &CdpClient, late: bool) -> Result<(), Reason> {
         let (method, params) = match self {
             Self::RelayTabs { .. } => (
                 "ABExt.call",
@@ -249,15 +251,35 @@ impl NewTabProbe {
         .ok()
         .and_then(Result::ok)
         .ok_or(Reason::TabQueryUnavailable)?;
-        self.confirm_reply(&reply)
+        self.confirm_reply(&reply, late)
     }
 
-    fn confirm_reply(&self, reply: &Value) -> Result<(), Reason> {
+    fn confirm_reply(&self, reply: &Value, late: bool) -> Result<(), Reason> {
         let found = match self {
-            Self::RelayTabs { before, ours } => {
+            Self::RelayTabs {
+                before,
+                ours,
+                clicked,
+            } => {
                 let tabs = reply["result"]
                     .as_array()
                     .ok_or(Reason::TabQueryUnavailable)?;
+                // A second look widens the time in which an unrelated tab can
+                // appear. Accept only the clicked tab's own child, still
+                // subject to the normal baseline and group ownership checks.
+                let mut excluded;
+                let before = if late {
+                    let opener = clicked.ok_or(Reason::NoNewTab)?;
+                    excluded = before.clone();
+                    excluded.extend(
+                        tabs.iter()
+                            .filter(|t| t["openerTabId"].as_i64() != Some(opener))
+                            .filter_map(|t| t["id"].as_i64()),
+                    );
+                    &excluded
+                } else {
+                    before
+                };
                 super::browser::relay_popup_candidate(tabs, before, ours).is_some()
             }
             Self::Targets(before) => {
@@ -289,7 +311,7 @@ pub const TRACE_ENV: &str = "AGENT_BROWSER_FOCUS_TRACE";
 
 impl Drop for FocusWatch {
     fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -337,7 +359,23 @@ impl FocusWatch {
         if !platform::SUPPORTED {
             return Self::done(Status::Skipped(Reason::UnsupportedPlatform));
         }
-        let Some(before) = platform::frontmost() else {
+        Self::arm_with(
+            client,
+            probe,
+            browser_pid,
+            platform::frontmost,
+            platform::activate,
+        )
+    }
+
+    fn arm_with<F: Future<Output = Result<(), String>> + Send + 'static>(
+        client: Arc<CdpClient>,
+        probe: NewTabProbe,
+        browser_pid: Option<i32>,
+        frontmost: impl Fn() -> Option<App> + Send + Sync + 'static,
+        activate: impl Fn(i32) -> F + Send + 'static,
+    ) -> Self {
+        let Some(before) = frontmost() else {
             return Self::done(Status::Skipped(Reason::FrontUnknown));
         };
         if is_browser(&before, browser_pid) {
@@ -369,10 +407,11 @@ impl FocusWatch {
                 }
             };
             let mut seen_at: Option<Instant> = None;
+            let mut observed_browser = None;
             let mut confirmed = false;
             let mut restored = false;
             loop {
-                if armed_at.elapsed() > WINDOW || stop.load(std::sync::atomic::Ordering::Relaxed) {
+                if armed_at.elapsed() >= WINDOW || stop.load(std::sync::atomic::Ordering::Relaxed) {
                     if !restored {
                         let reason = if seen_at.is_some() {
                             Reason::WindowElapsed
@@ -384,7 +423,7 @@ impl FocusWatch {
                     note("watch ended".into());
                     return;
                 }
-                let Some(front) = platform::frontmost() else {
+                let Some(front) = frontmost() else {
                     tokio::time::sleep(POLL).await;
                     continue;
                 };
@@ -392,7 +431,9 @@ impl FocusWatch {
                     tokio::time::sleep(POLL).await;
                     continue;
                 }
-                if !is_browser(&front, browser_pid) {
+                if !is_browser(&front, browser_pid)
+                    || observed_browser.is_some_and(|pid| pid != front.pid)
+                {
                     note(format!(
                         "front is pid {} {}: not the browser",
                         front.pid,
@@ -405,6 +446,7 @@ impl FocusWatch {
                     }
                     return;
                 }
+                observed_browser = Some(front.pid);
                 let seen = *seen_at.get_or_insert_with(|| {
                     note(format!(
                         "browser in front: pid {} {}",
@@ -413,8 +455,52 @@ impl FocusWatch {
                     ));
                     Instant::now()
                 });
+                let still_in_front = || {
+                    if stop.load(std::sync::atomic::Ordering::Acquire)
+                        || armed_at.elapsed() >= WINDOW
+                    {
+                        return Err(Reason::WindowElapsed);
+                    }
+                    let now = frontmost().ok_or(Reason::FrontUnknown)?;
+                    (now.pid == front.pid)
+                        .then_some(())
+                        .ok_or(Reason::UserMoved)
+                };
+                let verify = async {
+                    let first = probe.confirm_new_tab(&client, false).await;
+                    if first != Err(Reason::NoNewTab)
+                        || !matches!(
+                            &probe,
+                            NewTabProbe::RelayTabs {
+                                clicked: Some(_),
+                                ..
+                            }
+                        )
+                    {
+                        return first;
+                    }
+                    note("new tab not listed yet; waiting for the clicked tab's opener".into());
+                    tokio::time::sleep(Duration::from_millis(
+                        super::actions::CLICK_NEW_TAB_GRACE_MS,
+                    ))
+                    .await;
+                    still_in_front()?;
+                    probe.confirm_new_tab(&client, true).await
+                };
                 if !confirmed {
-                    if let Err(reason) = probe.confirm_new_tab(&client).await {
+                    tokio::pin!(verify);
+                    let verdict = loop {
+                        if let Err(reason) = still_in_front() {
+                            break Err(reason);
+                        }
+                        tokio::select! {
+                            biased;
+                            _ = tokio::time::sleep_until((armed_at + WINDOW).into()) => break Err(Reason::WindowElapsed),
+                            result = &mut verify => break result,
+                            _ = tokio::time::sleep(POLL) => {}
+                        }
+                    };
+                    if let Err(reason) = verdict {
                         note(reason.note());
                         set(Status::Skipped(reason));
                         return;
@@ -422,14 +508,15 @@ impl FocusWatch {
                     confirmed = true;
                     note("new tab: true".into());
                 }
-                // Still the browser, still inside the window: put the app
-                // the user was in back in front.
-                if armed_at.elapsed() > WINDOW
-                    || platform::frontmost().map(|f| f.pid) != Some(front.pid)
-                {
-                    continue;
+                // The query could have completed just as the user moved or
+                // the click ended. Never admit an activation on stale evidence.
+                if let Err(reason) = still_in_front() {
+                    if !restored {
+                        set(Status::Skipped(reason));
+                    }
+                    return;
                 }
-                match platform::activate(before.pid).await {
+                match activate(before.pid).await {
                     Ok(()) => {
                         note("previous app in front again".into());
                         restored = true;
@@ -709,11 +796,14 @@ mod tests {
         let new_page = json!({ "targetInfos": [
             { "type": "page", "targetId": "A" }, { "type": "page", "targetId": "B" }] });
         let probe = NewTabProbe::Targets(before);
-        assert_eq!(probe.confirm_reply(&only_old), Err(Reason::NoNewTab));
-        assert_eq!(probe.confirm_reply(&new_worker), Err(Reason::NoNewTab));
-        assert_eq!(probe.confirm_reply(&new_page), Ok(()));
+        assert_eq!(probe.confirm_reply(&only_old, false), Err(Reason::NoNewTab));
         assert_eq!(
-            probe.confirm_reply(&json!({})),
+            probe.confirm_reply(&new_worker, false),
+            Err(Reason::NoNewTab)
+        );
+        assert_eq!(probe.confirm_reply(&new_page, false), Ok(()));
+        assert_eq!(
+            probe.confirm_reply(&json!({}), false),
             Err(Reason::TabQueryUnavailable)
         );
     }
@@ -723,19 +813,172 @@ mod tests {
         let probe = NewTabProbe::RelayTabs {
             before: [1].into_iter().collect(),
             ours: [1].into_iter().collect(),
+            clicked: Some(1),
         };
         assert_eq!(
-            probe.confirm_reply(&json!({})),
+            probe.confirm_reply(&json!({}), false),
             Err(Reason::TabQueryUnavailable)
         );
         assert_eq!(
-            probe.confirm_reply(&json!({"result": [{"id": 1}]})),
+            probe.confirm_reply(&json!({"result": [{"id": 1}]}), false),
             Err(Reason::NoNewTab)
         );
         assert_eq!(
-            probe.confirm_reply(&json!({"result": [{"id": 2, "openerTabId": 1}]})),
+            probe.confirm_reply(&json!({"result": [{"id": 2, "openerTabId": 1}]}), false),
             Ok(())
         );
+    }
+
+    struct RelayWatchFixture {
+        watch: FocusWatch,
+        front: Arc<std::sync::atomic::AtomicI32>,
+        reads: Arc<std::sync::atomic::AtomicUsize>,
+        activations: Arc<Mutex<Vec<i32>>>,
+    }
+
+    // Run the actual watch and read Chrome tab records over a loopback CDP
+    // socket. Only the macOS window-server calls are replaced.
+    async fn watch_before_popup(first: Value, second: Value) -> RelayWatchFixture {
+        use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::SeqCst};
+        let reads = Arc::new(AtomicUsize::new(0));
+        let queried = Arc::new(tokio::sync::Notify::new());
+        let count = reads.clone();
+        let first_read = queried.clone();
+        let (endpoint, _) = super::super::browser::fake_cdp::start_with(move |req| {
+            assert_eq!(req["method"], "ABExt.call");
+            assert_eq!(req["params"]["namespace"], "tabs");
+            assert_eq!(req["params"]["method"], "query");
+            if count.fetch_add(1, SeqCst) == 0 {
+                first_read.notify_one();
+                first.clone()
+            } else {
+                second.clone()
+            }
+        })
+        .await;
+        let client = Arc::new(CdpClient::connect(&endpoint).await.unwrap());
+        let front = Arc::new(AtomicI32::new(1));
+        let pid = front.clone();
+        let read_app = move || {
+            let pid = pid.load(SeqCst);
+            let bundle = match pid {
+                1 => "com.apple.Terminal",
+                2 | 4 => "com.google.Chrome",
+                _ => "com.apple.finder",
+            };
+            Some(App {
+                pid,
+                bundle_id: Some(bundle.to_string()),
+            })
+        };
+        let activations = Arc::new(Mutex::new(Vec::new()));
+        let activated = activations.clone();
+        let current = front.clone();
+        let watch = FocusWatch::arm_with(
+            client,
+            NewTabProbe::RelayTabs {
+                before: [10, 11, 20].into_iter().collect(),
+                ours: [10, 11].into_iter().collect(),
+                clicked: Some(10),
+            },
+            None,
+            read_app,
+            move |pid| {
+                activated.lock().unwrap().push(pid);
+                current.store(pid, SeqCst);
+                std::future::ready(Ok(()))
+            },
+        );
+        front.store(2, SeqCst);
+        tokio::time::timeout(WINDOW, queried.notified())
+            .await
+            .expect("Chrome came forward before the first tab query");
+        RelayWatchFixture {
+            watch,
+            front,
+            reads,
+            activations,
+        }
+    }
+
+    fn relay_tabs(new: &[Value]) -> Value {
+        let mut tabs = vec![
+            json!({"id":10,"groupId":4}),
+            json!({"id":11,"groupId":4}),
+            json!({"id":20,"groupId":7}),
+        ];
+        tabs.extend_from_slice(new);
+        json!({"result":tabs})
+    }
+
+    #[tokio::test]
+    async fn late_relay_popup_restores_only_for_the_clicked_opener() {
+        use std::sync::atomic::Ordering::SeqCst;
+        for (extra, restore) in [
+            (vec![json!({"id":30,"openerTabId":10,"groupId":4})], true),
+            (
+                vec![
+                    json!({"id":30,"groupId":4}),
+                    json!({"id":31,"openerTabId":10}),
+                ],
+                true,
+            ),
+            (vec![json!({"id":30,"openerTabId":11,"groupId":4})], false),
+            (vec![json!({"id":30,"openerTabId":10,"groupId":7})], false),
+            (vec![json!({"id":30,"groupId":4})], false),
+            (vec![], false),
+        ] {
+            let f = watch_before_popup(relay_tabs(&[]), relay_tabs(&extra)).await;
+            let status = f.watch.settled(WINDOW).await;
+            assert_eq!(f.reads.load(SeqCst), 2);
+            if restore {
+                assert!(matches!(status, Status::Restored { .. }), "{status:?}");
+                assert_eq!(*f.activations.lock().unwrap(), [1]);
+            } else {
+                assert_eq!(status, Status::Skipped(Reason::NoNewTab));
+                assert!(f.activations.lock().unwrap().is_empty());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn late_relay_popup_leaves_a_changed_foreground_and_cancellation_alone() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let popup = relay_tabs(&[json!({"id":30,"openerTabId":10})]);
+        for next_pid in [1, 3, 4] {
+            let f = watch_before_popup(relay_tabs(&[]), popup.clone()).await;
+            f.front.store(next_pid, SeqCst);
+            assert_eq!(
+                f.watch.settled(WINDOW).await,
+                Status::Skipped(Reason::UserMoved)
+            );
+            assert!(f.activations.lock().unwrap().is_empty());
+            assert_eq!(f.reads.load(SeqCst), 1);
+        }
+        let f = watch_before_popup(relay_tabs(&[]), popup).await;
+        let status = f.watch.status.clone();
+        drop(f.watch);
+        tokio::time::timeout(WINDOW, async {
+            while *status.lock().unwrap() == Status::Watching {
+                tokio::time::sleep(POLL).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(f.activations.lock().unwrap().is_empty());
+        assert_eq!(f.reads.load(SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn unreadable_relay_popup_list_is_not_retried() {
+        let f =
+            watch_before_popup(json!({}), relay_tabs(&[json!({"id":30,"openerTabId":10})])).await;
+        assert_eq!(
+            f.watch.settled(WINDOW).await,
+            Status::Skipped(Reason::TabQueryUnavailable)
+        );
+        assert_eq!(f.reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert!(f.activations.lock().unwrap().is_empty());
     }
 
     #[test]

@@ -5247,7 +5247,7 @@ default; password fields and downloads when turned on; see "Permissions &
 safety" in the docs), the action returns a confirmation_required response
 with a confirmation ID instead of running.
 Use confirm/deny to approve or reject it.
-When a field triggers payment confirmation, its reason can name the field
+When a field triggers payment confirmation, its description can name the field
 attribute and the kind of payment cue. Include the reason in a false-positive report.
 
 When the response says `approval: user`, the request is waiting in the
