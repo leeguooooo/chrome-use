@@ -37,7 +37,7 @@ To write one back, add `--remember` alongside an explicit `--browser`: after the
 
 A matching rule is binding; chrome-use never substitutes another profile for the one it names. `open` / `goto` / `navigate` / `tab new <url>` fail with the fix when:
 
-- the rule's profile is not connected — the error names the rule and `chrome-use connect --browser <profile>`. That opens a window in the user's Chrome, so **ask the user first**.
+- the rule's profile is not connected — the error names the rule and `chrome-use connect --browser <profile>`. That can open a window in the user's Chrome, so **ask the user first**.
 - the session is already bound to a different profile — sessions never switch profiles. Use a new `--session <name>` (it picks the rule's profile), or pass `--no-choosebrowser` if the user wants the site in the bound profile anyway.
 
 An explicit `--browser` or a config route still wins over the rule. A rule whose profile no longer exists on this machine is ignored with a warning (`warning` in `--json`); tell the user the rule is stale rather than assuming the account is right. A rule whose key fits several profiles is refused. The check applies to `batch` steps (a batch needing two profiles is refused before anything runs), MCP tool calls and script steps too. `chrome-use doctor` lists each rule and whether its profile is connected. `click` and `snapshot` do not consult routing rules.
@@ -53,8 +53,8 @@ isolated browser is fine.
 > whichever profile's extension worker is talking to the native host. If a site
 > comes back logged out, confirm it's the right profile before assuming the login
 > is gone:
-> - `chrome-use browsers` — lists every connected profile (email if the ext has
->   the optional `identity` permission, else a stable id; marks the default).
+> - `chrome-use browsers` — lists profiles found on disk and connected relays.
+>   Check the connected and default columns for the profile you intend to use.
 > - `chrome-use --browser <id|email> <cmd>` — pins THIS session to that profile.
 >   It's **sticky per session** (the session's daemon binds on first connect), and
 >   each session can pick a different profile, so concurrent agents don't fight.
@@ -98,23 +98,29 @@ attempt re-pops it). One of two things is true:
    may be shadowing the upgraded one; remove the stale copy
    (`npm rm -g chrome-use` / `pnpm rm -g chrome-use`) so the `install.sh` build
    wins. A tool that bundles its *own* pinned copy needs that copy upgraded too.
-2. **The extension/relay isn't live.** Tell the user to install the Store
-   extension (one click, above); after that the relay stays up and the dialog
-   never returns.
+2. **The extension relay is offline.** Check the selected profile as follows.
 
-**If the relay drops mid-session** (a command suddenly errors with "couldn't
-reach your Chrome" / "relay … failed" — usually the MV3 service worker got
-suspended, or two agents are sharing one relay): **the CLI self-heals** — it
-waits for the worker's keepalive to revive the relay (~25s) and retries once, so
-most drops you never even see. If a command *does* surface the error:
+**Diagnose an offline relay.** Run `chrome-use status` for the Chrome process,
+native host registration and live relay. Run `chrome-use browsers` to find
+the target profile. A listed profile exists on disk or has a connected relay;
+a missing selector is a separate error. A window request from
+`chrome-use connect --browser <profile>` can bring up the user's Chrome.
+The command waits up to 120 seconds by default for the selected relay to answer.
+If its port already accepts connections, it waits without opening another window.
+`browsers` reports the listener; `status` checks for an extension reply.
 
-1. **Just retry the command** — the relay has usually reconnected by then.
-2. If it persists: `chrome-use status` (check), then `chrome-use extension connect`
-   (re-attach), then retry. The CLI auto-registers the native host and opens the
-   Web Store page itself if the extension was never set up — you don't run
-   `extension install` by hand.
-   `status` is daemon-free and reports CLI, live/expected extension, driving
-   profile, and current session state even when that session worker is stuck.
+1. **Chrome stopped.** Open Chrome in the target profile. If the process state
+   is unknown, check whether Chrome is open.
+2. **Host registration or pairing needs repair.** Check the extension popup
+   in that profile. If it says **Not paired**, or the host registration is
+   missing or unhealthy, run `chrome-use extension install --all-profiles`.
+   Fully quit Chrome, reopen that profile, then check `chrome-use browsers`.
+3. **Paired, still offline.** Open the popup to wake the extension, or reload
+   it at `chrome://extensions`. Verify that the profile is connected before
+   resuming the session. An offline relay alone cannot identify a sleeping
+   worker. Check the page before repeating an action whose outcome is unknown.
+
+4. **Automatic recovery.**
    Browser commands normally require an open window in the selected Chrome profile. If its
    relay is down while Chrome is running and Local State does not list that profile as
    active, recovery first waits for the same profile to remain unlisted for 20 seconds.
@@ -131,19 +137,20 @@ most drops you never even see. If a command *does* surface the error:
    instance on another data root is excluded. If recovery still cannot connect, follow the
    reported profile or relay error; do not restart Chrome merely because its relay is
    down.
-3. **Never** tell the user to quit/restart Chrome with `--remote-debugging-port`
-   to recover a dropped relay — that throws away their tabs and defeats the
-   extension path.
-4. `chrome-use reconnect` is a friendly alias for `extension connect` — re-binds
-   the session to the running Chrome without any reinstall.
 
-> **Don't serialize agents to dodge fragility.** Relay drops are transient and
-> self-heal; they are *not* a sign that the shared browser can't be driven
-> concurrently. Concurrent multi-agent **is** supported — each `--session`
+**Never** tell the user to quit/restart Chrome with `--remote-debugging-port`
+to recover a dropped relay — that throws away their tabs and defeats the
+extension path.
+
+`chrome-use reconnect` is a friendly alias for `extension connect` — re-binds
+the session to the running Chrome without any reinstall.
+
+> Concurrent multi-agent use is supported — each `--session`
 > drives only its own tabs (sessions of one project share its tab group) (see *Strict multi-agent
 > isolation* below). Give each agent a distinct `--session` and let them run in
 > parallel; you don't need to run them one at a time.
-5. **Can't restore the browser at all?** Don't stall waiting for a screenshot —
+
+**Can't restore the browser at all?** Don't stall waiting for a screenshot —
    **fall back to non-visual verification**: `get text` / `eval` / read the
    deployed page over `curl`/`WebFetch`. Confirming a change via the DOM/HTML or
    the live URL is a *correct* result, not a failure. Reserve screenshots for a

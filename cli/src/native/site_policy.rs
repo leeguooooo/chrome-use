@@ -44,36 +44,40 @@ pub const DEFAULT_ASK: &[&str] = &["payment_input", "purchase"];
 /// Every kind (the extension's `KINDS`).
 pub const KINDS: &[&str] = &["payment_input", "purchase", "password_input", "download"];
 
-/// Lowercased `name` / `id` fragments of a payment field.
-const PAYMENT_IDENTIFIERS: &[&str] = &[
-    "cardnumber",
-    "card-number",
-    "card_number",
-    "ccnumber",
-    "cc-number",
-    "cc_number",
-    "cvc",
-    "cvv",
-    "exp-date",
-    "expdate",
-    "expiry",
-    "expiration",
-    "cc-exp",
-    "cc_exp",
-];
-/// Lowercased accessible-name fragments of a payment field.
-const PAYMENT_NAMES: &[&str] = &[
-    "card number",
-    "credit card",
-    "debit card",
-    "card verification",
-    "cvc",
-    "cvv",
-    "expiration",
-    "expiry",
-    "卡号",
-    "信用卡",
-    "有效期",
+/// Strong payment markers are grouped by the meaning we can safely report.
+const PAYMENT_MARKERS: &[(&str, &[&str])] = &[
+    (
+        "card number marker",
+        &[
+            "cardnumber",
+            "card-number",
+            "card_number",
+            "ccnumber",
+            "cc-number",
+            "cc_number",
+            "card number",
+            "credit card",
+            "debit card",
+            "卡号",
+            "信用卡",
+        ],
+    ),
+    (
+        "card security-code marker",
+        &["cvc", "cvv", "card verification"],
+    ),
+    (
+        "card expiration marker",
+        &[
+            "exp-date",
+            "expdate",
+            "expiry",
+            "expiration",
+            "cc-exp",
+            "cc_exp",
+            "有效期",
+        ],
+    ),
 ];
 /// Words a card's CVV field and a sign-in's one-time-code field share
 /// ("security code", 安全码): payment only when nothing marks the field as
@@ -134,87 +138,156 @@ fn has_word(haystack: &str, word: &str) -> bool {
         .any(|w| w == word)
 }
 
-/// `payment_input` or `password_input` for a selector, label or accessible
-/// name, judged by its words. Payment wins when both match.
-pub fn field_kind_from_text(text: &str) -> Option<&'static str> {
-    let t = text.to_lowercase();
-    if t.trim().is_empty() {
-        return None;
+/// Only fixed labels can reach an approval description. Field contents, selectors,
+/// accessible names and the text being typed never appear in the explanation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaymentFieldMatch {
+    pub source: &'static str,
+    pub rule: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SiteActionKind {
+    pub name: &'static str,
+    pub payment_match: Option<PaymentFieldMatch>,
+}
+
+impl SiteActionKind {
+    pub fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            payment_match: None,
+        }
     }
-    let one_time_code = ONE_TIME_CODE_MARKERS.iter().any(|p| t.contains(p));
-    if PAYMENT_IDENTIFIERS
+
+    fn payment(source: &'static str, rule: &'static str) -> Self {
+        Self {
+            name: "payment_input",
+            payment_match: Some(PaymentFieldMatch { source, rule }),
+        }
+    }
+}
+
+/// In a code-review prompt's example, "PRs that touch ... security code"
+/// describes the source being changed. Remove only that grammatical phrase
+/// when looking for this ambiguous marker. A second request to enter a
+/// security code in the same placeholder still matches.
+fn placeholder_requests_security_code(text: &str) -> bool {
+    static REVIEWED_CODE: OnceLock<regex_lite::Regex> = OnceLock::new();
+    let reviewed_code = REVIEWED_CODE.get_or_init(|| {
+        regex_lite::Regex::new(concat!(
+            r"\b(?:prs?|pull requests?)\s+(?:that|which)\s+",
+            r"(?:touch(?:es)?|changes?|modif(?:y|ies)|edits?|updates?)\s+",
+            r"(?:[a-z0-9_-]+\s+(?:and|or)\s+)*security code\b"
+        ))
+        .unwrap()
+    });
+    reviewed_code
+        .replace_all(text, "\n")
+        .contains("security code")
+}
+
+fn classify_field_text(
+    parts: &[(&'static str, String)],
+    prompt_textarea: bool,
+) -> Option<SiteActionKind> {
+    let one_time_code = parts
         .iter()
-        .chain(PAYMENT_NAMES)
-        .any(|p| t.contains(p))
-        || (!one_time_code && PAYMENT_AMBIGUOUS.iter().any(|p| t.contains(p)))
+        .any(|(_, t)| ONE_TIME_CODE_MARKERS.iter().any(|p| t.contains(p)));
+    for &(rule, markers) in PAYMENT_MARKERS
+        .iter()
+        .chain((!one_time_code).then_some(&("card security-code marker", PAYMENT_AMBIGUOUS)))
     {
-        return Some("payment_input");
+        if let Some((source, _)) = parts.iter().find(|(source, text)| {
+            markers.iter().any(|&marker| {
+                text.contains(marker)
+                    && !(prompt_textarea
+                        && *source == "placeholder"
+                        && marker == "security code"
+                        && !placeholder_requests_security_code(text))
+            })
+        }) {
+            return Some(SiteActionKind::payment(source, rule));
+        }
     }
-    if one_time_code {
-        return Some("password_input");
-    }
-    if t.contains("type=password")
-        || t.contains("type=\"password\"")
-        || PASSWORD_IDENTIFIERS
-            .iter()
-            .chain(PASSWORD_NAMES)
-            .any(|p| t.contains(p))
-        || has_word(&t, "pin")
-    {
-        return Some("password_input");
-    }
-    None
+    let password = one_time_code
+        || parts.iter().any(|(_, t)| {
+            t.contains("type=password")
+                || t.contains("type=\"password\"")
+                || PASSWORD_IDENTIFIERS
+                    .iter()
+                    .chain(PASSWORD_NAMES)
+                    .any(|p| t.contains(p))
+                || has_word(t, "pin")
+        });
+    password.then_some(SiteActionKind::new("password_input"))
 }
 
-/// `payment_input` or `password_input` from a field's DOM attributes (a flat
-/// `[name, value, ...]` list, as CDP `DOM.describeNode` returns them).
+/// A bulk form map has no single inspected field to attribute a rule to.
+pub fn field_kind_from_text(text: &str) -> Option<&'static str> {
+    classify_field_text(&[("form map", text.to_lowercase())], false).map(|m| m.name)
+}
+
 #[cfg(test)]
-pub fn field_kind_from_attributes(attrs: &[String]) -> Option<&'static str> {
-    field_kind(attrs, &[])
+fn field_kind_from_attributes(attrs: &[String]) -> Option<&'static str> {
+    field_kind("", attrs, "", ("snapshot label", "")).map(|m| m.name)
 }
 
-/// The kind of a typed-into field from its DOM attributes plus what else
-/// names it (the agent's selector, its accessible name), judged together:
-/// a one-time-code mark anywhere (`autocomplete=one-time-code`, a 6-digit
-/// `maxlength`, "验证码" in the placeholder) keeps an ambiguous "security
-/// code" from reading as a card field (#846). A card's own marks
-/// (`autocomplete=cc-*`, "card number", "cvv") still win.
-pub fn field_kind(attrs: &[String], names: &[&str]) -> Option<&'static str> {
+/// Classify the typed-into node using its DOM attributes, selector and snapshot
+/// label. An OTP marker anywhere suppresses ambiguous card security-code terms
+/// (#846); explicit card markers and card autocomplete still take precedence.
+pub fn field_kind(
+    local_name: &str,
+    attrs: &[String],
+    selector: &str,
+    (label_source, label): (&'static str, &str),
+) -> Option<SiteActionKind> {
     let mut password = false;
-    let mut text: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
-    for pair in attrs.chunks(2) {
-        let [key, value] = pair else { continue };
-        let value = value.to_lowercase();
-        match key.as_str() {
+    let mut parts = Vec::new();
+    for pair in attrs.chunks_exact(2) {
+        let value = pair[1].to_lowercase();
+        match pair[0].as_str() {
             "autocomplete" => {
                 for token in value.split_whitespace() {
                     if token.starts_with("cc-") {
-                        return Some("payment_input");
+                        return Some(SiteActionKind::payment("autocomplete", "card autocomplete"));
                     }
                     if matches!(token, "current-password" | "new-password" | "one-time-code") {
                         password = true;
                     }
                     if token == "one-time-code" {
-                        text.push("one-time-code".into());
+                        parts.push(("autocomplete", "one-time-code".into()));
                     }
                 }
             }
             "type" if value == "password" => password = true,
-            "maxlength" if value.trim() == "6" => text.push("6-digit".into()),
-            "name"
-            | "id"
-            | "data-elements-stable-field-name"
-            | "aria-label"
-            | "placeholder"
-            | "title" => text.push(value),
-            _ => {}
+            "maxlength" if value.trim() == "6" => parts.push(("maxlength", "6-digit".into())),
+            key => {
+                const NAMING_ATTRIBUTES: &[&str] = &[
+                    "name",
+                    "id",
+                    "data-elements-stable-field-name",
+                    "aria-label",
+                    "placeholder",
+                    "title",
+                ];
+                if let Some(&source) = NAMING_ATTRIBUTES.iter().find(|&&attr| attr == key) {
+                    parts.push((source, value));
+                }
+            }
         }
     }
-    match field_kind_from_text(&text.join("\n")) {
-        Some("payment_input") => Some("payment_input"),
-        Some(_) => Some("password_input"),
-        None => password.then_some("password_input"),
-    }
+    // Prefer the node's own static attributes when more than one source matches.
+    parts.push((label_source, label.to_lowercase()));
+    parts.push(("selector", selector.to_lowercase()));
+    // The control must independently identify itself as a multiline prompt.
+    // A placeholder, selector or inferred snapshot label alone is insufficient.
+    let prompt_textarea = local_name == "textarea"
+        && parts.iter().any(|(source, text)| {
+            matches!(*source, "id" | "name" | "aria-label") && has_word(text, "prompt")
+        });
+    classify_field_text(&parts, prompt_textarea)
+        .or_else(|| password.then_some(SiteActionKind::new("password_input")))
 }
 
 /// The category of a daemon action, or `None` for actions that only read
@@ -847,6 +920,45 @@ mod tests {
     }
 
     #[test]
+    fn payment_field_explanation_names_the_source_and_rule_with_existing_precedence() {
+        let classify = |attrs: &[&str], selector: &str, label: &str| {
+            let attrs: Vec<_> = attrs.iter().map(|s| (*s).into()).collect();
+            field_kind("", &attrs, selector, ("snapshot label", label))
+        };
+        assert_eq!(classify(&["name", "rule"], "@e1", "New prompt"), None);
+        assert_eq!(
+            classify(&["id", "docsConfig"], "@e1", "New prompt"),
+            Some(SiteActionKind::payment("id", "card security-code marker"))
+        );
+        assert_eq!(
+            classify(&["id", "docsConfig", "maxlength", "6"], "@e1", "New prompt"),
+            Some(SiteActionKind::new("password_input"))
+        );
+        assert_eq!(
+            classify(
+                &["id", "docsConfig", "autocomplete", "one-time-code"],
+                "@e1",
+                "Card number"
+            ),
+            Some(SiteActionKind::payment(
+                "snapshot label",
+                "card number marker"
+            ))
+        );
+        assert_eq!(
+            classify(&["autocomplete", "billing CC-number"], "#cvv", "New prompt"),
+            Some(SiteActionKind::payment("autocomplete", "card autocomplete"))
+        );
+        assert_eq!(
+            classify(&[], "#expiry", "New prompt"),
+            Some(SiteActionKind::payment(
+                "selector",
+                "card expiration marker"
+            ))
+        );
+    }
+
+    #[test]
     fn non_relay_sessions_get_no_defaults() {
         let p = SitePolicy::default();
         assert!(p.is_inert());
@@ -920,13 +1032,22 @@ mod tests {
         );
         assert_eq!(
             field_kind(
+                "",
                 &attrs(&[("autocomplete", "one-time-code")]),
-                &["Security code"]
-            ),
+                "",
+                ("snapshot label", "Security code")
+            )
+            .map(|m| m.name),
             Some("password_input")
         );
         assert_eq!(
-            field_kind(&attrs(&[("maxlength", "6")]), &["安全码"]),
+            field_kind(
+                "",
+                &attrs(&[("maxlength", "6")]),
+                "",
+                ("snapshot label", "安全码")
+            )
+            .map(|m| m.name),
             Some("password_input")
         );
         assert_eq!(
@@ -937,11 +1058,23 @@ mod tests {
         assert_eq!(field_kind_from_text("Security code"), Some("payment_input"));
         assert_eq!(field_kind_from_text("安全码"), Some("payment_input"));
         assert_eq!(
-            field_kind(&attrs(&[("autocomplete", "cc-csc")]), &["one-time code"]),
+            field_kind(
+                "",
+                &attrs(&[("autocomplete", "cc-csc")]),
+                "",
+                ("snapshot label", "one-time code")
+            )
+            .map(|m| m.name),
             Some("payment_input")
         );
         assert_eq!(
-            field_kind(&attrs(&[("maxlength", "6"), ("name", "cvv")]), &[]),
+            field_kind(
+                "",
+                &attrs(&[("maxlength", "6"), ("name", "cvv")]),
+                "",
+                ("snapshot label", "")
+            )
+            .map(|m| m.name),
             Some("payment_input")
         );
         assert_eq!(field_kind_from_text("Card number"), Some("payment_input"));

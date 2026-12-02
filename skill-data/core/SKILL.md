@@ -123,7 +123,7 @@ waits for that choice, and your own `confirm` never approves it.
 | Reads, frames, shadow roots, screenshot crops | `core/reading` |
 | Waiting, scroll animations, observation limits | `core/waiting` |
 | Ref identity, snapshot detail | `core/snapshot-refs` |
-| Diagnostics, profiles, launch, stealth | `core/connection` |
+| Diagnose an offline Chrome profile (`status`, `browsers`), launch, stealth | `core/connection` |
 | Repeats, output and verification | `core/behaviour` |
 | Site adapters | `core/site-adapters` |
 | Teach a flow, replay without a model | `core/teach` |
