@@ -360,9 +360,7 @@ byte-cursor caches, invalidated when an external file change is observed.
 
 ### Side panel controls
 
-The Codex status check and chat both start `codex app-server --listen stdio://`.
-If the connection closes before initialization, run that command with the same
-executable in a terminal to see the startup error. A working server waits for input.
+Codex status and chat use `codex app-server --listen stdio://`. If the connection closes before initialization, run the same executable with those arguments in a terminal. A working server waits for input. On Windows, the panel searches runnable npm launchers and the standard Node installation directory.
 
 On macOS, Linux or Windows, select Codex, Claude Code, OpenCode or Pi from the
 host-advertised agent menu. Use the installed CLI's own login
