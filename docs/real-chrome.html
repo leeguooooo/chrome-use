@@ -175,7 +175,7 @@
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
           <span class="du-code-name">bash</span>
         </div>
-<pre><code><span class="du-cmt"># 列出所有已连接的 profile（有 identity 权限则显示邮箱，否则显示稳定 id，标注默认项）</span>
+<pre><code><span class="du-cmt"># 列出磁盘上的 profile 和已连接的中继，可查看连接状态及默认项</span>
 <span class="du-prompt">$</span> chrome-use browsers
 
 <span class="du-cmt"># 把「本次 session」钉到指定 profile —— 按 session 粘滞，不同 agent 互不干扰</span>
@@ -218,8 +218,7 @@
       <p>
         只读，没装的话完全无感——没有规则文件就不改变任何行为、也不打提示。
         规则是硬约束，chrome-use 不会把站点开到别的 profile 里。规则指向的 profile 没连上时，
-        命令直接失败，并给出 <code>chrome-use connect --browser &lt;profile&gt;</code>（会在那个 profile
-        里开一个窗口，先问用户）。当前 session 已经绑定在另一个 profile 上时，命令同样失败：
+        命令直接失败，并给出 <code>chrome-use connect --browser &lt;profile&gt;</code>（可能会请求在该 profile 里打开窗口，先问用户）。当前 session 已经绑定在另一个 profile 上时，命令同样失败：
         换一个新的 <code>--session</code>（它会选规则指定的 profile），或者加
         <code>--no-choosebrowser</code> 在已绑定的 profile 里打开。显式 <code>--browser</code>
         和配置文件里的路由仍然优先。这条检查同样覆盖 <code>batch</code> 的每一步（一个 batch 需要两个 profile 时，任何一步都不会执行）、MCP 工具调用和 script 步骤。
@@ -323,36 +322,27 @@
 
       <ol start="2">
         <li>
-          <strong>扩展 / relay 没起来。</strong> 让用户装商店版扩展（上面那个一键链接）；装好后 relay 会持续在线，
-          这个弹窗再也不会回来。
+          <strong>扩展中继离线。</strong> 按下方步骤检查 Chrome、原生宿主注册和目标 profile。
         </li>
       </ol>
 
       <hr class="du-divider" />
 
-      <h2>relay 掉线：CLI 会自愈</h2>
-      <p>
-        如果某条命令突然报「couldn't reach your Chrome」/「relay … failed」——通常是 MV3 service worker 被挂起，
-        或两个 agent 在共用一个 relay——<strong>CLI 现在会自愈</strong>：它会等 worker 的 keepalive 把 relay 拉活
-        （约 25 秒）并重试一次，所以大多数掉线你根本感知不到。如果某条命令<strong>确实</strong>把错误抛出来了：
-      </p>
+      <h2>扩展中继离线时如何排查</h2>
+      <p>运行 <code>chrome-use status</code> 查看 Chrome 进程、原生宿主注册和实时中继状态，再用
+        <code>chrome-use browsers</code> 找到目标 profile。即使 Chrome 已退出，磁盘上的 profile 仍会列在这里。</p>
       <ol>
-        <li><strong>直接重跑这条命令</strong>——到那会儿 relay 通常已经重连好了。</li>
-        <li>还不行：<code>chrome-use status</code>（无需 daemon 的 CLI、扩展、中继、profile 与会话总览）→ <code>chrome-use extension connect</code>（重新 attach）→ 再重试。
-          CLI 会自动注册原生宿主，如果扩展从没装过还会自己打开商店页面——你不用手动跑 <code>extension install</code>。</li>
-        <li><strong>绝不要</strong>让用户用 <code>--remote-debugging-port</code> 退出/重启 Chrome 来恢复掉线的 relay——
-          那会丢掉他们的所有标签页，也彻底破坏了扩展路径。</li>
-        <li><code>chrome-use reconnect</code> 是 <code>extension connect</code> 的友好别名——无需任何重装，
-          就把 session 重新绑定到运行中的 Chrome。</li>
-        <li><strong>浏览器完全恢复不了？</strong> 不要干等一张截图——<strong>退回到非视觉的验证方式</strong>：
-          <code>get text</code> / <code>eval</code>，或用 <code>curl</code>/<code>WebFetch</code> 读已部署的页面。
-          通过 DOM/HTML 或 live URL 确认一个改动是<em>正确</em>的结果，不是失败。截图留给你真正要报告给用户的视觉检查。</li>
+        <li>如果 Chrome 未运行，打开目标 profile。如果命令无法判断进程状态，先确认 Chrome 是否在运行。</li>
+        <li>如果原生宿主注册有误，或该 profile 的扩展弹窗显示 <strong>Not paired</strong>，运行
+          <code>chrome-use extension install --all-profiles</code>，完全退出 Chrome，再打开目标 profile。</li>
+        <li>如果扩展弹窗显示已配对，中继仍离线，重新打开弹窗，或在 <code>chrome://extensions</code> 重新加载 chrome-use。仅凭中继离线无法判断扩展 worker 是否休眠。</li>
       </ol>
+      <p><code>chrome-use connect --browser &lt;profile&gt;</code> 可以请求打开窗口，默认最多等 120 秒，直到该 profile 的中继连上。
+        如果之前的写操作中断，先查看页面，确认是否需要重试。</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ 不要为了躲「脆弱」而把 agent 串行化</div>
-        relay 掉线是短暂的、会自愈的，它<strong>不是</strong>共享浏览器无法并发驱动的信号。并发多 agent
-        <strong>是</strong>被支持的——每个 <code>--session</code> 有自己的标签组、只驱动自己的标签页。
+        同一个浏览器支持多个 agent 并发工作——每个 <code>--session</code> 有自己的标签组、只驱动自己的标签页。
         给每个 agent 一个不同的 <code>--session</code> 让它们并行跑，不用一个个来。
       </div>
 

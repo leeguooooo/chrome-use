@@ -969,9 +969,13 @@ chrome-use extension status         # is the host installed?
 chrome-use extension uninstall      # remove the host manifest
 ```
 
-`chrome-use status --json` reports native-host launcher health as
-`data.extension.hostHealthy`, so a stale launcher is distinguishable from a
-missing manifest or a disconnected relay.
+In `chrome-use status --json`, `data.extension.browserProcess` is
+`running`, `notRunning` or `unknown`. `data.extension.pairing` is
+`connected` after an extension replies to diagnostics and `unverified`
+otherwise. `hostInstalled` and `hostLauncherHealthy` (also exposed as
+`hostHealthy`) describe the host configuration on disk. `chrome-use browsers --json` reports the process state
+as `data.browserProcess`; a profile is connected when its relay endpoint
+accepts a connection.
 
 Security: the extension↔host link is authenticated by Chrome (extension id); the
 host↔chrome-use CDP link uses an unguessable URL in a 0600 file. Use this when

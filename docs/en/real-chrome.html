@@ -180,7 +180,7 @@
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
           <span class="du-code-name">bash</span>
         </div>
-<pre><code><span class="du-cmt"># List every connected profile (shows email if identity permission is granted, else a stable id, with the default flagged)</span>
+<pre><code><span class="du-cmt"># List profiles on disk and connected relays; check the connection and default columns</span>
 <span class="du-prompt">$</span> chrome-use browsers
 
 <span class="du-cmt"># Pin "this session" to a specific profile — sticky per session, so different agents don't interfere</span>
@@ -226,7 +226,7 @@
         Read-only, and invisible if you do not use it: no rules file means no behaviour change and
         no message. A rule is binding: chrome-use never opens its site in a different profile.
         If the rule's profile is not connected, the command fails and names
-        <code>chrome-use connect --browser &lt;profile&gt;</code> (it opens a window in that profile,
+        <code>chrome-use connect --browser &lt;profile&gt;</code> (it can request a window in that profile,
         so ask the user first). If the session is already bound to another profile, the command
         also fails: use a new <code>--session</code> (it picks the rule's profile), or pass
         <code>--no-choosebrowser</code> to open it in the bound profile anyway. An explicit
@@ -338,39 +338,28 @@
 
       <ol start="2">
         <li>
-          <strong>The extension / relay isn't up.</strong> Have the user install the store extension (the one-click link
-          above); once installed the relay stays online and this prompt never comes back.
+          <strong>The extension relay is offline.</strong> Check Chrome, the host registration and the target profile as described below.
         </li>
       </ol>
 
       <hr class="du-divider" />
 
-      <h2>Relay drops: the CLI self-heals</h2>
-      <p>
-        If a command suddenly reports "couldn't reach your Chrome" / "relay … failed"—usually the MV3 service worker got
-        suspended, or two agents are sharing one relay—<strong>the CLI now self-heals</strong>: it waits for the worker's
-        keepalive to bring the relay back (about 25 seconds) and retries once, so most drops you never even notice. If a
-        command <strong>does</strong> surface the error:
-      </p>
+      <h2>When the extension relay is offline</h2>
+      <p>Run <code>chrome-use status</code> to check the Chrome process, native host registration and live relay.
+        Use <code>chrome-use browsers</code> to find the target profile. A profile on disk can remain listed after Chrome quits.</p>
       <ol>
-        <li><strong>Just re-run the command</strong>—by then the relay has usually reconnected.</li>
-        <li>Still failing: <code>chrome-use status</code> (daemon-free CLI, extension, relay, profile, and session health) → <code>chrome-use extension connect</code> (re-attach) → retry.
-          The CLI registers the native host automatically, and opens the store page if the extension was never installed—you
-          don't have to run <code>extension install</code> by hand.</li>
-        <li><strong>Never</strong> have the user quit/restart Chrome with <code>--remote-debugging-port</code> to recover a
-          dropped relay—that loses all their tabs and completely breaks the extension path.</li>
-        <li><code>chrome-use reconnect</code> is a friendly alias for <code>extension connect</code>—it rebinds the session
-          to the running Chrome with no reinstall needed.</li>
-        <li><strong>Browser totally unrecoverable?</strong> Don't sit waiting on a screenshot—<strong>fall back to
-          non-visual verification</strong>: <code>get text</code> / <code>eval</code>, or read the deployed page with
-          <code>curl</code>/<code>WebFetch</code>. Confirm a change is <em>correct</em> via DOM/HTML or the live URL, not a
-          failure. Save screenshots for the visual checks you actually need to report to the user.</li>
+        <li>If Chrome is stopped, open it in the target profile. If the process state is unknown, check whether Chrome is running.</li>
+        <li>If the native host needs repair or the profile’s extension popup says <strong>Not paired</strong>, run
+          <code>chrome-use extension install --all-profiles</code>, fully quit Chrome, then reopen the profile.</li>
+        <li>If the popup shows the extension is paired but the relay stays offline, open the popup again or reload
+          chrome-use at <code>chrome://extensions</code>. An offline relay alone cannot tell you whether its worker is asleep.</li>
       </ol>
+      <p><code>chrome-use connect --browser &lt;profile&gt;</code> can request a window. It waits up to 120 seconds
+        by default for that profile’s relay. If an earlier write was interrupted, check the page before repeating it.</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ Don't serialize agents to dodge "fragility"</div>
-        A relay drop is transient and self-heals; it is <strong>not</strong> a signal that a shared browser can't be
-        driven concurrently. Concurrent multi-agent <strong>is</strong> supported—each <code>--session</code> has its own
+        Concurrent multi-agent use is supported—each <code>--session</code> has its own
         tab group and drives only its own tabs. Give each agent a distinct <code>--session</code> and run them in parallel
         instead of one at a time.
       </div>

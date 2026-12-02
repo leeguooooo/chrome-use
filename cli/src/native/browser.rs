@@ -2132,8 +2132,7 @@ fn foreign_frame_hint_with(error: &str, name_of: impl Fn(&str) -> Option<String>
          only after a protocol read succeeds. Some menus or save-login bars remain blocked, \
          including under stealth mode; close that UI manually if needed. `press Escape` uses \
          the same blocked debugger and may also fail. `get url` and `tab inspect` still read \
-         browser metadata; an explicit `open <url>` can leave the blocked page. Fill fields with \
-         `fill` (one write) rather than `type --key-events`. {fix}"
+         browser metadata. Keep the form in its current tab. {fix}"
     )
 }
 
@@ -2177,9 +2176,7 @@ fn blocking_inline_menu_manager_with(
 /// manager cannot be told apart.
 pub(crate) const ONE_PASSWORD_HIDE: &str = "The user can right-click the page, choose \
     \"1Password - Password Manager\" → \"Hide on this page\" (undone in 1Password's Settings → \
-    Autofill & save → Hidden pages), then run the command again. Without the user, on a tab \
-    this session opened: run it again with --clear-extension-frames (ab-connect 0.5.108+), which \
-    removes 1Password's frame from that page.";
+    Autofill & save → Hidden pages), then resume in the same tab.";
 
 /// What the user can do about `name`'s frame blocking a tab. Bitwarden's
 /// frame is its inline menu, which is visible and closes on Escape.
@@ -2194,8 +2191,7 @@ pub(crate) fn inline_menu_fix(name: &str) -> String {
         "1Password" => format!(
             "If the frame is 1Password's: 1Password can keep its frame in the page after a \
              field was focused with nothing shown, so there may be no menu to close and Escape \
-             does not help. {ONE_PASSWORD_HIDE} Reloading the tab also drops the frame, but \
-             loses what was typed into the form."
+             does not help. {ONE_PASSWORD_HIDE}"
         ),
         other => format!(
             "If {other}'s menu or save bar is visible in that tab, the user closes it; if \
@@ -3703,19 +3699,51 @@ pub fn is_valid_label(s: &str) -> bool {
 /// Off by default: that extension's widget is gone from the page until it
 /// adds it again.
 pub fn clear_extension_frames_enabled() -> bool {
-    std::env::var("AGENT_BROWSER_CLEAR_EXTENSION_FRAMES")
-        .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
+    FRAME_CLEANUP
+        .try_with(|(requested, _)| *requested)
+        .unwrap_or_else(|_| {
+            std::env::var("AGENT_BROWSER_CLEAR_EXTENSION_FRAMES")
+                .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
+        })
+}
+
+pub(super) type FrameCleanupReceipt = (&'static str, String);
+
+tokio::task_local! {
+    static FRAME_CLEANUP: (bool, std::cell::RefCell<Option<FrameCleanupReceipt>>);
+}
+
+/// Run a command with its own opt-in and capture any cleanup result, including
+/// cleanup inside an internal retry. Commands cannot inherit another's receipt.
+pub(super) async fn with_frame_cleanup_receipt<F: Future<Output = Value>>(
+    requested: bool,
+    run: F,
+) -> (Value, Option<FrameCleanupReceipt>) {
+    FRAME_CLEANUP
+        .scope((requested, Default::default()), async {
+            let out = run.await;
+            (out, FRAME_CLEANUP.with(|(_, receipt)| receipt.take()))
+        })
+        .await
+}
+
+fn record_frame_cleanup(status: &'static str, detail: &str) {
+    let _ = FRAME_CLEANUP.try_with(|(_, receipt)| {
+        *receipt.borrow_mut() = Some((status, detail.to_string()));
+    });
 }
 
 /// The note for what `ABExt.clearExtensionFrames` removed; an error when it
 /// removed nothing.
 fn extension_frames_note(out: &Value) -> Result<String, String> {
-    let removed = out["removed"].as_array().cloned().unwrap_or_default();
+    let removed = out["removed"]
+        .as_array()
+        .ok_or("the extension did not report which frames were removed")?;
     if removed.is_empty() {
         return Err("no other extension's frame was found in the tab".to_string());
     }
     let mut what: Vec<String> = Vec::new();
-    for r in &removed {
+    for r in removed {
         let host = r["host"].as_str().unwrap_or("");
         let ext = r["extension"].as_str().unwrap_or("");
         let name = if host.starts_with("com-1password") {
@@ -3730,8 +3758,7 @@ fn extension_frames_note(out: &Value) -> Result<String, String> {
         }
     }
     Ok(format!(
-        "removed {} frame(s) another extension kept in this tab ({}); it shows its widget on \
-         this page again after a reload or on the next page (--clear-extension-frames)",
+        "removed {} frame(s) another extension kept in this tab ({})",
         removed.len(),
         what.join(", ")
     ))
@@ -7871,24 +7898,21 @@ impl BrowserManager {
         let mut cleared: Option<String> = None;
         if clear_extension_frames_enabled() {
             match self.clear_extension_frames().await {
-                Ok(note) if !self.pinned_tab_blocked().await => return Ok(Some(note)),
-                Ok(note) => cleared = Some(format!("{note}, but the tab is still blocked")),
-                Err(e) => cleared = Some(format!("--clear-extension-frames: {e}")),
+                Ok(note) => match self.confirm_frame_cleanup(&note).await {
+                    Ok(()) => return Ok(Some(note)),
+                    Err((true, detail)) => cleared = Some(detail),
+                    Err((false, detail)) => return Err(detail),
+                },
+                Err(e) => cleared = Some(e),
             }
         }
         let out = self.cycle_pinned_tab_visibility_menus(blur_focused).await;
         match (out, cleared) {
             (Err(e), Some(c)) => Err(format!("{e}; {c}")),
-            // Frames went and then a menu closed: say both.
-            (Ok(note), Some(c)) if !c.starts_with("--clear-extension-frames:") => {
-                let removed = c
-                    .trim_end_matches(", but the tab is still blocked")
-                    .to_string();
-                Ok(Some(match note {
-                    Some(n) => format!("{removed}; {n}"),
-                    None => removed,
-                }))
-            }
+            (Ok(note), Some(detail)) => Ok(Some(match note {
+                Some(note) => format!("{detail}; {note}"),
+                None => detail,
+            })),
             (out, _) => out,
         }
     }
@@ -7897,28 +7921,64 @@ impl BrowserManager {
     /// answers the debugger again.
     pub async fn clear_extension_frames_unblocking(&self) -> Result<String, String> {
         let note = self.clear_extension_frames().await?;
-        if self.pinned_tab_blocked().await {
-            return Err(format!("{note}, but the tab is still blocked"));
-        }
+        self.confirm_frame_cleanup(&note)
+            .await
+            .map_err(|(_, detail)| detail)?;
         Ok(note)
+    }
+
+    /// Keep a missing or unreadable frame-tree reply distinct from an explicit
+    /// access denial. Neither confirms that cleanup restored debugger access.
+    async fn confirm_frame_cleanup(&self, note: &str) -> Result<(), (bool, String)> {
+        match self.pinned_tab_debugger_access().await {
+            Ok(()) => {
+                record_frame_cleanup(
+                    "removed",
+                    &format!("{note}; Chrome accepted a frame-tree read"),
+                );
+                Ok(())
+            }
+            Err(error) => {
+                let denied = is_debugger_access_denied(&error);
+                let detail = format!("{note}; frame-tree read failed: {error}");
+                record_frame_cleanup(
+                    if denied {
+                        "still_blocked"
+                    } else {
+                        "unconfirmed"
+                    },
+                    &detail,
+                );
+                Err((denied, detail))
+            }
+        }
     }
 
     /// Remove the frames other extensions keep in the pinned tab, through
     /// ab-connect (`ABExt.clearExtensionFrames`, 0.5.108+). Only a tab this
     /// session created. The note names what went.
     async fn clear_extension_frames(&self) -> Result<String, String> {
+        let not_applicable = |detail: &str| {
+            record_frame_cleanup("not_applicable", detail);
+            detail.to_string()
+        };
         if !self.on_relay() {
-            return Err("not on the extension relay".to_string());
+            return Err(not_applicable("not on the extension relay"));
         }
-        let pinned = self.active_target_id.clone().ok_or("no pinned tab")?;
-        if !self.created_targets.contains(&pinned) {
-            return Err("only a tab this session created has its frames removed".to_string());
+        let pinned = self
+            .active_target_id
+            .as_ref()
+            .ok_or_else(|| not_applicable("no pinned tab"))?;
+        if !self.created_targets.contains(pinned) {
+            return Err(not_applicable(
+                "the pinned tab was not created by this session",
+            ));
         }
         let page = self
             .pages
             .iter()
-            .find(|p| p.target_id == pinned)
-            .ok_or("pinned tab not tracked")?;
+            .find(|p| &p.target_id == pinned)
+            .ok_or_else(|| not_applicable("pinned tab not tracked"))?;
         let out = self
             .client
             .send_command(
@@ -7927,16 +7987,28 @@ impl BrowserManager {
                 None,
             )
             .await
-            .map_err(|e| {
-                if e.contains("wasn't found") || e.contains("not found") {
-                    "ab-connect is older than 0.5.108; Chrome updates it from the Web Store \
-                     (or update it from chrome://extensions)"
-                        .to_string()
+            .map_err(|error| {
+                if extension_method_unsupported(&error, "ABExt.clearExtensionFrames") {
+                    not_applicable("the installed extension does not support frame cleanup")
+                } else if error.contains("clearExtensionFrames: no site access") {
+                    not_applicable("the extension lacks site access for this tab")
+                } else if error.contains("clearExtensionFrames: only a tab chrome-use created") {
+                    not_applicable("the extension does not own this tab")
+                } else if error.contains("clearExtensionFrames: the tab has no web frame") {
+                    not_applicable("the tab has no web frame eligible for cleanup")
                 } else {
-                    e
+                    record_frame_cleanup("unconfirmed", &error);
+                    error
                 }
             })?;
-        extension_frames_note(&out)
+        extension_frames_note(&out).inspect_err(|detail| {
+            let status = if out["removed"].as_array().is_some_and(Vec::is_empty) {
+                "none_removed"
+            } else {
+                "unconfirmed"
+            };
+            record_frame_cleanup(status, detail);
+        })
     }
 
     pub async fn cycle_pinned_tab_visibility_menus(
@@ -16474,6 +16546,7 @@ mod protected_url_tests {
         Accessible,
         MalformedAccessible,
         Blocked,
+        Snapshot { requested: bool, adopted: bool },
     }
 
     fn committed(url: Option<&str>) -> (Value, Value) {
@@ -16514,6 +16587,10 @@ mod protected_url_tests {
                         assert_eq!(r["params"]["targetId"], "target-7");
                         records.0.clone()
                     }
+                    "ABExt.clearExtensionFrames" => records.1.clone(),
+                    "ABExt.call" if matches!(query, Query::Snapshot { .. }) => {
+                        json!({"result":null})
+                    }
                     "ABExt.call" => {
                         assert_eq!(r["params"]["namespace"], "tabs");
                         assert_eq!(r["params"]["method"], "get");
@@ -16523,7 +16600,8 @@ mod protected_url_tests {
                     _ => json!({}),
                 };
                 let inspect_error = records.0.get("inspectError").and_then(Value::as_str);
-                let failed = (method == "ABExt.inspectTab" && inspect_error.is_some())
+                let failed = (matches!(query, Query::Snapshot { .. }) && method == "DOM.enable")
+                    || (method == "ABExt.inspectTab" && inspect_error.is_some())
                     || (method == "Runtime.evaluate" && !error.is_empty())
                     || (!matches!(query, Query::Url)
                         && !error.is_empty()
@@ -16554,10 +16632,24 @@ mod protected_url_tests {
             }],
         )
         .await;
-        browser.reown_target("target-7").unwrap();
+        if matches!(query, Query::Snapshot { adopted: true, .. }) {
+            browser.adopted_targets.insert("target-7".into());
+        } else {
+            browser.reown_target("target-7").unwrap();
+        }
         let result = match query {
             Query::Url => browser.get_address_bar_url().await,
             Query::RendererUrl => browser.get_url().await,
+            Query::Snapshot { requested, .. } => {
+                let mut state = crate::native::actions::DaemonState::new();
+                state.browser = Some(browser);
+                let cmd = json!({"id":"snapshot","action":"snapshot","interactive":true,"compact":true,"_clearExtensionFrames":requested});
+                let response = Box::pin(crate::native::actions::execute_command_recovering(
+                    &cmd, &mut state,
+                ))
+                .await;
+                Ok(response.to_string())
+            }
             Query::Auth => {
                 let mut state = crate::native::actions::DaemonState::new();
                 state.browser = Some(browser);
@@ -16574,6 +16666,65 @@ mod protected_url_tests {
         server.abort();
         let requests = log.lock().unwrap().clone();
         (result, requests)
+    }
+
+    #[tokio::test]
+    async fn blocked_snapshot_reports_frame_cleanup_without_recommending_it_again() {
+        let denied = "debugger_access_denied: Chrome denied access; Frames of other extensions open in this browser: aeblfdkhhhdcdjpifhhbdiojplfjncoa (chrome://extensions/?id=aeblfdkhhhdcdjpifhhbdiojplfjncoa)";
+        for (requested, adopted, reply, status, calls) in [
+            (false, false, json!({}), "not_requested", 0),
+            (true, true, json!({}), "not_applicable", 0),
+            (true, false, json!({"removed":[]}), "none_removed", 1),
+            (true, false, json!({}), "unconfirmed", 1),
+            (
+                true,
+                false,
+                json!({"removed":[{"host":"fixture"}]}),
+                "still_blocked",
+                1,
+            ),
+        ] {
+            let (out, seen) = query(
+                true,
+                denied,
+                (
+                    json!({"chromeTabId":7,"url":"https://fixture.invalid/form"}),
+                    reply,
+                ),
+                Query::Snapshot { requested, adopted },
+            )
+            .await;
+            let out: Value = serde_json::from_str(&out.unwrap()).unwrap();
+            assert_eq!(out["success"], false, "{out}");
+            assert_eq!(out["code"], "debugger_access_denied", "{out}");
+            assert_eq!(
+                out["data"]["extensionFrameCleanup"]["status"], status,
+                "{out}"
+            );
+            let error = out["error"].as_str().unwrap();
+            assert!(
+                error.contains("DOM.enable") && error.contains("same session"),
+                "{error}"
+            );
+            assert!(
+                !error.contains("run it again with --clear-extension-frames"),
+                "{error}"
+            );
+            assert_eq!(
+                seen.iter()
+                    .filter(|r| r["method"] == "ABExt.clearExtensionFrames")
+                    .count(),
+                calls
+            );
+            assert!(!seen.iter().any(|r| r["method"] == "Page.reload"
+                || r["method"] == "Page.navigate"
+                || r["method"] == "Target.closeTarget"));
+            let wire: crate::connection::Response = serde_json::from_value(out).unwrap();
+            assert_eq!(
+                wire.data.unwrap()["extensionFrameCleanup"]["status"],
+                status
+            );
+        }
     }
 
     #[tokio::test]

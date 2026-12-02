@@ -5247,6 +5247,8 @@ default; password fields and downloads when turned on; see "Permissions &
 safety" in the docs), the action returns a confirmation_required response
 with a confirmation ID instead of running.
 Use confirm/deny to approve or reject it.
+When a field triggers payment confirmation, its reason can name the field
+attribute and the kind of payment cue. Include the reason in a false-positive report.
 
 When the response says `approval: user`, the request is waiting in the
 chrome-use extension (side panel, notification, options page). Only the
@@ -5899,7 +5901,9 @@ Usage:
 Lists every profile in Chrome's Local State: display name, directory, signed-in
 account, whether its extension relay is connected, which one is the default
 without --browser, and which one this --session uses. Unconnected rows show the
-command that connects them.
+command that connects them. A profile listed on disk can have no live relay.
+Check Chrome's process state before opening a window or checking pairing
+in that profile's extension popup.
 
 --who <domain>: for every profile, whether it looks signed in to <domain>, from
 cookie NAMES in the profile's on-disk cookie store (never values; no tab is
@@ -5929,7 +5933,7 @@ Defaults (~/.chrome-use/config.json):
 
 ChooseBrowser rules are binding (macOS, when that app is installed):
   If the rule's profile is not connected, `open` fails naming the rule and
-  `chrome-use connect --browser <profile>` (opens a window in that profile, so
+  `chrome-use connect --browser <profile>` (can open a window in that profile, so
   ask the user first) instead of using another profile.
   If the session is already bound to a different profile, `open`/`goto`/
   `navigate`/`tab new <url>` of the rule's site fails: use a new --session
@@ -5957,12 +5961,17 @@ chrome-use connect - Connect to browser via CDP, or connect a Chrome profile
 Usage: chrome-use connect <port|url>
        chrome-use connect --browser <profile> [--wait <secs>]
 
---browser <profile>: connect that Chrome profile to chrome-use, lazily. If the
-extension is missing there, opens its Chrome Web Store page IN THAT PROFILE —
-the user clicks "Add to Chrome" once; if it is installed but the profile isn't
-open, opens a window in it; if Chrome has it disabled, opens its extensions
-page. Then waits (default 120s) for that profile's relay. It opens a window in
-the user's Chrome, so agents ask the user first.
+--browser <profile>: request a window in that Chrome profile and wait for its
+relay (default 120s). If the extension is missing, request its Chrome Web Store
+page so the user can click "Add to Chrome". If it is disabled, request the
+extensions page. The command reports success once the profile's relay is live.
+This can open a window in the user's Chrome, so agents ask the user first.
+
+On timeout, check chrome-use status and the extension popup in that profile.
+If the host registration needs repair or the popup says "Not paired", run
+chrome-use extension install --all-profiles, fully quit Chrome, then reopen
+the profile. If the popup shows it is paired but the relay stays offline,
+reopen the popup or reload the extension at chrome://extensions, then retry.
 
 Connects to a running browser instance via Chrome DevTools Protocol (CDP).
 This allows controlling browsers, Electron apps, or remote browser services.
@@ -6052,7 +6061,11 @@ chrome-use status - Show browser automation health without contacting a session 
 
 Usage: chrome-use status
 
-Reports the installed CLI version, native host and extension relay state,
+Reports whether Chrome is running (or unknown), native host registration,
+and the live extension relay separately. Check pairing in the extension popup
+for the selected profile. In --json, data.extension.browserProcess is running,
+notRunning, or unknown. data.extension.pairing stays unverified until a live
+extension answers the diagnostic. Status also reports the installed CLI version,
 live versus bundled extension version, driving Chrome profile, current session,
 and all running session daemons. Because this command is daemon-free, use it as
 the first check when browser commands are hanging.
@@ -6810,7 +6823,7 @@ Core Commands:
                              with --silent
   browsers [--who <domain>]  List every Chrome profile (name, dir, account, connected,
                              default, this session); --who: which look signed in to a site
-  connect --browser <name>   Connect one more Chrome profile (opens a window there;
+  connect --browser <name>   Connect one more Chrome profile (requests a window;
                              one "Add to Chrome" click if the extension is missing)
   keep                       Leave the active tab for the user — exempt it from
                              auto-close/idle cleanup + remove it from the session
@@ -7261,6 +7274,8 @@ Options:
                              (debugger_access_denied, e.g. 1Password's hidden sign-in frame),
                              remove other extensions' frames from that page and go on
                              (or AGENT_BROWSER_CLEAR_EXTENSION_FRAMES=1; ab-connect 0.5.108+)
+                             Still denied? See data.extensionFrameCleanup for the outcome.
+                             Keep the tab open, close the extension menu, then resume with snapshot -i.
   --open-profile-window      When the session's Chrome profile has no window (profile_not_open),
                              open one in the background in that same profile and go on
                              (or AGENT_BROWSER_OPEN_PROFILE_WINDOW=1). Default off. JSON reports

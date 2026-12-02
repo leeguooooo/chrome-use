@@ -35,6 +35,9 @@ pub struct ProfileRow {
     pub relay_email: Option<String>,
     /// The profile's relay endpoint, when connected.
     pub ws: Option<String>,
+    /// Result of the listener probe when the command requested live status.
+    /// Other callers can still use a recorded endpoint as a routing hint.
+    pub(crate) relay_accepts: Option<bool>,
     pub has_extension: bool,
     /// Chrome lists disable reasons for the extension in this profile.
     pub extension_disabled: bool,
@@ -42,7 +45,21 @@ pub struct ProfileRow {
 
 impl ProfileRow {
     pub fn connected(&self) -> bool {
-        self.ws.is_some()
+        self.ws.is_some() && self.relay_accepts != Some(false)
+    }
+
+    fn connection_label(&self, process: connect::ChromeProcess) -> &'static str {
+        if self.connected() {
+            "yes"
+        } else if self.extension_disabled {
+            "no (disabled)"
+        } else if process == connect::ChromeProcess::NotRunning {
+            "no (browser closed)"
+        } else if self.has_extension {
+            "no (no relay listener)"
+        } else {
+            "no (extension not found)"
+        }
     }
 
     fn account(&self) -> Option<&str> {
@@ -225,6 +242,16 @@ pub fn load_rows() -> Vec<ProfileRow> {
     join_rows(&local, &relays, &|id| relay_id_dir(id, &local))
 }
 
+/// Sidecars survive a stopped native host. Inventory and profile selection
+/// can check for a listener while retaining the recorded URL for diagnosis.
+pub(crate) fn load_listening_rows() -> Vec<ProfileRow> {
+    let mut rows = load_rows();
+    for row in &mut rows {
+        row.relay_accepts = row.ws.as_deref().map(connect::relay_endpoint_accepts);
+    }
+    rows
+}
+
 // --- Selector matching -------------------------------------------------------
 
 #[derive(Debug, PartialEq)]
@@ -347,7 +374,7 @@ fn list_lines(rows: &[ProfileRow], which: &[usize]) -> String {
 /// What to say about a profile that matched but has no live relay.
 pub fn not_connected_message(selector: &str, row: &ProfileRow) -> String {
     let cmd = connect_command(selector);
-    let ask = "It opens a window in the user's Chrome, so ask the user before running it.";
+    let ask = "It requests a window in the user's Chrome, so ask the user before running it.";
     if !row.has_extension {
         format!(
             "profile \"{selector}\" doesn't have the chrome-use extension yet — run `{cmd}` \
@@ -361,8 +388,8 @@ pub fn not_connected_message(selector: &str, row: &ProfileRow) -> String {
         )
     } else {
         format!(
-            "profile \"{selector}\" ({}) has the chrome-use extension but isn't open in Chrome \
-             right now — run `{cmd}` (opens a window in that profile), then repeat. {ask}",
+            "profile \"{selector}\" ({}) has the chrome-use extension but no connected relay \
+             — run `{cmd}` (opens a window in that profile), then repeat. {ask}",
             row.dir.as_deref().unwrap_or("?")
         )
     }
@@ -1140,7 +1167,8 @@ pub fn run_browsers(args: &[String], session: &str, json_out: bool) {
         }
         return;
     }
-    let rows = load_rows();
+    let rows = load_listening_rows();
+    let process = connect::observed_chrome_process(false);
     let cfg = load_profiles_config();
     let default = default_index(&rows, cfg.as_ref());
     let session_id = crate::connection::daemon_ready(session)
@@ -1161,6 +1189,7 @@ pub fn run_browsers(args: &[String], session: &str, json_out: bool) {
             .map(|(i, r)| {
                 let mut v = r.to_json();
                 v["wsUrl"] = json!(r.ws);
+                v["relayAccepts"] = json!(r.relay_accepts);
                 v["default"] = json!(default == Some(i));
                 v["session"] = json!(in_session(r));
                 if !r.connected() {
@@ -1169,10 +1198,14 @@ pub fn run_browsers(args: &[String], session: &str, json_out: bool) {
                 v
             })
             .collect();
-        println!("{}", json!({"success": true, "data": {"browsers": arr}}));
+        println!(
+            "{}",
+            json!({"success": true, "data": {"browserProcess": process, "browsers": arr}})
+        );
         return;
     }
 
+    println!("Chrome process: {}", process.label());
     if rows.is_empty() {
         let host = connect::native_host_report();
         if !host.manifests.is_empty() && !host.is_healthy() {
@@ -1204,20 +1237,11 @@ pub fn run_browsers(args: &[String], session: &str, json_out: bool) {
     ];
     let mut table: Vec<[String; 7]> = Vec::new();
     for (i, r) in rows.iter().enumerate() {
-        let connected = if r.connected() {
-            "yes".to_string()
-        } else if r.extension_disabled {
-            "no (disabled)".to_string()
-        } else if r.has_extension {
-            "no (not open)".to_string()
-        } else {
-            "no".to_string()
-        };
         table.push([
             r.name.clone().unwrap_or_else(|| "-".into()),
             r.dir.clone().unwrap_or_else(|| "-".into()),
             r.account().unwrap_or("-").to_string(),
-            connected,
+            r.connection_label(process).into(),
             if default == Some(i) { "*" } else { "" }.to_string(),
             if in_session(r) { "*" } else { "" }.to_string(),
             if r.connected() {
@@ -1271,7 +1295,7 @@ pub fn run_browsers(args: &[String], session: &str, json_out: bool) {
     );
     if rows.iter().any(|r| !r.connected()) {
         println!(
-            "Not connected: the command on its row connects it — it opens a window in that \
+            "Not connected: the command on its row requests a window in that \
              profile (one click if the extension isn't there yet). Agents: ask the user first."
         );
     }
@@ -1477,7 +1501,7 @@ fn run_who(domain: &str, json_out: bool) {
         fail(json_out, &format!("--who: '{domain}' is not a domain"));
         return;
     }
-    let rows = load_rows();
+    let rows = load_listening_rows();
     let adapter = whoami_adapter(&domain);
     let mut out: Vec<Value> = Vec::new();
     let mut lines: Vec<[String; 4]> = Vec::new();
@@ -1577,9 +1601,27 @@ fn run_who(domain: &str, json_out: bool) {
 
 // --- `chrome-use connect --browser <selector>` ---------------------------------
 
+/// A TCP listener is enough for the inventory, but connect waits for an
+/// extension protocol reply before reporting that this profile can be used.
+fn responsive_profile(row: &ProfileRow) -> bool {
+    row.connected()
+        && row
+            .ws
+            .as_deref()
+            .is_some_and(|url| connect::relay_health_at(url).transport_responsive)
+}
+
+fn connect_timeout_hint(action: &str) -> &'static str {
+    match action {
+        "store" => "Check that Add to Chrome completed in that profile.",
+        "enable" => "Check that the extension is enabled at chrome://extensions in that profile.",
+        _ => connect::RELAY_PAIRING_HELP,
+    }
+}
+
 /// Connect one more profile, lazily: open the Web Store page in that profile
 /// (one click: "Add to Chrome"), or — if the extension is already there —
-/// open a window so its worker starts, then wait for its relay.
+/// request a window and wait for the extension to answer on its relay.
 pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     let wait_secs: u64 = args
         .iter()
@@ -1587,7 +1629,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
         .and_then(|i| args.get(i + 1))
         .and_then(|v| v.parse().ok())
         .unwrap_or(120);
-    let rows = load_rows();
+    let rows = load_listening_rows();
     let i = match resolve_in(&rows, selector) {
         Ok(i) => i,
         Err(e) => {
@@ -1618,7 +1660,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
             );
         }
     };
-    if row.connected() {
+    if responsive_profile(&row) {
         done(&row, true);
         return;
     }
@@ -1656,8 +1698,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
                 "enable",
                 format!(
                     "The chrome-use extension is installed in {} but Chrome has it disabled \
-                     ({}). Turn it on (and accept any permission prompt) in the extensions \
-                     page that just opened in that profile.",
+                     ({}). Turn it on (and accept any permission prompt) in chrome://extensions in that profile. Requested its extensions page in Chrome.",
                     row.label(),
                     ext.disable_reasons.join(", ")
                 ),
@@ -1667,8 +1708,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
             connect::open_in_profile(&local, None),
             "open-window",
             format!(
-                "The extension is installed in {} but that profile isn't open. Opened a window \
-                 in it so the extension can start.",
+                "Requested a Chrome window for {} so its installed extension can connect.",
                 row.label()
             ),
         ),
@@ -1676,8 +1716,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
             connect::open_in_profile(&local, Some(connect::STORE_URL)),
             "store",
             format!(
-                "Opened the chrome-use page of the Chrome Web Store in {}. Click \"Add to \
-                 Chrome\" there — that's the only step; Chrome keeps it updated after.",
+                "Requested the chrome-use Web Store page in {}. Click \"Add to Chrome\" there.",
                 row.label()
             ),
         ),
@@ -1690,7 +1729,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
         fail(
             json_out,
             &format!(
-                "couldn't open a Chrome window in {} automatically — {manual}, then re-run.",
+                "couldn't request a Chrome window in {} — {manual}, then re-run.",
                 row.label()
             ),
         );
@@ -1698,13 +1737,13 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     }
     if !json_out {
         eprintln!("{told}");
-        eprint!("waiting up to {wait_secs}s for it to connect ");
+        eprint!("waiting up to {wait_secs}s for the extension relay to respond ");
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait_secs);
     loop {
         if let Some(now) = load_rows()
             .into_iter()
-            .find(|r| r.same_profile(&row) && r.connected())
+            .find(|r| r.same_profile(&row) && responsive_profile(r))
         {
             if !json_out {
                 eprintln!();
@@ -1724,20 +1763,22 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     if !json_out {
         eprintln!();
     }
+    let process = connect::observed_chrome_process(false);
+    let start = if process == connect::ChromeProcess::NotRunning {
+        " Start Chrome in that profile first."
+    } else {
+        ""
+    };
     let msg = format!(
-        "{} isn't connected yet ({}). Re-run `{}` to keep waiting.",
-        row.label(),
-        match action {
-            "store" => "was \"Add to Chrome\" clicked?",
-            "enable" => "is the extension switched on?",
-            _ => "the extension's worker can take ~30s to wake",
-        },
-        connect_command(selector.trim())
+        "No extension relay responded for {} within {wait_secs}s. Chrome process: {}.{start} {} Re-run `{}`.",
+        row.label(), process.label(), connect_timeout_hint(action), connect_command(selector.trim())
     );
     if json_out {
+        let mut profile = row.to_json();
+        profile["connected"] = false.into();
         println!(
             "{}",
-            json!({"success": false, "error": msg, "data": {"connected": false, "action": action, "profile": row.to_json()}})
+            json!({"success": false, "error": msg, "data": {"connected": false, "windowRequested": true, "browserProcess": process, "action": action, "profile": profile}})
         );
     } else {
         eprintln!("{} {msg}", color::error_indicator());
@@ -1878,7 +1919,7 @@ mod tests {
         let mut with_ext = r.clone();
         with_ext[4].has_extension = true;
         let e = resolve_connected_in(&with_ext, "dora").unwrap_err();
-        assert!(e.contains("isn't open in Chrome"));
+        assert!(e.contains("no connected relay"));
         let e = resolve_connected_in(&r, "Profile 12").unwrap_err();
         assert!(e.contains("connect --browser \"Profile 12\""));
         assert_eq!(resolve_connected_in(&r, "dav"), Ok(1));

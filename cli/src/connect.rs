@@ -2739,7 +2739,8 @@ fn approved_config_profiles() -> (bool, Vec<&'static str>) {
 }
 
 /// What the process list says about Chrome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum ChromeProcess {
     Running,
     NotRunning,
@@ -2748,6 +2749,35 @@ pub(crate) enum ChromeProcess {
     /// own), so not finding Chrome proves nothing.
     Unknown,
 }
+
+impl ChromeProcess {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::NotRunning => "not running",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// A live extension can confirm a running browser even if its process is
+/// hidden. On platforms without the process probe, report that uncertainty.
+pub(crate) fn observed_chrome_process(relay_up: bool) -> ChromeProcess {
+    if relay_up {
+        return ChromeProcess::Running;
+    }
+    #[cfg(unix)]
+    {
+        chrome_process()
+    }
+    #[cfg(not(unix))]
+    {
+        ChromeProcess::Unknown
+    }
+}
+
+/// Only the extension popup can report why it has no native connection.
+pub(crate) const RELAY_PAIRING_HELP: &str = "Open the chrome-use extension popup in the intended profile. If it says Not paired, run `chrome-use extension install --all-profiles`, fully quit Chrome, then relaunch that profile. If the relay stays down, reload the extension at chrome://extensions where available, then retry.";
 
 /// Combine what pgrep said about Chrome with whether it can see a process
 /// that is always running. `None` is pgrep failing to run or erroring.
@@ -3162,7 +3192,14 @@ pub(crate) fn profile_listed_active(local_state: &serde_json::Value, dir: &str) 
 /// whether its worker is loaded. Recovery waits before requesting a window.
 /// `None` means not running, no extension, active, or unreadable metadata.
 pub(crate) fn closed_relay_profile(selector: Option<&str>) -> Option<ChromeProfileInfo> {
-    if chrome_process() != ChromeProcess::Running {
+    unlisted_profile_when_running(chrome_process(), selector)
+}
+
+pub(crate) fn unlisted_profile_when_running(
+    process: ChromeProcess,
+    selector: Option<&str>,
+) -> Option<ChromeProfileInfo> {
+    if process != ChromeProcess::Running {
         return None;
     }
     let profiles = chrome_profiles();

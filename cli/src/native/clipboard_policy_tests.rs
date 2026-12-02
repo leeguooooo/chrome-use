@@ -616,6 +616,91 @@ async fn named_css_field_policy_reads_only_the_intended_renderer_in_both_directi
 }
 
 #[tokio::test]
+async fn payment_approval_explains_the_rule_without_echoing_field_or_input_values() {
+    let attrs = json!([
+        "id",
+        "docsConfig-private-field",
+        "value",
+        "private-old-value",
+        "aria-label",
+        "New prompt for private-account",
+        "private-attribute",
+        "private-marker"
+    ]);
+    let (mut state, server, commands, _mode) = fixture_with_fields(
+        field_policy(),
+        "fixture.test",
+        "once",
+        [("cb-tab-1".into(), attrs)].into_iter().collect(),
+    )
+    .await;
+    let cmd = json!({"id":"explain","action":"fill","selector":"#private-selector","value":"private-new-value"});
+    let gate = site_gate(&cmd, "fill", "explain", &mut state)
+        .await
+        .unwrap();
+    let data = &gate["data"];
+    assert_eq!(data["reason"], "payment_input");
+    assert_eq!(data["description"], "chrome-use wants to type into a payment card field on fixture.test (card security-code marker in id)");
+    let log = commands.lock().unwrap();
+    let request = log
+        .iter()
+        .find(|r| r["method"] == "ABExt.siteApproval")
+        .unwrap();
+    assert_eq!(request["params"]["description"], data["description"]);
+    for output in [data, &request["params"]] {
+        let text = output.to_string();
+        for raw in ["private-", "docsConfig", "New prompt", "csc"] {
+            assert!(!text.contains(raw), "{text}");
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_derived_snapshot_label_still_holds_payment_but_reports_its_provenance() {
+    use super::super::element::{AxIdentity, DerivedName};
+
+    for (derived, source) in [
+        (DerivedName::Context, "snapshot label derived from context"),
+        (
+            DerivedName::OwnText,
+            "snapshot label derived from element text",
+        ),
+    ] {
+        let (mut state, server, _commands, _mode) = fixture_with_fields(
+            field_policy(),
+            "fixture.test",
+            "once",
+            [("cb-tab-1".into(), json!(["name", "prompt"]))]
+                .into_iter()
+                .collect(),
+        )
+        .await;
+        state.ref_map.add(
+            "e1".into(),
+            Some(41),
+            "textbox",
+            "Security code in private-context",
+            None,
+        );
+        state.ref_map.set_ax_identity(
+            "e1",
+            AxIdentity {
+                role: "textbox".into(),
+                name: "".into(),
+                source: derived,
+            },
+        );
+        let cmd = json!({"id":"ref","action":"fill","selector":"@e1","value":"private-input"});
+        let gate = site_gate(&cmd, "fill", "ref", &mut state).await.unwrap();
+        assert_eq!(gate["data"]["reason"], "payment_input");
+        assert_eq!(gate["data"]["description"], format!("chrome-use wants to type into a payment card field on fixture.test (card security-code marker in {source})"));
+        assert!(!gate.to_string().contains("private-"));
+        server.abort();
+    }
+}
+
+#[tokio::test]
 async fn named_ref_field_policy_uses_saved_target_map_and_iframe_session() {
     for (a, b, expected) in [
         (

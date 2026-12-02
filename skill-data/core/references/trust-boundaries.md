@@ -126,6 +126,10 @@ default, so `auth login` and `fill --from-env` into a password field run). The c
 run; it prints `Confirmation required:` with a `Site:` line and a
 confirmation id, and exits with code 3 (`--json`: `confirmation_required`,
 `site`, `reason`, `approval`).
+For a payment-field prompt on a resolved field, the reason can identify the
+attribute or snapshot label and the kind of payment cue. In JSON this is in
+`description`; the policy `reason` remains `payment_input`. That description
+is sufficient to report a suspected misclassification.
 
 - `approval: user`: only the user can approve, in the chrome-use side panel,
   notification or options page (Allow once / Always allow on this site /
