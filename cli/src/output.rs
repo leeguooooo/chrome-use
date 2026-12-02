@@ -7140,6 +7140,8 @@ Setup:
                              The extension toolbar opens its agent side panel when
                              Chrome confirms support; otherwise it keeps the setup
                              popup. Settings remain accessible in the side panel.
+                             If Codex closes before initialization, run its executable
+                             with app-server --listen stdio:// to see startup errors.
                              Panel replies preserve fenced code; use longer outer
                              fences around examples containing shorter fences.
                              Closing fences use the same character, at least the

@@ -186,6 +186,8 @@ For hosts that speak **MCP but can't run arbitrary shell commands** (Claude Desk
 
 ### Local agent side panel
 
+On Windows the panel looks for native executables and npm batch launchers, including Node in its standard installation directory. If Codex closes before the panel can initialize it, run the selected executable with `app-server --listen stdio://` in a terminal to see its startup error.
+
 Full guide: [Agent chat](https://chrome-use.leeguoo.com/en/agent-panel.html).
 
 <p align="center">
