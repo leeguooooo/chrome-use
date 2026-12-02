@@ -4208,16 +4208,23 @@ pub const REFUSED_RELAY_FIX: &str = "Its native host has stopped and ab-connect 
 /// died, so its existence alone is not "connected" (#910). Blocking and
 /// runtime-free, so sync callers inside or outside tokio can use it.
 pub fn relay_endpoint_accepts(url: &str) -> bool {
-    relay_endpoint_accepts_within(url, std::time::Duration::from_secs(1))
+    relay_endpoint_accepts_within(url, std::time::Duration::from_secs(1)) == Some(true)
 }
 
-pub(crate) fn relay_endpoint_accepts_within(url: &str, budget: std::time::Duration) -> bool {
+/// Some(false) means every resolved address explicitly refused the connection.
+pub(crate) fn relay_endpoint_accepts_within(
+    url: &str,
+    budget: std::time::Duration,
+) -> Option<bool> {
     use std::net::ToSocketAddrs;
+    if budget.is_zero() {
+        return None;
+    }
     let start = std::time::Instant::now();
     let Ok(uri) = url.parse::<tokio_tungstenite::tungstenite::http::Uri>() else {
-        return false;
+        return None;
     };
-    let Some(host) = uri.host() else { return false };
+    let Some(host) = uri.host() else { return None };
     let port = uri
         .port_u16()
         .unwrap_or(if uri.scheme_str() == Some("wss") {
@@ -4226,12 +4233,22 @@ pub(crate) fn relay_endpoint_accepts_within(url: &str, budget: std::time::Durati
             80
         });
     let Ok(addrs) = (host.trim_matches(['[', ']']), port).to_socket_addrs() else {
-        return false;
+        return None;
     };
-    addrs.into_iter().any(|addr| {
+    let mut refused = false;
+    let mut uncertain = false;
+    for addr in addrs {
         let left = budget.saturating_sub(start.elapsed());
-        !left.is_zero() && std::net::TcpStream::connect_timeout(&addr, left).is_ok()
-    })
+        if left.is_zero() {
+            return None;
+        }
+        match std::net::TcpStream::connect_timeout(&addr, left) {
+            Ok(_) => return Some(true),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => refused = true,
+            Err(_) => uncertain = true,
+        }
+    }
+    (refused && !uncertain).then_some(false)
 }
 
 /// The extension version one profile's extension reported, from its own
@@ -7675,7 +7692,20 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
         assert!(relay_endpoint_accepts(&format!(
             "ws://127.0.0.1:{port}/devtools/browser/x"
         )));
+        let url = format!("ws://127.0.0.1:{port}/devtools/browser/x");
+        assert_eq!(
+            relay_endpoint_accepts_within(&url, std::time::Duration::ZERO),
+            None
+        );
+        assert_eq!(
+            relay_endpoint_accepts_within("not a url", std::time::Duration::from_secs(1)),
+            None
+        );
         drop(listener);
+        assert_eq!(
+            relay_endpoint_accepts_within(&url, std::time::Duration::from_secs(1)),
+            Some(false)
+        );
         // Port 1 (outside the ephemeral range, so no self-connect): refused.
         assert!(!relay_endpoint_accepts(
             "ws://127.0.0.1:1/devtools/browser/x"

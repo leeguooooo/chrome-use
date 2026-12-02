@@ -273,13 +273,13 @@ pub enum Match {
 /// is exactly one — the same email signed in to three profiles, one of which
 /// runs the extension, kept working before this matcher knew the other two.
 pub fn match_selector(rows: &[ProfileRow], selector: &str) -> Match {
-    match_selector_with_relay_preference(rows, selector, true)
+    match_selector_with_relay_preference(rows, selector, ProfileRow::connected)
 }
 
 fn match_selector_with_relay_preference(
     rows: &[ProfileRow],
     selector: &str,
-    prefer_live: bool,
+    live: impl Fn(&ProfileRow) -> bool,
 ) -> Match {
     let sel = selector.trim();
     if sel.is_empty() {
@@ -299,9 +299,8 @@ fn match_selector_with_relay_preference(
             0 => None,
             1 => Some(Match::One(c[0])),
             _ => {
-                if prefer_connected && prefer_live {
-                    let live: Vec<usize> =
-                        c.iter().copied().filter(|&i| rows[i].connected()).collect();
+                if prefer_connected {
+                    let live: Vec<usize> = c.iter().copied().filter(|&i| live(&rows[i])).collect();
                     if live.len() == 1 {
                         return Some(Match::One(live[0]));
                     }
@@ -407,8 +406,11 @@ pub fn not_connected_message(selector: &str, row: &ProfileRow) -> String {
 /// Pure resolution to any profile (connected or not), with the user-facing
 /// error for no match / several matches.
 pub fn resolve_in(rows: &[ProfileRow], selector: &str) -> Result<usize, String> {
-    let sel = selector.trim();
-    match match_selector(rows, sel) {
+    resolved_match(rows, selector.trim(), match_selector(rows, selector))
+}
+
+fn resolved_match(rows: &[ProfileRow], sel: &str, result: Match) -> Result<usize, String> {
+    match result {
         Match::One(i) => Ok(i),
         Match::Ambiguous(c) => Err(format!(
             "'{sel}' matches {} Chrome profiles — use the directory name or email:{}",
@@ -1713,17 +1715,19 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     };
     let remaining = || budget.saturating_sub(started.elapsed());
     // Only matching candidates need TCP liveness for the existing tie-break.
-    let candidates = match match_selector_with_relay_preference(&rows, selector, false) {
+    let candidates = match match_selector_with_relay_preference(&rows, selector, |_| false) {
         Match::One(i) => vec![i],
         Match::Ambiguous(indices) => indices,
         Match::None => vec![],
     };
     for i in candidates {
-        rows[i].relay_accepts = rows[i].ws.as_deref().map(|url| {
+        rows[i].relay_accepts = rows[i].ws.as_deref().and_then(|url| {
             connect::relay_endpoint_accepts_within(url, remaining().min(Duration::from_secs(1)))
         });
     }
-    let i = match resolve_in(&rows, selector) {
+    let matched =
+        match_selector_with_relay_preference(&rows, selector, |r| r.relay_accepts == Some(true));
+    let i = match resolved_match(&rows, selector.trim(), matched) {
         Ok(i) => i,
         Err(e) => {
             fail(json_out, &e);
@@ -1731,12 +1735,12 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
         }
     };
     let row = rows[i].clone();
-    let listener = row.relay_accepts == Some(true);
+    let window_requested = row.ws.is_none() || row.relay_accepts == Some(false);
     let done = |row: &ProfileRow, already: bool| {
         if json_out {
             println!(
                 "{}",
-                json!({"success": true, "data": {"connected": true, "alreadyConnected": already, "windowRequested": !listener, "profile": row.to_json()}})
+                json!({"success": true, "data": {"connected": true, "alreadyConnected": already, "windowRequested": window_requested, "profile": row.to_json()}})
             );
         } else if already {
             println!(
@@ -1754,7 +1758,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
             );
         }
     };
-    let action = if listener {
+    let action = if !window_requested {
         "wait-relay"
     } else {
         match request_connect_window(&row) {
@@ -1772,7 +1776,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     };
     let mut first = true;
     loop {
-        let current = if first && listener {
+        let current = if first && !window_requested {
             Some(row.clone())
         } else {
             load_rows().into_iter().find(|r| r.same_profile(&row))
@@ -1785,7 +1789,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
                     .as_deref()
                     .is_some_and(|url| connect::relay_health_within(url, left).transport_responsive)
             {
-                done(&now, listener && first);
+                done(&now, !window_requested && first);
                 return;
             }
         }
@@ -1808,8 +1812,10 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     } else {
         ""
     };
-    let listener_note = if listener {
+    let listener_note = if row.relay_accepts == Some(true) {
         " The relay port accepted a connection; no additional window was requested."
+    } else if !window_requested {
+        " The recorded relay endpoint could not be verified; no additional window was requested."
     } else {
         ""
     };
@@ -1822,7 +1828,7 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
         profile["connected"] = false.into();
         println!(
             "{}",
-            json!({"success": false, "error": msg, "data": {"connected": false, "windowRequested": !listener, "relayAccepts": row.relay_accepts, "pairing": "unverified", "browserProcess": process, "action": action, "profile": profile}})
+            json!({"success": false, "error": msg, "data": {"connected": false, "windowRequested": window_requested, "relayAccepts": row.relay_accepts, "pairing": "unverified", "browserProcess": process, "action": action, "profile": profile}})
         );
     } else {
         eprintln!("{} {msg}", color::error_indicator());

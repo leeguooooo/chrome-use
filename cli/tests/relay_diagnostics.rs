@@ -75,16 +75,19 @@ fn offline_profiles_report_process_host_and_listener_separately() {
         assert_eq!(list["data"]["browserProcess"], expected);
         assert_eq!(list["data"]["browsers"][0]["hasExtension"], true);
     }
-    // Port zero is not a listening TCP endpoint. A surviving sidecar alone
+    // A closed local port explicitly refuses the connection. A surviving sidecar alone
     // must not make either browsers or connect return a successful connection.
     fs::write(
         relay.join("relay-ext-profile-fixture"),
         r#"{"id":"fixture","email":"work@example.invalid"}"#,
     )
     .unwrap();
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let closed_addr = closed.local_addr().unwrap();
+    drop(closed);
     fs::write(
         relay.join("relay-cdp-url-fixture"),
-        "ws://127.0.0.1:0/stale",
+        format!("ws://{closed_addr}/stale"),
     )
     .unwrap();
     let list = cli("running", &["browsers", "--json"]);
@@ -141,6 +144,21 @@ fn offline_profiles_report_process_host_and_listener_separately() {
         assert_eq!(result["data"]["windowRequested"], false);
         assert_eq!(result["data"]["action"], "wait-relay");
     }
+
+    // A recorded address that cannot be probed is not an observed refusal.
+    fs::write(&endpoint, "ws://[").unwrap();
+    let unknown = cli(
+        "running",
+        &["connect", "--browser", "Work", "--wait", "0", "--json"],
+    );
+    assert_eq!(unknown["success"], false);
+    assert_eq!(unknown["data"]["relayAccepts"], Value::Null);
+    assert_eq!(unknown["data"]["windowRequested"], false);
+    assert_eq!(unknown["data"]["action"], "wait-relay");
+    assert_eq!(
+        fs::read_to_string(home.join("window-requests")).unwrap(),
+        before
+    );
 
     let healthy = TcpListener::bind("127.0.0.1:0").unwrap();
     fs::write(
