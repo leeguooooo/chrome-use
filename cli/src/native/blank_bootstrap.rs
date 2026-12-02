@@ -1,5 +1,8 @@
 use super::*;
 
+// Keep the first-tab setup error contract when the original command never replies.
+const SETUP_TIMEOUT: &str = "setting up the new tab did not finish in time";
+
 fn blank(value: &Value) -> bool {
     matches!(value.as_str(), Some("") | Some("about:blank"))
 }
@@ -47,7 +50,7 @@ impl BrowserManager {
         deadline: tokio::time::Instant,
     ) -> Result<(), String> {
         if tokio::time::Instant::now() >= deadline {
-            return Err("new tab initialization deadline expired".into());
+            return Err(SETUP_TIMEOUT.into());
         }
         let mut initial_error = None;
         let setup = async {
@@ -81,7 +84,7 @@ impl BrowserManager {
                 Some(original) => Err(format!(
                     "{original} Fresh blank target recovery exceeded the initialization deadline."
                 )),
-                None => Err("new tab initialization deadline expired".into()),
+                None => Err(SETUP_TIMEOUT.into()),
             },
         }
     }
