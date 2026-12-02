@@ -4224,7 +4224,7 @@ pub(crate) fn relay_endpoint_accepts_within(
     let Ok(uri) = url.parse::<tokio_tungstenite::tungstenite::http::Uri>() else {
         return None;
     };
-    let Some(host) = uri.host() else { return None };
+    let host = uri.host()?;
     let port = uri
         .port_u16()
         .unwrap_or(if uri.scheme_str() == Some("wss") {
