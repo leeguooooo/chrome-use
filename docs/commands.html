@@ -517,7 +517,7 @@
         （<code>forcedTabsLeftOpen</code>；走 relay 时需要 ab-connect 0.5.34，旧扩展会保持 attach 直到扩展重启）。
         <code>chrome-tab:</code> handle 需要 ab-connect 0.5.30+。
       </p>
-      <p>如果会话里与网址匹配的标签都已被 Chrome 回收，<code>open &lt;url&gt;</code> 会保留原标签，在新后台标签里加载网址，并从新标签读取页面地址。</p>
+      <p>如果会话里与网址匹配的标签都已被 Chrome 回收，<code>open &lt;url&gt;</code> 会保留原标签，在新后台标签里加载网址，并从新标签读取页面地址。缺少 <code>ABExt.inspectTab</code> 的旧扩展仍可能根据缓存复用已回收的标签。</p>
       <h3 id="diag-pages">页面诊断：<code>diag pages</code></h3>
       <div class="du-code">
         <pre><code><span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--json</span>                       <span class="du-cmt"># 全部页面、归属、过期 relay 记录、扩展版本（不 attach 任何东西）</span>

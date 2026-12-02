@@ -277,7 +277,7 @@
       <div class="du-callout tip">
         <div class="du-callout-title">✅ Use --reuse-tab to avoid duplicate tabs</div>
         When re-binding, if you <code>open</code> the same entry URL again, add <code>--reuse-tab</code>: if a tab
-        is already showing that URL (matched by origin+path), it switches to it. On the extension relay, if Chrome discarded every matching tab, the URL opens in a new background tab.
+        is already showing that URL (matched by origin+path), it switches to it. On the extension relay, if Chrome discarded every matching tab, the URL opens in a new background tab. Older relays without <code>ABExt.inspectTab</code> rely on cached tab state.
       </div>
 
       <hr class="du-divider" />

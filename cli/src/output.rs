@@ -2896,7 +2896,8 @@ url without its #fragment and tracking parameters such as utm_*) is not
 opened twice while it is loaded: `open` switches to that tab in the background
 (`reusedTab: true`). If Chrome discarded every matching tab, `open` loads the
 URL in a new background tab, verifies its renderer and leaves the originals
-in place. `--new-tab` (or `-t`) always opens a new tab.
+in place. Older relays without ABExt.inspectTab use cached tab records and
+can reuse an unloaded tab. `--new-tab` (or `-t`) always opens a new tab.
 
 On your own Chrome, ordinary tab setup requires an open profile window.
 With a disconnected relay and a running Chrome, recovery observes the same

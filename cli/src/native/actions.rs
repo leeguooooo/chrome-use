@@ -5677,17 +5677,7 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
         let mut result = mgr.navigate(url, wait_until).await?;
         if !new_tab_requested {
-            // The discarded copy had a URL and a title, too. Verify that the
-            // replacement's isolated renderer actually serves the reported URL.
-            let observed = mgr.get_url().await.map_err(|e| {
-                format!("The replacement background tab was opened, but its renderer could not be read: {e}")
-            })?;
-            if observed.is_empty()
-                || (observed == "about:blank" && url != "about:blank")
-                || result["url"].as_str() != Some(observed.as_str())
-            {
-                return Err("The replacement background tab has not confirmed the requested navigation; inspect the current tab before retrying".into());
-            }
+            confirm_replacement_document(mgr, &new_tab_info, url, &mut result).await?;
         }
         if let Some(tid) = new_tab_info.get("tabId") {
             if let Some(obj) = result.as_object_mut() {
@@ -5752,6 +5742,49 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     // anti-bot vendors and escalate this session to Human if any are present.
     detect_and_set_humanize(mgr).await;
     Ok(with_site_hint(result, url))
+}
+
+/// The replacement starts at about:blank. Confirm the document on that
+/// specific target. A post-load redirect may have changed both the location
+/// and title since navigate returned, so sample them in one isolated read.
+async fn confirm_replacement_document(
+    mgr: &mut BrowserManager,
+    created: &Value,
+    requested: &str,
+    result: &mut Value,
+) -> Result<(), String> {
+    let unconfirmed = "The replacement background tab has not confirmed the requested navigation; inspect the current tab before retrying";
+    let target = created["targetId"].as_str().ok_or(unconfirmed)?;
+    if mgr.active_target_id()? != target || result["commit"] == "unverified" {
+        return Err(unconfirmed.into());
+    }
+    let doc = mgr.evaluate("({ url: location.href, title: document.title })", None).await
+        .map_err(|e| format!("The replacement background tab was opened, but its renderer could not be read: {e}"))?;
+    let url = doc["url"]
+        .as_str()
+        .filter(|url| !url.is_empty())
+        .ok_or(unconfirmed)?;
+    let title = doc["title"].as_str().ok_or(unconfirmed)?;
+    let blank = |address: &str| {
+        crate::group_lifecycle::is_blank_url(address.split(['#', '?']).next().unwrap_or(address))
+    };
+    if url.starts_with("chrome-error:") || (blank(url) && !blank(requested)) {
+        return Err(unconfirmed.into());
+    }
+    // Use the same title sanitization as target-info events and update the
+    // cached page as well, so the next `current` agrees with this reply.
+    mgr.update_page_target_info(&super::cdp::types::TargetInfo {
+        target_id: target.to_string(),
+        target_type: "page".into(),
+        url: url.to_string(),
+        title: title.to_string(),
+        attached: None,
+        browser_context_id: None,
+    });
+    let page = mgr.active_page_info().ok_or(unconfirmed)?;
+    result["url"] = page["url"].clone();
+    result["title"] = page["title"].clone();
+    Ok(())
 }
 
 /// Two URLs that name the same page for routing purposes: same origin, same
@@ -28758,8 +28791,14 @@ mod tests {
         use std::sync::Mutex;
 
         const DEST: &str = "https://fixture.test/discard";
+        const REDIRECT: &str = "https://login.fixture.test/continue";
         relay_for_test(true);
-        for renderer_url in [DEST, "about:blank"] {
+        for (final_url, success) in [
+            (DEST, true),
+            (REDIRECT, true),
+            ("about:blank", false),
+            ("chrome-error://chromewebdata/", false),
+        ] {
             let requests = Arc::new(Mutex::new(Vec::new()));
             let seen = requests.clone();
             let (endpoint, _) = fake_cdp::start_with(move |req| {
@@ -28771,10 +28810,12 @@ mod tests {
                     "ABExt.call" => json!({"result":[{"id":1,"type":"normal"}]}),
                     "Target.createTarget" => json!({"targetId":"replacement"}),
                     "Target.attachToTarget" => json!({"sessionId":if req["params"]["targetId"] == "discarded" {"cb-tab-7"} else {"cb-tab-8"}}),
-                    "Page.getFrameTree" => json!({"frameTree":{"frame":{"id":"main","url":renderer_url}}}),
+                    "Page.getFrameTree" => json!({"frameTree":{"frame":{"id":"main","url":DEST}}}),
                     "Page.createIsolatedWorld" => json!({"executionContextId":42}),
                     "Page.navigate" => json!({"frameId":"main"}),
-                    "Runtime.evaluate" => json!({"result":{"type":"string","value": if req["params"]["expression"] == "location.href" {renderer_url} else {"Fixture"}}}),
+                    "Runtime.evaluate" if req["params"]["expression"] == "({ url: location.href, title: document.title })" =>
+                        json!({"result":{"type":"object","value":{"url":final_url,"title":" Final title "}}}),
+                    "Runtime.evaluate" => json!({"result":{"type":"string","value": if req["params"]["expression"] == "location.href" {DEST} else {"First title"}}}),
                     _ => json!({}),
                 }
             }).await;
@@ -28783,9 +28824,14 @@ mod tests {
             let mut state = DaemonState::new();
             state.browser = Some(browser);
             let result = handle_navigate(&json!({"url":DEST}), &mut state).await;
-            if renderer_url == DEST {
+            if success {
                 let data = result.unwrap();
-                assert_eq!(data["url"], DEST);
+                assert_eq!(data["url"], final_url);
+                assert_eq!(data["title"], "Final title");
+                let page = state.browser.as_ref().unwrap().active_page_info().unwrap();
+                assert_eq!(page["targetId"], "replacement");
+                assert_eq!(page["url"], final_url);
+                assert_eq!(page["title"], data["title"]);
                 assert_eq!(data["tabId"], "t2");
             } else {
                 assert!(result.unwrap_err().contains("has not confirmed"));
@@ -28801,7 +28847,7 @@ mod tests {
             assert_eq!(nav["sessionId"], "cb-tab-8");
             assert_eq!(nav["params"]["url"], DEST);
             assert!(log.iter().any(|r| r["method"] == "Runtime.evaluate"
-                && r["params"]["expression"] == "location.href"
+                && r["params"]["expression"] == "({ url: location.href, title: document.title })"
                 && r["params"]["contextId"] == 42
                 && r["sessionId"] == "cb-tab-8"));
             assert!(!log.iter().any(|r| r["method"] == "Target.activateTarget"

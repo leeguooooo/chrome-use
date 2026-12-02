@@ -466,7 +466,7 @@ JSON 健康摘要只包含 `transportResponsive`、`hostDiagnostic`、`nativeHos
 （在 LinkedIn 的档案语言弹窗里，这会删除该语言的档案）。
 
 如果会话里与网址匹配的标签都已被 Chrome 回收，`open <url>` 会在新后台标签里加载网址，
-并从新标签读取页面地址确认加载结果。原标签会保留。
+并从新标签读取页面地址确认加载结果。原标签会保留。缺少 `ABExt.inspectTab` 的旧扩展依赖缓存，仍可能复用已回收的标签。
 
 新建、选择与接管标签默认在后台进行。在 macOS 上，网页自行打开标签时，Chrome 可能短暂切到前台。
 点击结果的 `focusRestored` 表示是否已确认恢复焦点；未确认时可查看 `focusNote`。

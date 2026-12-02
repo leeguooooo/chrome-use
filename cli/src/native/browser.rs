@@ -9481,7 +9481,38 @@ impl BrowserManager {
                     }
                 }
                 Err(error) if inspect_tab_method_unsupported(&error) => {}
-                Err(error) => return Err(error),
+                Err(error) => {
+                    let Some(tab_id) = relay_chrome_tab_id(&page.session_id) else {
+                        return Err(error);
+                    };
+                    let missing = format!(
+                        "CDP error (ABExt.inspectTab): inspectTab: Chrome tab {tab_id} no longer exists"
+                    );
+                    if error != missing {
+                        return Err(error);
+                    }
+                    // inspectTab also gives this message when tabs.get failed. Only
+                    // the versioned presence check distinguishes absence from denial.
+                    let (presence, _) = read_tab_presence(
+                        &self.client,
+                        &page.target_id,
+                        Some(tab_id),
+                        tokio::time::Instant::now() + CLOSE_VERIFY_CALL_TIMEOUT,
+                    )
+                    .await;
+                    match presence {
+                        TabPresence::Absent => {
+                            needs_fresh = true;
+                            continue;
+                        }
+                        TabPresence::Present => {
+                            return Err(format!("{error}; Chrome still lists the target"))
+                        }
+                        TabPresence::Unverified(reason) | TabPresence::Unsupported(reason) => {
+                            return Err(format!("{error}; could not verify absence: {reason}"));
+                        }
+                    }
+                }
             }
             return Ok(if is_active && !reuse_tab {
                 RelayOpenTab::Navigate
@@ -16087,6 +16118,12 @@ pub(crate) mod fake_cdp {
     pub(crate) async fn start_with(
         reply: impl Fn(&Value) -> Value + Send + Sync + 'static,
     ) -> (String, Log) {
+        start_with_result(move |request| Ok(reply(request))).await
+    }
+
+    pub(super) async fn start_with_result(
+        reply: impl Fn(&Value) -> Result<Value, &'static str> + Send + Sync + 'static,
+    ) -> (String, Log) {
         let reply = Arc::new(reply);
         let log: Log = Arc::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -16106,7 +16143,12 @@ pub(crate) mod fake_cdp {
                         seen.lock()
                             .unwrap()
                             .push(req["method"].as_str().unwrap_or("").to_string());
-                        let mut out = json!({"id": req["id"], "result": reply(&req)});
+                        let mut out = match reply(&req) {
+                            Ok(result) => json!({"id": req["id"], "result": result}),
+                            Err(msg) => {
+                                json!({"id": req["id"], "error": {"code": -32000, "message": msg}})
+                            }
+                        };
                         if let Some(sid) = req.get("sessionId") {
                             out["sessionId"] = sid.clone();
                         }
@@ -16197,6 +16239,70 @@ mod acting_target_tests {
                 .unwrap(),
             RelayOpenTab::Fresh
         );
+        relay_for_test(false);
+    }
+
+    #[tokio::test]
+    async fn relay_open_skips_only_confirmed_missing_tabs() {
+        const GONE: &str = "inspectTab: Chrome tab 1 no longer exists";
+        let dest = "https://example.test/doc";
+        relay_for_test(true);
+        for (inspect_error, presence, tab_id, outcome) in [
+            (GONE, "absent", 1, None),
+            (GONE, "absent", 2, Some("exact tab id")),
+            (GONE, "unknown", 1, Some("permission denied")),
+            (GONE, "present", 1, Some("still lists the target")),
+            ("permission denied", "absent", 1, Some("permission denied")),
+            ("relay timeout", "absent", 1, Some("relay timeout")),
+        ] {
+            let (url, log) = fake_cdp::start_with_result(move |req| {
+                let target = &req["params"]["targetId"];
+                match req["method"].as_str().unwrap() {
+                    "ABExt.inspectTab" if target == "T1" => Err(inspect_error),
+                    "ABExt.inspectTab" => Ok(json!({
+                        "targetId": target, "chromeTabId": 2, "committedUrl": dest, "status": "complete"
+                    })),
+                    "ABExt.tabPresence" => {
+                        assert_eq!(req["params"], json!({"targetId":"T1","tabId":1}));
+                        Ok(json!({"tabPresenceVersion": 1, "targetId": target, "tabId": tab_id,
+                            "presence": presence, "error": "permission denied"}))
+                    }
+                    other => panic!("unexpected {other}"),
+                }
+            }).await;
+            let mut stale = page(1, "cb-tab-1", "Doc");
+            stale.url = dest.into();
+            let mut mgr = BrowserManager::for_test(&url, vec![stale]).await;
+            mgr.created_targets.insert("T1".into());
+            let result = mgr.relay_tab_for_open(dest, false).await;
+            if let Some(reason) = outcome {
+                assert!(result.unwrap_err().contains(reason));
+            } else {
+                assert_eq!(result.unwrap(), RelayOpenTab::Fresh);
+                let mut live = page(2, "cb-tab-2", "Doc");
+                live.url = dest.into();
+                mgr.pages.push(live);
+                mgr.created_targets.insert("T2".into());
+                // An unrelated active page puts both candidates in their cached order.
+                mgr.pages.push(page(3, "cb-tab-3", "Other"));
+                mgr.set_active_for_test("T3");
+                assert_eq!(
+                    mgr.relay_tab_for_open(dest, false).await.unwrap(),
+                    RelayOpenTab::Switch(2)
+                );
+                assert_eq!(
+                    log.lock()
+                        .unwrap()
+                        .iter()
+                        .filter(|m| *m == "ABExt.tabPresence")
+                        .count(),
+                    2
+                );
+            }
+            if inspect_error != GONE {
+                assert_eq!(*log.lock().unwrap(), vec!["ABExt.inspectTab"]);
+            }
+        }
         relay_for_test(false);
     }
 

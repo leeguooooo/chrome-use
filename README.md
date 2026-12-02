@@ -493,7 +493,7 @@ language's profile).
 
 When `open <url>` finds only discarded copies of that page in the session, it
 loads the URL in a new background tab and checks that its renderer responds.
-Chrome keeps the discarded tabs.
+Chrome keeps the discarded tabs. Older relays without `ABExt.inspectTab` rely on cached tab state and can reuse an unloaded tab.
 
 Tab creation, selection, and adoption stay in the background by default. On macOS,
 a page that opens a tab itself can briefly bring Chrome to the front. The click

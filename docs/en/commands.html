@@ -535,7 +535,7 @@
         needs ab-connect 0.5.34, an older extension keeps it attached until it restarts). <code>chrome-tab:</code>
         handles need ab-connect 0.5.30+.
       </p>
-      <p>If Chrome discarded every matching tab in the session, <code>open &lt;url&gt;</code> leaves those tabs in place, loads the URL in a new background tab and verifies its URL in the renderer.</p>
+      <p>If Chrome discarded every matching tab in the session, <code>open &lt;url&gt;</code> leaves those tabs in place, loads the URL in a new background tab and verifies its URL in the renderer. Older relays without <code>ABExt.inspectTab</code> can reuse an unloaded tab from their cached records.</p>
       <h3 id="diag-pages">Page diagnostics: <code>diag pages</code></h3>
       <div class="du-code">
         <pre><code><span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--json</span>                       <span class="du-cmt"># every page, owner, stale relay records, extension version (attaches nothing)</span>
