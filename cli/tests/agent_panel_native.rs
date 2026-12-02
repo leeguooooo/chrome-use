@@ -1880,6 +1880,70 @@ fn pi_conversations_use_rpc_mode_browser_only_tools_and_their_own_session_id() {
     assert!(deleted["result"]["deleted"]["cliHistory"]["error"].is_null());
 }
 
+/// Exercise both real panel entry points when the child exits before answering
+/// initialize. The fixture verifies the CLI arguments in each non-Git folder.
+#[test]
+#[cfg(any(unix, windows))]
+fn codex_app_server_startup_failure_identifies_the_protocol_for_chat_and_inspection() {
+    let _case = native_case();
+    let registry = tempfile::tempdir().unwrap();
+    let profile = "native-codex-startup-fixture";
+    let mut cleanup = ServiceFixture {
+        root: registry.path().into(),
+        profile: profile.into(),
+        chats: vec![],
+    };
+    let proof = registry.path().join("startup.jsonl");
+    let mut host = Host(
+        Command::new(test_binary())
+            .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
+            .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("CHROME_USE_NO_UPDATE_CHECK", "1")
+            .env("PANEL_FIXTURE_CLOSE_CODEX_INIT", "1")
+            .env("PANEL_FIXTURE_CAPTURE", &proof)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let rx = frames(&mut host);
+    send(
+        &mut host,
+        json!({"method":"hello","version":"fixture","profileId":profile}),
+    );
+    let agent = json!({"agentId":"codex","executable":fixture_program(registry.path())});
+    let inspected = panel_reply(&mut host, &rx, "inspect", "agentInspect", agent.clone());
+    let created = panel_reply(&mut host, &rx, "create", "conversationCreate", agent);
+    let id = created["result"]["conversation"]["id"].as_str().unwrap();
+    cleanup.chats.push(id.into());
+    let sent = panel_reply(
+        &mut host,
+        &rx,
+        "send",
+        "conversationSend",
+        json!({"conversationId":id,"messageId":uuid::Uuid::new_v4().to_string(),"text":"first"}),
+    );
+    assert_eq!(sent["result"]["message"]["accepted"], true);
+    let failed = conversation_poll(&mut host, &rx, id, "failed");
+    for error in [&inspected["error"], &failed["conversation"]["lastError"]] {
+        let message = error.as_str().unwrap();
+        assert!(message.contains("before answering initialize"), "{message}");
+        assert!(
+            message.contains("app-server --listen stdio://"),
+            "{message}"
+        );
+        assert!(!message.contains("synthetic-private-startup-data"));
+    }
+    let checked = std::fs::read_to_string(proof)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|v| v["message"]["verifiedAppServerStart"] == true)
+        .count();
+    assert_eq!(checked, 2);
+}
+
 #[test]
 #[cfg(any(unix, windows))]
 fn a_slow_cli_model_check_is_answered_instead_of_dropping_the_connection() {

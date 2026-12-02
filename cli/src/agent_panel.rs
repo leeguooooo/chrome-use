@@ -382,6 +382,11 @@ pub(super) fn agent_search_path() -> Option<OsString> {
     std::env::join_paths(directories).ok()
 }
 
+// Both status checks and conversations speak the same protocol. If its pipes
+// close before initialize, no Codex thread or turn has been confirmed.
+const CODEX_APP_SERVER: [&str; 3] = ["app-server", "--listen", "stdio://"];
+const CODEX_STARTUP_CLOSED: &str = "Codex closed its connection before answering initialize. Run the selected Codex executable with `app-server --listen stdio://` in a terminal to see any startup error. A working server waits for input until you press Ctrl+C.";
+
 struct DiscoveryContext {
     home: PathBuf,
     cwd: PathBuf,
@@ -397,6 +402,22 @@ fn environment_key(key: &str, windows: bool) -> String {
     } else {
         key.into()
     }
+}
+
+/// A native host may see the user's npm launchers without the Node runtime
+/// they call. Append the standard Windows installation after inherited PATH.
+fn windows_agent_directories(environment: &HashMap<String, OsString>) -> Vec<PathBuf> {
+    [
+        ("APPDATA", "npm"),
+        ("PNPM_HOME", ""),
+        ("PROGRAMFILES", "nodejs"),
+    ]
+    .into_iter()
+    .filter_map(|(key, suffix)| {
+        let root = PathBuf::from(environment.get(key)?);
+        root.is_absolute().then(|| root.join(suffix))
+    })
+    .collect()
 }
 
 impl DiscoveryContext {
@@ -429,12 +450,7 @@ impl DiscoveryContext {
             directories.push(home.join(suffix));
         }
         if cfg!(windows) {
-            for key in ["APPDATA", "PNPM_HOME"] {
-                if let Some(path) = environment.get(key).filter(|v| !v.is_empty()) {
-                    let p = PathBuf::from(path);
-                    directories.push(if key == "APPDATA" { p.join("npm") } else { p });
-                }
-            }
+            directories.extend(windows_agent_directories(&environment));
         } else {
             directories.extend([
                 PathBuf::from("/opt/homebrew/bin"),
@@ -510,7 +526,6 @@ impl DiscoveryContext {
                 format!("{binary}.exe"),
                 format!("{binary}.cmd"),
                 format!("{binary}.bat"),
-                binary.into(),
             ]
         } else {
             vec![binary.into()]
@@ -988,6 +1003,43 @@ mod tests {
             c.executable("claude"),
             Some(home.path().join("bin/claude.cmd"))
         );
+    }
+
+    #[test]
+    fn windows_npm_shims_use_a_runnable_entry_and_can_find_node_on_a_minimal_path() {
+        let home = TempDir::new().unwrap();
+        let mut c = context(&home);
+        c.windows = true;
+        let inherited = home.path().join("bin");
+        let appdata = home.path().join("Roaming");
+        let program_files = home.path().join("Program Files");
+        c.environment
+            .insert("APPDATA".into(), appdata.clone().into_os_string());
+        c.environment.insert(
+            "PROGRAMFILES".into(),
+            program_files.clone().into_os_string(),
+        );
+        c.directories
+            .extend(windows_agent_directories(&c.environment));
+        let npm = appdata.join("npm");
+        for path in [
+            inherited.join("codex"),
+            inherited.join("codex.ps1"),
+            npm.join("codex"),
+            npm.join("codex.ps1"),
+        ] {
+            write(path, "unused shell shim");
+        }
+        assert!(c.executable("codex").is_none());
+        write(npm.join("codex.cmd"), "npm batch shim");
+        assert_eq!(c.executable("codex"), Some(npm.join("codex.cmd")));
+        write(program_files.join("nodejs/node.exe"), "node fixture");
+        assert_eq!(
+            c.executable("node"),
+            Some(program_files.join("nodejs/node.exe"))
+        );
+        write(inherited.join("node.exe"), "user-selected node fixture");
+        assert_eq!(c.executable("node"), Some(inherited.join("node.exe")));
     }
 
     #[test]

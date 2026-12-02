@@ -186,6 +186,12 @@ for line in sys.stdin:
     elif codex:
         method = message.get("method")
         if method == "initialize":
+            if os.environ.get("PANEL_FIXTURE_CLOSE_CODEX_INIT"):
+                assert sys.argv[1:] == ["app-server", "--listen", "stdio://"]
+                assert not os.path.exists(".git")
+                capture({"verifiedAppServerStart": True})
+                print("synthetic-private-startup-data", file=sys.stderr)
+                sys.exit(1)
             inspection = message["params"]["clientInfo"]["name"] == "chrome_use_inspection"
             emit({"id": message["id"], "result": {}})
         elif method == "account/read":

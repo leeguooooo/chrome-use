@@ -18,6 +18,7 @@ use tokio::{
 };
 
 static PROBES: Semaphore = Semaphore::const_new(2);
+const METADATA_CLOSED: &str = "CLI metadata output closed before confirmation";
 const MAX_OUTPUT: usize = 2 * 1024 * 1024;
 const BLOCKED: &str = "The system stopped this CLI as soon as it started. On macOS this usually means Gatekeeper or XProtect blocked an outdated or damaged build; update or reinstall it";
 
@@ -219,6 +220,7 @@ async fn write(input: &mut tokio::process::ChildStdin, value: Value) -> Result<(
 async fn read(
     reader: &mut BufReader<tokio::process::ChildStdout>,
     total: &mut usize,
+    eof: &str,
 ) -> Result<Value, String> {
     let mut bytes = Vec::new();
     let limit = MAX_OUTPUT.saturating_sub(*total);
@@ -229,7 +231,7 @@ async fn read(
         .map_err(|_| "Cannot read CLI metadata")?;
     *total += count;
     if count == 0 {
-        return Err("CLI metadata output closed before confirmation".into());
+        return Err(eof.into());
     }
     if *total > MAX_OUTPUT || bytes.last() != Some(&b'\n') {
         return Err("CLI metadata exceeded its bounded output".into());
@@ -259,7 +261,7 @@ async fn pi_catalog(probe: &mut OwnedProbe) -> Result<Value, String> {
     )
     .await?;
     for _ in 0..200 {
-        let value = read(&mut reader, &mut total).await?;
+        let value = read(&mut reader, &mut total, METADATA_CLOSED).await?;
         if value["type"] != "response" || value["id"] != "panel-models" {
             continue;
         }
@@ -327,7 +329,7 @@ async fn protocol(probe: &mut OwnedProbe, codex: bool) -> Result<Value, String> 
     if !codex {
         write(&mut input,json!({"type":"control_request","request_id":"panel-inspect-init","request":{"subtype":"initialize","hooks":null}})).await?;
         for _ in 0..64 {
-            let reply = read(&mut reader, &mut total).await?;
+            let reply = read(&mut reader, &mut total, METADATA_CLOSED).await?;
             if reply["type"] != "control_response"
                 || reply["response"]["request_id"] != "panel-inspect-init"
             {
@@ -345,7 +347,7 @@ async fn protocol(probe: &mut OwnedProbe, codex: bool) -> Result<Value, String> 
         }
         return Err("Claude metadata reply limit exceeded".into());
     }
-    write(&mut input,json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"chrome_use_inspection","version":env!("CARGO_PKG_VERSION")}}})).await?;
+    write(&mut input,json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"chrome_use_inspection","version":env!("CARGO_PKG_VERSION")}}})).await.map_err(|_| super::CODEX_STARTUP_CLOSED)?;
     let mut initialized = false;
     let mut account_done = false;
     let mut catalog_done = false;
@@ -353,7 +355,12 @@ async fn protocol(probe: &mut OwnedProbe, codex: bool) -> Result<Value, String> 
     let mut page = 0u64;
     let mut cursors = HashSet::new();
     for _ in 0..128 {
-        let reply = read(&mut reader, &mut total).await?;
+        let eof = if initialized {
+            METADATA_CLOSED
+        } else {
+            super::CODEX_STARTUP_CLOSED
+        };
+        let reply = read(&mut reader, &mut total, eof).await?;
         match reply["id"].as_u64() {
             Some(1) if !initialized => {
                 if reply.get("error").is_some() || !reply["result"].is_object() {
@@ -433,7 +440,7 @@ async fn opencode_catalog(probe: &mut OwnedProbe, workspace: &Path) -> Result<Ve
         id: u64,
     ) -> Result<Value, String> {
         for _ in 0..128 {
-            let value = read(reader, total).await?;
+            let value = read(reader, total, METADATA_CLOSED).await?;
             if value["id"] == id && value.get("method").is_none() {
                 if value.get("error").is_some() || !value["result"].is_object() {
                     return Err("OpenCode refused metadata inspection".into());
@@ -530,7 +537,7 @@ pub(super) async fn inspect(params: &Value, root: &Path) -> Result<Value, String
             }
             let codex=request.agent_id=="codex";
             let pi=request.agent_id=="pi";
-            let args=if pi {vec!["--mode","rpc","--no-session","--no-mcp","--no-tools","--no-approve"]} else if codex {vec!["app-server","--listen","stdio://"]} else {vec!["-p","--input-format","stream-json","--output-format","stream-json","--verbose","--strict-mcp-config","--mcp-config","{\"mcpServers\":{}}","--tools","","--no-session-persistence","--setting-sources","user","--settings","{\"disableAllHooks\":true}"]};
+            let args=if pi {vec!["--mode","rpc","--no-session","--no-mcp","--no-tools","--no-approve"]} else if codex {super::CODEX_APP_SERVER.to_vec()} else {vec!["-p","--input-format","stream-json","--output-format","stream-json","--verbose","--strict-mcp-config","--mcp-config","{\"mcpServers\":{}}","--tools","","--no-session-persistence","--setting-sources","user","--settings","{\"disableAllHooks\":true}"]};
             let mut probe=OwnedProbe::spawn(&executable,&args,&workspace).await?;
             let catalog=match tokio::time::timeout(Duration::from_secs(if pi {10} else {4}),async { if pi {pi_catalog(&mut probe).await} else {protocol(&mut probe,codex).await} }).await {Ok(result)=>result,Err(_)=>Err("CLI metadata inspection timed out".into())};
             let cleanup=probe.finish().await;
