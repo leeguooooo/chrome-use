@@ -12,6 +12,14 @@ session working on that project; each session drives only the tabs it opened.
 that page instead of opening it twice; `open --new-tab <url>` opens another. `tab list --all` uses a passive connection: even a fresh session
 starts no daemon, opens no window or tab, and attaches to no page.
 
+A new background tab can time out at `Page.enable` before loading its first
+page. With ab-connect 0.5.110+, chrome-use opens `about:blank` in that tab
+and retries setup once. The extension verifies that it is the same tab the
+session created, is inactive and untouched, and has blank current and pending
+URLs. If the relay requests an extension update, update ab-connect in the
+connected browser profile. If setup still fails, follow the reported cleanup
+result before opening another tab.
+
 **End every task that opened tabs with `done`.** Decide yourself which tabs
 the user still needs; do not ask them. `done --keep <tab>` (repeat it; bare
 `--keep` is the active tab) leaves a page the user asked to see, a result they

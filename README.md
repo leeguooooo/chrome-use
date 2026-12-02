@@ -495,6 +495,11 @@ When `open <url>` finds only discarded copies of that page in the session, it
 loads the URL in a new background tab and checks that its renderer responds.
 Chrome keeps the discarded tabs. Older relays without `ABExt.inspectTab` rely on cached tab state and can reuse an unloaded tab.
 
+In Vivaldi 8.3, a newly created background tab can stall at `Page.enable`.
+With ab-connect 0.5.110+, chrome-use can open `about:blank` in that tab and
+retry setup once. The extension first checks that the session still owns the
+same inactive, untouched tab and its current and pending URLs are blank.
+
 Tab creation, selection, and adoption stay in the background by default. On macOS,
 a page that opens a tab itself can briefly bring Chrome to the front. The click
 reports `focusRestored` and, when restoration is unconfirmed, a `focusNote`.

@@ -70,6 +70,7 @@
 
       <h2>0.5.x</h2>
       <ul class="du-changelog">
+        <li><strong>v0.5.110</strong> (Unreleased). When <code>Page.enable</code> times out on a background tab the session just created, the extension checks that it still owns the same inactive, untouched tab and its URLs are blank. It can then open <code>about:blank</code> in that tab so the CLI can retry setup once (#898). Contributors @mad-gooze and @leeguooooo.</li>
         <li><strong>v0.5.83</strong> (Pending review): New messages after a model capacity error or interrupted turn continue the same conversation and model. Older queued messages remain paused until explicitly resumed. Contributors: @leeguooooo.</li>
         <li><strong>v0.5.82</strong> (Unreleased): Stealth mode switch on the options page, on by default. While it is on, the agent cursor overlay is not drawn whatever its own setting says, and its switch is greyed out with the reason; the status reports <code>stealthMode</code>. Contributors: @leeguooooo.</li>
         <li><strong>v0.5.81</strong> (Unreleased): When Chrome restores the last session, the tabs of restored agent tab groups leave their group, which deletes the saved groups Chrome kept for them; no tab is closed (#692). Contributors: @leeguooooo.</li>

@@ -2899,6 +2899,10 @@ URL in a new background tab, verifies its renderer and leaves the originals
 in place. Older relays without ABExt.inspectTab use cached tab records and
 can reuse an unloaded tab. `--new-tab` (or `-t`) always opens a new tab.
 
+If Page.enable times out on a blank background tab the session just created,
+ab-connect 0.5.110+ checks its identity, ownership, activity and URLs before
+opening about:blank in the same tab. chrome-use then retries setup once.
+
 On your own Chrome, ordinary tab setup requires an open profile window.
 With a disconnected relay and a running Chrome, recovery observes the same
 profile unlisted in Local State for 20s before requesting one window. Active
@@ -4956,6 +4960,10 @@ Operations:
   close <handle> --force     Close a tab the session did not create (the user's own),
                              only when the user asked for it
   <ref>                      Switch tabs (external: created or adopted only)
+
+A blank tab created with `tab new` gets one setup retry after a Page.enable
+relay timeout if ab-connect 0.5.110+ confirms that the tab is still owned,
+inactive, untouched and blank. See `open --help`.
 
 Every tab (`tab list --all`):
   Lists the tabs of the whole connected profile by observation only: nothing is
