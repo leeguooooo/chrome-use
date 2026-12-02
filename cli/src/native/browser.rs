@@ -3756,6 +3756,14 @@ pub fn dedicated_window_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// Where a relay `open` should load its URL after checking matching tabs.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RelayOpenTab {
+    Navigate,
+    Switch(u32),
+    Fresh,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitUntil {
     Load,
@@ -9415,26 +9423,81 @@ impl BrowserManager {
         Ok(())
     }
 
-    /// If `--reuse-tab` and a tracked tab already shows `url`, switch to it
-    /// (without reloading, so any in-page state survives) and return its info.
-    /// Returns `None` when no tab matches and the caller should navigate/create.
-    /// Matches on exact URL or the same origin+path (ignoring query/fragment) so
-    /// a re-`open` of a stable entry URL lands on the existing tab instead of
-    /// piling up duplicates (issue #21).
-    /// Another of this session's tabs already showing `url`'s page, by the
-    /// one comparison every same-page decision uses
-    /// ([`crate::group_lifecycle::normalize_page_url`]). The active tab does
-    /// not count: navigating it is what was asked.
-    pub fn same_page_tab(&self, url: &str) -> Option<u32> {
+    /// Prefer an already-open copy of the page. A discarded tab can have both
+    /// a URL and an attachment without a renderer (#916). Check Chrome's
+    /// browser-side record before reusing it. If all copies are discarded,
+    /// leave those tabs alone and navigate a fresh background tab.
+    pub async fn relay_tab_for_open(
+        &mut self,
+        url: &str,
+        reuse_tab: bool,
+    ) -> Result<RelayOpenTab, String> {
+        if reuse_tab {
+            self.resync_targets().await.ok();
+        }
         let want = crate::group_lifecycle::normalize_page_url(url);
+        let broad = normalize_url_for_match(url);
+        let rank = |candidate: &str| {
+            if crate::group_lifecycle::normalize_page_url(candidate) == want {
+                Some(0)
+            } else if reuse_tab && !broad.is_empty() && normalize_url_for_match(candidate) == broad
+            {
+                Some(1)
+            } else {
+                None
+            }
+        };
         let active = self.active_target_id().ok();
-        self.pages
+        let owned = self.owned_targets();
+        let mut candidates: Vec<_> = self
+            .pages
             .iter()
-            .filter(|p| Some(p.target_id.as_str()) != active)
-            .find(|p| crate::group_lifecycle::normalize_page_url(&p.url) == want)
-            .map(|p| p.tab_id)
+            .filter(|p| owned.contains(&p.target_id))
+            .filter_map(|p| Some((rank(&p.url)?, Some(p.target_id.as_str()) == active, p)))
+            .collect();
+        // Prefer another copy of the exact page, before a broader match or
+        // an ordinary navigation in the active tab.
+        candidates.sort_by_key(|&(rank, active, _)| (rank, active));
+        let mut needs_fresh = false;
+        for (_, is_active, page) in candidates {
+            match self.tab_inspect_by_id(page.tab_id).await {
+                Ok(tab) => {
+                    let current = tab["committedUrl"].as_str().or(tab["url"].as_str());
+                    let matches_tab = tab["targetId"].as_str() == Some(page.target_id.as_str())
+                        && tab["chromeTabId"]
+                            .as_i64()
+                            .is_some_and(|id| Some(id) == relay_chrome_tab_id(&page.session_id));
+                    let changing_page = tab["pendingUrl"]
+                        .as_str()
+                        .is_some_and(|pending| !pending.is_empty() && rank(pending).is_none());
+                    if !matches_tab
+                        || current.and_then(rank).is_none()
+                        || changing_page
+                        || tab["discarded"] == true
+                        || tab["status"] == "unloaded"
+                    {
+                        needs_fresh = true;
+                        continue;
+                    }
+                }
+                Err(error) if inspect_tab_method_unsupported(&error) => {}
+                Err(error) => return Err(error),
+            }
+            return Ok(if is_active && !reuse_tab {
+                RelayOpenTab::Navigate
+            } else {
+                RelayOpenTab::Switch(page.tab_id)
+            });
+        }
+        Ok(if needs_fresh {
+            RelayOpenTab::Fresh
+        } else {
+            RelayOpenTab::Navigate
+        })
     }
 
+    /// Direct CDP: switch to the tracked tab matching the same origin and
+    /// path, ignoring volatile query strings and fragments (--reuse-tab).
     pub async fn reuse_tab_for_url(&mut self, url: &str) -> Result<Option<Value>, String> {
         self.resync_targets().await.ok();
         let want = normalize_url_for_match(url);
@@ -16018,6 +16081,13 @@ pub(crate) mod fake_cdp {
 
     /// The endpoint's ws url, and its log of received methods.
     pub(crate) async fn start() -> (String, Log) {
+        start_with(|_| json!({})).await
+    }
+
+    pub(crate) async fn start_with(
+        reply: impl Fn(&Value) -> Value + Send + Sync + 'static,
+    ) -> (String, Log) {
+        let reply = Arc::new(reply);
         let log: Log = Arc::default();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("ws://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -16025,6 +16095,7 @@ pub(crate) mod fake_cdp {
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let seen = seen.clone();
+                let reply = reply.clone();
                 tokio::spawn(async move {
                     let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
                         return;
@@ -16035,7 +16106,7 @@ pub(crate) mod fake_cdp {
                         seen.lock()
                             .unwrap()
                             .push(req["method"].as_str().unwrap_or("").to_string());
-                        let mut out = json!({"id": req["id"], "result": {}});
+                        let mut out = json!({"id": req["id"], "result": reply(&req)});
                         if let Some(sid) = req.get("sessionId") {
                             out["sessionId"] = sid.clone();
                         }
@@ -16068,6 +16139,65 @@ mod acting_target_tests {
             title: title.to_string(),
             target_type: "page".to_string(),
         }
+    }
+
+    #[tokio::test]
+    async fn relay_open_skips_discarded_copies_and_keeps_foreign_tabs_untouched() {
+        relay_for_test(true);
+        let dest = "https://example.test/doc";
+        let (url, log) = fake_cdp::start_with(move |req| {
+            let target = req["params"]["targetId"].as_str().unwrap_or("");
+            let id = target.strip_prefix('T').and_then(|n| n.parse::<u32>().ok());
+            json!({
+                "discarded": target == "T1", "status": if target == "T2" {"unloaded"} else {"complete"},
+                "committedUrl": if target == "T4" {"https://elsewhere.test"} else {dest},
+                "pendingUrl": if target == "T6" {"https://elsewhere.test/next"} else {""},
+                "targetId": target, "chromeTabId": if target == "T5" {Some(999)} else {id}
+            })
+        }).await;
+        let mut pages: Vec<_> = (1..=6)
+            .map(|id| page(id, &format!("cb-tab-{id}"), "Doc"))
+            .collect();
+        for tab in &mut pages {
+            tab.url = dest.to_string();
+        }
+        let mut mgr = BrowserManager::for_test(&url, pages).await;
+        // Chrome can list a foreign tab. An open never adopts it by URL.
+        assert_eq!(
+            mgr.relay_tab_for_open(dest, false).await.unwrap(),
+            RelayOpenTab::Navigate
+        );
+        assert!(log.lock().unwrap().is_empty());
+
+        mgr.adopted_targets
+            .extend(["T1", "T2", "T4", "T5", "T6"].map(String::from));
+        assert_eq!(
+            mgr.relay_tab_for_open(dest, false).await.unwrap(),
+            RelayOpenTab::Fresh
+        );
+        // The live copy is preferred on subsequent opens, even while two
+        // discarded copies of the page remain in the group's inventory.
+        mgr.created_targets.insert("T3".to_string());
+        assert_eq!(
+            mgr.relay_tab_for_open(dest, false).await.unwrap(),
+            RelayOpenTab::Switch(3)
+        );
+        mgr.set_active_for_test("T3");
+        assert_eq!(
+            mgr.relay_tab_for_open(dest, false).await.unwrap(),
+            RelayOpenTab::Navigate
+        );
+        assert!(log.lock().unwrap().iter().all(|m| m == "ABExt.inspectTab"));
+        // Broader reuse (same origin and path, different query) observes the
+        // same discard check. Resync may read the inventory, never mutate it.
+        mgr.pages.retain(|p| p.tab_id == 2);
+        assert_eq!(
+            mgr.relay_tab_for_open(&format!("{dest}?query=1"), true)
+                .await
+                .unwrap(),
+            RelayOpenTab::Fresh
+        );
+        relay_for_test(false);
     }
 
     #[tokio::test]
