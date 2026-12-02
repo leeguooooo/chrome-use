@@ -81,6 +81,17 @@ and tab cleanup on two local fixtures. Stop the Moli process when finished.
 `chrome-use status` reads extension state without a session daemon or debugger command. Stale relay files do not count as online. A healthy relay does not prove
 that an individual page renderer responds; verify the intended page separately.
 
+The `RELAY LISTENER` column in `browsers` reports a TCP check. Use `status --browser <profile>` to confirm an extension reply. When the selected port is already listening, `connect --browser` waits there without requesting another window.
+
+For a disconnected profile, read the Chrome process state, native host
+registration and live relay separately. If the process state is unknown, check
+whether Chrome is open. If Chrome is stopped, open the target profile.
+If the registration needs repair or its extension popup says **Not paired**,
+run `chrome-use extension install --all-profiles`, fully quit Chrome, then
+reopen the profile. A paired extension with no live relay may have an idle
+worker. Open its popup or reload it at `chrome://extensions`, then check
+`chrome-use browsers` again.
+
 `status`, `extension status`, and doctor's relay check read `ABExt.state` over one diagnostic connection with a total 10-second budget. An error reply falls back to `ABExt.inspectTab` on that same connection. They send no debugger commands. The debugger summary passively counts answered commands (including non-timeout errors) and timeouts with “in the last 10 min” for a full reporting window, otherwise “since the extension worker started <age> ago” (whole seconds below 120 seconds, such as “45s”; whole minutes otherwise, such as “3 min”). No samples means “not exercised”; an older extension without health data reports that explicitly. Counts use bounded one-second buckets and reset when the service worker restarts. If commands keep failing, reload the chrome-use extension at `chrome://extensions` or restart Chrome.
 
 New native hosts acknowledge diagnostic connections and skip `attachAll`. A still-running older host performs its usual `attachAll` once; the diagnostic notice recommends reloading the extension after upgrading to start the new host. Possible duplicate extensions are identified from sidecar identities and concurrent TCP liveness checks with a one-second limit and no WebSocket handshake. Matching account/browser with distinct extension ids does not prove a shared Chrome profile: disable one only if both are installed in the same profile.
@@ -138,13 +149,12 @@ another the personal one. Pick the profile before the task, not after a login wa
    `auth login --bwu`). Do not switch to another profile.
 
 **Connecting another profile.** Only profiles running the extension are
-connected; most people install it in one. `chrome-use connect --browser <name>`
-connects one when it's needed. It opens the extension's Web Store page in that
-profile, and the user clicks "Add to Chrome" once. If the extension is already
-installed, it opens a window in that profile instead (the extension runs only
-while the profile is open). If Chrome has it disabled, it opens its extensions
-page. Then it waits for the relay. **It opens a window in the user's Chrome, so
-ask the user before running it.** `--browser` naming an unconnected profile
+connected. `chrome-use connect --browser <name>` requests a window in the
+selected profile. If the extension is missing, the request opens its Web Store
+page for the user to click "Add to Chrome". If it is disabled, the request
+opens the extensions page. The CLI waits for that profile's relay before it
+reports success. **This can open a window in the user's Chrome, so ask the
+user before running it.** `--browser` naming an unconnected profile
 fails with exactly this command.
 
 **Defaults.** In `~/.chrome-use/config.json`:
@@ -169,7 +179,7 @@ The profile line names the rule that chose.
 a different profile:
 
 - If the rule's profile is not connected, the command fails, naming the rule
-  and `chrome-use connect --browser <profile>` (opens a window in that
+  and `chrome-use connect --browser <profile>` (can open a window in that
   profile, so ask the user first). It does not fall through to `default` or
   the focused profile.
 - A running session never switches profiles. If it is bound to profile X and
@@ -230,6 +240,15 @@ to the user in one command: `session handoff --wait --note "<what to do>"`.
 Reattaching does not help. To avoid it, fill those fields with `fill` rather than
 `type --key-events`, turn the extension's inline menu off for the site, or use a
 `--launch` profile.
+
+If a page command still reports `debugger_access_denied`, read
+`data.extensionFrameCleanup.status` and `detail`. The status distinguishes
+`not_requested`, `not_attempted`, and `not_applicable` from `none_removed`,
+`still_blocked`, and `unconfirmed`. The `removed` status means Chrome accepted
+a frame-tree read after removal; a later snapshot can still be denied.
+Keep the form in its current tab. Ask the user to close the visible menu or
+hide the extension's autofill prompt on that site, then resume with
+`snapshot -i` in the same session.
 
 Relay navigation makes up to three bounded access checks while waiting for a
 lifecycle event. A confirmed debugger access denial ends the wait early; a

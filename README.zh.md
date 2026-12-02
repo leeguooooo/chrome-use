@@ -252,7 +252,7 @@ chrome-use teach replay ~/.chrome-use/teach/checkout.json --arg-env password=SHO
 ```bash
 chrome-use extension install      # 注册原生消息 host（一次性）
 chrome-use open https://x.com/home
-chrome-use status                 # 中继、profile、扩展与会话健康总览
+chrome-use status                 # 查看 Chrome 进程、原生宿主、中继和会话状态
 ```
 
 在 macOS/Linux 上，`chrome-use extension install` 还会为正在运行、以 `--user-data-dir=<path>` 单独启动的 Chromium 系浏览器注册本地 host，扫描到的自定义目录必须已经存在。如果浏览器尚未运行或无法被扫描到，可执行 `chrome-use extension install --user-data-dir "/path/Chrome Data"`；也接受 `--user-data-dir=<path>`，可重复指定多个目录。显式指定的目录不存在时会报错。命令会列出写入的清单，并回读校验 host 名称和启动器路径。这只确认注册完成；之后请在该 Chrome 里重新打开侧栏，或等扩展自动重连。Windows 使用 HKCU 注册表注册，不支持此选项。 自动扫描仅限当前用户的进程；发现目录写入或校验失败时警告并跳过，可用 `--user-data-dir` 重试，默认或显式目录失败仍报错。成功写入的自定义数据目录记录在 `~/.chrome-use/custom-host-dirs.json`，供状态查询和浏览器停止后的卸载清理使用；记录失败会警告卸载可能残留清单。
@@ -268,6 +268,8 @@ chrome-use status                 # 中继、profile、扩展与会话健康总�
 macOS 先使用 PATH 中的 `sqlite3`，只有工具缺失或可执行格式不支持、无法启动时，才回退到
 `/usr/bin/sqlite3`。执行权限拒绝，以及 SQLite 已启动后返回的查询错误，仍会明确报错；
 数据库锁定或损坏不会通过换一个工具重试。
+
+中继离线时，先运行 `chrome-use status` 和 `chrome-use browsers`。如果 Chrome 未运行，打开目标 profile。如果原生宿主注册有误，或该 profile 的扩展弹窗显示 **Not paired**，运行 `chrome-use extension install --all-profiles`，完全退出 Chrome，再重新打开。如果扩展已配对但中继仍离线，重新打开扩展弹窗，或在 `chrome://extensions` 重新加载扩展。用 `chrome-use connect --browser <profile>` 确认连接。
 
 `extension install` 是一次性的安装步骤。`chrome-use extension connect`（别名 `chrome-use reconnect`）在扩展已装好的前提下重新连上它的中继，不重装任何东西。被 attach 的 agent 标签页上 Chrome 仍会显示「chrome-use started debugging this browser」提示条；`chrome-use extension connect --silent` 会带 `--silent-debugger-extension-api` 把 Chrome 重启一次来去掉它（标签和登录自动恢复；同时开着多个 Chrome 实例时不会重启）。`--keep-banner` 完全不碰浏览器；两个 flag 都不带时，交互终端里会先问一句。详见[静音提示条](https://chrome-use.leeguoo.com/debugger-banner-silence.html)。
 
@@ -437,7 +439,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use auth login --bwu [--item <id\|name>]` | 从 Bitwarden 填写当前登录页，处理 TOTP 和支持的 passkey 两步验证 |
 | `chrome-use auth login --bwu --passkey` | 在 `--launch` 浏览器中用 passkey 登录（bwu 0.9.0+） |
 | `chrome-use auth login --1password [--item <id\|name>]` | 从 1Password 填写当前登录页（用户名、密码和 TOTP；不含 passkey） |
-| `chrome-use status` | 中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；中断的写操作须先检查页面再决定是否重复 |
+| `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；中断的写操作须先检查页面再决定是否重复 |
 | `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用 |
 
 `set device "iPhone 13"` 使用 390 × 844 CSS 视口、3× 缩放和 iOS 15 用户代理。
@@ -469,7 +471,10 @@ JSON 健康摘要只包含 `transportResponsive`、`hostDiagnostic`、`nativeHos
 并从新标签读取页面地址确认加载结果。原标签会保留。缺少 `ABExt.inspectTab` 的旧扩展依赖缓存，仍可能复用已回收的标签。
 
 新建、选择与接管标签默认在后台进行。在 macOS 上，网页自行打开标签时，Chrome 可能短暂切到前台。
-点击结果的 `focusRestored` 表示是否已确认恢复焦点；未确认时可查看 `focusNote`。
+点击结果的 `focusRestored` 表示是否已确认恢复焦点，未确认时可查看 `focusNote`。
+如果 Chrome 已到前台、扩展还没列出弹窗，chrome-use 会等 150 毫秒再查一次。新弹窗明确来自刚点击的标签页时，才会切回原应用。
+只想读取普通 `href` 链接时，`click @ref --new-tab` 会在后台打开目标地址，跳过页面的点击处理函数。
+在 Chrome 155 的回环同源测试里，首次请求带上了 `SameSite=Strict` 会话 cookie，原标签页仍被选中。
 `--activate`（别名 `--front`）和 `bringToFront` 是显式的例外：它们会切换可见标签、
 聚焦那个 Chrome 窗口并让目标保持在前台，所以 agent 只在你要求时才用。新标签初始化失败后，
 chrome-use 会保留该标签并报告目标 ID。保持相同 session 和连接端点，执行
@@ -649,6 +654,8 @@ CDP 的 IME 路径会产生 composition 事件，但 Chrome 可能将 `compositi
 
 ## 权限与安全
 
+Cursor 的 Smart Effort 可填写涉及安全代码变更的审查规则。填写普通输入框却收到支付确认时，可以查看确认说明。若能定位触发来源，提示会写明字段属性和匹配到的支付特征，报告误判时可直接引用。
+
 驱动你自己的 Chrome 时，chrome-use 在执行每个 agent 操作前会按它落在的站点检查一次。默认情况下，在银行、券商、加密货币交易所和政府证件站点上（见[维护中的列表](cli/src/native/sensitive_sites.json)），以及在支付卡字段里输入、购买之前，会先问你。密码字段和下载默认不问（agent 经常自己登录和下载），可按类别打开。你在侧栏、通知或选项页里选择**仅允许这一次**、**始终允许此站点**或**拒绝**；选项页保存已允许和已屏蔽的站点以及权限记录。被拦下的命令以退出码 3 结束，agent 运行 `chrome-use confirm <id>` 等你选择。可以在选项页、用 `CHROME_USE_SENSITIVE_SITES=0`，或在 `--action-policy` 文件的 `sites` 段里关闭这些默认规则。组织可以通过 Chrome 企业策略（`chrome.storage.managed`）锁定允许和屏蔽的域名、操作策略和停用的 agent。检查在 CLI 里完成，页面看不到任何新东西。详见[权限与安全](https://chrome-use.leeguoo.com/permissions.html)。
 
 ## 文档里还有
@@ -733,6 +740,8 @@ Apache-2.0
 `read --filter` 按字面文本匹配，忽略 ASCII 大小写，不支持正则；优先返回匹配标题及其子章节，否则按正文内容筛选章节。可先用 `read --outline` 找标题。`snapshot --filter` 则支持正则。读取选项见 `read --help`。
 
 `debugger_access_denied` 会尽可能列出浏览器范围内的候选扩展名称和 ID。先确认哪个扩展向被阻挡的标签页注入了框架，再禁用它；候选列表不能证明原因。
+
+快照仍被阻挡时，`data.extensionFrameCleanup` 会说明本次是否清理、结果如何。保留当前表单，请用户关闭可见的扩展菜单，或只在这个网站隐藏填充提示，再在原会话执行 `snapshot -i`。
 
 动态表单的 ref 身份核验被拒绝时，返回 `code: "stale_ref"`、`retryable: false`，不会发送输入。重新执行 `snapshot -i`，使用当前弹窗中的 ref，或唯一且稳定的 CSS／语义定位器。保留身份核验，不要改用 DOM 点击绕过真实输入。遇到 `debugger_access_denied` 时，先关闭可见的自动填充菜单或保存登录信息提示条；隐藏标签页不一定能关闭提示条。候选扩展查询失败时仍保留原始访问拒绝错误。
 

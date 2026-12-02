@@ -2739,7 +2739,8 @@ fn approved_config_profiles() -> (bool, Vec<&'static str>) {
 }
 
 /// What the process list says about Chrome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum ChromeProcess {
     Running,
     NotRunning,
@@ -2748,6 +2749,35 @@ pub(crate) enum ChromeProcess {
     /// own), so not finding Chrome proves nothing.
     Unknown,
 }
+
+impl ChromeProcess {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::NotRunning => "not running",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+/// A live extension can confirm a running browser even if its process is
+/// hidden. On platforms without the process probe, report that uncertainty.
+pub(crate) fn observed_chrome_process(relay_up: bool) -> ChromeProcess {
+    if relay_up {
+        return ChromeProcess::Running;
+    }
+    #[cfg(unix)]
+    {
+        chrome_process()
+    }
+    #[cfg(not(unix))]
+    {
+        ChromeProcess::Unknown
+    }
+}
+
+/// Only the extension popup can report why it has no native connection.
+pub(crate) const RELAY_PAIRING_HELP: &str = "Open the chrome-use extension popup in the intended profile. If it says Not paired, run `chrome-use extension install --all-profiles`, fully quit Chrome, then relaunch that profile. If the relay stays down, reload the extension at chrome://extensions where available, then retry.";
 
 /// Combine what pgrep said about Chrome with whether it can see a process
 /// that is always running. `None` is pgrep failing to run or erroring.
@@ -3162,7 +3192,14 @@ pub(crate) fn profile_listed_active(local_state: &serde_json::Value, dir: &str) 
 /// whether its worker is loaded. Recovery waits before requesting a window.
 /// `None` means not running, no extension, active, or unreadable metadata.
 pub(crate) fn closed_relay_profile(selector: Option<&str>) -> Option<ChromeProfileInfo> {
-    if chrome_process() != ChromeProcess::Running {
+    unlisted_profile_when_running(chrome_process(), selector)
+}
+
+pub(crate) fn unlisted_profile_when_running(
+    process: ChromeProcess,
+    selector: Option<&str>,
+) -> Option<ChromeProfileInfo> {
+    if process != ChromeProcess::Running {
         return None;
     }
     let profiles = chrome_profiles();
@@ -4142,13 +4179,17 @@ pub fn relay_health() -> RelayHealth {
 /// The same snapshot for one relay endpoint: a profile picked with
 /// `--browser` (#910), not whichever host wrote the generic sidecar last.
 pub fn relay_health_at(url: &str) -> RelayHealth {
+    relay_health_within(url, std::time::Duration::from_secs(10))
+}
+
+pub(crate) fn relay_health_within(url: &str, budget: std::time::Duration) -> RelayHealth {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
         return RelayHealth::default();
     };
-    runtime.block_on(probe_relay_health(url, std::time::Duration::from_secs(10)))
+    runtime.block_on(probe_relay_health(url, budget))
 }
 
 /// What to do about a profile relay that refuses connections (#910): its
@@ -4167,11 +4208,23 @@ pub const REFUSED_RELAY_FIX: &str = "Its native host has stopped and ab-connect 
 /// died, so its existence alone is not "connected" (#910). Blocking and
 /// runtime-free, so sync callers inside or outside tokio can use it.
 pub fn relay_endpoint_accepts(url: &str) -> bool {
+    relay_endpoint_accepts_within(url, std::time::Duration::from_secs(1)) == Some(true)
+}
+
+/// Some(false) means every resolved address explicitly refused the connection.
+pub(crate) fn relay_endpoint_accepts_within(
+    url: &str,
+    budget: std::time::Duration,
+) -> Option<bool> {
     use std::net::ToSocketAddrs;
+    if budget.is_zero() {
+        return None;
+    }
+    let start = std::time::Instant::now();
     let Ok(uri) = url.parse::<tokio_tungstenite::tungstenite::http::Uri>() else {
-        return false;
+        return None;
     };
-    let Some(host) = uri.host() else { return false };
+    let host = uri.host()?;
     let port = uri
         .port_u16()
         .unwrap_or(if uri.scheme_str() == Some("wss") {
@@ -4180,11 +4233,22 @@ pub fn relay_endpoint_accepts(url: &str) -> bool {
             80
         });
     let Ok(addrs) = (host.trim_matches(['[', ']']), port).to_socket_addrs() else {
-        return false;
+        return None;
     };
-    addrs.into_iter().any(|addr| {
-        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(1)).is_ok()
-    })
+    let mut refused = false;
+    let mut uncertain = false;
+    for addr in addrs {
+        let left = budget.saturating_sub(start.elapsed());
+        if left.is_zero() {
+            return None;
+        }
+        match std::net::TcpStream::connect_timeout(&addr, left) {
+            Ok(_) => return Some(true),
+            Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => refused = true,
+            Err(_) => uncertain = true,
+        }
+    }
+    (refused && !uncertain).then_some(false)
 }
 
 /// The extension version one profile's extension reported, from its own
@@ -7628,7 +7692,20 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
         assert!(relay_endpoint_accepts(&format!(
             "ws://127.0.0.1:{port}/devtools/browser/x"
         )));
+        let url = format!("ws://127.0.0.1:{port}/devtools/browser/x");
+        assert_eq!(
+            relay_endpoint_accepts_within(&url, std::time::Duration::ZERO),
+            None
+        );
+        assert_eq!(
+            relay_endpoint_accepts_within("not a url", std::time::Duration::from_secs(1)),
+            None
+        );
         drop(listener);
+        assert_eq!(
+            relay_endpoint_accepts_within(&url, std::time::Duration::from_secs(1)),
+            Some(false)
+        );
         // Port 1 (outside the ephemeral range, so no self-connect): refused.
         assert!(!relay_endpoint_accepts(
             "ws://127.0.0.1:1/devtools/browser/x"

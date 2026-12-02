@@ -1726,7 +1726,7 @@ fn status_selected_profile(
 fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     let selected = match browser.map(str::trim).filter(|s| !s.is_empty()) {
         None => None,
-        Some(sel) => match status_selected_profile(&profiles::load_rows(), sel) {
+        Some(sel) => match status_selected_profile(&profiles::load_listening_rows(), sel) {
             Ok(row) => Some((sel.to_string(), row)),
             Err(msg) => {
                 if json_mode {
@@ -1752,6 +1752,8 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         (_, ws) => connect::relay_health_and_profiles_at(ws),
     };
     let relay_up = health.transport_responsive;
+    let process = connect::observed_chrome_process(relay_up);
+    let pairing = if relay_up { "connected" } else { "unverified" };
     // The selected profile's relay, probed (#910): a recorded endpoint is not
     // a live one.
     let selected_accepts = selected_ws
@@ -1769,7 +1771,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     let closed_profile = if relay_up || selected.is_some() {
         None
     } else {
-        connect::closed_relay_profile(None)
+        connect::unlisted_profile_when_running(process, None)
     };
     if let Some(profile) = &closed_profile {
         warnings.push(connect::closed_relay_profile_message(profile, false));
@@ -1778,12 +1780,21 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         match (selected_ws.as_deref(), selected_accepts) {
             (None, _) => warnings.push(profiles::not_connected_message(sel, row)),
             (Some(ws), Some(false)) => warnings.push(format!(
-                "profile {}'s relay at {ws} is not accepting connections. {}",
-                row.label(),
-                connect::REFUSED_RELAY_FIX
+                "profile {}'s relay at {ws} is not accepting connections.",
+                row.label()
             )),
             _ => {}
         }
+    }
+    if !relay_up {
+        let hint = if process == connect::ChromeProcess::NotRunning {
+            "Start Chrome in the intended profile, then check status again."
+        } else if !host_installed || !host_healthy {
+            "Run `chrome-use extension install --all-profiles`, fully quit Chrome, then reopen the intended profile."
+        } else {
+            connect::RELAY_PAIRING_HELP
+        };
+        warnings.push(hint.into());
     }
     // Printed next to the driving profile below, so it must be that profile's
     // version, not the last `hello` writer's (#319). With --browser, the
@@ -1792,6 +1803,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         Some((_, row)) => (
             row.relay_id
                 .as_deref()
+                .filter(|_| relay_up)
                 .and_then(connect::relay_ext_version_for_profile),
             row.relay_id
                 .clone()
@@ -1879,6 +1891,8 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
                     "hostInstalled": host_installed,
                     "hostHealthy": host_healthy,
                     "hostLauncherHealthy": host_healthy,
+                    "browserProcess": process,
+                    "pairing": pairing,
                     "relayUp": relay_up,
                     "profileClosed": closed_profile.as_ref().map(|p| p.dir.clone()),
                     "health": health,
@@ -1913,8 +1927,16 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     }
 
     println!("chrome-use {}", env!("CARGO_PKG_VERSION"));
+    println!("Chrome process: {}", process.label());
+    let host_setup = if !host_installed {
+        "no manifest found"
+    } else if !host_healthy {
+        "launcher unavailable"
+    } else {
+        "launcher configured"
+    };
     println!(
-        "Native host: live {}, installed {}",
+        "Native host: {host_setup}; live {}, installed {}",
         health
             .native_host_version
             .as_deref()
@@ -1925,15 +1947,8 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         println!("Selected profile (--browser {sel}): {}", row.label());
     }
     println!(
-        "Extension relay: {}{}",
-        if relay_up { "up" } else { "down" },
-        if !host_installed {
-            " (native host not installed)"
-        } else if !host_healthy {
-            " (native host launcher broken)"
-        } else {
-            ""
-        }
+        "Extension relay: {} (pairing: {pairing})",
+        if relay_up { "up" } else { "down" }
     );
     if !health.debugger_warns() {
         println!("  {}", health.debugger);

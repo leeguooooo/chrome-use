@@ -10142,7 +10142,7 @@ pub(crate) struct DeferredClickTabCheck {
 
 /// How long after a click a tab it opened is given to register before we
 /// look for it.
-const CLICK_NEW_TAB_GRACE_MS: u64 = 150;
+pub(super) const CLICK_NEW_TAB_GRACE_MS: u64 = 150;
 
 /// Where a click's pop-up guard goes (#468): the frame of the `@ref` being
 /// clicked (its own session for an out-of-process iframe), else the top frame
@@ -18154,6 +18154,33 @@ pub async fn execute_command_recovering(cmd: &Value, state: &mut DaemonState) ->
     out
 }
 
+/// Report only the cleanup this command actually performed. A browser-wide
+/// extension candidate does not prove which frame blocked the current tab.
+fn append_frame_cleanup_status(out: &mut Value, requested: bool, receipt: Option<(&str, String)>) {
+    let (status, detail) = receipt.unwrap_or_else(|| {
+        if requested {
+            (
+                "not_attempted",
+                "frame cleanup was requested but did not run on this command".into(),
+            )
+        } else {
+            ("not_requested", "frame cleanup was not requested".into())
+        }
+    });
+    if out["data"].is_null() {
+        out["data"] = json!({});
+    }
+    if let Some(data) = out["data"].as_object_mut() {
+        data.insert(
+            "extensionFrameCleanup".into(),
+            json!({"status":status,"detail":detail}),
+        );
+    }
+    if let Some(Value::String(error)) = out.get_mut("error") {
+        error.push_str(&format!("\nFrame cleanup [{status}]: {detail}. The command still reports debugger access denied. Keep this tab open. After the user closes the extension menu or hides its prompt for this site, resume with `snapshot -i` in the same session."));
+    }
+}
+
 async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonState) -> Value {
     // `fill --from-env`: the whole command, `--observe` included, runs with
     // every field treated as sensitive, and the response is scrubbed of the
@@ -18161,11 +18188,35 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
     // `auth login --bwu` carries several (username, password, code, custom
     // fields) in `secrets`.
     let secrets = command_secrets(cmd);
+    let requested = cmd["_clearExtensionFrames"]
+        .as_bool()
+        .unwrap_or_else(super::browser::clear_extension_frames_enabled);
+    let run = async {
+        let (mut out, receipt) = super::browser::with_frame_cleanup_receipt(
+            requested,
+            Box::pin(execute_command_recovering_inner(cmd, state)),
+        )
+        .await;
+        if is_denied(&out) {
+            let receipt = receipt.or_else(|| {
+                (requested && !state.browser.as_ref().is_some_and(BrowserManager::on_relay)).then(
+                    || {
+                        (
+                            "not_applicable",
+                            "frame cleanup requires a tab on the extension relay".to_string(),
+                        )
+                    },
+                )
+            });
+            append_frame_cleanup_status(&mut out, requested, receipt);
+        }
+        out
+    };
     if secrets.is_empty() {
-        return Box::pin(execute_command_recovering_inner(cmd, state)).await;
+        return Box::pin(run).await;
     }
     let mut out = super::sensitive::SECRET_COMMAND
-        .scope(true, Box::pin(execute_command_recovering_inner(cmd, state)))
+        .scope(true, Box::pin(run))
         .await;
     for secret in &secrets {
         super::sensitive::scrub_value(&mut out, secret);
@@ -18310,7 +18361,10 @@ async fn execute_command_recovering_inner(cmd: &Value, state: &mut DaemonState) 
     }
     if is_denied(&second) {
         if let Some(Value::String(e)) = second.get_mut("error") {
-            let note = no_recovery_note("the menu opened again when the command was repeated", e);
+            let note = no_recovery_note(
+                "Chrome denied debugger access again when the command was repeated",
+                e,
+            );
             e.push_str(&note);
         }
     }
@@ -18349,23 +18403,19 @@ fn no_recovery_note(reason: &str, error: &str) -> String {
 fn no_recovery_note_for(reason: &str, manager: Option<&str>) -> String {
     let next = match manager {
         Some(name) => format!(
-            "Next: run the command again; if it is still blocked, ask the user to deal with \
-             the frame (most likely {name}'s), then repeat it. {}",
+            "Ask the user to check the extension UI in this tab (possibly {name}'s). {}",
             super::browser::inline_menu_fix(name)
         ),
         None => format!(
-            "Next: run the command again; if it is still blocked and a password manager's \
-             menu or save bar is visible in that tab, ask the user to close it (Escape, or a \
-             click on the page outside the field), then repeat it. If nothing is visible, an \
-             extension keeps a hidden frame in the page: the user turns that extension off \
-             for this site. For 1Password, which does this: {}",
+            "If a menu or save bar is visible in that tab, ask the user to close it (Escape, or a \
+             click on the page outside the field). If nothing is visible, the user can hide the \
+             extension's autofill prompt for this site. For 1Password: {}",
             super::browser::ONE_PASSWORD_HIDE
         ),
     };
     format!(
-        "\n(No automatic recovery: {reason}.) The tab and what was typed into it are intact: \
-         do not close tabs, stop the session or relaunch Chrome over this. {next} To ask the \
-         user and wait in one step: `chrome-use session handoff --wait --note \"<what to do>\"` \
+        "\n(No automatic recovery: {reason}.) To preserve the current form, do not close tabs, stop the session or relaunch Chrome over this. {next} To ask the \
+         user and wait in one step: `chrome-use session handoff --wait --note \"Close the extension menu in this tab, then press Done.\"` \
          (shown in the side panel; it returns when they press Done)."
     )
 }
@@ -26865,10 +26915,10 @@ async fn site_gate_kind(
     category: &str,
     cmd: &Value,
     state: &DaemonState,
-) -> Result<Option<&'static str>, String> {
-    use super::site_policy::{field_kind, field_kind_from_text, is_purchase_name};
+) -> Result<Option<super::site_policy::SiteActionKind>, String> {
+    use super::site_policy::{field_kind, field_kind_from_text, is_purchase_name, SiteActionKind};
     if category == "download" {
-        return Ok(Some("download"));
+        return Ok(Some(SiteActionKind::new("download")));
     }
     if !matches!(category, "typing" | "click") {
         return Ok(None);
@@ -26907,7 +26957,7 @@ async fn site_gate_kind(
         "typing" => {
             if action == "form_fill" {
                 let fields = cmd.get("map").map(|m| m.to_string()).unwrap_or_default();
-                return Ok(field_kind_from_text(&fields));
+                return Ok(field_kind_from_text(&fields).map(SiteActionKind::new));
             }
             if selector.is_empty() {
                 return Ok(None);
@@ -26968,15 +27018,31 @@ async fn site_gate_kind(
                         .ok_or_else(|| unreadable("field attributes are malformed"))
                 })
                 .collect::<Result<_, _>>()?;
-            // The exact field's DOM, accessible name and the agent's selector
+            // The exact field's DOM, snapshot label and the agent's selector
             // are judged together: a card mark anywhere wins, and a
             // one-time-code mark anywhere keeps an ambiguous "security code"
             // from reading as a card field (#846).
-            let mut names = vec![selector];
-            if let Some(e) = entry {
-                names.push(e.name.as_str());
-            }
-            Ok(field_kind(&attrs, &names))
+            let label = entry.map_or(("snapshot label", ""), |entry| {
+                use super::element::DerivedName;
+                let source = match entry
+                    .ax_identity
+                    .as_ref()
+                    .filter(|ax| ax.name != entry.name)
+                {
+                    Some(ax) => match ax.source {
+                        DerivedName::Context => "snapshot label derived from context",
+                        DerivedName::OwnText => "snapshot label derived from element text",
+                    },
+                    None if entry.dom_sourced => "DOM snapshot label",
+                    None => "snapshot label",
+                };
+                (source, entry.name.as_str())
+            });
+            let local_name = described
+                .pointer("/node/localName")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            Ok(field_kind(local_name, &attrs, selector, label))
         }
         "click" => {
             let name = entry.map(|e| e.name.as_str()).unwrap_or_else(|| {
@@ -26986,7 +27052,7 @@ async fn site_gate_kind(
                     .unwrap_or(selector)
                     .trim_matches('"')
             });
-            Ok(is_purchase_name(name).then_some("purchase"))
+            Ok(is_purchase_name(name).then_some(SiteActionKind::new("purchase")))
         }
         _ => Ok(None),
     }
@@ -27093,7 +27159,7 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
                 Err(error) => return Some(error_response(id, &error)),
             }
         };
-        match policy.decide(&host, category, kind) {
+        match policy.decide(&host, category, kind.map(|k| k.name)) {
             SiteGate::Allow => return None,
             SiteGate::Deny(reason) => {
                 return Some(error_response(
@@ -27105,6 +27171,10 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
                 if site_approved(&host) {
                     return None;
                 }
+                let detail = match (reason, kind.and_then(|k| k.payment_match)) {
+                    ("payment_input", Some(m)) => format!("{detail} ({} in {})", m.rule, m.source),
+                    _ => detail,
+                };
                 ask = Some((host, reason, detail, category.to_string()));
             }
         }
@@ -28320,7 +28390,7 @@ mod tests {
              the user's own tabs",
             &error,
         );
-        assert!(note.contains("most likely 1Password's"), "{note}");
+        assert!(note.contains("possibly 1Password's"), "{note}");
         assert!(note.contains("Hide on this page"), "{note}");
         assert!(!note.contains("press Escape"), "{note}");
         assert!(!note.contains("closes it with"), "{note}");
