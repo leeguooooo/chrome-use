@@ -283,7 +283,7 @@ async fn drive(
             }
         }
         "codex" => {
-            command.args(["app-server", "--listen", "stdio://"]);
+            command.args(super::CODEX_APP_SERVER);
         }
         "opencode" => {
             // OpenCode 2.0.25 acp rejects --standalone, but its handler
@@ -519,7 +519,7 @@ async fn protocol(
     let mut backend_version = Value::Null;
     if codex {
         requests.insert(1, "initialize".into());
-        write(stdin,json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"chrome_use_panel","title":"chrome-use","version":env!("CARGO_PKG_VERSION")}}})).await?;
+        write(stdin,json!({"id":1,"method":"initialize","params":{"clientInfo":{"name":"chrome_use_panel","title":"chrome-use","version":env!("CARGO_PKG_VERSION")}}})).await.map_err(|_| super::CODEX_STARTUP_CLOSED)?;
     } else {
         write(stdin,json!({"type":"control_request","request_id":"panel-initialize","request":{"subtype":"initialize","hooks":null}})).await?;
     }
@@ -549,7 +549,10 @@ async fn protocol(
                 Some(Command::Shutdown)|None=>return Ok(()),
             },
             read=bounded.read_until(b'\n',&mut bytes)=>{
-                let count=read.map_err(|_|"Cannot read backend output")?;if count==0 {return Err("Backend output closed; an unfinished turn is unconfirmed".into());}
+                let count=read.map_err(|_|"Cannot read backend output")?;if count==0 {
+                    if codex && requests.contains_key(&1) { return Err(super::CODEX_STARTUP_CLOSED.into()); }
+                    return Err("Backend output closed; an unfinished turn is unconfirmed".into());
+                }
                 if bytes.len()>16*1024*1024 || !bytes.ends_with(b"\n") {return Err("Backend emitted an oversized or incomplete protocol line".into());}
                 let value:Value=serde_json::from_slice(&bytes).map_err(|_|"Backend emitted non-protocol output")?;
                 bytes.clear();

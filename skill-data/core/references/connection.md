@@ -352,6 +352,8 @@ byte-cursor caches, invalidated when an external file change is observed.
 
 ### Side panel controls
 
+Codex status and chat use `codex app-server --listen stdio://`. If the connection closes before initialization, run the same executable with those arguments in a terminal. A working server waits for input. On Windows, the panel searches runnable npm launchers and the standard Node installation directory.
+
 On macOS, Linux or Windows, select Codex, Claude Code, OpenCode or Pi from the
 host-advertised agent menu. Use the installed CLI's own login
 and provider configuration. The model menu reads that CLI's catalog; Default

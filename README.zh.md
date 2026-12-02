@@ -174,6 +174,8 @@ npx skills add leeguooooo/chrome-use -g
 
 ### 本机 agent 侧栏
 
+Windows 侧栏会查找原生可执行文件和 npm 批处理启动器，以及标准安装目录中的 Node。如果 Codex 在侧栏初始化前退出，可以在终端用选中的可执行文件运行 `app-server --listen stdio://` 查看启动错误。
+
 完整使用说明：[插件对话](https://chrome-use.leeguoo.com/agent-panel.html)。
 
 <p align="center">
