@@ -3346,7 +3346,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 .iter()
                 .enumerate()
                 .find(|(i, a)| {
-                    !a.starts_with("--") && !(*i > 0 && rest.get(i - 1) == Some(&"--limit"))
+                    !(a.starts_with("--") || *i > 0 && rest.get(i - 1) == Some(&"--limit"))
                 })
                 .map(|(_, a)| *a);
             match subcommand {
