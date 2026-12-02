@@ -2893,9 +2893,10 @@ The `goto` and `navigate` aliases still require a URL.
 
 On your own Chrome, a page another of the session's tabs already shows (same
 url without its #fragment and tracking parameters such as utm_*) is not
-opened twice: `open` switches to that tab in the background, without
-reloading it, and says so (`reusedTab: true`). `--new-tab` (or `-t`) opens it in a
-new tab anyway.
+opened twice while it is loaded: `open` switches to that tab in the background
+(`reusedTab: true`). If Chrome discarded every matching tab, `open` loads the
+URL in a new background tab, verifies its renderer and leaves the originals
+in place. `--new-tab` (or `-t`) always opens a new tab.
 
 On your own Chrome, ordinary tab setup requires an open profile window.
 With a disconnected relay and a running Chrome, recovery observes the same
@@ -3118,7 +3119,8 @@ comes to the front within 1.5 s of the click with a tab that was not there
 before, never when Chrome was already the frontmost app or another app came
 to the front. The click reports focusRestored (true with focusRestoredApp and
 focusRestoredAfterMs, or false with focusNote saying why, also printed as
-"focus not restored: ..." without --json). Windows and Linux:
+"focus not restored: ..." without --json). The note distinguishes an unreadable
+tab list from a completed check that found no new tab. Windows and Linux:
 not done. AGENT_BROWSER_RESTORE_FOCUS=0 turns it off (read when the daemon
 starts).
 
@@ -7286,6 +7288,7 @@ Options:
   --headed                   Always on (default). Headless is forbidden (bot-detection tell);
                              display-less servers can opt back in with AGENT_BROWSER_ALLOW_HEADLESS=1
   --cdp <port>               Connect via CDP (Chrome DevTools Protocol)
+                             For Moli, start `moli serve --host 127.0.0.1 --port 9222 --layout`.
   --browser <profile>        Pin this session to a Chrome profile: display name, a unique
                              name prefix, directory ("Profile 14"), email, or id
                              (or AGENT_BROWSER_PROFILE). `chrome-use browsers` lists them.

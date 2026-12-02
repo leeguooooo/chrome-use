@@ -68,6 +68,14 @@ clearance.
 
 Full detail: `chrome-use skills get real-chrome`
 
+## Standalone Moli over CDP
+
+Start `moli serve --host 127.0.0.1 --port 9222 --layout` in a separate terminal.
+Use `chrome-use --session moli --cdp 9222 open <url>` and keep the same session
+and port for subsequent commands. On macOS arm64, chrome-use 1.5.296 with Moli
+1.1.29 passed navigation, snapshot refs, fill and click readback, PNG capture
+and tab cleanup on two local fixtures. Stop the Moli process when finished.
+
 ## Status, browser choice, and other people's tabs
 
 `chrome-use status` reads extension state without a session daemon or debugger command. Stale relay files do not count as online. A healthy relay does not prove
@@ -351,6 +359,10 @@ Journal loading validates the last sequence in one pass; replay uses bounded
 byte-cursor caches, invalidated when an external file change is observed.
 
 ### Side panel controls
+
+The Codex status check and chat both start `codex app-server --listen stdio://`.
+If the connection closes before initialization, run that command with the same
+executable in a terminal to see the startup error. A working server waits for input.
 
 On macOS, Linux or Windows, select Codex, Claude Code, OpenCode or Pi from the
 host-advertised agent menu. Use the installed CLI's own login

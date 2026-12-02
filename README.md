@@ -321,6 +321,8 @@ Free for 7 days, then **US$4.99 one-time for up to 3 Macs**. Notarized `.dmg`; m
 
 <br clear="all">
 
+For standalone headless tasks, start Moli with `moli serve --host 127.0.0.1 --port 9222 --layout` and connect with `chrome-use --cdp 9222 open <url>`. On macOS arm64, chrome-use 1.5.296 and Moli 1.1.29 passed navigation, interactive snapshots, form input, clicks, screenshots and tab cleanup on two local pages.
+
 ## Usage
 
 After cross-site navigation or reconnecting, page reads use the current document. If the page keeps changing while its private reading context is being recreated, the read fails explicitly; observe the page again before acting.
@@ -487,8 +489,13 @@ that wraps a checkbox as `[toggles=checkbox(checked=true)]`, because clicking
 it flips a setting (in LinkedIn's profile-language dialog, it deletes that
 language's profile).
 
-Tab creation, selection, and adoption stay in the background by default, and
-no default command raises Chrome or changes the tab you are looking at.
+When `open <url>` finds only discarded copies of that page in the session, it
+loads the URL in a new background tab and checks that its renderer responds.
+Chrome keeps the discarded tabs.
+
+Tab creation, selection, and adoption stay in the background by default. On macOS,
+a page that opens a tab itself can briefly bring Chrome to the front. The click
+reports `focusRestored` and, when restoration is unconfirmed, a `focusNote`.
 `--activate` (alias `--front`) and `bringToFront` are the explicit exceptions:
 they change the visible tab, focus that Chrome window and leave the tab in the
 foreground, so agents are told to use them only when you ask. If new-tab initialization
