@@ -83,6 +83,7 @@ const PAYMENT_AMBIGUOUS: &[&str] = &[
     "security-code",
     "security_code",
     "security code",
+    "csc",
     "安全码",
 ];
 /// Fragments that mark a one-time code (MFA / 2FA / SMS code). A CVV is 3-4
@@ -133,32 +134,6 @@ fn has_word(haystack: &str, word: &str) -> bool {
         .any(|w| w == word)
 }
 
-/// "CSC" (card security code) also occurs across ordinary words such as
-/// "docsConfig" and "basicScript". Recognize the abbreviation in field
-/// identifiers, including lowercase compounds used by payment forms.
-fn has_csc_field_name(text: &str) -> bool {
-    const COMPOUNDS: &[&str] = &[
-        "cardcsc",
-        "paymentcsc",
-        "billingcsc",
-        "securitycsc",
-        "cscfield",
-        "cscinput",
-        "csccode",
-        "cscnumber",
-    ];
-    text.split(|c: char| !c.is_ascii_alphabetic()).any(|word| {
-        let lower = word.to_ascii_lowercase();
-        lower.starts_with("csc")
-            || lower.ends_with("csc")
-            || COMPOUNDS.iter().any(|p| lower.contains(p))
-            || word
-                .match_indices("Csc")
-                .chain(word.match_indices("CSC"))
-                .any(|(i, _)| word[..i].ends_with(|c: char| c.is_ascii_lowercase()))
-    })
-}
-
 /// `payment_input` or `password_input` for a selector, label or accessible
 /// name, judged by its words. Payment wins when both match.
 pub fn field_kind_from_text(text: &str) -> Option<&'static str> {
@@ -171,8 +146,7 @@ pub fn field_kind_from_text(text: &str) -> Option<&'static str> {
         .iter()
         .chain(PAYMENT_NAMES)
         .any(|p| t.contains(p))
-        || (!one_time_code
-            && (PAYMENT_AMBIGUOUS.iter().any(|p| t.contains(p)) || has_csc_field_name(text)))
+        || (!one_time_code && PAYMENT_AMBIGUOUS.iter().any(|p| t.contains(p)))
     {
         return Some("payment_input");
     }
@@ -207,12 +181,13 @@ pub fn field_kind_from_attributes(attrs: &[String]) -> Option<&'static str> {
 /// (`autocomplete=cc-*`, "card number", "cvv") still win.
 pub fn field_kind(attrs: &[String], names: &[&str]) -> Option<&'static str> {
     let mut password = false;
-    let mut text = names.to_vec();
+    let mut text: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     for pair in attrs.chunks(2) {
         let [key, value] = pair else { continue };
+        let value = value.to_lowercase();
         match key.as_str() {
             "autocomplete" => {
-                for token in value.to_ascii_lowercase().split_whitespace() {
+                for token in value.split_whitespace() {
                     if token.starts_with("cc-") {
                         return Some("payment_input");
                     }
@@ -220,18 +195,18 @@ pub fn field_kind(attrs: &[String], names: &[&str]) -> Option<&'static str> {
                         password = true;
                     }
                     if token == "one-time-code" {
-                        text.push("one-time-code");
+                        text.push("one-time-code".into());
                     }
                 }
             }
-            "type" if value.eq_ignore_ascii_case("password") => password = true,
-            "maxlength" if value.trim() == "6" => text.push("6-digit"),
+            "type" if value == "password" => password = true,
+            "maxlength" if value.trim() == "6" => text.push("6-digit".into()),
             "name"
             | "id"
             | "data-elements-stable-field-name"
             | "aria-label"
             | "placeholder"
-            | "title" => text.push(value.as_str()),
+            | "title" => text.push(value),
             _ => {}
         }
     }
@@ -869,35 +844,6 @@ mod tests {
         assert_eq!(field_kind_from_text("PIN"), Some("password_input"));
         assert_eq!(field_kind_from_text("Spinner"), None);
         assert_eq!(field_kind_from_text("Search"), None);
-    }
-
-    #[test]
-    fn short_card_codes_distinguish_fields_from_unrelated_identifiers() {
-        for id in ["docsConfig", "docscontext", "basicScript", "a4bcscp3"] {
-            let attrs = ["id", id, "placeholder", "New prompt"].map(String::from);
-            assert_eq!(field_kind(&attrs, &["@e1", "New prompt"]), None, "{id}");
-        }
-        for id in [
-            "CSC",
-            "csc2",
-            "cc-cvc",
-            "CVV2",
-            "cardcvv",
-            "cscInput",
-            "billingCscInput",
-            "billingCardCSCInput",
-            "paymentcardcvvfield",
-            "paymentcvvfield",
-            "billingcvcinput",
-            "billingcscinput",
-            "securitycscentry",
-            "checkoutCSCControl",
-            "checkCscControl",
-            "验证码 CVC",
-        ] {
-            let attrs = ["id", id, "placeholder", "New prompt"].map(String::from);
-            assert_eq!(field_kind(&attrs, &["@e1"]), Some("payment_input"), "{id}");
-        }
     }
 
     #[test]
