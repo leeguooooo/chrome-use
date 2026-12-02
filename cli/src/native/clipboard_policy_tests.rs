@@ -629,6 +629,16 @@ async fn named_ref_field_policy_uses_saved_target_map_and_iframe_session() {
             Some("payment_input"),
         ),
         (json!(["type", "text"]), json!(["type", "password"]), None),
+        (
+            json!(["id", "docsConfig", "placeholder", "New prompt"]),
+            json!(["autocomplete", "cc-number"]),
+            None,
+        ),
+        (
+            json!(["id", "billingCscInput", "placeholder", "New prompt"]),
+            json!(["type", "text"]),
+            Some("payment_input"),
+        ),
     ] {
         let (mut state, server, commands, _mode) = fixture_with_fields(
             field_policy(),
@@ -644,7 +654,7 @@ async fn named_ref_field_policy_uses_saved_target_map_and_iframe_session() {
             "e1".into(),
             Some(41),
             "textbox",
-            "ordinary",
+            "New prompt",
             None,
             Some("child-a"),
         );
@@ -665,7 +675,7 @@ async fn named_ref_field_policy_uses_saved_target_map_and_iframe_session() {
             "payment card number",
             None,
         );
-        let cmd = json!({"id":"ref-field","action":"fill","tab":"t1","selector":"@e1","value":"synthetic"});
+        let cmd = json!({"id":"ref-field","action":"fill","tab":"t1","selector":"@e1","value":"Review credit card code for security issues."});
         let gate = site_gate(&cmd, "fill", "ref-field", &mut state).await;
         match expected {
             Some(kind) => {
