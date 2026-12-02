@@ -68,6 +68,14 @@ clearance.
 
 Full detail: `chrome-use skills get real-chrome`
 
+## Standalone Moli over CDP
+
+Start `moli serve --host 127.0.0.1 --port 9222 --layout` in a separate terminal.
+Use `chrome-use --session moli --cdp 9222 open <url>` and keep the same session
+and port for subsequent commands. On macOS arm64, chrome-use 1.5.296 with Moli
+1.1.29 passed navigation, snapshot refs, fill and click readback, PNG capture
+and tab cleanup on two local fixtures. Stop the Moli process when finished.
+
 ## Status, browser choice, and other people's tabs
 
 `chrome-use status` reads extension state without a session daemon or debugger command. Stale relay files do not count as online. A healthy relay does not prove

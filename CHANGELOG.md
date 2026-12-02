@@ -1,8 +1,32 @@
 # Changelog
 
-## 1.5.296
+## 1.5.297
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.109.
+
+### Fixes
+
+- **`open <url>` returns a readable page when Chrome has discarded the matching tab.** It reuses a loaded copy in the session when available. If the only matches are discarded, it keeps them in place, opens the URL in a new background tab and verifies the URL in that tab’s renderer (#916, #917).
+- **The Windows sidebar checks the standard Node.js installation directory when looking for agent CLIs.** It skips npm’s extensionless shell launchers. If Codex exits before answering the `app-server` initialization request, chat and status identify the failed startup step (#914, #917).
+- **A macOS click reports what the focus check observed.** When Chrome comes forward, the result distinguishes a failed tab query from a query that found no new tab attributable to the click. A check still running when the result is collected is reported as unconfirmed. A page opening a same-site tab can still bring Chrome forward briefly (#908, #917).
+
+### Documentation
+
+- **Connect a separately started Moli server with `--cdp`.** On macOS arm64, chrome-use 1.5.296 and Moli 1.1.29 passed navigation, snapshots, form input, clicks, screenshots and tab cleanup on two local pages (#896, #917).
+
+### Verification
+
+- The discarded-tab regression was verified on local fixture pages with Chrome for Testing 155.0.8059.39 and ab-connect 0.5.109. For this release, the maintainer accepted this real-browser check in place of the public-site benchmark. No public-site result was measured.
+- Windows coverage for this release consists of the x64 cross-build and the sidebar startup and npm path fixtures. A native Windows 11 retest is still pending in #914.
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.296
+
 Works with extension ab-connect 0.5.109 (0.5.107 for everything but `--clear-extension-frames` and the tab reset fix).
 
 ### Fixes
@@ -21,7 +45,6 @@ Works with extension ab-connect 0.5.109 (0.5.107 for everything but `--clear-ext
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.295
 

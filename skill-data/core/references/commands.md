@@ -707,7 +707,9 @@ click it notes which app is in front, and if Chrome then comes to the front
 with a tab that was not there before the click, within 1.5 s, it puts that app
 back in front (measured: Chrome in front for about 45–60 ms). The click reports
 `focusRestored: true` with `focusRestoredApp` and `focusRestoredAfterMs`, or
-`focusRestored: false` with `focusNote` saying why not. It never switches apps
+`focusRestored: false` with `focusNote` describing what the watch observed.
+The note distinguishes a failed tab query, a query that found no attributable
+new tab, and a result collected before the watch finished. It never switches apps
 when Chrome was already the frontmost app before the click (you are in Chrome;
 the agent's window may then become Chrome's focused window), when another app
 came to the front (you moved), or when Chrome came to the front without a new

@@ -15,7 +15,7 @@ use crate::connection::{get_restore_url_path, get_socket_dir};
 
 use super::a11y;
 use super::auth;
-use super::browser::{should_track_target, BrowserManager, WaitUntil};
+use super::browser::{should_track_target, BrowserManager, RelayOpenTab, WaitUntil};
 use super::cdp::chrome::LaunchOptions;
 use super::cdp::client::CdpClient;
 use super::cdp::types::{
@@ -5592,13 +5592,20 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         }
     }
 
-    if state.browser.is_none() {
-        return Err("Browser not launched".into());
-    }
+    let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
+    let reuse_tab = cmd["reuseTab"].as_bool() == Some(true);
+    let new_tab_requested = cmd["newTab"].as_bool() == Some(true);
+    let relay_tab = if new_tab_requested {
+        RelayOpenTab::Fresh
+    } else if mgr.on_relay() {
+        mgr.relay_tab_for_open(url, reuse_tab).await?
+    } else {
+        RelayOpenTab::Navigate
+    };
 
     // A fresh target must exist before headers or refs can affect an unrelated
     // page that appeared while this navigation was awaiting approval.
-    let new_tab_info = if cmd["newTab"].as_bool() == Some(true) {
+    let new_tab_info = if relay_tab == RelayOpenTab::Fresh {
         let mut opts = json!({});
         if let Some(label) = cmd.get("label").and_then(Value::as_str) {
             opts["label"] = json!(label);
@@ -5669,6 +5676,9 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     if let Some(new_tab_info) = new_tab_info {
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
         let mut result = mgr.navigate(url, wait_until).await?;
+        if !new_tab_requested {
+            confirm_replacement_document(mgr, &new_tab_info, url, &mut result).await?;
+        }
         if let Some(tid) = new_tab_info.get("tabId") {
             if let Some(obj) = result.as_object_mut() {
                 obj.insert("tabId".to_string(), tid.clone());
@@ -5686,34 +5696,17 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 
     let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
 
-    // In the user's Chrome a page this session already has open is not
-    // opened twice: `open` switches to that tab (in the background, without
-    // reloading it). `open --new-tab` opens another one anyway.
-    if mgr.on_relay() {
-        if let Some(tab_id) = mgr.same_page_tab(url) {
-            let mut switched = mgr.tab_switch_by_id(tab_id).await?;
-            if let Some(obj) = switched.as_object_mut() {
-                obj.insert("reusedTab".to_string(), json!(true));
-                obj.insert(
-                    "note".to_string(),
-                    json!(
-                        "this session already had the page open; switched to that tab \
-                         instead of opening it again (`open --new-tab` for another tab)"
-                    ),
-                );
-            }
-            return Ok(with_site_hint(switched, url));
-        }
+    if let RelayOpenTab::Switch(tab_id) = relay_tab {
+        let mut switched = mgr.tab_switch_by_id(tab_id).await?;
+        switched["reusedTab"] = json!(true);
+        switched["note"] = json!(
+            "this session already had the page open; switched to that tab \
+             instead of opening it again (`open --new-tab` for another tab)"
+        );
+        return Ok(with_site_hint(switched, url));
     }
 
-    // `--reuse-tab`: if a tab already shows this URL (same origin+path), switch
-    // to it instead of navigating — preserves any in-page state and stops
-    // re-`open` from piling up duplicate tabs on rebind (issue #21).
-    if cmd
-        .get("reuseTab")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false)
-    {
+    if reuse_tab && !mgr.on_relay() {
         if let Ok(Some(switched)) = mgr.reuse_tab_for_url(url).await {
             return Ok(with_site_hint(switched, url));
         }
@@ -5749,6 +5742,49 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     // anti-bot vendors and escalate this session to Human if any are present.
     detect_and_set_humanize(mgr).await;
     Ok(with_site_hint(result, url))
+}
+
+/// The replacement starts at about:blank. Confirm the document on that
+/// specific target. A post-load redirect may have changed both the location
+/// and title since navigate returned, so sample them in one isolated read.
+async fn confirm_replacement_document(
+    mgr: &mut BrowserManager,
+    created: &Value,
+    requested: &str,
+    result: &mut Value,
+) -> Result<(), String> {
+    let unconfirmed = "The replacement background tab has not confirmed the requested navigation; inspect the current tab before retrying";
+    let target = created["targetId"].as_str().ok_or(unconfirmed)?;
+    if mgr.active_target_id()? != target || result["commit"] == "unverified" {
+        return Err(unconfirmed.into());
+    }
+    let doc = mgr.evaluate("({ url: location.href, title: document.title })", None).await
+        .map_err(|e| format!("The replacement background tab was opened, but its renderer could not be read: {e}"))?;
+    let url = doc["url"]
+        .as_str()
+        .filter(|url| !url.is_empty())
+        .ok_or(unconfirmed)?;
+    let title = doc["title"].as_str().ok_or(unconfirmed)?;
+    let blank = |address: &str| {
+        crate::group_lifecycle::is_blank_url(address.split(['#', '?']).next().unwrap_or(address))
+    };
+    if url.starts_with("chrome-error:") || (blank(url) && !blank(requested)) {
+        return Err(unconfirmed.into());
+    }
+    // Use the same title sanitization as target-info events and update the
+    // cached page as well, so the next `current` agrees with this reply.
+    mgr.update_page_target_info(&super::cdp::types::TargetInfo {
+        target_id: target.to_string(),
+        target_type: "page".into(),
+        url: url.to_string(),
+        title: title.to_string(),
+        attached: None,
+        browser_context_id: None,
+    });
+    let page = mgr.active_page_info().ok_or(unconfirmed)?;
+    result["url"] = page["url"].clone();
+    result["title"] = page["title"].clone();
+    Ok(())
 }
 
 /// Two URLs that name the same page for routing purposes: same origin, same
@@ -28747,6 +28783,78 @@ mod tests {
             Some("session-1")
         );
         assert_eq!(state.active_frame_id.as_deref(), Some("frame-1"));
+    }
+
+    #[tokio::test]
+    async fn relay_open_replaces_discarded_tab_and_checks_its_isolated_renderer() {
+        use crate::native::browser::{fake_cdp, relay_for_test};
+        use std::sync::Mutex;
+
+        const DEST: &str = "https://fixture.test/discard";
+        const REDIRECT: &str = "https://login.fixture.test/continue";
+        relay_for_test(true);
+        for (final_url, success) in [
+            (DEST, true),
+            (REDIRECT, true),
+            ("about:blank", false),
+            ("chrome-error://chromewebdata/", false),
+        ] {
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let seen = requests.clone();
+            let (endpoint, _) = fake_cdp::start_with(move |req| {
+                seen.lock().unwrap().push(req.clone());
+                match req["method"].as_str().unwrap() {
+                    "ABRelay.getAllTargets" | "Target.getTargets" => json!({"targetInfos":[]}),
+                    "ABExt.adoptByUrl" => json!({"targetId":"discarded","url":DEST,"title":"Old title"}),
+                    "ABExt.inspectTab" => json!({"targetId":"discarded","chromeTabId":7,"committedUrl":DEST,"discarded":true,"status":"unloaded"}),
+                    "ABExt.call" => json!({"result":[{"id":1,"type":"normal"}]}),
+                    "Target.createTarget" => json!({"targetId":"replacement"}),
+                    "Target.attachToTarget" => json!({"sessionId":if req["params"]["targetId"] == "discarded" {"cb-tab-7"} else {"cb-tab-8"}}),
+                    "Page.getFrameTree" => json!({"frameTree":{"frame":{"id":"main","url":DEST}}}),
+                    "Page.createIsolatedWorld" => json!({"executionContextId":42}),
+                    "Page.navigate" => json!({"frameId":"main"}),
+                    "Runtime.evaluate" if req["params"]["expression"] == "({ url: location.href, title: document.title })" =>
+                        json!({"result":{"type":"object","value":{"url":final_url,"title":" Final title "}}}),
+                    "Runtime.evaluate" => json!({"result":{"type":"string","value": if req["params"]["expression"] == "location.href" {DEST} else {"First title"}}}),
+                    _ => json!({}),
+                }
+            }).await;
+            let mut browser = BrowserManager::for_test(&endpoint, vec![]).await;
+            browser.tab_adopt(DEST).await.unwrap();
+            let mut state = DaemonState::new();
+            state.browser = Some(browser);
+            let result = handle_navigate(&json!({"url":DEST}), &mut state).await;
+            if success {
+                let data = result.unwrap();
+                assert_eq!(data["url"], final_url);
+                assert_eq!(data["title"], "Final title");
+                let page = state.browser.as_ref().unwrap().active_page_info().unwrap();
+                assert_eq!(page["targetId"], "replacement");
+                assert_eq!(page["url"], final_url);
+                assert_eq!(page["title"], data["title"]);
+                assert_eq!(data["tabId"], "t2");
+            } else {
+                assert!(result.unwrap_err().contains("has not confirmed"));
+            }
+
+            let log = requests.lock().unwrap();
+            let created = log
+                .iter()
+                .find(|r| r["method"] == "Target.createTarget")
+                .unwrap();
+            assert_eq!(created["params"]["background"], true);
+            let nav = log.iter().find(|r| r["method"] == "Page.navigate").unwrap();
+            assert_eq!(nav["sessionId"], "cb-tab-8");
+            assert_eq!(nav["params"]["url"], DEST);
+            assert!(log.iter().any(|r| r["method"] == "Runtime.evaluate"
+                && r["params"]["expression"] == "({ url: location.href, title: document.title })"
+                && r["params"]["contextId"] == 42
+                && r["sessionId"] == "cb-tab-8"));
+            assert!(!log.iter().any(|r| r["method"] == "Target.activateTarget"
+                || r["method"] == "Target.closeTarget"
+                || r["sessionId"] == "cb-tab-7"));
+        }
+        relay_for_test(false);
     }
 
     /// `--prefer-spa` must only ever be *attempted*; the target decides whether

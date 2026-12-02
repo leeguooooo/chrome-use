@@ -181,11 +181,7 @@ pub(crate) fn launch_args_for_test(options: &LaunchOptions) -> Vec<String> {
 /// with no window. Usually `false`: the `headless` option is ignored (see
 /// [`launch_headless`]), so a launched Chrome opens a visible window.
 pub fn launches_headless(options: &LaunchOptions) -> bool {
-    launch_headless()
-        && !options
-            .extensions
-            .as_ref()
-            .is_some_and(|exts| !exts.is_empty())
+    launch_headless() && options.extensions.as_ref().is_none_or(Vec::is_empty)
 }
 
 /// Decide the `--force-webrtc-ip-handling-policy` value, if any, for a launched

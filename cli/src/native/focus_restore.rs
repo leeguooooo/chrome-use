@@ -113,7 +113,7 @@ pub fn is_browser(app: &App, browser_pid: Option<i32>) -> bool {
 /// unless restored, `focusNote`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
-    /// Still watching: Chrome has not come to the front (yet).
+    /// The watch has not finished checking foreground and tab state.
     Watching,
     /// Chrome came to the front and the previous app is in front again.
     Restored {
@@ -134,7 +134,9 @@ pub enum Reason {
     BrowserWasFront,
     UserMoved,
     NoNewTab,
-    NotRaised,
+    TabQueryUnavailable,
+    BrowserNotObserved,
+    WindowElapsed,
     ActivateFailed(String),
 }
 
@@ -153,10 +155,16 @@ impl Reason {
             Reason::UserMoved => "another app came to the front during the click; chrome-use \
                  left it there"
                 .into(),
-            Reason::NoNewTab => "the browser came to the front without a new tab, so it was \
-                 not the click's doing; chrome-use left it there"
+            Reason::NoNewTab => "the browser came to the front, but the tab list showed no new \
+                 tab attributable to this click when checked"
                 .into(),
-            Reason::NotRaised => "the browser did not come to the front".into(),
+            Reason::TabQueryUnavailable => "the browser came to the front, but chrome-use could \
+                 not read the tab list to confirm what opened"
+                .into(),
+            Reason::BrowserNotObserved => "the focus watch did not observe the browser in front".into(),
+            Reason::WindowElapsed => {
+                "the browser came to the front, but the focus watch ended before it could confirm a restoration".into()
+            }
             Reason::ActivateFailed(why) => {
                 format!("chrome-use could not put the previous app back in front ({why})")
             }
@@ -178,7 +186,7 @@ impl Status {
             }),
             Status::Skipped(r) => json!({ "focusRestored": false, "focusNote": r.note() }),
             Status::Watching => {
-                json!({ "focusRestored": false, "focusNote": Reason::NotRaised.note() })
+                json!({ "focusRestored": false, "focusNote": "focus restoration was still unconfirmed when the click result was collected" })
             }
         }
     }
@@ -225,51 +233,47 @@ pub enum NewTabProbe {
 }
 
 impl NewTabProbe {
-    async fn new_tab_exists(&self, client: &CdpClient) -> bool {
-        let fut = async {
-            match self {
-                NewTabProbe::RelayTabs { before, ours } => {
-                    let v = client
-                        .send_command(
-                            "ABExt.call",
-                            Some(json!({ "namespace": "tabs", "method": "query", "args": [{}] })),
-                            None,
-                        )
-                        .await
-                        .ok()?;
-                    let tabs = v.get("result")?.as_array()?;
-                    Some(super::browser::relay_popup_candidate(tabs, before, ours).is_some())
-                }
-                NewTabProbe::Targets(before) => {
-                    let v = client
-                        .send_command("Target.getTargets", None, None)
-                        .await
-                        .ok()?;
-                    Some(new_page_target(&v, before))
-                }
+    async fn confirm_new_tab(&self, client: &CdpClient) -> Result<(), Reason> {
+        let (method, params) = match self {
+            Self::RelayTabs { .. } => (
+                "ABExt.call",
+                Some(json!({ "namespace": "tabs", "method": "query", "args": [{}] })),
+            ),
+            Self::Targets(_) => ("Target.getTargets", None),
+        };
+        let reply = tokio::time::timeout(
+            Duration::from_millis(500),
+            client.send_command(method, params, None),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(Reason::TabQueryUnavailable)?;
+        self.confirm_reply(&reply)
+    }
+
+    fn confirm_reply(&self, reply: &Value) -> Result<(), Reason> {
+        let found = match self {
+            Self::RelayTabs { before, ours } => {
+                let tabs = reply["result"]
+                    .as_array()
+                    .ok_or(Reason::TabQueryUnavailable)?;
+                super::browser::relay_popup_candidate(tabs, before, ours).is_some()
+            }
+            Self::Targets(before) => {
+                let targets = reply["targetInfos"]
+                    .as_array()
+                    .ok_or(Reason::TabQueryUnavailable)?;
+                targets.iter().any(|t| {
+                    t["type"] == "page"
+                        && t["targetId"]
+                            .as_str()
+                            .is_some_and(|id| !before.contains(id))
+                })
             }
         };
-        tokio::time::timeout(Duration::from_millis(500), fut)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(false)
+        found.then_some(()).ok_or(Reason::NoNewTab)
     }
-}
-
-/// Whether a `Target.getTargets` reply has a page target not in `before`.
-fn new_page_target(reply: &Value, before: &HashSet<String>) -> bool {
-    reply
-        .get("targetInfos")
-        .and_then(Value::as_array)
-        .is_some_and(|ts| {
-            ts.iter().any(|t| {
-                t.get("type").and_then(Value::as_str) == Some("page")
-                    && t.get("targetId")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| !before.contains(id))
-            })
-        })
 }
 
 /// A running watch for one click. Dropping it stops the watch.
@@ -312,7 +316,7 @@ impl FocusWatch {
     }
 
     /// The status once it has settled, waiting at most `wait` for a watch
-    /// that has not seen the browser come to the front yet.
+    /// that has not finished verifying the outcome yet.
     pub async fn settled(&self, wait: Duration) -> Status {
         let deadline = Instant::now() + wait;
         loop {
@@ -369,6 +373,14 @@ impl FocusWatch {
             let mut restored = false;
             loop {
                 if armed_at.elapsed() > WINDOW || stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    if !restored {
+                        let reason = if seen_at.is_some() {
+                            Reason::WindowElapsed
+                        } else {
+                            Reason::BrowserNotObserved
+                        };
+                        set(Status::Skipped(reason));
+                    }
                     note("watch ended".into());
                     return;
                 }
@@ -402,12 +414,13 @@ impl FocusWatch {
                     Instant::now()
                 });
                 if !confirmed {
-                    confirmed = probe.new_tab_exists(&client).await;
-                    note(format!("new tab: {confirmed}"));
-                    if !confirmed {
-                        set(Status::Skipped(Reason::NoNewTab));
+                    if let Err(reason) = probe.confirm_new_tab(&client).await {
+                        note(reason.note());
+                        set(Status::Skipped(reason));
                         return;
                     }
+                    confirmed = true;
+                    note("new tab: true".into());
                 }
                 // Still the browser, still inside the window: put the app
                 // the user was in back in front.
@@ -695,10 +708,34 @@ mod tests {
             { "type": "page", "targetId": "A" }, { "type": "service_worker", "targetId": "W" }] });
         let new_page = json!({ "targetInfos": [
             { "type": "page", "targetId": "A" }, { "type": "page", "targetId": "B" }] });
-        assert!(!new_page_target(&only_old, &before));
-        assert!(!new_page_target(&new_worker, &before));
-        assert!(new_page_target(&new_page, &before));
-        assert!(!new_page_target(&json!({}), &before));
+        let probe = NewTabProbe::Targets(before);
+        assert_eq!(probe.confirm_reply(&only_old), Err(Reason::NoNewTab));
+        assert_eq!(probe.confirm_reply(&new_worker), Err(Reason::NoNewTab));
+        assert_eq!(probe.confirm_reply(&new_page), Ok(()));
+        assert_eq!(
+            probe.confirm_reply(&json!({})),
+            Err(Reason::TabQueryUnavailable)
+        );
+    }
+
+    #[test]
+    fn relay_tab_list_failure_is_distinct_from_no_new_tab() {
+        let probe = NewTabProbe::RelayTabs {
+            before: [1].into_iter().collect(),
+            ours: [1].into_iter().collect(),
+        };
+        assert_eq!(
+            probe.confirm_reply(&json!({})),
+            Err(Reason::TabQueryUnavailable)
+        );
+        assert_eq!(
+            probe.confirm_reply(&json!({"result": [{"id": 1}]})),
+            Err(Reason::NoNewTab)
+        );
+        assert_eq!(
+            probe.confirm_reply(&json!({"result": [{"id": 2, "openerTabId": 1}]})),
+            Ok(())
+        );
     }
 
     #[test]
@@ -717,6 +754,11 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("did not switch apps"));
+        let pending = Status::Watching.fields();
+        assert!(pending["focusNote"]
+            .as_str()
+            .unwrap()
+            .contains("unconfirmed"));
         let off = Status::Skipped(Reason::Off).fields();
         assert!(off["focusNote"]
             .as_str()

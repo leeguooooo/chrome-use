@@ -258,7 +258,7 @@
       <div class="du-callout tip">
         <div class="du-callout-title">✅ 用 --reuse-tab 避免重复标签</div>
         重新绑定时如果又 <code>open</code> 同一个入口 URL，加 <code>--reuse-tab</code>：若已有标签正显示那个 URL
-        （按 origin+path 匹配），就切过去，而不是再开一个新标签堆起来。
+        （按 origin+path 匹配），就切过去。通过扩展连接时，如果所有匹配标签都已被 Chrome 回收，会在新后台标签里加载网址。缺少 <code>ABExt.inspectTab</code> 的旧扩展依赖缓存判断。
       </div>
 
       <hr class="du-divider" />

@@ -114,6 +114,7 @@
 <span class="du-prompt">$</span> chrome-use close               <span class="du-cmt"># close the browser (aliases: quit, exit)</span>
 <span class="du-prompt">$</span> chrome-use connect 9222        <span class="du-cmt"># connect over a CDP port</span></code></pre>
       </div>
+      <p>For standalone headless tasks, start Moli with <code>moli serve --host 127.0.0.1 --port 9222 --layout</code>, then run <code>chrome-use --cdp 9222 open &lt;url&gt;</code>.</p>
 
       <div class="du-callout note">
         <div class="du-callout-title">Blocked renderer recovery</div>
@@ -534,6 +535,7 @@
         needs ab-connect 0.5.34, an older extension keeps it attached until it restarts). <code>chrome-tab:</code>
         handles need ab-connect 0.5.30+.
       </p>
+      <p>If Chrome discarded every matching tab in the session, <code>open &lt;url&gt;</code> leaves those tabs in place, loads the URL in a new background tab and verifies its URL in the renderer. Older relays without <code>ABExt.inspectTab</code> can reuse an unloaded tab from their cached records.</p>
       <h3 id="diag-pages">Page diagnostics: <code>diag pages</code></h3>
       <div class="du-code">
         <pre><code><span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--json</span>                       <span class="du-cmt"># every page, owner, stale relay records, extension version (attaches nothing)</span>
@@ -620,7 +622,7 @@
       <p>
         A tab a page opens itself (<code>target=_blank</code>, <code>window.open</code>) brings Chrome to the front over
         whatever app you are in (#468). By default chrome-use leaves it to Chrome, exactly like a user's click, and in
-        your own Chrome the click says so in <code>openedTabWarning</code>. On macOS chrome-use then puts the app that was in front back in front (on by default): only when Chrome comes to the front within 1.5 s of the click with a tab that was not there before, never when Chrome was already in front or you moved to another app (<code>focusRestored</code> / <code>focusNote</code> on the click). Not done on Windows and Linux. <code>AGENT_BROWSER_RESTORE_FOCUS=0</code> turns it off. Opt-in:
+        your own Chrome the click says so in <code>openedTabWarning</code>. On macOS chrome-use then puts the app that was in front back in front (on by default): only when Chrome comes to the front within 1.5 s of the click with a tab that was not there before, never when Chrome was already in front or you moved to another app (<code>focusRestored</code> / <code>focusNote</code> on the click). The note distinguishes a failed tab query, no attributable new tab, and a watch that was still running when the click returned. Not done on Windows and Linux. <code>AGENT_BROWSER_RESTORE_FOCUS=0</code> turns it off. Opt-in:
         <code>AGENT_BROWSER_BACKGROUND_LINKS=cross-site</code> (also <code>1</code>/<code>on</code>) makes chrome-use open
         <strong>cross-site</strong> <code>target=_blank</code> links itself, in a tab the session created (left click,
         no modifiers, http(s) href to another registrable domain by the Public Suffix List on both ends, no
