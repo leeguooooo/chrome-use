@@ -468,7 +468,7 @@ JSON 健康摘要只包含 `transportResponsive`、`hostDiagnostic`、`nativeHos
 如果会话里与网址匹配的标签都已被 Chrome 回收，`open <url>` 会在新后台标签里加载网址，
 并从新标签读取页面地址确认加载结果。原标签会保留。缺少 `ABExt.inspectTab` 的旧扩展依赖缓存，仍可能复用已回收的标签。
 
-在 Vivaldi 8.3 中，新建的后台标签有时会卡在 `Page.enable`。ab-connect 0.5.110 及以上版本会先确认它仍是本会话创建的同一标签、处于非活动状态、没有用户操作记录，且当前网址和待加载网址均为空白。此时 chrome-use 会在该标签打开 `about:blank`，再试一次初始化。
+在 Vivaldi 8.3 中，新建的后台标签有时会卡在 `Page.enable`。默认模式下，标签组位于你的浏览器窗口中。ab-connect 0.5.110 及以上版本会先确认它仍是本会话创建的同一标签、处于非活动状态、没有用户操作记录，且当前网址和待加载网址均为空白。确认后，扩展会在该标签打开 `about:blank`，供 CLI 重试一次初始化。专用窗口模式（`--window dedicated`）跳过这项恢复。
 
 新建、选择与接管标签默认在后台进行。在 macOS 上，网页自行打开标签时，Chrome 可能短暂切到前台。
 点击结果的 `focusRestored` 表示是否已确认恢复焦点；未确认时可查看 `focusNote`。

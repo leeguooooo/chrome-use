@@ -2119,7 +2119,9 @@ async function handleForwardCdpCommand(msg) {
       ? await createAgentTab(url)
       : await chrome.tabs.create({ url, active: false });
     if (!tab || !tab.id) throw new Error('createTarget: no tab id');
-    const blankCreation = url === 'about:blank' && tab.active === false && agentSession &&
+    // The dedicated-window queue may return an old create() snapshot after a
+    // user activation or navigation. Only the direct create() reply can confer recovery.
+    const blankCreation = !dedicated && url === 'about:blank' && tab.active === false && agentSession &&
       blankTargetRecovery.remember(tab.id, agentSession);
     const group = typeof params?.agentGroup === 'string' ? params.agentGroup.trim() : '';
     if (group) creatingTabGroups.set(tab.id, group);

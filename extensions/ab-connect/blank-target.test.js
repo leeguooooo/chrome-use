@@ -10,13 +10,15 @@ const end = source.indexOf('  // Whether the tab holding a target', start);
 assert.ok(start > 0 && end > start);
 test.beforeEach(t => t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 }));
 
-function fixture() {
+function fixture(preexisting = true) {
   const id = 17, session = 'cb-tab-17', target = 'T17', owner = 'original';
   const params = { chromeTabId: id, targetId: target, deadlineMs: Date.now() + 1200 };
   const recovery = createBlankTargetRecovery();
-  const record = recovery.remember(id, owner);
-  record.targetId = target;
-  record.stalled = true;
+  const record = preexisting ? recovery.remember(id, owner) : null;
+  if (record) {
+    record.targetId = target;
+    record.stalled = true;
+  }
   const updates = [];
   const targets = [{ id: target, tabId: id, type: 'page', attached: true, url: '' }];
   const tab = { id, active: false, discarded: false, frozen: false, url: '', pendingUrl: 'about:blank' };
@@ -131,23 +133,83 @@ test('only the creating session’s actual Page.enable relay timeout authorizes 
   assert.equal((await f.run()).id, f.id);
 });
 
-test('Chrome events seen while retrieving tab metadata revoke the outstanding creation', async () => {
+function eventListeners(recovery) {
   const start = source.indexOf('chrome.tabs.onActivated.addListener(({ tabId }) => blankTargetRecovery.forget');
   const end = source.indexOf('// Which agent tabs the user switched', start);
   assert.ok(start > 0 && end > start);
+  const listeners = {};
+  const hooks = names => Object.fromEntries(names.map(name => [name, { addListener(fn) { listeners[name] = fn; } }]));
+  vm.runInNewContext(source.slice(start, end), { blankTargetRecovery: recovery, chrome: {
+    tabs: hooks(['onActivated', 'onRemoved', 'onReplaced', 'onUpdated']),
+    debugger: hooks(['onDetach']), webNavigation: hooks(['onBeforeNavigate']),
+  } });
+  return listeners;
+}
+
+test('Chrome events seen while retrieving tab metadata revoke the outstanding creation', async () => {
   for (const [event, args] of [
     ['onActivated', [{ tabId: 17 }]], ['onRemoved', [17]], ['onReplaced', [18, 17]], ['onDetach', [{ tabId: 17 }]],
     ['onBeforeNavigate', [{ tabId: 17, frameId: 0, url: 'https://local.invalid/' }]], ['onUpdated', [17, { discarded: true }]],
     ['onUpdated', [17, { status: 'loading' }, { pendingUrl: 'https://local.invalid/' }]],
   ]) {
-    const f = fixture(), listeners = {};
-    const hooks = names => Object.fromEntries(names.map(name => [name, { addListener(fn) { listeners[name] = fn; } }]));
-    vm.runInNewContext(source.slice(start, end), { blankTargetRecovery: f.recovery, chrome: {
-      tabs: hooks(['onActivated', 'onRemoved', 'onReplaced', 'onUpdated']),
-      debugger: hooks(['onDetach']), webNavigation: hooks(['onBeforeNavigate']),
-    } });
+    const f = fixture(), listeners = eventListeners(f.recovery);
     f.state.chrome.tabs.get = async () => { const snapshot = { ...f.tab }; listeners[event](...args); return snapshot; };
     await assert.rejects(f.run(), /blank_target_recovery_refused/);
     assert.deepEqual(f.updates, []);
   }
+});
+
+function createTargetHandler(f, createAgentTab) {
+  const start = source.indexOf("  if (method === 'Target.createTarget') {");
+  const end = source.indexOf("  if (method === 'Target.closeTarget') {", start);
+  assert.ok(start > 0 && end > start);
+  return vm.runInNewContext(
+    '(async params => { const method = "Target.createTarget";\n' + source.slice(start, end) + '\n})',
+    {
+      ...f.state, agentSession: 'original', createAgentTab, creatingTabGroups: new Map(),
+      conversationWindows: { observe: async () => {} }, markOwned: async () => {},
+      attachCreatedTab: async id => f.state.tabs.get(id), attachTab() {}, isPermanentAttachError: () => false,
+    },
+  );
+}
+
+function reportPageEnableTimeout(f) {
+  const error = Object.assign(new Error('timeout'), { name: 'RelayTimeoutError' });
+  return assert.rejects(f.recovery.pageEnable(f.id, 'original', async () => { throw error; }), e => e === error);
+}
+
+for (const event of ['activate', 'navigate']) {
+  test('a dedicated-window tab cannot regain blank recovery after ' + event + ' during queued creation', async () => {
+    const f = fixture(false), listeners = eventListeners(f.recovery);
+    const initial = { ...f.tab };
+    let completeQueue;
+    const create = createTargetHandler(f, () => new Promise(resolve => { completeQueue = resolve; }));
+    const pending = create({ url: 'about:blank', dedicatedWindow: true });
+    if (event === 'activate') {
+      f.tab.active = true;
+      listeners.onActivated({ tabId: f.id });
+      f.tab.active = false;
+    } else {
+      listeners.onBeforeNavigate({ tabId: f.id, frameId: 0, url: 'https://local.invalid/' });
+      listeners.onBeforeNavigate({ tabId: f.id, frameId: 0, url: 'about:blank' });
+    }
+    completeQueue(initial);
+    assert.equal((await pending).targetId, 'T17');
+    await reportPageEnableTimeout(f);
+    await assert.rejects(f.run(), /blank_target_recovery_refused/);
+    assert.deepEqual(f.updates, []);
+  });
+}
+
+test('direct background creation registers the blank tab before later attach work', async () => {
+  const f = fixture(false);
+  f.state.chrome.tabs.create = async options => {
+    assert.deepEqual({ ...options }, { url: 'about:blank', active: false });
+    return f.tab;
+  };
+  const create = createTargetHandler(f, () => assert.fail('unexpected dedicated queue'));
+  assert.equal((await create({ url: 'about:blank' })).targetId, 'T17');
+  await reportPageEnableTimeout(f);
+  assert.equal((await f.run()).id, f.id);
+  assert.deepEqual(f.updates, [[f.id, { url: 'about:blank' }]]);
 });

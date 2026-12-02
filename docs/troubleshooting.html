@@ -555,6 +555,7 @@ EOF</code></pre>
       </p>
       <p>
         在 Vivaldi 8.3 中，新建后台标签时可能报 <code>CDP error (Page.enable): relay timeout</code>。
+        这种恢复只用于普通浏览器窗口中的默认标签组，专用窗口模式（<code>--window dedicated</code>）会跳过。
         ab-connect 0.5.110 及以上版本会在操作前确认它仍是本会话创建的同一个后台标签，
         没有用户接手记录，当前网址和待加载网址也都是空白。确认后，chrome-use 会在该标签打开
         <code>about:blank</code>，再试一次初始化。如果提示扩展版本太旧，请在当前连接的浏览器配置文件中更新 ab-connect。

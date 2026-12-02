@@ -68,7 +68,7 @@
 
       <h2>0.5.x</h2>
       <ul class="du-changelog">
-        <li><strong>v0.5.110</strong>（未发布）。会话新建后台标签时，如果 <code>Page.enable</code> 超时，扩展会再次核对标签身份、归属、活动状态、用户操作记录和网址。仅当它仍是同一空白后台标签时，扩展才在原标签打开 <code>about:blank</code>，供 CLI 重试一次初始化（#898）。贡献者 @mad-gooze、@leeguooooo。</li>
+        <li><strong>v0.5.110</strong>（未发布）。在普通窗口的默认标签组中新建后台标签时，如果 <code>Page.enable</code> 超时，扩展会再次核对标签身份、归属、活动状态、用户操作记录和网址。仅当它仍是同一空白后台标签时，扩展才在原标签打开 <code>about:blank</code>，供 CLI 重试一次初始化。专用窗口跳过这项恢复（#898）。贡献者 @mad-gooze、@leeguooooo。</li>
         <li><strong>v0.5.83</strong>（审核中）： 修复模型容量不足或回复中断后，重新发送消息仍卡在暂停队列的问题。新消息继续原会话和模型，旧队列需手动恢复。贡献者：@leeguooooo。</li>
         <li><strong>v0.5.82</strong>（未发布）：设置页新增「隐身模式」开关，默认开启。开启时不管光标自己的设置如何都不画 agent 光标，光标开关变灰并说明原因；状态里新增 <code>stealthMode</code>。贡献者：@leeguooooo。</li>
         <li><strong>v0.5.81</strong>（未发布）：Chrome 恢复上次的标签页时，把恢复出来的 AI 标签组里的标签移出分组，Chrome 保存的这些组随之删除，不关闭任何标签（#692）。贡献者：@leeguooooo。</li>

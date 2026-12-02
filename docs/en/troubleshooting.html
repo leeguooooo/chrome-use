@@ -602,7 +602,9 @@ EOF</code></pre>
       </p>
       <p>
         In Vivaldi 8.3, creating a background tab can fail with <code>CDP error (Page.enable): relay timeout</code>.
-        Before opening <code>about:blank</code> in that tab, ab-connect 0.5.110+ verifies that it is the
+        This recovery applies to the default tab group in your browser window. Dedicated windows
+        (<code>--window dedicated</code>) skip it. Before opening <code>about:blank</code> in that tab,
+        ab-connect 0.5.110+ verifies that it is the
         same tab the session created, is inactive and untouched, and has blank current and pending URLs.
         The CLI then retries setup once. If it requests an extension update, update ab-connect in the
         connected browser profile.

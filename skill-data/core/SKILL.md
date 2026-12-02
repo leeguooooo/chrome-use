@@ -85,7 +85,7 @@ you did not open or adopt (`tab list --all`, `--force`: `core/tabs`).
 `done --keep <tab>` (repeatable; bare `--keep` is the active tab) leaves a
 page the user asked to see, a result to act on, or a login left for them.
 Everything else you opened closes. For a `Page.enable` timeout during tab
-setup, see `core/tabs` for the automatic retry and cleanup instructions.
+setup, see `core/tabs` for the retry in the default window mode and cleanup instructions.
 That reference also covers reconnects, `close` and cleanup timers.
 
 When chrome-use got in your way, offer `chrome-use report --note "<goal>"`
