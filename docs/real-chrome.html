@@ -337,6 +337,7 @@
           <code>chrome-use extension install --all-profiles</code>，完全退出 Chrome，再打开目标 profile。</li>
         <li>如果扩展弹窗显示已配对，中继仍离线，重新打开弹窗，或在 <code>chrome://extensions</code> 重新加载 chrome-use。仅凭中继离线无法判断扩展 worker 是否休眠。</li>
       </ol>
+      <p><code>browsers</code> 的 RELAY LISTENER 列只检查端口；用指定 profile 的 <code>status</code> 核实扩展回复。当端口已在监听时，<code>connect</code> 会等待回复，无需再开窗口。</p>
       <p><code>chrome-use connect --browser &lt;profile&gt;</code> 可以请求打开窗口，默认最多等 120 秒，直到该 profile 的中继连上。
         如果之前的写操作中断，先查看页面，确认是否需要重试。</p>
 

@@ -4179,13 +4179,17 @@ pub fn relay_health() -> RelayHealth {
 /// The same snapshot for one relay endpoint: a profile picked with
 /// `--browser` (#910), not whichever host wrote the generic sidecar last.
 pub fn relay_health_at(url: &str) -> RelayHealth {
+    relay_health_within(url, std::time::Duration::from_secs(10))
+}
+
+pub(crate) fn relay_health_within(url: &str, budget: std::time::Duration) -> RelayHealth {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
         return RelayHealth::default();
     };
-    runtime.block_on(probe_relay_health(url, std::time::Duration::from_secs(10)))
+    runtime.block_on(probe_relay_health(url, budget))
 }
 
 /// What to do about a profile relay that refuses connections (#910): its
@@ -4204,7 +4208,12 @@ pub const REFUSED_RELAY_FIX: &str = "Its native host has stopped and ab-connect 
 /// died, so its existence alone is not "connected" (#910). Blocking and
 /// runtime-free, so sync callers inside or outside tokio can use it.
 pub fn relay_endpoint_accepts(url: &str) -> bool {
+    relay_endpoint_accepts_within(url, std::time::Duration::from_secs(1))
+}
+
+pub(crate) fn relay_endpoint_accepts_within(url: &str, budget: std::time::Duration) -> bool {
     use std::net::ToSocketAddrs;
+    let start = std::time::Instant::now();
     let Ok(uri) = url.parse::<tokio_tungstenite::tungstenite::http::Uri>() else {
         return false;
     };
@@ -4220,7 +4229,8 @@ pub fn relay_endpoint_accepts(url: &str) -> bool {
         return false;
     };
     addrs.into_iter().any(|addr| {
-        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(1)).is_ok()
+        let left = budget.saturating_sub(start.elapsed());
+        !left.is_zero() && std::net::TcpStream::connect_timeout(&addr, left).is_ok()
     })
 }
 

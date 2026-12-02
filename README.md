@@ -500,6 +500,12 @@ Chrome keeps the discarded tabs. Older relays without `ABExt.inspectTab` rely on
 Tab creation, selection, and adoption stay in the background by default. On macOS,
 a page that opens a tab itself can briefly bring Chrome to the front. The click
 reports `focusRestored` and, when restoration is unconfirmed, a `focusNote`.
+If Chrome appears before the relay lists the popup, chrome-use checks once more
+after 150 ms. On that check, the popup must name the clicked tab as its opener.
+For a read-only link with an ordinary `href`, `click @ref --new-tab` opens the
+destination in a background tab and skips the page’s click handler. In a
+same-origin loopback test on Chrome 155, the first request carried the
+`SameSite=Strict` session cookie and the source tab stayed selected.
 `--activate` (alias `--front`) and `bringToFront` are the explicit exceptions:
 they change the visible tab, focus that Chrome window and leave the tab in the
 foreground, so agents are told to use them only when you ask. If new-tab initialization

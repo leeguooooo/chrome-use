@@ -479,7 +479,7 @@ impl FocusWatch {
                     {
                         return first;
                     }
-                    note("new tab not listed yet; waiting for the clicked tab's opener".into());
+                    note("new tab not listed yet; waiting for a popup from the clicked tab".into());
                     tokio::time::sleep(Duration::from_millis(
                         super::actions::CLICK_NEW_TAB_GRACE_MS,
                     ))

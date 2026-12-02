@@ -354,6 +354,7 @@
         <li>If the popup shows the extension is paired but the relay stays offline, open the popup again or reload
           chrome-use at <code>chrome://extensions</code>. An offline relay alone cannot tell you whether its worker is asleep.</li>
       </ol>
+      <p>The RELAY LISTENER column in <code>browsers</code> reports a TCP check. Use <code>status</code> on the profile to confirm an extension reply. When the port is already listening, <code>connect</code> waits without requesting another window.</p>
       <p><code>chrome-use connect --browser &lt;profile&gt;</code> can request a window. It waits up to 120 seconds
         by default for that profile’s relay. If an earlier write was interrupted, check the page before repeating it.</p>
 

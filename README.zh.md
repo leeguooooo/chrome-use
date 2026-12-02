@@ -471,7 +471,10 @@ JSON 健康摘要只包含 `transportResponsive`、`hostDiagnostic`、`nativeHos
 并从新标签读取页面地址确认加载结果。原标签会保留。缺少 `ABExt.inspectTab` 的旧扩展依赖缓存，仍可能复用已回收的标签。
 
 新建、选择与接管标签默认在后台进行。在 macOS 上，网页自行打开标签时，Chrome 可能短暂切到前台。
-点击结果的 `focusRestored` 表示是否已确认恢复焦点；未确认时可查看 `focusNote`。
+点击结果的 `focusRestored` 表示是否已确认恢复焦点，未确认时可查看 `focusNote`。
+如果 Chrome 已到前台、扩展还没列出弹窗，chrome-use 会等 150 毫秒再查一次。新弹窗明确来自刚点击的标签页时，才会切回原应用。
+只想读取普通 `href` 链接时，`click @ref --new-tab` 会在后台打开目标地址，跳过页面的点击处理函数。
+在 Chrome 155 的回环同源测试里，首次请求带上了 `SameSite=Strict` 会话 cookie，原标签页仍被选中。
 `--activate`（别名 `--front`）和 `bringToFront` 是显式的例外：它们会切换可见标签、
 聚焦那个 Chrome 窗口并让目标保持在前台，所以 agent 只在你要求时才用。新标签初始化失败后，
 chrome-use 会保留该标签并报告目标 ID。保持相同 session 和连接端点，执行

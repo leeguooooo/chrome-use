@@ -105,7 +105,9 @@ native host registration and live relay. Run `chrome-use browsers` to find
 the target profile. A listed profile exists on disk or has a connected relay;
 a missing selector is a separate error. A window request from
 `chrome-use connect --browser <profile>` can bring up the user's Chrome.
-The command waits up to 120 seconds by default for the selected relay to connect.
+The command waits up to 120 seconds by default for the selected relay to answer.
+If its port already accepts connections, it waits without opening another window.
+`browsers` reports the listener; `status` checks for an extension reply.
 
 1. **Chrome stopped.** Open Chrome in the target profile. If the process state
    is unknown, check whether Chrome is open.

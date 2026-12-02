@@ -3121,8 +3121,13 @@ before, never when Chrome was already the frontmost app or another app came
 to the front. The click reports focusRestored (true with focusRestoredApp and
 focusRestoredAfterMs, or false with focusNote saying why, also printed as
 "focus not restored: ..." without --json). The note distinguishes an unreadable
-tab list from a completed check that found no new tab. Windows and Linux:
-not done. AGENT_BROWSER_RESTORE_FOCUS=0 turns it off (read when the daemon
+tab list from a completed check that found no new tab. If the relay's first
+list has no attributable tab, a second check after 150 ms requires the clicked
+tab as opener, within the same 1.5 s window. For a plain href, click @ref
+--new-tab opens the URL directly and skips the page's click handler. In a
+Chrome 155 same-origin loopback test its first request sent a SameSite=Strict
+session cookie and the source tab stayed selected. Focus restoration is macOS
+only. AGENT_BROWSER_RESTORE_FOCUS=0 turns it off (read when the daemon
 starts).
 
 AGENT_BROWSER_BACKGROUND_LINKS=cross-site (also `1`/`on`; the default while
@@ -5892,16 +5897,17 @@ Examples:
         // === Browsers (Chrome profiles) ===
         "browsers" => {
             r##"
-chrome-use browsers - Chrome profiles on this machine and which are connected
+chrome-use browsers - Chrome profiles on this machine and their relay listeners
 
 Usage:
   chrome-use browsers [--json]
   chrome-use browsers --who <domain> [--json]
 
 Lists every profile in Chrome's Local State: display name, directory, signed-in
-account, whether its extension relay is connected, which one is the default
+account, whether its relay port accepts connections, which one is the default
 without --browser, and which one this --session uses. Unconnected rows show the
-command that connects them. A profile listed on disk can have no live relay.
+command that connects them. Use status to confirm an extension reply. connect
+waits on an existing listener without requesting an additional window.
 Check Chrome's process state before opening a window or checking pairing
 in that profile's extension popup.
 

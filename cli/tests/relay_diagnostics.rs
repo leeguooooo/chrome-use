@@ -1,7 +1,14 @@
 //! Exercise offline CLI diagnostics without a real browser, user profile or daemon.
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 use serde_json::{json, Value};
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{
+    fs,
+    net::TcpListener,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 fn shim(path: &Path, content: &str) {
     fs::write(path, content).unwrap();
@@ -19,7 +26,10 @@ fn offline_profiles_report_process_host_and_listener_separately() {
     // No system commands on PATH; even the window request is a local no-op.
     shim(&bin.join("pgrep"), "#!/bin/sh\n[ \"$TEST_PROCESS\" = unknown ] && exit 2\ncase \"$2\" in launchd|chrome-use) echo 1;; 'Google Chrome'|chrome) [ \"$TEST_PROCESS\" = running ] || exit 1; echo 42;; *) exit 1;; esac\n");
     for name in ["open", "google-chrome"] {
-        shim(&bin.join(name), "#!/bin/sh\nexit 0\n");
+        shim(
+            &bin.join(name),
+            "#!/bin/sh\necho request >> \"$HOME/window-requests\"\n",
+        );
     }
     #[cfg(target_os = "macos")]
     let root = home.join("Library/Application Support/Google/Chrome");
@@ -98,4 +108,72 @@ fn offline_profiles_report_process_host_and_listener_separately() {
     assert_eq!(extension["hostLauncherHealthy"], true);
     assert_eq!(extension["selectedProfile"]["relayAccepts"], false);
     assert_eq!(extension["pairing"], "unverified");
+
+    // This socket accepts TCP but never completes a WebSocket handshake.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = relay.join("relay-cdp-url-fixture");
+    fs::write(
+        &endpoint,
+        format!("ws://{}/relay", silent.local_addr().unwrap()),
+    )
+    .unwrap();
+    let before = fs::read_to_string(home.join("window-requests")).unwrap();
+    let inventory = cli("closed", &["browsers", "--json"]);
+    assert_eq!(inventory["data"]["browserProcess"], "notRunning");
+    let row = &inventory["data"]["browsers"][0];
+    assert_eq!(row["relayAccepts"], true);
+    assert_eq!(row["connected"], true); // compatibility field for TCP inventory
+    assert_eq!(row["pairing"], "unverified");
+    for wait in ["0", "1"] {
+        let started = Instant::now();
+        let result = cli(
+            "running",
+            &["connect", "--browser", "Work", "--wait", wait, "--json"],
+        );
+        // Allow subprocess startup overhead while catching a full 10 s health probe.
+        let limit = Duration::from_secs(wait.parse::<u64>().unwrap()) + Duration::from_millis(1500);
+        assert!(
+            started.elapsed() < limit,
+            "wait {wait}: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(result["success"], false);
+        assert_eq!(result["data"]["windowRequested"], false);
+        assert_eq!(result["data"]["action"], "wait-relay");
+    }
+
+    let healthy = TcpListener::bind("127.0.0.1:0").unwrap();
+    fs::write(
+        &endpoint,
+        format!("ws://{}/relay", healthy.local_addr().unwrap()),
+    )
+    .unwrap();
+    let server = std::thread::spawn(move || {
+        // One passive connection precedes the diagnostic request.
+        for stream in healthy.incoming().take(2) {
+            if let Ok(mut ws) = tokio_tungstenite::tungstenite::accept(stream.unwrap()) {
+                let request: Value =
+                    serde_json::from_str(ws.read().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(request["method"], "ABExt.state");
+                ws.send(tokio_tungstenite::tungstenite::Message::Text(
+                    json!({"id":request["id"],"result":{"connected":true}}).to_string(),
+                ))
+                .unwrap();
+                return;
+            }
+        }
+        panic!("no WebSocket diagnostic");
+    });
+    let live = cli(
+        "unknown",
+        &["connect", "--browser", "Work", "--wait", "0", "--json"],
+    );
+    assert_eq!(live["success"], true, "{live}");
+    assert_eq!(live["data"]["alreadyConnected"], true);
+    assert_eq!(live["data"]["windowRequested"], false);
+    server.join().unwrap();
+    assert_eq!(
+        fs::read_to_string(home.join("window-requests")).unwrap(),
+        before
+    );
 }

@@ -81,6 +81,8 @@ and tab cleanup on two local fixtures. Stop the Moli process when finished.
 `chrome-use status` reads extension state without a session daemon or debugger command. Stale relay files do not count as online. A healthy relay does not prove
 that an individual page renderer responds; verify the intended page separately.
 
+The `RELAY LISTENER` column in `browsers` reports a TCP check. Use `status --browser <profile>` to confirm an extension reply. When the selected port is already listening, `connect --browser` waits there without requesting another window.
+
 For a disconnected profile, read the Chrome process state, native host
 registration and live relay separately. If the process state is unknown, check
 whether Chrome is open. If Chrome is stopped, open the target profile.

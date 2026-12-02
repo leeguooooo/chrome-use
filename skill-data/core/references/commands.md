@@ -709,7 +709,15 @@ back in front (measured: Chrome in front for about 45–60 ms). The click report
 `focusRestored: true` with `focusRestoredApp` and `focusRestoredAfterMs`, or
 `focusRestored: false` with `focusNote` describing what the watch observed.
 The note distinguishes a failed tab query, a query that found no attributable
-new tab, and a result collected before the watch finished. It never switches apps
+new tab, and a result collected before the watch finished. If the relay has yet
+to list the popup, a single check after 150 ms requires the clicked tab as opener
+and the same browser process to remain in front, within the original 1.5 s.
+For read-only navigation using a plain `href`, explicit `click @ref --new-tab`
+opens the URL without dispatching the page’s click handler. A private headless
+Chrome 155 test with a loopback origin and a `SameSite=Strict` session cookie
+observed an authenticated first request while the source tab stayed selected.
+Use the native click when the link depends on its handler.
+It never switches apps
 when Chrome was already the frontmost app before the click (you are in Chrome;
 the agent's window may then become Chrome's focused window), when another app
 came to the front (you moved), or when Chrome came to the front without a new
