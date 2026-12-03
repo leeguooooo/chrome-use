@@ -334,8 +334,19 @@ pub(super) fn assess(
     })
 }
 
-/// The final assessment when the agent never assessed.
+/// The final assessment when the agent never assessed a turn that may have
+/// changed something.
 pub(super) fn not_assessed(message_id: &str) -> Value {
+    host_final(message_id, "notAssessed")
+}
+
+/// The final assessment of a turn that changed nothing, so none was asked
+/// for: `reason: readOnly`, never `notAssessed`.
+pub(super) fn read_only(message_id: &str) -> Value {
+    host_final(message_id, "readOnly")
+}
+
+fn host_final(message_id: &str, reason: &str) -> Value {
     json!({
         "v": 1,
         "messageId": message_id,
@@ -343,11 +354,38 @@ pub(super) fn not_assessed(message_id: &str) -> Value {
         "source": "host",
         "status": "notChecked",
         "declaredStatus": null,
-        "reason": "notAssessed",
+        "reason": reason,
         "requirements": [],
         "downgradedBecause": [],
         "blocker": null,
     })
+}
+
+/// Acting tools that leave what the user asked for as it was: moving between
+/// pages, scrolling, hovering, and screenshots. With every
+/// observing tool they make a read-only turn.
+const READ_ONLY_TOOLS: &[&str] = &[
+    "chrome_use_open",
+    "chrome_use_back",
+    "chrome_use_forward",
+    "chrome_use_reload",
+    "chrome_use_scroll",
+    "chrome_use_hover",
+    "chrome_use_screenshot",
+];
+
+/// Whether the turn of `message_id` ran a browser action that may have
+/// changed something, decided from the service's own record of each lease
+/// it admitted (tool and class), never from the agent's word. Input, eval,
+/// downloads and any tool not named here count as changing.
+pub(super) fn turn_changed_state(leases: &HashMap<String, Lease>, message_id: &str) -> bool {
+    leases
+        .values()
+        .filter(|lease| lease.message_id == message_id)
+        .any(|lease| {
+            lease.tool_class != ToolClass::Observe
+                && !READ_ONLY_TOOLS.contains(&lease.tool.as_str())
+        })
 }
 
 /// One requirement's check against the evidence: `(computed, because,

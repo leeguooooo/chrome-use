@@ -1931,6 +1931,27 @@ mod tests {
         assert_eq!(out["privacyClass"], "public");
     }
 
+    /// A chrome_use_batch call carries each step as {tool, args}: a secret
+    /// typed by a step is masked as in the same call alone.
+    #[test]
+    fn batch_steps_are_masked_like_standalone_calls() {
+        let out = redact(
+            "tool",
+            json!({"item":{"type":"tool_use","name":"mcp__chrome_use__chrome_use_batch","id":"t1","input":{"actions":[
+                {"tool":"chrome_use_fill","args":{"selector":"#user","value":"alice"}},
+                {"tool":"chrome_use_fill","args":{"selector":"#password","value":"hunter22"}},
+                {"tool":"chrome_use_type","args":{"selector":"Card number","text":"4242424242424242"}},
+                {"tool":"chrome_use_click","args":{"selector":"#login"}},
+            ]}}}),
+        );
+        let actions = &out["item"]["input"]["actions"];
+        assert_eq!(actions[0]["args"]["value"], "alice");
+        assert_eq!(actions[1]["args"]["value"], "[redacted input, 8 chars]");
+        assert_eq!(actions[2]["args"]["text"], "[redacted input, 16 chars]");
+        assert_eq!(out["privacyClass"], "masked");
+        assert!(!out.to_string().contains("hunter22"));
+    }
+
     #[test]
     fn fill_and_type_values_follow_the_sensitive_lists() {
         let fill = |selector: &str, value: &str| {

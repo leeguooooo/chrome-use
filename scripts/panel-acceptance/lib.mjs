@@ -89,6 +89,8 @@ export class Proxy {
     this.held = [];
     this.drops = new Set();
     this.timings = [];
+    // Every conversationRead (check 23: does the side panel long-poll?).
+    this.reads = [];
   }
   log(entry) { fs.appendFileSync(this.logFile, JSON.stringify({ at: Date.now(), ...entry }) + '\n'); }
   async start() {
@@ -137,6 +139,7 @@ export class Proxy {
       try { reply = await this.forward(request); } catch (e) { this.log({ event: 'forwardError', op, error: String(e) }); client.destroy(); return; }
       const ms = Date.now() - started;
       if (op === 'agentActionBegin' || op === 'agentActionReport') this.timings.push({ op, ms });
+      if (op === 'conversationRead') this.reads.push({ at: started, conv, after: request.params?.after ?? null, waitMs: request.params?.waitMs ?? null, ms, readWaited: reply.result?.readWaited ?? null, events: reply.result?.journal?.events?.length ?? null });
       if (op.startsWith('agent') || op.startsWith('conversationSend')) this.log({ event: 'op', op, conv, ms, error: reply.error || null });
       if ((op === 'conversationSend' || op === 'conversationSendDirect') && this.drops.has(request.params.messageId)) {
         this.drops.delete(request.params.messageId);

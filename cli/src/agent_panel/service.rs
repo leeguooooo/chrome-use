@@ -975,8 +975,31 @@ impl From<&str> for StartFailure {
 /// completing the turn while the MCP server still runs it
 /// (`fixtures/README.md`). That close is recognisable ([`client_timed_out`])
 /// and retires the generation, so a turn that keeps its generation had every
-/// chrome_use call return first. Pi reports no version and stays off.
-const GENERATION_REUSE: &[(&str, &str)] = &[("codex", "0.162.1"), ("claude", "2.1.300")];
+/// chrome_use call return first. Pi reports no version and stays off. Codex
+/// 0.173.0 and Claude 2.1.335 close the call the same way (their versioned
+/// fixtures); `scripts/verify-backend-reuse.sh` captures and checks a newly
+/// installed version and prints its entry. Tests check every entry against
+/// its fixture ([`timeout_fixture`]).
+pub(super) const GENERATION_REUSE: &[(&str, &str)] = &[
+    ("codex", "0.162.1"),
+    ("codex", "0.173.0"),
+    ("claude", "2.1.300"),
+    ("claude", "2.1.335"),
+];
+
+/// The `*-mcp-timeout` fixture of a listed backend version: the versioned
+/// one, or the first capture (Codex 0.162.1, Claude 2.1.300) without a version
+/// in its name.
+#[cfg(test)]
+pub(super) fn timeout_fixture(agent: &str, version: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent_panel/fixtures");
+    let versioned = format!("{agent}-{version}-mcp-timeout");
+    if dir.join(format!("{versioned}.jsonl")).exists() {
+        versioned
+    } else {
+        format!("{agent}-mcp-timeout")
+    }
+}
 
 /// A chrome_use call the backend's MCP client gave up on, from the closing
 /// tool notice. Matched on the structured error flag plus the text each
@@ -1063,6 +1086,8 @@ struct Engine {
     retire_wait: Duration,
     /// Notified whenever a job leaves `jobs`.
     job_exits: Arc<tokio::sync::Notify>,
+    /// Slots for waiting `conversationRead`s ([`READ_WAITERS`]).
+    read_waiters: Arc<tokio::sync::Semaphore>,
     evidence: EvidenceState,
     /// Windows: jobs of process trees whose exit was not confirmed, with
     /// their generation. Only these prove anything about such a tree.
@@ -1107,6 +1132,7 @@ impl Engine {
                 .collect(),
             retire_wait: Duration::from_secs(10),
             job_exits: Arc::new(tokio::sync::Notify::new()),
+            read_waiters: Arc::new(tokio::sync::Semaphore::new(READ_WAITERS)),
             evidence: EvidenceState::default(),
             #[cfg(windows)]
             held_jobs: HashMap::new(),
@@ -2139,7 +2165,19 @@ struct Events {
     conversation_id: String,
     #[serde(default)]
     after: u64,
+    /// Wait up to this long (capped at [`READ_WAIT_MAX_MS`]) for something
+    /// after `after` before answering. Older services refuse the field, so
+    /// panels send it only after a reply carried `readWaitMaxMs`.
+    #[serde(default)]
+    wait_ms: u64,
 }
+/// Longest a `conversationRead` waits for news: well inside the read's
+/// 10 s service budget, the native host's 12 s and the bridge's 15 s.
+const READ_WAIT_MAX_MS: u64 = 8_000;
+/// Reads waiting at once. Each holds one of the 16 connection slots, and the
+/// accept loop drops a connection when none is free, so waiting reads must
+/// leave room for turn and lease traffic; a read past this answers at once.
+const READ_WAITERS: usize = 4;
 /// A reply is either a decision bound to a request revision (this build's
 /// panel) or a backend result echoed by an older panel.
 #[derive(Deserialize)]
@@ -2230,6 +2268,8 @@ async fn dispatch(
                     .map_err(|_| "Backend shutdown could not be dispatched")?;
             }
             e.stop = true;
+            // Waiting reads answer now instead of holding the exit.
+            e.store.changed();
             Ok(json!({"schemaVersion":1,"service":{"stopRequested":true}}))
         }
         "conversationList" => {
@@ -2658,7 +2698,34 @@ async fn dispatch(
             let p: Events = serde_json::from_value(params.clone()).map_err(|_| {
                 "conversationRead requires conversationId and optional after cursor"
             })?;
-            let mut e = engine.lock().await;
+            let wait = Duration::from_millis(p.wait_ms.min(READ_WAIT_MAX_MS));
+            let deadline = tokio::time::Instant::now() + wait;
+            // Held while this read waits; none left means answer at once.
+            let mut slot = None;
+            let mut first = None;
+            let mut e = loop {
+                let mut e = engine.lock().await;
+                // Subscribed under the lock: a change after this check wakes it.
+                let mut changes = e.store.watch_changes();
+                let chat = e.chat(&p.conversation_id)?;
+                let state = json!([chat.summary(), chat.queue_snapshot()]);
+                // Another conversation's writes wake this read too; only this
+                // one's journal or state ends the wait.
+                let news = chat.next_sequence.saturating_sub(1) > p.after
+                    || first.as_ref().is_some_and(|first| first != &state);
+                first.get_or_insert(state);
+                if news || e.stop || wait.is_zero() || tokio::time::Instant::now() >= deadline {
+                    break e;
+                }
+                if slot.is_none() {
+                    match e.read_waiters.clone().try_acquire_owned() {
+                        Ok(permit) => slot = Some(permit),
+                        Err(_) => break e,
+                    }
+                }
+                drop(e);
+                let _ = tokio::time::timeout_at(deadline, changes.changed()).await;
+            };
             let summary = e.chat(&p.conversation_id)?.summary();
             let mut events = e.store.events(&p.conversation_id, p.after)?;
             // Events written before redaction existed are minimized for
@@ -2670,8 +2737,11 @@ async fn dispatch(
                 }
             }
             let queued = e.chat(&p.conversation_id)?.queue_snapshot();
+            // `readWaitMaxMs` tells a panel it may send `waitMs`;
+            // `readWaited` that this read did wait or had news to answer with
+            // (not refused a slot), so asking again at once does not spin.
             Ok(
-                json!({"schemaVersion":1,"conversation":summary,"journal":events,"queuedMessages":queued}),
+                json!({"schemaVersion":1,"conversation":summary,"journal":events,"queuedMessages":queued,"readWaitMaxMs":READ_WAIT_MAX_MS,"readWaited":!wait.is_zero() && (slot.is_some() || events["events"].as_array().is_some_and(|rows| !rows.is_empty()))}),
             )
         }
         "conversationQueueMessageRead" => {
@@ -5357,6 +5427,37 @@ mod redaction_tests {
     }
 
     #[tokio::test]
+    async fn the_largest_plan_stays_reviewable_and_a_rejection_carries_the_reason() {
+        let mut f = fixture(false).await;
+        // chrome_use_plan's limits (mcp.rs): 12 entries of 150 characters,
+        // here 4-byte ones, in both lists.
+        let item = "\u{1F600}".repeat(150);
+        f.notice(
+            "request",
+            json!({"requestId":"plan","method":"can_use_tool","params":{"subtype":"can_use_tool",
+                "tool_name":"mcp__chrome_use__chrome_use_plan","tool_use_id":"tool-p",
+                "input":{"steps":vec![item.clone(); 12],"sites":vec![item.clone(); 12]}}}),
+        )
+        .await;
+        let request = f.request_event().await;
+        assert!(request["params"].get("truncated").is_none());
+        assert_eq!(
+            request["params"]["tool_name"],
+            "mcp__chrome_use__chrome_use_plan"
+        );
+        assert_eq!(request["params"]["input"]["steps"][11], item.as_str());
+        assert_eq!(request["params"]["input"]["sites"][0], item.as_str());
+        let revision = request["requestRevision"].as_u64().unwrap();
+        f.respond(json!({"requestId":"plan","generation":0,"requestRevision":revision,"decision":{"deny":"Not on b.example"}}))
+            .await
+            .unwrap();
+        assert_eq!(
+            f.sent().unwrap(),
+            json!({"behavior":"deny","message":"User declined: Not on b.example"})
+        );
+    }
+
+    #[tokio::test]
     async fn a_request_too_large_to_review_is_redacted_whole_and_refused() {
         let mut f = fixture(false).await;
         f.notice(
@@ -6535,12 +6636,31 @@ mod turn_tests {
         assert!(c.engine.lock().await.admits(&c.id, 0).is_err(), "retired");
     }
 
+    /// Every listed version has a timeout fixture captured from that version
+    /// (`backend.rs` checks what the fixture shows).
     #[test]
     fn only_versions_whose_timeouts_are_recognised_are_allowlisted() {
-        assert_eq!(
-            GENERATION_REUSE,
-            &[("codex", "0.162.1"), ("claude", "2.1.300")]
-        );
+        assert!(!GENERATION_REUSE.is_empty());
+        for (agent, version) in GENERATION_REUSE {
+            let stem = timeout_fixture(agent, version);
+            let lines = fixture(&format!("{stem}.jsonl"));
+            let reported = match *agent {
+                "codex" => lines
+                    .iter()
+                    .find(|v| v["id"] == 1)
+                    .and_then(|v| v["result"]["userAgent"].as_str())
+                    .and_then(|a| a.split_whitespace().next())
+                    .and_then(|a| a.split_once('/'))
+                    .map(|(_, v)| v.to_string()),
+                "claude" => lines
+                    .iter()
+                    .find(|v| v["type"] == "system" && v["subtype"] == "init")
+                    .and_then(|v| v["claude_code_version"].as_str())
+                    .map(String::from),
+                other => panic!("{other} has no version in its handshake"),
+            };
+            assert_eq!(reported.as_deref(), Some(*version), "{stem}");
+        }
     }
 
     fn fixture(name: &str) -> Vec<Value> {
@@ -6556,9 +6676,9 @@ mod turn_tests {
 
     /// The timed-out call's notices, as the adapters build them from the
     /// committed fixtures.
-    fn timeout_notices(agent: &str) -> Vec<Notice> {
+    fn timeout_notices(agent: &str, stem: &str) -> Vec<Notice> {
         match agent {
-            "codex" => fixture("codex-mcp-timeout.jsonl")
+            "codex" => fixture(&format!("{stem}.jsonl"))
                 .iter()
                 .filter(|v| v["params"]["item"]["tool"] == "chrome_use_wait")
                 .filter_map(|v| match v["method"].as_str() {
@@ -6572,7 +6692,7 @@ mod turn_tests {
                 })
                 .collect(),
             "claude" => {
-                let lines = fixture("claude-mcp-timeout.jsonl");
+                let lines = fixture(&format!("{stem}.jsonl"));
                 let mut tools = backend::ClaudeTools::default();
                 let mut out = Vec::new();
                 for line in &lines {
@@ -6598,7 +6718,7 @@ mod turn_tests {
                 }
                 out
             }
-            _ => fixture("pi-mcp-timeout.jsonl")
+            _ => fixture(&format!("{stem}.jsonl"))
                 .iter()
                 .filter(|v| {
                     v["type"] == "tool_execution_end"
@@ -6611,7 +6731,10 @@ mod turn_tests {
 
     #[tokio::test]
     async fn a_call_closed_by_the_client_timeout_retires_even_an_allowlisted_version() {
-        for (agent, version) in [("codex", "0.162.1"), ("claude", "2.1.300"), ("pi", "x")] {
+        let listed = GENERATION_REUSE
+            .iter()
+            .map(|(agent, version)| (*agent, *version, timeout_fixture(agent, version)));
+        for (agent, version, stem) in listed.chain([("pi", "x", "pi-mcp-timeout".to_string())]) {
             let c = chat(agent).await;
             c.engine.lock().await.reuse_allowlist = vec![(agent.into(), version.into())];
             c.notice(
@@ -6620,10 +6743,10 @@ mod turn_tests {
             )
             .await;
             c.send("wait").await;
-            let notices = timeout_notices(agent);
+            let notices = timeout_notices(agent, &stem);
             assert!(
                 notices.iter().any(|n| n.data["completed"] == true),
-                "{agent}"
+                "{stem}"
             );
             for notice in notices {
                 c.notice(notice.kind, notice.data).await;
@@ -6631,8 +6754,8 @@ mod turn_tests {
             c.notice("terminal", json!({"status":"completed","error":null}))
                 .await;
             let retired = c.kinds("generationRetired").await;
-            assert_eq!(retired[0]["reason"], "clientTimeout", "{agent}");
-            assert!(c.kinds("batchInterrupted").await.is_empty(), "{agent}");
+            assert_eq!(retired[0]["reason"], "clientTimeout", "{stem}");
+            assert!(c.kinds("batchInterrupted").await.is_empty(), "{stem}");
         }
         // The clean read of the same Codex fixture is not a timeout.
         let read = fixture("codex-mcp-timeout.jsonl")
@@ -6656,6 +6779,139 @@ mod turn_tests {
         c.notice("terminal", json!({"status":"completed","error":null}))
             .await;
         assert_eq!(c.kinds("generationRetired").await[0]["reason"], "openTool");
+    }
+
+    impl Chat {
+        /// `conversationRead` from `after`, waiting up to `wait_ms`, run
+        /// beside the test.
+        fn read_waiting(
+            &self,
+            after: &Value,
+            wait_ms: u64,
+        ) -> tokio::task::JoinHandle<Result<Value, String>> {
+            let (engine, id, after) = (self.engine.clone(), self.id.clone(), after.clone());
+            tokio::spawn(async move {
+                dispatch(
+                    &engine,
+                    "conversationRead",
+                    &json!({"conversationId":id,"after":after,"waitMs":wait_ms}),
+                )
+                .await
+            })
+        }
+        async fn cursor(&self) -> Value {
+            let read = dispatch(
+                &self.engine,
+                "conversationRead",
+                &json!({"conversationId":self.id}),
+            )
+            .await
+            .unwrap();
+            // Without waitMs the read answers at once and says it can wait.
+            assert_eq!(read["readWaitMaxMs"], READ_WAIT_MAX_MS);
+            assert_eq!(read["readWaited"], false);
+            read["journal"]["cursor"].clone()
+        }
+    }
+
+    async fn settled(
+        read: tokio::task::JoinHandle<Result<Value, String>>,
+        within: Duration,
+    ) -> Value {
+        tokio::time::timeout(within, read)
+            .await
+            .expect("the waiting read did not answer")
+            .unwrap()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_waiting_read_answers_inside_every_budget_above_it() {
+        // The service's own budget for the read, the native host's (+2 s)
+        // and the bridge's 15 s default.
+        assert!(READ_WAIT_MAX_MS + 1_000 < operation_seconds("conversationRead") * 1_000);
+        const { assert!(READ_WAIT_MAX_MS < 15_000 - 5_000) };
+    }
+
+    #[tokio::test]
+    async fn a_waiting_read_answers_when_its_conversation_changes_without_holding_the_engine() {
+        let c = chat("claude").await;
+        let after = c.cursor().await;
+        let read = c.read_waiting(&after, 60_000);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!read.is_finished());
+        assert!(
+            c.engine.try_lock().is_ok(),
+            "the wait holds the engine lock"
+        );
+        let started = Instant::now();
+        c.send("hello").await;
+        let read = settled(read, Duration::from_secs(3)).await;
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(read["readWaited"], true);
+        let events = read["journal"]["events"].as_array().unwrap();
+        assert!(events.iter().any(|e| e["kind"] == "user"), "{events:?}");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_read_with_nothing_new_answers_empty_at_its_deadline() {
+        let c = chat("claude").await;
+        let after = c.cursor().await;
+        // Another conversation's writes wake the read but do not end it.
+        let other = dispatch(
+            &c.engine,
+            "conversationCreate",
+            &json!({"agentId":"claude"}),
+        )
+        .await
+        .unwrap();
+        let started = Instant::now();
+        let read = c.read_waiting(&after, 600);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let other = other["conversation"]["id"].as_str().unwrap();
+        c.engine.lock().await.persist(other).unwrap();
+        let read = settled(read, Duration::from_secs(3)).await;
+        assert!(started.elapsed() >= Duration::from_millis(600));
+        assert!(read["journal"]["events"].as_array().unwrap().is_empty());
+        assert_eq!(read["journal"]["cursor"], after);
+        assert_eq!(read["readWaited"], true);
+    }
+
+    #[tokio::test]
+    async fn stopping_the_service_ends_waiting_reads() {
+        let c = chat("claude").await;
+        let after = c.cursor().await;
+        let read = c.read_waiting(&after, 60_000);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        dispatch(&c.engine, "serviceStop", &json!({}))
+            .await
+            .unwrap();
+        let read = settled(read, Duration::from_secs(2)).await;
+        assert!(read["journal"]["events"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn reads_past_the_waiting_limit_answer_at_once() {
+        let c = chat("claude").await;
+        let after = c.cursor().await;
+        let waiting: Vec<_> = (0..READ_WAITERS)
+            .map(|_| c.read_waiting(&after, 60_000))
+            .collect();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(waiting.iter().all(|read| !read.is_finished()));
+        let started = Instant::now();
+        let refused = settled(c.read_waiting(&after, 60_000), Duration::from_secs(2)).await;
+        assert!(started.elapsed() < Duration::from_secs(2));
+        // Not a wait: a panel goes back to its own cadence instead of asking
+        // again at once.
+        assert_eq!(refused["readWaited"], false);
+        c.send("wake").await;
+        for read in waiting {
+            assert_eq!(
+                settled(read, Duration::from_secs(3)).await["readWaited"],
+                true
+            );
+        }
     }
 }
 

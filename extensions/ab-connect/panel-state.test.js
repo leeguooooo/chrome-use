@@ -266,3 +266,8 @@ test('a message queued behind a running turn has not started until its own turnS
     assert.ok(old.turnOrder.every(id => !notStarted(old.turns.get(id), new Set())));
   }
 });
+
+test('a read-only turn is labelled as owing no check', () => {
+  assert.equal(assessmentLabel({ assessment: { final: { status: 'notChecked', reason: 'readOnly' } } }), 'Read only, nothing to check');
+  assert.equal(assessmentLabel({ assessment: { final: { status: 'notChecked', reason: 'notAssessed' } } }), 'Not checked');
+});

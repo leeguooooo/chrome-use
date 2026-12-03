@@ -111,6 +111,9 @@
   "ext_action_title": {
     "message": "chrome-use"
   },
+  "ext_command_toggle_panel": {
+    "message": "Open the chrome-use side panel; press again to type in it, and again to close it"
+  },
   "ext_command_inspect_element": {
     "message": "Inspect & Ask: pick an element and send a change request to your coding agent"
   },
@@ -1210,6 +1213,12 @@
   },
   "options_turn_notify_name": {
     "message": "Notify when a task finishes"
+  },
+  "options_turn_sound_hint": {
+    "message": "A short chime when the conversation an open side panel shows finishes or waits for your approval while the panel is hidden or its window is in the background."
+  },
+  "options_turn_sound_name": {
+    "message": "Play a sound when a task finishes"
   },
   "options_work_in_heading": {
     "message": "Side-panel agent"
@@ -3476,6 +3485,9 @@
   "timeline_assessment_not_checked": {
     "message": "Not checked"
   },
+  "timeline_assessment_read_only": {
+    "message": "Read only, nothing to check"
+  },
   "timeline_assessment_not_recorded": {
     "message": "Checks not recorded"
   },
@@ -3810,5 +3822,15 @@
   "panel_handoff_until_gone": {"message": "It continues once $VALUE$ is gone from the page", "placeholders": {"value": {"content": "$1"}}},
   "panel_handoff_until_change": {"message": "It looks again when the page changes"},
   "panel_handoff_done": {"message": "Done, hand back"},
-  "panel_handoff_sent": {"message": "Marked done"}
+  "panel_handoff_sent": {"message": "Marked done"},
+  "panel_speed_fast": {"message": "Fast"},
+  "panel_speed_thorough": {"message": "Thorough"},
+  "panel_speed_fast_title": {"message": "Fast: low reasoning effort, and Sonnet for Claude Code unless you chose a model. Answers start sooner; fine for most browser tasks. Applies to new conversations; click for Thorough."},
+  "panel_speed_thorough_title": {"message": "Thorough: the CLI's default reasoning effort and model. Slower to start; for long or tricky tasks. Applies to new conversations; click for Fast."},
+  "panel_plan_title": {"message": "Plan to approve"},
+  "panel_plan_detail": {"message": "The agent wants to work through this plan. Approve to let it go on, or reject to stop the task."},
+  "panel_plan_reason": {"message": "Why not? (optional, sent with Reject)"},
+  "panel_plan_approve": {"message": "Approve plan"},
+  "panel_plan_reject": {"message": "Reject"},
+  "panel_plan_sites": {"message": "Sites: $SITES$", "placeholders": {"sites": {"content": "$1"}}}
 }

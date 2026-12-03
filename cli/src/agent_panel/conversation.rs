@@ -656,6 +656,9 @@ pub(super) struct Store {
     /// readers at different cursors (the side panel and the mobile gateway)
     /// each resume from their own position instead of rescanning.
     cursors: Mutex<HashMap<String, Vec<JournalCursor>>>,
+    /// Bumped after every journal append and state save, so a waiting
+    /// `conversationRead` wakes without holding the engine lock.
+    changes: tokio::sync::watch::Sender<u64>,
 }
 
 /// Prefixes kept per conversation; the least recently used one is dropped.
@@ -695,6 +698,7 @@ impl Store {
             directory,
             index,
             cursors: Mutex::new(HashMap::new()),
+            changes: tokio::sync::watch::Sender::new(0),
         })
     }
     fn folder(&self, id: &str) -> Result<PathBuf, String> {
@@ -794,11 +798,13 @@ impl Store {
         }
         atomic_write(&self.folder(&chat.id)?.join("state.json"), &bytes, None)?;
         self.index.insert(chat.id.clone(), chat.summary());
-        atomic_write(
+        let saved = atomic_write(
             &self.directory.join("index.json"),
             &serde_json::to_vec(&self.index).map_err(|_| "Cannot encode conversation index")?,
             None,
-        )
+        );
+        self.changed();
+        saved
     }
     /// Append one event. Only [`Redacted`] data is accepted, so every write
     /// has passed the privacy rules in `redact.rs`.
@@ -881,7 +887,17 @@ impl Store {
         }
         chat.next_sequence += 1;
         chat.updated = event.at;
+        self.changed();
         Ok(event)
+    }
+    /// Wake waiting reads: the journal or a conversation's state changed, or
+    /// the service is stopping.
+    pub(super) fn changed(&self) {
+        self.changes.send_modify(|n| *n = n.wrapping_add(1));
+    }
+    /// A receiver that sees the changes after this call.
+    pub(super) fn watch_changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.changes.subscribe()
     }
     pub(super) fn events(&self, id: &str, after: u64) -> Result<Value, String> {
         if !self.index.contains_key(id) {

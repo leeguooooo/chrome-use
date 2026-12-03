@@ -2,7 +2,7 @@ import { loadMessages } from './test-i18n.js';
 const en = loadMessages('en');
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPanel, slashQuery } from './sidepanel.js';
+import { createPanel, readDelay, slashQuery } from './sidepanel.js';
 
 // A deliberately small DOM fixture: controller tests verify asynchronous
 // conversation identity, not browser layout or extension API compatibility.
@@ -22,6 +22,7 @@ class Node {
   querySelectorAll(tag) { return this.children.flatMap(node => [ ...(node.tag === tag ? [node] : []), ...node.querySelectorAll(tag)]); }
   remove() { this.parent.children = this.parent.children.filter(node => node !== this); }
   fire(type, details = {}) { this.listeners[type]?.({ preventDefault() {}, ...details }); }
+  click() { this.fire('click'); }
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -67,7 +68,7 @@ async function fixture(overrides = {}, saved = {}) {
     async set(values) { Object.assign(this.data, values); },
     async remove(keys) { for (const key of [].concat(keys)) delete this.data[key]; } } : null;
   let storageChanged = null;
-  const panel = createPanel({ document, runtime, windows, permissions: overrides.permissions, mode: overrides.mode, initialConversation: overrides.initialConversation, panelTab: overrides.panelTab, setLocation: id => locations.push(id), encodeImage: overrides.encodeImage, tabs: overrides.tabs, storage: { local: { async get() { return saved; }, async set(values) { writes.push(structuredClone(values)); } }, ...(overrides.sync ? { sync: { async get(defaults) { return { ...defaults, ...overrides.sync }; } } } : {}), ...(session ? { session, onChanged: { addListener(fn) { storageChanged = fn; } } } : {}) }, schedule() {}, cancel() {} });
+  const panel = createPanel({ document, runtime, windows, permissions: overrides.permissions, mode: overrides.mode, initialConversation: overrides.initialConversation, panelTab: overrides.panelTab, setLocation: id => locations.push(id), encodeImage: overrides.encodeImage, tabs: overrides.tabs, storage: { local: { async get() { return saved; }, async set(values) { writes.push(structuredClone(values)); } }, ...(overrides.sync ? { sync: { async get(defaults) { return { ...defaults, ...overrides.sync }; } } } : {}), ...(session ? { session, onChanged: { addListener(fn) { storageChanged = fn; } } } : {}) }, schedule: overrides.schedule ?? (() => {}), cancel: overrides.cancel ?? (() => {}) });
   await panel.start(); await settle();
   return { panel, nodes, calls, chats, writes, presence, locations, session, document, storageChange(changes) { storageChanged(changes, 'session'); }, grantUpdate(grants) { hostState({ type: 'ab-tab-grants', grants }); }, hostUpdate(state) { hostState({type:'ab-host-state',agentPanel:fullSupport,...state}); } };
 }
@@ -112,6 +113,33 @@ test('MCP approvals show arguments and send a once-only decision without persist
   const allow=f.nodes.get('requests').querySelectorAll('button').find(button=>button.textContent==='Allow once');
   allow.fire('click');await settle();
   assert.deepEqual(f.calls.find(call=>call.operation==='conversationRespond').params.result,{action:'accept',content:{}});f.panel.close();
+});
+
+test('Enter allows the pending tool card once and Esc declines it', async () => {
+  const params={tool_name:'mcp__chrome_use__chrome_use_open',input:{url:'https://example.com'}};
+  const read=async()=>({success:true,result:{conversation:chat('a','waitingInput'),journal:{events:[{sequence:1,kind:'request',data:{requestId:'r1',method:'can_use_tool',params}}],cursor:1,more:false}}});
+  for (const [key, behavior] of [['Enter','allow'],['Escape','deny']]) {
+    const f=await fixture({conversationRead:read,conversationRespond:async()=>({success:true,result:{}})});
+    f.panel.select('a');await settle();
+    const buttons=f.nodes.get('requests').querySelectorAll('button');
+    assert.equal(buttons.find(b=>b.textContent==='Allow once').dataset.key,'enter');
+    for (const listener of f.document.listeners.keydown) listener({key,target:{tagName:'BODY'},preventDefault(){}});
+    await settle();
+    assert.equal(f.calls.find(call=>call.operation==='conversationRespond').params.result.behavior,behavior);f.panel.close();
+  }
+});
+
+test('a chrome_use_plan request shows a plan card whose Reject carries the reason', async () => {
+  const params={tool_name:'mcp__chrome_use__chrome_use_plan',input:{steps:['Open the cart','Compare prices'],sites:['a.example','b.example']}};
+  const f=await fixture({conversationRead:async()=>({success:true,result:{conversation:chat('a','waitingInput'),journal:{events:[{sequence:1,kind:'request',data:{requestId:'p1',method:'can_use_tool',params}}],cursor:1,more:false}}}),conversationRespond:async()=>({success:true,result:{}})});
+  f.panel.select('a');await settle();
+  const card=f.nodes.get('requests');
+  assert.equal(card.querySelectorAll('h3')[0].textContent,en.panel_plan_title.message);
+  assert.deepEqual(card.querySelectorAll('li').map(li=>li.textContent),['Open the cart','Compare prices']);
+  assert.equal(card.querySelectorAll('pre').length,0);
+  card.querySelectorAll('input')[0].value='not on b.example';
+  card.querySelectorAll('button').find(b=>b.textContent===en.panel_plan_reject.message).fire('click');await settle();
+  assert.deepEqual(f.calls.find(call=>call.operation==='conversationRespond').params.result,{behavior:'deny',message:'User declined: not on b.example'});f.panel.close();
 });
 
 test('sending locks selection until the acknowledgement and keeps the message identity on failure', async () => {
@@ -325,6 +353,24 @@ test('a failed explicit-model conversation offers a retry that starts a default-
   assert.ok(retry); retry.fire('click'); await settle(); await settle();
   assert.deepEqual(created, [{ agentId: 'codex' }]);
   assert.equal(f.calls.find(call => call.operation === 'conversationSend').params.text, 'ping');
+  f.panel.close();
+});
+
+test('the default-model retry never takes the speed preset\'s model', async () => {
+  const failed = { ...chat('a', 'failed'), agentId: 'claude', model: 'opus', requestedModel: 'opus' };
+  const created = [];
+  const f = await fixture({
+    status: () => ({ connected: true, agentPanel: { ...fullSupport, conversationOptions: true } }),
+    agentInspect: params => ({ success: true, result: { inspection: { agentId: params.agentId, models: [{ id: 'sonnet' }], account: { status: 'unverified' }, complete: true } } }),
+    conversationList: () => ({ success: true, result: { conversations: [failed] } }),
+    conversationRead: params => ({ success: true, result: { conversation: params.conversationId === 'a' ? failed : chat(params.conversationId), journal: params.conversationId === 'a' ? { events: [{ sequence: 1, kind: 'user', data: { messageId: 'm', text: 'ping' } }, { sequence: 2, kind: 'terminal', data: { status: 'failed', error: 'model not supported' } }], cursor: 2, more: false } : { events: [], cursor: 0, more: false } } }),
+    conversationCreate: params => { created.push(params); return { success: true, result: { conversation: chat('new') } }; },
+    conversationSend: params => ({ success: true, result: { conversation: chat('new', 'running'), echo: params } }),
+  }, { ab_panel_conversation: 'a', ab_panel_agent: 'claude' });
+  await settle();
+  const retry = f.nodes.get('transcript').querySelectorAll('button').find(node => node.textContent === 'Retry with default model');
+  retry.fire('click'); await settle(); await settle();
+  assert.equal(created.length, 1); assert.equal(created[0].model, undefined);
   f.panel.close();
 });
 
@@ -642,6 +688,30 @@ test('opening the panel never starts a CLI the user has not picked', async () =>
   const f=await fixture({hiddenNodes:['agentsView'],discover:()=>({success:true,result:{agents:installed}}),agentInspect:()=>{throw new Error('probe started');}});
   assert.equal(f.calls.filter(call=>call.operation==='agentInspect').length,0);
   assert.match(f.nodes.get('modelStatus').textContent,/not been checked/);f.panel.close();
+});
+
+test('a new conversation starts Fast: low effort and the CLI menu\'s Sonnet; Thorough keeps the CLI defaults', async () => {
+  for (const [saved, model, effort] of [[{}, 'sonnet', 'low'], [{ab_panel_speed:'thorough'}, undefined, null]]) {
+    const created=[];
+    const f=await fixture({status:()=>({connected:true,agentPanel:{...fullSupport,conversationOptions:true}}),
+      agentInspect:params=>({success:true,result:{inspection:{agentId:params.agentId,models:[{id:'opus'},{id:'sonnet'}],account:{status:'unverified'},complete:true}}}),
+      conversationCreate:params=>{created.push(params);return{success:true,result:{conversation:chat('n')}};},conversationSend:()=>({success:true,result:{conversation:chat('n','running')}})},{ab_panel_agent:'claude',...saved});
+    await settle();
+    assert.equal(f.nodes.get('speed').hidden,false);
+    f.nodes.get('message').value='go';await f.panel.send();await settle();
+    assert.equal(created[0].model,model);assert.equal(created[0].options.effort,effort);
+    // Once the conversation exists its options are its own; the preset is for new ones.
+    assert.equal(f.nodes.get('speed').hidden,true);f.panel.close();
+  }
+});
+
+test('the speed button switches the next conversation and remembers the choice', async () => {
+  const f=await fixture({status:()=>({connected:true,agentPanel:{...fullSupport,conversationOptions:true}})},{ab_panel_agent:'codex'});
+  await settle();
+  assert.equal(f.nodes.get('turnEffort').value,'low');
+  f.nodes.get('speed').fire('click');
+  assert.equal(f.nodes.get('turnEffort').value,'');
+  assert.ok(f.writes.some(write=>write.ab_panel_speed==='thorough'));f.panel.close();
 });
 
 test('the saved agent is restored and only its CLI is read', async () => {
@@ -1507,5 +1577,100 @@ test('row deletion follows the polled phase when the listed phase is stale', asy
   assert.equal(f.nodes.get('conversationItems').children[1].children[3].disabled, true);
   phase = 'idle'; await f.panel.refresh(); await settle();
   assert.equal(f.nodes.get('conversationItems').children[1].children[3].disabled, false);
+  f.panel.close();
+});
+
+
+test('read delay: at once after a waiting read while busy, the old cadence otherwise, backing off on failures', () => {
+  assert.equal(readDelay({ busy: true, waited: true, elapsed: 2000 }), 0);
+  assert.equal(readDelay({ busy: true, waited: true, elapsed: 20 }), 130); // floor between reads
+  assert.equal(readDelay({ busy: true }), 600);
+  assert.equal(readDelay({ busy: false, waited: true }), 1800);
+  assert.equal(readDelay({ busy: false }), 1800);
+  assert.equal(readDelay({ busy: true, waited: true, failures: 1 }), 1200);
+  assert.ok(readDelay({ busy: true, failures: 3 }) > readDelay({ busy: true, failures: 2 }));
+  assert.equal(readDelay({ busy: false, failures: 20 }), 30000);
+});
+
+// The read loop with a scheduler the test drives: each run() fires the
+// loop's latest timer and lets its reads finish.
+function readLoop() {
+  const timers = [];
+  return {
+    timers,
+    schedule(fn, delay) { timers.push({ fn, delay }); return timers.length; },
+    cancel(id) { if (timers[id - 1]) timers[id - 1].cancelled = true; },
+    // The read loop's timers (the panel schedules others too).
+    latest() { return timers.filter(t => !t.cancelled && !t.fired && String(t.fn).includes('readFailures')).at(-1); },
+    async run() { const timer = this.latest(); timer.fired = true; await timer.fn(); await settle(); return this.latest(); },
+  };
+}
+
+test('a busy conversation is read with waitMs once the service says it can wait, and again at once after a wait', async () => {
+  const clock = readLoop(), reads = [];
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => { reads.push(params); return { success: true, result: { conversation: chat('a', 'running'), journal: { events: [], cursor: 0, more: false }, readWaitMaxMs: 8000, readWaited: params.waitMs > 0 } }; } });
+  f.panel.select('a'); await settle();
+  assert.ok(reads.length > 0 && reads.every(read => !('waitMs' in read)), 'first reads learn support without waiting');
+  const next = await clock.run();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  assert.ok(next.delay <= 150, `asked again after ${next.delay} ms`);
+  f.panel.close();
+});
+
+test('an older service is never sent waitMs and keeps the 600 ms busy cadence', async () => {
+  const clock = readLoop(), reads = [];
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => { reads.push(params); return { success: true, result: { conversation: chat('a', 'running'), journal: { events: [], cursor: 0, more: false } } }; } });
+  f.panel.select('a'); await settle();
+  for (let i = 0; i < 3; i++) assert.equal((await clock.run()).delay, 600);
+  assert.ok(reads.length >= 3 && reads.every(read => !('waitMs' in read)));
+  f.panel.close();
+});
+
+test('a failed waiting read stops waitMs until the host reconnects, and backs off', async () => {
+  const clock = readLoop(), reads = [];
+  let fail = false;
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => {
+      reads.push(params);
+      // Plain reads keep offering waits; only the waiting ones fail.
+      if (fail && params.waitMs) return { success: false, error: 'The native host did not answer the agent panel request.' };
+      return { success: true, result: { conversation: chat('a', 'running'), journal: { events: [], cursor: 0, more: false }, readWaitMaxMs: 8000, readWaited: params.waitMs > 0 } };
+    } });
+  f.panel.select('a'); await settle();
+  fail = true;
+  const after = await clock.run();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  assert.ok(after.delay > 600, `retried after ${after.delay} ms`);
+  const sent = reads.length;
+  for (let i = 0; i < 3; i++) assert.equal((await clock.run()).delay, 600);
+  assert.ok(reads.length > sent && reads.slice(sent).every(read => !('waitMs' in read)), 'no waiting read after the failure');
+  // A reconnect may reach another service; it is asked again.
+  f.hostUpdate({ connected: false }); await settle();
+  f.hostUpdate({ connected: true }); await settle();
+  fail = false; await clock.run(); await clock.run();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  f.panel.close();
+});
+
+test('a waiting read does not hold up reads after an action or a conversation switch', async () => {
+  const clock = readLoop(), held = deferred(), reads = [];
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => {
+      reads.push(params);
+      const reply = { success: true, result: { conversation: chat(params.conversationId, 'running'), journal: { events: [], cursor: 0, more: false }, readWaitMaxMs: 8000, readWaited: params.waitMs > 0 } };
+      return params.waitMs ? held.promise.then(() => reply) : reply;
+    } });
+  f.panel.select('a'); await settle();
+  const timer = clock.latest(); timer.fired = true; void timer.fn(); await settle();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  const before = reads.length;
+  await f.panel.refresh(); await settle();
+  assert.ok(reads.slice(before).some(read => read.conversationId === 'a' && !('waitMs' in read)), 'refresh read at once');
+  f.panel.select('b'); await settle();
+  assert.ok(reads.some(read => read.conversationId === 'b' && !('waitMs' in read)), 'the newly selected conversation is read at once');
+  assert.ok(clock.latest(), 'the loop keeps reading the new selection meanwhile');
+  held.resolve(); await settle();
   f.panel.close();
 });

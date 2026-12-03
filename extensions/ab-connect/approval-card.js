@@ -5,10 +5,13 @@
 //
 // Extension pages only. Nothing here is ever put into a web page.
 
+import { markKey } from './approval-keys.js';
+
 /**
  * @param {Document} doc
  * @param {{ title: string, detail?: string, facts?: Array<[string, string]>,
- *           choices: Array<{ id: string, label: string, primary?: boolean }> }} spec
+ *           choices: Array<{ id: string, label: string, primary?: boolean,
+ *                            key?: 'enter'|'modEnter'|'escape' }> }} spec
  * @param {(choiceId: string) => Promise<unknown>} onChoose  A rejection shows
  *   its message on the card and re-enables the buttons.
  * @returns {HTMLElement}
@@ -42,6 +45,7 @@ export function approvalCard(doc, spec, onChoose) {
     button.textContent = choice.label;
     button.dataset.choice = choice.id;
     if (choice.primary) button.className = 'primary';
+    if (choice.key) markKey(button, choice.key);
     button.addEventListener('click', async () => {
       for (const b of buttons) b.disabled = true;
       status.textContent = '';

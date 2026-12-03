@@ -9,13 +9,13 @@ import { SITE_ACCESS } from './site-access.js'
 
 applyI18n(document)
 
-const DEFAULTS = { ab_stealth: true, ab_notify: false, ab_turn_notify: true, ab_cursor: false, ab_idle_detach_secs: 0, ab_work_in: 'tab' }
+const DEFAULTS = { ab_stealth: true, ab_notify: false, ab_turn_notify: true, ab_turn_sound: true, ab_cursor: false, ab_idle_detach_secs: 0, ab_work_in: 'tab' }
 const hasChrome = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync
 
 // ---- elements ----
 const el = (id) => document.getElementById(id)
 const dot = el('dot'), statusLabel = el('statusLabel'), statusSub = el('statusSub'), tabPill = el('tabPill')
-const optWorkIn = el('optWorkIn'), optNotify = el('optNotify'), optTurnNotify = el('optTurnNotify'), optCursor = el('optCursor'), optIdleSecs = el('optIdleSecs')
+const optWorkIn = el('optWorkIn'), optNotify = el('optNotify'), optTurnNotify = el('optTurnNotify'), optTurnSound = el('optTurnSound'), optCursor = el('optCursor'), optIdleSecs = el('optIdleSecs')
 const optStealth = el('optStealth'), cursorCard = el('cursorCard'), cursorLocked = el('cursorLocked')
 const saved = el('saved')
 
@@ -82,6 +82,7 @@ el('ver').textContent = hasChrome ? 'v' + chrome.runtime.getManifest().version :
 loadSettings((s) => {
   optNotify.checked = !!s.ab_notify
   optTurnNotify.checked = s.ab_turn_notify !== false
+  optTurnSound.checked = s.ab_turn_sound !== false
   optWorkIn.value = s.ab_work_in === 'window' ? 'window' : 'tab'
   optCursor.checked = !!s.ab_cursor
   optStealth.checked = s.ab_stealth !== false
@@ -91,6 +92,7 @@ loadSettings((s) => {
 
 optNotify.addEventListener('change', () => save({ ab_notify: optNotify.checked }))
 optTurnNotify.addEventListener('change', () => save({ ab_turn_notify: optTurnNotify.checked }))
+optTurnSound.addEventListener('change', () => save({ ab_turn_sound: optTurnSound.checked }))
 optWorkIn.addEventListener('change', () => save({ ab_work_in: optWorkIn.value === 'window' ? 'window' : 'tab' }))
 optCursor.addEventListener('change', () => save({ ab_cursor: optCursor.checked }))
 optStealth.addEventListener('change', () => { save({ ab_stealth: optStealth.checked }); renderStealth() })

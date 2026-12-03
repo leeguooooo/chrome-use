@@ -1,0 +1,3 @@
+{"type":"control_request","request_id":"panel-initialize","request":{"subtype":"initialize","hooks":null}}
+{"type":"user","session_id":"","message":{"role":"user","content":"First call the chrome_use_read tool, then call the chrome_use_wait tool once. If a tool call fails or times out, do not call it again. Finally answer with one short line that starts with the word done."},"parent_tool_use_id":null}
+{"type":"user","session_id":"a9bb3d2a-20ac-4cd1-920d-83aa894960ae","message":{"role":"user","content":"Reply with the single word ok. Do not call any tool."},"parent_tool_use_id":null}

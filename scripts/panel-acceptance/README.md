@@ -1,7 +1,9 @@
 # Verifiable panel turns: live acceptance
 
 Live checks 1-20 of `docs/superpowers/plans/2026-10-15-verifiable-panel-turns.md`
-section 14.2, plus each installed real backend through scenarios 1, 4 and 12.
+section 14.2, checks 21-23 for the panel speed work (`chrome_use_batch` steps,
+assessments owed only after a change, the side panel's long-polled reads), plus
+each installed real backend through scenarios 1, 4 and 12.
 Run on the build host only (never the maintainer's machine). Every expectation is
 an assert; `results/<date>/results.json` keeps the evidence per check and
 `MANIFEST.md` the summary.

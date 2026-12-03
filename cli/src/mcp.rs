@@ -73,6 +73,14 @@ const TOOL_DIAG_PAGES: &str = "chrome_use_diag_pages";
 // Panel conversations only (see `panel_tools`).
 const TOOL_TASK: &str = "chrome_use_task";
 const TOOL_RECORD: &str = "chrome_use_record";
+/// Runs several browser tools in order, each as its own call (see [`call_batch`]).
+const TOOL_BATCH: &str = "chrome_use_batch";
+
+/// Default cap on what `chrome_use_snapshot` and `chrome_use_read` return,
+/// in characters (`maxChars`). A snapshot is cut by the CLI between nodes
+/// (`--max-bytes`, so counted in UTF-8 bytes); page text is cut here at a
+/// line break.
+const DEFAULT_MAX_CHARS: u64 = 50_000;
 
 /// Which set of `chrome_use_*` tools this server instance exposes, chosen at
 /// startup via `chrome-use mcp --tools <core|all>` (default `core`).
@@ -355,6 +363,7 @@ fn tools_for(profile: Profile) -> Vec<Value> {
     if crate::agent_panel::panel_mcp_context().is_some() {
         add_restore(&mut tools);
         tools.extend(panel_tools());
+        tools.push(plan_tool());
     }
     tools
 }
@@ -379,10 +388,56 @@ fn add_restore(tools: &mut [Value]) {
 fn panel_tools() -> Vec<Value> {
     vec![
         json!({"name":"chrome_use_skills","description":"List skills, read a skill or a selected skill's relative text asset, or save a profile-library skill when the user asks. Asset reads need path; omit id for the active message's selected skill. Scheduled chats may only list and read.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","read","save"]},"id":{"type":"string"},"path":{"type":"string"},"name":{"type":"string"},"content":{"type":"string"}},"required":["action"],"additionalProperties":false}}),
-        json!({"name":TOOL_TASK,"description":"Before your final answer, record how the user's request went. List each thing the user asked for as a requirement marked met, unmet or unknown. A requirement marked met needs a check from a browser action of this request: an expect, a readBack or a urlMatch (copy the predicate verbatim from the action result's `recorded check <kind>: <predicate> (cite action <id>)` line, and that action id) or a downloadType (the expected MIME type and the artifact id). A predicate that differs from the recorded one does not count. A check goes stale when a later acting call of this request touches the same page, so order the work: first the checks that need a temporary state (open the drawer, expect, then close it again with restore: true on the closing call), then every other check, and act no more before this call. Never mark met what no check showed. If you cannot continue, set status blocked and give the blocker.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["assess"]},"status":{"type":"string","enum":["complete","partial","blocked","failed"]},"reason":{"type":"string"},"requirements":{"type":"array","maxItems":12,"items":{"type":"object","properties":{"text":{"type":"string"},"status":{"type":"string","enum":["met","unmet","unknown"]},"check":{"type":"object","properties":{"kind":{"type":"string","enum":["expect","readBack","urlMatch","downloadType"]},"predicate":{"type":"string","description":"For expect, readBack and urlMatch: the recorded check's predicate, copied verbatim from the action result. For downloadType: the expected MIME type."},"evidence":{"type":"string","description":"The action id (chrome-use action <id>) or artifact id that ran the check."}},"required":["kind","predicate","evidence"],"additionalProperties":false}},"required":["text","status"],"additionalProperties":false}},"blocker":{"type":"object","properties":{"kind":{"type":"string","enum":["humanCheck","login","permission","missingInput","siteError","other"]},"text":{"type":"string"}},"required":["kind","text"],"additionalProperties":false}},"required":["action","status","requirements"],"additionalProperties":false}}),
+        json!({"name":TOOL_TASK,"description":"Before your final answer, record how the user's request went, unless every browser call of the request was a read, snapshot, screenshot, expect, scroll, hover or navigation call (listing tabs counts as acting, since the same tool also closes them) (a click, fill, type, press, select, eval, download, upload, site adapter or any other call needs it). List each thing the user asked for as a requirement marked met, unmet or unknown. A requirement marked met needs a check from a browser action of this request: an expect, a readBack or a urlMatch (copy the predicate verbatim from the action result's `recorded check <kind>: <predicate> (cite action <id>)` line, and that action id) or a downloadType (the expected MIME type and the artifact id). A predicate that differs from the recorded one does not count. A check goes stale when a later acting call of this request touches the same page, so order the work: first the checks that need a temporary state (open the drawer, expect, then close it again with restore: true on the closing call), then every other check, and act no more before this call. Never mark met what no check showed. If you cannot continue, set status blocked and give the blocker.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["assess"]},"status":{"type":"string","enum":["complete","partial","blocked","failed"]},"reason":{"type":"string"},"requirements":{"type":"array","maxItems":12,"items":{"type":"object","properties":{"text":{"type":"string"},"status":{"type":"string","enum":["met","unmet","unknown"]},"check":{"type":"object","properties":{"kind":{"type":"string","enum":["expect","readBack","urlMatch","downloadType"]},"predicate":{"type":"string","description":"For expect, readBack and urlMatch: the recorded check's predicate, copied verbatim from the action result. For downloadType: the expected MIME type."},"evidence":{"type":"string","description":"The action id (chrome-use action <id>) or artifact id that ran the check."}},"required":["kind","predicate","evidence"],"additionalProperties":false}},"required":["text","status"],"additionalProperties":false}},"blocker":{"type":"object","properties":{"kind":{"type":"string","enum":["humanCheck","login","permission","missingInput","siteError","other"]},"text":{"type":"string"}},"required":["kind","text"],"additionalProperties":false}},"required":["action","status","requirements"],"additionalProperties":false}}),
         json!({"name":TOOL_RECORD,"description":"Record the browser while you work, only when the user turned on recording for this message. start returns the recording's artifact id; stop finishes it. A finished answer does not mean the recording is ready.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop"]},"artifactId":{"type":"string"}},"required":["action"],"additionalProperties":false}}),
         json!({"name":"chrome_use_schedules","description":"Manage recurring prompts only at the user's request. Times are host-local. A schedule cannot gain tools or automatic approval beyond this conversation. Scheduled chats may only list. A dispatched run is not a completed task.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","save","delete","run"]},"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agentId":{"type":"string"},"model":{"type":["string","null"]},"options":{"type":"object","properties":{"effort":{"type":["string","null"]},"serviceTier":{"type":["string","null"]},"toolAccess":{"type":"string","enum":["browserOnly","readFiles","writeFiles","runCommands"]}},"additionalProperties":false},"fullAccess":{"type":"boolean"},"enabled":{"type":"boolean"},"skillId":{"type":["string","null"]},"rule":{"type":"object","properties":{"kind":{"type":"string","enum":["interval","daily","weekdays","cron"]},"minutes":{"type":"integer","minimum":1},"time":{"type":"string"},"expression":{"type":"string"}},"required":["kind"],"additionalProperties":false}},"required":["action"],"additionalProperties":false}}),
     ]
+}
+
+// ---- chrome_use_plan (panel only) ----------------------------------------
+// The tool call itself is the approval: outside full access the panel shows
+// its approval request as a plan card (sites + steps, Approve / Reject), so a
+// rejection reaches the agent as the declined call with the user's reason.
+
+const TOOL_PLAN: &str = "chrome_use_plan";
+// Small enough that the largest plan (4-byte characters in both lists) stays
+// under the service's review budget, so its card can always be answered.
+const PLAN_MAX_ITEMS: usize = 12;
+const PLAN_MAX_CHARS: usize = 150;
+
+fn plan_tool() -> Value {
+    let list = |what: &str| json!({"type":"array","minItems":1,"maxItems":PLAN_MAX_ITEMS,"items":{"type":"string","maxLength":PLAN_MAX_CHARS},"description":what});
+    json!({"name":TOOL_PLAN,"description":"Show the user your plan before a long task that spans several sites, and wait for their answer. Use it only when the conversation asks before tools run (not under full access), at the start of the task. sites: every site you expect to visit (host names). steps: what you will do, one short line each. If it is approved, carry out that plan and ask again before going beyond it. If the call is declined, do not start the task: end your turn with the user's reason.","inputSchema":{"type":"object","properties":{"steps":list("The steps, in order."),"sites":list("The sites you expect to visit.")},"required":["steps","sites"],"additionalProperties":false}})
+}
+
+fn plan_list<'a>(arguments: &'a Value, key: &str) -> Result<Vec<&'a str>, String> {
+    let items = arguments[key]
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= PLAN_MAX_ITEMS)
+        .ok_or_else(|| format!("{key} must list 1 to {PLAN_MAX_ITEMS} strings"))?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().count() <= PLAN_MAX_CHARS)
+                .ok_or_else(|| format!("each {key} entry must be a non-empty string of at most {PLAN_MAX_CHARS} characters"))
+        })
+        .collect()
+}
+
+/// Reached only once the call was allowed: by the user on the plan card, or
+/// automatically where the conversation does not ask (full access, Pi), so
+/// the reply claims no one's approval.
+fn plan_result(arguments: &Value) -> Value {
+    match (plan_list(arguments, "steps"), plan_list(arguments, "sites")) {
+        (Ok(steps), Ok(sites)) => {
+            json!({"content":[{"type":"text","text":format!("Plan recorded ({} steps on {}). This call ran, so it was not rejected: carry out the plan, and ask again before going beyond it.", steps.len(), sites.join(", "))}],"isError":false})
+        }
+        (Err(error), _) | (_, Err(error)) => {
+            json!({"content":[{"type":"text","text":error}],"isError":true})
+        }
+    }
 }
 
 /// Build a tool's `inputSchema`, merging in the fields every tool accepts
@@ -434,6 +489,7 @@ fn core_tools() -> Vec<Value> {
                 ("llms", json!({ "type": "string", "enum": ["index", "full"], "description": "Read from the site's llms.txt instead of the page itself." })),
                 ("outline", json!({ "type": "boolean", "description": "Return only the heading outline instead of full content." })),
                 ("filter", json!({ "type": "string", "description": "Literal, ASCII-case-insensitive filter for page sections, llms links/sections or outline headings. Not a regex; page reads prefer matching headings and their descendants." })),
+                ("maxChars", json!({ "type": "integer", "minimum": 1, "description": "Return at most this many characters of page text (default 50000), cut at a line break; the result says the full size when it was cut." })),
                 ("links", json!({ "type": "boolean", "description": "Append the page's links as absolute URLs (a `## Links` section; at most 100 unless maxLinks)." })),
                 ("maxLinks", json!({ "type": "integer", "minimum": 1, "maximum": 1000, "description": "Cap for links (1-1000); implies links." })),
                 ("includeHidden", json!({ "type": "boolean", "description": "Keep text a person can't see on the active tab (a url is fetched without rendering and is never filtered) (off-screen, transparent, clipped, zero-size). Left out by default and counted in hiddenText/a note, because pages hide instructions aimed at agents there (--include-hidden)." })),
@@ -454,6 +510,8 @@ fn core_tools() -> Vec<Value> {
                 ("depth", json!({ "type": "integer", "description": "Limit tree depth (-d)." })),
                 ("selector", json!({ "type": "string", "description": "Scope the snapshot to a CSS selector (-s)." })),
                 ("filter", json!({ "type": "string", "description": "Regex: keep only matching lines + ancestor context (-f)." })),
+                ("maxChars", json!({ "type": "integer", "minimum": 1, "description": "Return at most about this many characters of tree (default 50000, counted in UTF-8 bytes), cut between nodes; a cut result names the nodes shown and nextFrom (--max-bytes)." })),
+                ("from", json!({ "type": "integer", "minimum": 0, "description": "Start at this node, the nextFrom of a cut snapshot (--from)." })),
                 ("includeHidden", json!({ "type": "boolean", "description": "Keep text a person can't see on the page (off-screen, transparent, clipped, zero-size). Left out by default and counted in hiddenText/a note, because pages hide instructions aimed at agents there (--include-hidden)." })),
                 ("tabId", json!({ "type": "string", "description": "Target tab id (e.g. t2), label, or targetId (--tab)." })),
                 ("force", json!({ "type": "boolean", "description": "With tabId: act on a tab this session does not own (the user's own, or another session's), in place and in the background (--tab <handle> --force). Only when the user asked you to act on that tab; the result has forced: true and the tab's title and url." })),
@@ -792,6 +850,31 @@ fn extended_tools() -> Vec<Value> {
                 ("limit", json!({ "type": "integer", "minimum": 1, "maximum": 1000, "description": "Pages listed and measured (default 200) (--limit)." })),
             ]), &[]),
         }),
+        json!({
+            "name": TOOL_BATCH,
+            "description": "Run browser steps you can predict in one call, in order: fill two fields and click Submit, or open a page and snapshot it. Each action is {tool, args} with exactly the arguments that tool takes alone, and runs as its own call with its own action id and recorded check. The batch stops at the first step that fails and lists the rest as not run; a step held for the user's confirmation stops it as well, so answer that one on its own. At most 16 actions and about 90 seconds in all; a batch cannot contain a batch.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "actions": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": BATCH_MAX_ITEMS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool": { "type": "string", "enum": BATCH_TOOLS },
+                                "args": { "type": "object", "description": "The tool's own arguments." },
+                            },
+                            "required": ["tool"],
+                            "additionalProperties": false,
+                        },
+                    },
+                },
+                "required": ["actions"],
+                "additionalProperties": false,
+            },
+        }),
     ]
 }
 
@@ -810,6 +893,7 @@ fn is_known_tool(name: &str, profile: Profile) -> bool {
             "chrome_use_schedules",
             TOOL_TASK,
             TOOL_RECORD,
+            TOOL_PLAN,
         ]
         .contains(&name)
     {
@@ -853,6 +937,7 @@ fn is_known_tool(name: &str, profile: Profile) -> bool {
                 | TOOL_DOWNLOAD_URL
                 | TOOL_DOWNLOADS
                 | TOOL_DIAG_PAGES
+                | TOOL_BATCH
         )
 }
 
@@ -884,6 +969,7 @@ fn call_tool(params: Option<&Value>, profile: Profile) -> Result<Value, Protocol
                 Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
             })
         }
+        TOOL_PLAN => Ok(plan_result(arguments)),
         TOOL_TASK | TOOL_RECORD => {
             let Some(context) = crate::panel_evidence::context() else {
                 return Ok(
@@ -897,16 +983,304 @@ fn call_tool(params: Option<&Value>, profile: Profile) -> Result<Value, Protocol
                 run_tool(arguments, args)
             })
         }
-        // In a panel conversation every browser tool runs under an action
-        // lease (panel_evidence); elsewhere it runs as before.
-        _ => match crate::panel_evidence::context() {
-            Some(context) => {
-                crate::panel_evidence::run_leased(&context, name, arguments, |arguments, env| {
-                    with_cli_env(env, || marked_browser_tool(name, arguments))
-                })
-            }
-            None => marked_browser_tool(name, arguments),
-        },
+        TOOL_BATCH => {
+            let mut result = call_batch(arguments, profile, call_leased, thread::sleep)?;
+            batch_hint(name, &mut result);
+            Ok(result)
+        }
+        _ => {
+            let mut result = call_leased(name, arguments)?;
+            batch_hint(name, &mut result);
+            Ok(result)
+        }
+    }
+}
+
+/// In a panel conversation every browser tool runs under an action lease
+/// (panel_evidence); elsewhere it runs as before.
+fn call_leased(name: &str, arguments: &Value) -> Result<Value, ProtocolError> {
+    match crate::panel_evidence::context() {
+        Some(context) => {
+            crate::panel_evidence::run_leased(&context, name, arguments, |arguments, env| {
+                with_cli_env(env, || marked_browser_tool(name, arguments))
+            })
+        }
+        None => marked_browser_tool(name, arguments),
+    }
+}
+
+/// What a batch may run: input, navigation and reading tools. Long or
+/// panel-only tools (wait, task, schedules, skills, record, uploads,
+/// downloads, network routes, site adapters) and confirm are called alone.
+const BATCH_TOOLS: &[&str] = &[
+    TOOL_CLICK,
+    TOOL_FILL,
+    TOOL_TYPE,
+    TOOL_PRESS,
+    TOOL_SELECT,
+    TOOL_HOVER,
+    TOOL_SCROLL,
+    TOOL_OPEN,
+    TOOL_BACK,
+    TOOL_FORWARD,
+    TOOL_SNAPSHOT,
+    TOOL_READ,
+    TOOL_SCREENSHOT,
+    TOOL_EVAL,
+    TOOL_EXPECT,
+    TOOL_FIND,
+    TOOL_TABS,
+];
+/// Input steps: two in a row get a humanized pause between them.
+const BATCH_INPUT_TOOLS: &[&str] = &[
+    TOOL_CLICK,
+    TOOL_FILL,
+    TOOL_TYPE,
+    TOOL_PRESS,
+    TOOL_SELECT,
+    TOOL_HOVER,
+    TOOL_SCROLL,
+];
+/// At most the action ids the panel backend links to one tool call
+/// (`MAX_ACTION_IDS` in agent_panel/backend.rs), so every step stays linked.
+const BATCH_MAX_ITEMS: usize = 16;
+/// A whole batch stays well inside the panel's MCP client timeout
+/// (`MCP_TOOL_TIMEOUT_SECS`, 120 s): a turn must never complete while a
+/// chrome_use call still runs.
+const BATCH_BUDGET_MS: u64 = 90_000;
+/// What a step may take beyond its own timeout: its lease's Begin and Report.
+const BATCH_STEP_OVERHEAD_MS: u64 = 10_000;
+
+/// The longest a step may run: its `timeoutMs` or the default.
+fn step_timeout_ms(args: &Value) -> u64 {
+    args.get("timeoutMs")
+        .and_then(Value::as_u64)
+        .unwrap_or(DEFAULT_TIMEOUT_MS)
+}
+
+/// The batch's steps as `(tool, args)`, all checked before any runs.
+fn batch_steps(arguments: &Value, profile: Profile) -> Result<Vec<(String, Value)>, ProtocolError> {
+    let invalid = |message: String| ProtocolError::invalid_params(message);
+    let actions = arguments
+        .get("actions")
+        .and_then(Value::as_array)
+        .ok_or_else(|| invalid("chrome_use_batch needs actions: a list of {tool, args}".into()))?;
+    if actions.is_empty() || actions.len() > BATCH_MAX_ITEMS {
+        return Err(invalid(format!(
+            "chrome_use_batch takes 1 to {BATCH_MAX_ITEMS} actions, not {}",
+            actions.len()
+        )));
+    }
+    let mut steps = Vec::with_capacity(actions.len());
+    for (index, action) in actions.iter().enumerate() {
+        let n = index + 1;
+        let object = action
+            .as_object()
+            .ok_or_else(|| invalid(format!("action {n} must be an object {{tool, args}}")))?;
+        if let Some(key) = object.keys().find(|k| *k != "tool" && *k != "args") {
+            return Err(invalid(format!(
+                "action {n} has an unknown field {key}: each action is {{tool, args}}"
+            )));
+        }
+        let tool = object.get("tool").and_then(Value::as_str).ok_or_else(|| {
+            invalid(format!(
+                "action {n} needs tool: the name of a chrome_use tool"
+            ))
+        })?;
+        if tool == TOOL_BATCH {
+            return Err(invalid(format!(
+                "action {n}: a batch cannot contain another batch"
+            )));
+        }
+        if !BATCH_TOOLS.contains(&tool) || !is_known_tool(tool, profile) {
+            return Err(invalid(format!(
+                "action {n}: {tool} cannot run in a batch; call it on its own. A batch takes {}",
+                BATCH_TOOLS.join(", ")
+            )));
+        }
+        let args = object.get("args").cloned().unwrap_or_else(|| json!({}));
+        if !args.is_object() {
+            return Err(invalid(format!("action {n}: args must be an object")));
+        }
+        let timeout = step_timeout_ms(&args);
+        if timeout + BATCH_STEP_OVERHEAD_MS > BATCH_BUDGET_MS {
+            return Err(invalid(format!(
+                "action {n}: a timeoutMs of {timeout} does not fit in a batch ({} s in all); call it on its own",
+                BATCH_BUDGET_MS / 1000
+            )));
+        }
+        steps.push((tool.to_string(), args));
+    }
+    Ok(steps)
+}
+
+/// `chrome_use_batch`: run each step through `run` exactly as the same call
+/// alone would run (its own lease, action id, checks and confirmation gate),
+/// in order, stopping at the first that fails or is held for the user. Two
+/// input steps in a row are spaced by a humanized pause (`pause`), never a
+/// fixed one. Steps after the stop are listed as not run.
+fn call_batch(
+    arguments: &Value,
+    profile: Profile,
+    mut run: impl FnMut(&str, &Value) -> Result<Value, ProtocolError>,
+    mut pause: impl FnMut(Duration),
+) -> Result<Value, ProtocolError> {
+    use crate::native::humanize::{self, HumanizeLevel};
+    let steps = batch_steps(arguments, profile)?;
+    // This process cannot see the level the daemon detected for the page;
+    // input is never sent back to back, whatever the override says.
+    let level = match humanize::active_level() {
+        HumanizeLevel::Off => HumanizeLevel::Fast,
+        level => level,
+    };
+    let started = Instant::now();
+    let mut content = Vec::new();
+    let mut items = Vec::new();
+    let mut stop: Option<(usize, String)> = None;
+    let mut previous_input = false;
+    for (index, (tool, args)) in steps.iter().enumerate() {
+        let n = index + 1;
+        let input = BATCH_INPUT_TOOLS.contains(&tool.as_str());
+        if input && previous_input {
+            pause(humanize::pause_between_actions(
+                level,
+                humanize::next_seed(),
+            ));
+        }
+        let elapsed = started.elapsed().as_millis() as u64;
+        if elapsed + step_timeout_ms(args) + BATCH_STEP_OVERHEAD_MS > BATCH_BUDGET_MS {
+            stop = Some((
+                index,
+                format!(
+                    "the batch's {} s ran out before action {n}; send it and the rest again",
+                    BATCH_BUDGET_MS / 1000
+                ),
+            ));
+            break;
+        }
+        let result = run(tool, args).unwrap_or_else(
+            |error| json!({"content":[{"type":"text","text":error.message}],"isError":true}),
+        );
+        let data = &result["structuredContent"]["response"]["data"];
+        // A held step exits non-zero without having acted: it is held, not failed.
+        let held = data["confirmation_required"] == true;
+        let failed = !held && result["isError"] == true;
+        let status = if failed {
+            "error"
+        } else if held {
+            "held"
+        } else {
+            "ok"
+        };
+        content.push(json!({"type":"text","text":format!("[{n}] {tool}: {status}")}));
+        content.extend(result["content"].as_array().cloned().unwrap_or_default());
+        items.push(json!({"index":n,"tool":tool,"status":status,"result":result["structuredContent"].clone()}));
+        previous_input = input;
+        if failed {
+            stop = Some((
+                n,
+                format!("action {n} ({tool}) failed, so the rest did not run"),
+            ));
+            break;
+        }
+        if held {
+            let id = data["confirmation_id"].as_str().unwrap_or("");
+            stop = Some((n, format!(
+                "action {n} ({tool}) is held for the user's confirmation (confirmation id {id}), so the rest did not run. \
+                 Tell the user what you were about to do and answer it on its own with chrome_use_confirm, \
+                 then send the remaining steps again"
+            )));
+            break;
+        }
+    }
+    let first_not_run = stop.as_ref().map_or(steps.len(), |(at, _)| *at);
+    for (index, (tool, _)) in steps.iter().enumerate().skip(first_not_run) {
+        let n = index + 1;
+        content.push(json!({"type":"text","text":format!("[{n}] {tool}: not run")}));
+        items.push(json!({"index":n,"tool":tool,"status":"notRun"}));
+    }
+    let reason = stop.map(|(_, reason)| reason);
+    let summary = match &reason {
+        None => format!("chrome_use_batch: all {} actions ran.", steps.len()),
+        Some(reason) => format!(
+            "chrome_use_batch: {first_not_run} of {} actions ran; {reason}.",
+            steps.len()
+        ),
+    };
+    content.insert(0, json!({"type":"text","text":summary}));
+    Ok(json!({
+        "content": content,
+        "structuredContent": {"batch": {
+            "total": steps.len(),
+            "ran": first_not_run,
+            "stopReason": reason,
+            "items": items,
+        }},
+        "isError": reason.is_some(),
+    }))
+}
+
+/// Single input tools whose call may earn the batch hint.
+const HINT_TOOLS: &[&str] = &[
+    TOOL_CLICK,
+    TOOL_FILL,
+    TOOL_TYPE,
+    TOOL_PRESS,
+    TOOL_SELECT,
+    TOOL_HOVER,
+    TOOL_SCROLL,
+    TOOL_OPEN,
+];
+/// Calls from one batch hint to the next.
+const HINT_EVERY: u32 = 6;
+const BATCH_HINT: &str =
+    "Tip: when you can predict the next steps, send them together in one chrome_use_batch call.";
+
+/// When the batch hint is due, over this MCP process's calls (one backend
+/// generation).
+struct HintState {
+    previous_input: bool,
+    since_hint: u32,
+}
+
+impl HintState {
+    const fn new() -> Self {
+        Self {
+            previous_input: false,
+            since_hint: HINT_EVERY,
+        }
+    }
+
+    /// Record a call; true when its result should carry the hint: a
+    /// successful single input call right after another one (the two could
+    /// have been one batch), at most once every [`HINT_EVERY`] calls.
+    fn after_call(&mut self, tool: &str, ok: bool) -> bool {
+        self.since_hint = self.since_hint.saturating_add(1);
+        let input = ok && HINT_TOOLS.contains(&tool);
+        let due = input && self.previous_input && self.since_hint >= HINT_EVERY;
+        self.previous_input = input;
+        if due {
+            self.since_hint = 0;
+        }
+        due
+    }
+}
+
+static HINTS: std::sync::Mutex<HintState> = std::sync::Mutex::new(HintState::new());
+
+/// Panel conversations only: suggest a batch after single input calls.
+fn batch_hint(tool: &str, result: &mut Value) {
+    if crate::agent_panel::panel_mcp_context().is_none() {
+        return;
+    }
+    let ok = result["isError"] != true
+        && result["structuredContent"]["response"]["data"]["confirmation_required"] != true;
+    let due = HINTS
+        .lock()
+        .map(|mut hints| hints.after_call(tool, ok))
+        .unwrap_or(false);
+    if due {
+        add_note(result, BATCH_HINT.to_string());
     }
 }
 
@@ -1082,11 +1456,117 @@ fn call_read(arguments: &Value) -> Result<Value, ProtocolError> {
             args.push(url);
         }
     }
-    run_tool(arguments, args)
+    let max = max_chars(arguments)?;
+    let mut result = run_tool(arguments, args)?;
+    cap_read(&mut result, max);
+    Ok(result)
 }
 
 fn call_snapshot(arguments: &Value) -> Result<Value, ProtocolError> {
-    run_tool(arguments, snapshot_args(arguments)?)
+    let max = max_chars(arguments)?;
+    let mut result = run_tool(arguments, snapshot_args(arguments)?)?;
+    note_snapshot_cut(&mut result, max);
+    Ok(result)
+}
+
+/// `maxChars`, or [`DEFAULT_MAX_CHARS`].
+fn max_chars(arguments: &Value) -> Result<u64, ProtocolError> {
+    match optional_u64(arguments, "maxChars")? {
+        Some(0) => Err(ProtocolError::invalid_params("maxChars must be at least 1")),
+        Some(max) => Ok(max),
+        None => Ok(DEFAULT_MAX_CHARS),
+    }
+}
+
+/// A note for the agent, in the content blocks (Codex, Pi) and in
+/// `structuredContent.notes` (Claude keeps only that).
+fn add_note(result: &mut Value, note: String) {
+    if let Some(content) = result["content"].as_array_mut() {
+        content.push(json!({"type": "text", "text": note}));
+    }
+    if !result["structuredContent"].is_object() {
+        return;
+    }
+    match result["structuredContent"]["notes"].as_array_mut() {
+        Some(notes) => notes.push(json!(note)),
+        None => result["structuredContent"]["notes"] = json!([note]),
+    }
+}
+
+/// The CLI cut the tree to `--max-bytes` between nodes; say what is left out
+/// and how to get the rest. A tree that fit is left alone.
+fn note_snapshot_cut(result: &mut Value, max: u64) {
+    let data = &result["structuredContent"]["response"]["data"];
+    if data["truncated"] != true {
+        return;
+    }
+    let nodes = &data["nodes"];
+    let (from, to, total) = (
+        nodes["from"].as_u64().unwrap_or(0),
+        nodes["to"].as_u64().unwrap_or(0),
+        nodes["total"].as_u64().unwrap_or(0),
+    );
+    let next = match data["nextFrom"].as_u64() {
+        Some(next) => format!(" Continue with from: {next},"),
+        None => String::new(),
+    };
+    add_note(
+        result,
+        format!(
+            "Snapshot cut to about {max} characters: nodes {from} to {to} of {total} shown.{next} \
+             or narrow it with selector, depth, interactive: true or filter, or raise maxChars."
+        ),
+    );
+}
+
+/// The first `max` characters of `text`, ending at the last line break
+/// inside them; a single longer line is cut at a character boundary.
+fn cut_at_line(text: &str, max: usize) -> &str {
+    let end = text
+        .char_indices()
+        .nth(max)
+        .map_or(text.len(), |(index, _)| index);
+    match text[..end].rfind('\n') {
+        Some(line_end) if line_end > 0 && end < text.len() => &text[..line_end],
+        _ => &text[..end],
+    }
+}
+
+/// Cap a read's page text at `max` characters on a line break. The text is
+/// in the response, the raw stdout and the text block: all three are rebuilt
+/// from the cut response so no copy carries the whole page.
+fn cap_read(result: &mut Value, max: u64) {
+    let max = usize::try_from(max).unwrap_or(usize::MAX);
+    let Some(content) = result["structuredContent"]["response"]["data"]["content"].as_str() else {
+        return;
+    };
+    let total = content.chars().count();
+    if total <= max {
+        return;
+    }
+    let kept = cut_at_line(content, max).to_string();
+    let shown = kept.chars().count();
+    let data = &mut result["structuredContent"]["response"]["data"];
+    data["content"] = json!(kept);
+    data["contentChars"] = json!(total);
+    data["truncated"] = json!(true);
+    let response = result["structuredContent"]["response"].clone();
+    let stdout = serde_json::to_string(&response).unwrap_or_default();
+    let stderr = result["structuredContent"]["stderr"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    if let Some(first) = result["content"].get_mut(0) {
+        first["text"] = json!(tool_text(Some(&response), &stdout, &stderr));
+    }
+    result["structuredContent"]["stdout"] = json!(stdout);
+    add_note(
+        result,
+        format!(
+            "Page text cut at a line break: {shown} of {total} characters shown. Narrow it with \
+             filter or outline: true, or raise maxChars."
+        ),
+    );
 }
 
 fn snapshot_args(arguments: &Value) -> Result<Vec<String>, ProtocolError> {
@@ -1120,6 +1600,13 @@ fn snapshot_args(arguments: &Value) -> Result<Vec<String>, ProtocolError> {
     if let Some(filter) = optional_string(arguments, "filter")? {
         args.push("-f".to_string());
         args.push(filter);
+    }
+    // The CLI cuts the tree between nodes and keeps only the refs it shows.
+    args.push("--max-bytes".to_string());
+    args.push(max_chars(arguments)?.to_string());
+    if let Some(from) = optional_u64(arguments, "from")? {
+        args.push("--from".to_string());
+        args.push(from.to_string());
     }
     if let Some(tab_id) = optional_string(arguments, "tabId")? {
         args.push("--tab".to_string());
@@ -2758,6 +3245,7 @@ mod tests {
         TOOL_DOWNLOAD_URL,
         TOOL_DOWNLOADS,
         TOOL_DIAG_PAGES,
+        TOOL_BATCH,
     ];
 
     fn tool_names(tools: &[Value]) -> Vec<&str> {
@@ -2835,6 +3323,40 @@ mod tests {
             12
         );
         assert!(schemas.iter().any(|t| t["name"] == TOOL_RECORD));
+        assert!(!names.iter().any(|n| n == TOOL_PLAN));
+        assert!(!is_known_tool(TOOL_PLAN, Profile::All));
+    }
+
+    #[test]
+    fn plan_tool_checks_its_lists_and_reports_acceptance() {
+        let tool = plan_tool();
+        assert_eq!(tool["inputSchema"]["required"], json!(["steps", "sites"]));
+        assert!(tool["description"]
+            .as_str()
+            .unwrap()
+            .contains("not under full access"));
+        let ok = plan_result(
+            &json!({"steps":["Open the cart","Compare prices"],"sites":["a.example","b.example"]}),
+        );
+        assert_eq!(ok["isError"], false);
+        assert!(ok["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("2 steps on a.example, b.example"));
+        assert!(!ok["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("approved"));
+        for bad in [
+            json!({"steps":[],"sites":["a.example"]}),
+            json!({"steps":["x"]}),
+            json!({"steps":["x"],"sites":[" "]}),
+            json!({"steps":[1],"sites":["a.example"]}),
+            json!({"steps":vec!["x"; 13],"sites":["a.example"]}),
+            json!({"steps":["x".repeat(151)],"sites":["a.example"]}),
+        ] {
+            assert_eq!(plan_result(&bad)["isError"], true, "{bad}");
+        }
     }
 
     #[test]
@@ -3114,5 +3636,398 @@ mod tests {
         assert_eq!(sniff_image_mime(b""), None);
         // Truncated RIFF must not index past the end.
         assert_eq!(sniff_image_mime(b"RIFF"), None);
+    }
+}
+
+#[cfg(test)]
+mod batch_and_cap_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    fn ok_result(id: &str) -> Value {
+        json!({
+            "content": [{"type":"text","text":format!("chrome-use action {id}")}],
+            "structuredContent": {"chromeUseAction": {"actionId": id, "notes": []}, "response": {"success": true, "data": {}}},
+            "isError": false,
+        })
+    }
+
+    fn run_batch(
+        arguments: Value,
+        answer: impl Fn(usize, &str) -> Value,
+    ) -> (
+        Result<Value, ProtocolError>,
+        Vec<(String, Value)>,
+        Vec<Duration>,
+    ) {
+        let calls = RefCell::new(Vec::new());
+        let pauses = RefCell::new(Vec::new());
+        let result = call_batch(
+            &arguments,
+            Profile::All,
+            |tool, args| {
+                calls.borrow_mut().push((tool.to_string(), args.clone()));
+                Ok(answer(calls.borrow().len(), tool))
+            },
+            |pause| pauses.borrow_mut().push(pause),
+        );
+        (result, calls.into_inner(), pauses.into_inner())
+    }
+
+    #[test]
+    fn a_batch_runs_each_step_alone_in_order_with_jittered_input_gaps() {
+        let ids = [
+            "11111111-1111-4111-8111-111111111111",
+            "22222222-2222-4222-8222-222222222222",
+            "33333333-3333-4333-8333-333333333333",
+            "44444444-4444-4444-8444-444444444444",
+        ];
+        let actions = json!({"actions":[
+            {"tool":"chrome_use_fill","args":{"selector":"#a","value":"x"}},
+            {"tool":"chrome_use_fill","args":{"selector":"#b","value":"y"}},
+            {"tool":"chrome_use_click","args":{"selector":"#go","observe":true}},
+            {"tool":"chrome_use_snapshot"},
+        ]});
+        let (result, calls, pauses) = run_batch(actions.clone(), |n, _| ok_result(ids[n - 1]));
+        let result = result.ok().expect("batch ran");
+        // Each step got exactly its own arguments, in order.
+        let sent: Vec<(String, Value)> = actions["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| {
+                (
+                    a["tool"].as_str().unwrap().to_string(),
+                    a.get("args").cloned().unwrap_or(json!({})),
+                )
+            })
+            .collect();
+        assert_eq!(calls, sent);
+        // Input after input waits a humanized, never-zero pause; the snapshot
+        // after the click does not.
+        assert_eq!(pauses.len(), 2);
+        assert!(pauses.iter().all(|p| (180..=2000).contains(&p.as_millis())));
+        assert_eq!(result["isError"], false);
+        let text: Vec<&str> = result["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["text"].as_str())
+            .collect();
+        assert_eq!(text[0], "chrome_use_batch: all 4 actions ran.");
+        // Every step's action marker reaches the backend's id scan.
+        for id in ids {
+            assert!(text.iter().any(|t| *t == format!("chrome-use action {id}")));
+        }
+        let items = result["structuredContent"]["batch"]["items"]
+            .as_array()
+            .unwrap();
+        assert_eq!(items.len(), 4);
+        assert!(items.iter().all(|i| i["status"] == "ok"));
+        assert_eq!(items[2]["result"]["chromeUseAction"]["actionId"], ids[2]);
+    }
+
+    #[test]
+    fn a_failed_step_stops_the_batch_and_the_rest_are_listed_not_run() {
+        let actions = json!({"actions":[
+            {"tool":"chrome_use_click","args":{"selector":"#a"}},
+            {"tool":"chrome_use_click","args":{"selector":"#missing"}},
+            {"tool":"chrome_use_press","args":{"key":"Enter"}},
+            {"tool":"chrome_use_read"},
+        ]});
+        let (result, calls, _) = run_batch(actions, |n, _| {
+            let mut result = ok_result("55555555-5555-4555-8555-555555555555");
+            if n == 2 {
+                result["isError"] = json!(true);
+            }
+            result
+        });
+        let result = result.ok().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(result["isError"], true);
+        let batch = &result["structuredContent"]["batch"];
+        assert_eq!(batch["ran"], 2);
+        let statuses: Vec<&str> = batch["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["status"].as_str().unwrap())
+            .collect();
+        assert_eq!(statuses, ["ok", "error", "notRun", "notRun"]);
+        let summary = result["content"][0]["text"].as_str().unwrap();
+        assert!(
+            summary.starts_with(
+                "chrome_use_batch: 2 of 4 actions ran; action 2 (chrome_use_click) failed"
+            ),
+            "{summary}"
+        );
+        assert!(result["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["text"] == "[4] chrome_use_read: not run"));
+    }
+
+    #[test]
+    fn a_step_held_for_confirmation_stops_the_batch_and_says_to_answer_it_alone() {
+        let actions = json!({"actions":[
+            {"tool":"chrome_use_fill","args":{"selector":"#card","value":"4242"}},
+            {"tool":"chrome_use_click","args":{"selector":"#pay"}},
+        ]});
+        let (result, calls, _) = run_batch(actions, |_, _| {
+            // A gated action exits 3 with success: true and the gate.
+            json!({
+                "content": [{"type":"text","text":"held"}],
+                "structuredContent": {"exitCode": 3, "response": {"success": true, "data": {"confirmation_required": true, "confirmation_id": "gate-1", "approval": "user"}}},
+                "isError": true,
+            })
+        });
+        let result = result.ok().unwrap();
+        assert_eq!(calls.len(), 1);
+        let batch = &result["structuredContent"]["batch"];
+        assert_eq!(batch["items"][0]["status"], "held");
+        assert_eq!(batch["items"][1]["status"], "notRun");
+        let reason = batch["stopReason"].as_str().unwrap();
+        assert!(
+            reason.contains("gate-1")
+                && reason.contains("chrome_use_confirm")
+                && reason.contains("on its own"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn a_batch_is_refused_whole_before_anything_runs() {
+        for (arguments, says) in [
+            (json!({}), "needs actions"),
+            (json!({"actions":[]}), "1 to 16"),
+            (
+                json!({"actions":(0..17).map(|_| json!({"tool":"chrome_use_snapshot"})).collect::<Vec<_>>()}),
+                "1 to 16",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_batch","args":{"actions":[]}}]}),
+                "cannot contain another batch",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_snapshot"},{"tool":"chrome_use_wait","args":{"ms":500}}]}),
+                "chrome_use_wait cannot run in a batch",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_upload","args":{}}]}),
+                "cannot run in a batch",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_download_url","args":{}}]}),
+                "cannot run in a batch",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_task","args":{}}]}),
+                "cannot run in a batch",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_confirm","args":{"id":"x"}}]}),
+                "cannot run in a batch",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_click","args":"#a"}]}),
+                "args must be an object",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_click","selector":"#a"}]}),
+                "unknown field selector",
+            ),
+            (
+                json!({"actions":[{"tool":"chrome_use_expect","args":{"timeoutMs":85000}}]}),
+                "does not fit in a batch",
+            ),
+        ] {
+            let (result, calls, _) = run_batch(arguments, |_, _| unreachable!());
+            let error = result.err().expect(says);
+            assert!(error.message.contains(says), "{} / {says}", error.message);
+            assert!(calls.is_empty());
+        }
+        // The core profile has no hover, so a batch cannot reach it either.
+        let calls = RefCell::new(0);
+        let refused = call_batch(
+            &json!({"actions":[{"tool":"chrome_use_hover","args":{"selector":"#a"}}]}),
+            Profile::Core,
+            |_, _| {
+                *calls.borrow_mut() += 1;
+                Ok(json!({}))
+            },
+            |_| {},
+        );
+        assert!(refused.is_err());
+        assert_eq!(*calls.borrow(), 0);
+    }
+
+    #[test]
+    fn a_step_that_could_outlast_the_batch_budget_is_not_started() {
+        let actions = json!({"actions":[
+            {"tool":"chrome_use_click","args":{"selector":"#a"}},
+            {"tool":"chrome_use_expect","args":{"timeoutMs":80000}},
+        ]});
+        let (result, calls, _) = run_batch(actions, |_, _| {
+            thread::sleep(Duration::from_millis(30));
+            ok_result("66666666-6666-4666-8666-666666666666")
+        });
+        let result = result.ok().unwrap();
+        assert_eq!(calls.len(), 1);
+        let batch = &result["structuredContent"]["batch"];
+        assert_eq!(batch["ran"], 1);
+        assert_eq!(batch["items"][1]["status"], "notRun");
+        assert!(batch["stopReason"]
+            .as_str()
+            .unwrap()
+            .contains("ran out before action 2"));
+    }
+
+    #[test]
+    fn a_runner_error_after_a_step_ran_keeps_the_earlier_results() {
+        let calls = RefCell::new(0);
+        let result = call_batch(
+            &json!({"actions":[{"tool":"chrome_use_click","args":{"selector":"#a"}},{"tool":"chrome_use_click","args":{"x":1}}]}),
+            Profile::All,
+            |_, _| {
+                *calls.borrow_mut() += 1;
+                if *calls.borrow() == 1 {
+                    Ok(ok_result("77777777-7777-4777-8777-777777777777"))
+                } else {
+                    Err(ProtocolError::invalid_params("Provide either selector or both x and y"))
+                }
+            },
+            |_| {},
+        )
+        .ok()
+        .unwrap();
+        let items = result["structuredContent"]["batch"]["items"]
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            items[0]["result"]["chromeUseAction"]["actionId"],
+            "77777777-7777-4777-8777-777777777777"
+        );
+        assert_eq!(items[1]["status"], "error");
+        assert!(result["content"]
+            .to_string()
+            .contains("Provide either selector"));
+    }
+
+    #[test]
+    fn the_batch_tool_lists_only_the_allowed_tools() {
+        let tools = tools_for(Profile::All);
+        let batch = tools.iter().find(|t| t["name"] == TOOL_BATCH).unwrap();
+        let listed =
+            &batch["inputSchema"]["properties"]["actions"]["items"]["properties"]["tool"]["enum"];
+        assert_eq!(listed, &json!(BATCH_TOOLS));
+        for tool in BATCH_TOOLS {
+            assert!(is_known_tool(tool, Profile::All), "{tool}");
+        }
+        assert!(!tools_for(Profile::Core)
+            .iter()
+            .any(|t| t["name"] == TOOL_BATCH));
+    }
+
+    #[test]
+    fn the_batch_hint_follows_a_second_single_input_call_and_then_rests() {
+        let mut hints = HintState::new();
+        // One input call alone: nothing to batch yet.
+        assert!(!hints.after_call(TOOL_CLICK, true));
+        // A second in a row could have been one batch.
+        assert!(hints.after_call(TOOL_FILL, true));
+        // Not again for the next few calls.
+        for _ in 0..(HINT_EVERY - 1) {
+            assert!(!hints.after_call(TOOL_CLICK, true));
+        }
+        assert!(hints.after_call(TOOL_PRESS, true));
+        // A read, a batch or a failed call in between resets the run.
+        let mut hints = HintState::new();
+        assert!(!hints.after_call(TOOL_CLICK, true));
+        assert!(!hints.after_call(TOOL_SNAPSHOT, true));
+        assert!(!hints.after_call(TOOL_CLICK, true));
+        assert!(!hints.after_call(TOOL_BATCH, false));
+        assert!(!hints.after_call(TOOL_CLICK, false));
+        assert!(!hints.after_call(TOOL_CLICK, true));
+        assert!(!BATCH_HINT.contains('`') && !BATCH_HINT.contains("://"));
+    }
+
+    #[test]
+    fn snapshots_are_capped_by_the_cli_between_nodes() {
+        let _guard = crate::test_utils::EnvGuard::new(&[]);
+        let parse = |arguments: Value| {
+            let args = snapshot_args(&arguments).ok().expect("valid snapshot");
+            let flags = crate::flags::parse_flags(&args);
+            crate::commands::parse_command(&args, &flags).unwrap()
+        };
+        assert_eq!(parse(json!({}))["maxBytes"], 50_000);
+        let command = parse(json!({"maxChars": 1200, "from": 40, "interactive": true}));
+        assert_eq!(command["maxBytes"], 1200);
+        assert_eq!(command["from"], 40);
+        assert!(snapshot_args(&json!({"maxChars": 0})).is_err());
+        assert!(snapshot_args(&json!({"maxChars": "big"})).is_err());
+
+        let mut cut = json!({
+            "content": [{"type":"text","text":"{}"}],
+            "structuredContent": {"response": {"success": true, "data": {"snapshot": "- a", "truncated": true, "nodes": {"total": 900, "from": 0, "to": 310, "omitted": 590}, "nextFrom": 310}}},
+            "isError": false,
+        });
+        note_snapshot_cut(&mut cut, 50_000);
+        let note = cut["content"][1]["text"].as_str().unwrap();
+        assert!(
+            note.contains("nodes 0 to 310 of 900")
+                && note.contains("from: 310")
+                && note.contains("maxChars"),
+            "{note}"
+        );
+        assert_eq!(cut["structuredContent"]["notes"][0], note);
+        let mut whole = json!({"content": [{"type":"text","text":"{}"}], "structuredContent": {"response": {"data": {"snapshot": "- a"}}}});
+        note_snapshot_cut(&mut whole, 50_000);
+        assert_eq!(whole["content"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn page_text_is_cut_at_a_line_break_everywhere_it_is_carried() {
+        assert_eq!(cut_at_line("ab\ncd\nef", 5), "ab");
+        assert_eq!(cut_at_line("ab\ncd\nef", 6), "ab\ncd");
+        assert_eq!(cut_at_line("abcdefgh", 3), "abc");
+        assert_eq!(cut_at_line("日本語\n文字", 4), "日本語");
+        let line = "word ".repeat(10);
+        let page: String = (0..2000).map(|i| format!("{i} {line}\n")).collect();
+        let total = page.chars().count();
+        let response = json!({"success": true, "data": {"url": "https://x.example/", "content": page, "truncated": false}});
+        let stdout = response.to_string();
+        let mut result = json!({
+            "content": [{"type":"text","text": tool_text(Some(&response), &stdout, "")}],
+            "structuredContent": {"exitCode": 0, "stdout": stdout, "stderr": "", "response": response},
+            "isError": false,
+        });
+        cap_read(&mut result, 50_000);
+        let data = &result["structuredContent"]["response"]["data"];
+        let kept = data["content"].as_str().unwrap();
+        assert!(kept.chars().count() <= 50_000);
+        assert!(page.starts_with(kept) && page[kept.len()..].starts_with('\n'));
+        assert_eq!(data["contentChars"], total);
+        assert_eq!(data["truncated"], true);
+        // No copy of the result still carries the whole page.
+        assert!(
+            result["structuredContent"]["stdout"]
+                .as_str()
+                .unwrap()
+                .len()
+                < 60_000
+        );
+        assert!(result["content"][0]["text"].as_str().unwrap().len() < 60_000);
+        assert!(result.to_string().len() < 180_000);
+        let note = result["content"][1]["text"].as_str().unwrap();
+        assert!(
+            note.contains(&format!("of {total} characters")) && note.contains("maxChars"),
+            "{note}"
+        );
+        // A page that fits is left as it was.
+        let small = json!({"content":[{"type":"text","text":"x"}],"structuredContent":{"response":{"data":{"content":"short"}}}});
+        let mut same = small.clone();
+        cap_read(&mut same, 50_000);
+        assert_eq!(same, small);
     }
 }
