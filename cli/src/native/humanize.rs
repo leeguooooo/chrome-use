@@ -430,6 +430,25 @@ pub fn settle_before_press(level: HumanizeLevel, seed: u64) -> Duration {
     Duration::from_micros(lo + rng.next_u64() % span)
 }
 
+/// Pause between two input actions sent back to back (one MCP batch): a
+/// person looks at the page before the next click or keystroke. `Fast`
+/// waits 180–520 ms, `Human` 350–1100 ms and now and then up to 0.9 s
+/// more. `Off` waits nothing; callers that must never send input back to
+/// back floor the level at `Fast`. Seeded, never fixed.
+pub fn pause_between_actions(level: HumanizeLevel, seed: u64) -> Duration {
+    let (lo, span, look_chance, look_extra) = match level {
+        HumanizeLevel::Off => return Duration::ZERO,
+        HumanizeLevel::Fast => (180_000, 340_001, 0.0, 0.0),
+        HumanizeLevel::Human => (350_000, 750_001, 0.1, 900_000.0),
+    };
+    let mut rng = Rng::new(seed ^ 0x8CB9_2BA7_2F3D_8DD7);
+    let mut micros = lo + rng.next_u64() % span;
+    if rng.unit() < look_chance {
+        micros += (rng.unit() * look_extra) as u64;
+    }
+    Duration::from_micros(micros)
+}
+
 /// Dwell between `mousePressed` and `mouseReleased` (a real click isn't
 /// instantaneous). Zero for `Off`.
 pub fn press_dwell(level: HumanizeLevel, seed: u64) -> Duration {
@@ -613,6 +632,22 @@ pub fn detect_level(signals: &DetectSignals, baseline: HumanizeLevel) -> Humaniz
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pauses_between_actions_vary_within_their_level_and_never_repeat() {
+        assert_eq!(pause_between_actions(HumanizeLevel::Off, 7), Duration::ZERO);
+        let fast: Vec<Duration> = (0..200)
+            .map(|seed| pause_between_actions(HumanizeLevel::Fast, seed))
+            .collect();
+        assert!(fast.iter().all(|d| (180..=520).contains(&d.as_millis())));
+        let human: Vec<Duration> = (0..200)
+            .map(|seed| pause_between_actions(HumanizeLevel::Human, seed))
+            .collect();
+        assert!(human.iter().all(|d| (350..=2000).contains(&d.as_millis())));
+        // Jittered, not a fixed sleep.
+        let distinct: std::collections::HashSet<_> = fast.iter().collect();
+        assert!(distinct.len() > 150);
+    }
 
     #[test]
     fn parse_accepts_known_levels_and_rejects_junk() {

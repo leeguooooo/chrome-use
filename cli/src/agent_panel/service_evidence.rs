@@ -755,7 +755,16 @@ impl Engine {
                 Some(outcome),
                 "agent",
             ),
-            None => evidence::not_assessed(message_id),
+            // Only a turn that may have changed something owes an
+            // assessment; one that only read, looked or navigated does not.
+            None if evidence::turn_changed_state(
+                self.evidence.leases.entry(id.into()).or_default(),
+                message_id,
+            ) =>
+            {
+                evidence::not_assessed(message_id)
+            }
+            None => evidence::read_only(message_id),
         };
         self.record(id, "taskAssessment", data)
     }
@@ -2318,7 +2327,8 @@ mod tests {
         let last = c.kinds("taskAssessment").await.pop().unwrap();
         assert_eq!(last["source"], "host");
         assert_eq!(last["status"], "notChecked");
-        assert_eq!(last["reason"], "notAssessed");
+        // Only reads: no assessment was owed, so none is missing.
+        assert_eq!(last["reason"], "readOnly");
         let summary = &c.kinds("turnSummary").await[0];
         assert_eq!(summary["messageId"], message);
         assert_eq!(summary["assessment"], "notChecked");
@@ -2333,6 +2343,53 @@ mod tests {
         let end = kinds.iter().position(|k| k == "turnEnded").unwrap();
         let summary = kinds.iter().position(|k| k == "turnSummary").unwrap();
         assert!(end < summary);
+    }
+
+    /// Whether a turn owed an assessment comes from the leases the service
+    /// admitted for it: reads, navigation, tabs and screenshots do not owe
+    /// one; input, eval and downloads do.
+    #[tokio::test]
+    async fn only_a_turn_that_changed_something_owes_an_assessment() {
+        let reason_after = |steps: Vec<(&'static str, ToolClass)>| async move {
+            let c = chat_with("claude", false).await;
+            c.send("go", false).await;
+            for (tool, class) in steps {
+                let action = c.begin(tool, class).await;
+                c.send_report(&c.report(&action, tool, class)).await;
+            }
+            c.complete().await;
+            let last = c.kinds("taskAssessment").await.pop().unwrap();
+            assert_eq!(last["status"], "notChecked");
+            last["reason"].as_str().unwrap().to_string()
+        };
+        assert_eq!(reason_after(vec![]).await, "readOnly");
+        assert_eq!(
+            reason_after(vec![
+                ("chrome_use_open", ToolClass::Act),
+                ("chrome_use_tabs", ToolClass::Act),
+                ("chrome_use_snapshot", ToolClass::Observe),
+                ("chrome_use_scroll", ToolClass::Act),
+                ("chrome_use_screenshot", ToolClass::Capture),
+                ("chrome_use_back", ToolClass::Act),
+                ("chrome_use_read", ToolClass::Observe),
+            ])
+            .await,
+            "readOnly"
+        );
+        for changing in [
+            ("chrome_use_click", ToolClass::Act),
+            ("chrome_use_fill", ToolClass::Act),
+            ("chrome_use_eval", ToolClass::Act),
+            ("chrome_use_download_url", ToolClass::Capture),
+            ("chrome_use_something_new", ToolClass::Act),
+        ] {
+            assert_eq!(
+                reason_after(vec![("chrome_use_open", ToolClass::Act), changing]).await,
+                "notAssessed",
+                "{}",
+                changing.0
+            );
+        }
     }
 
     #[tokio::test]
