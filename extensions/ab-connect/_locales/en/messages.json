@@ -1214,6 +1214,12 @@
   "options_turn_notify_name": {
     "message": "Notify when a task finishes"
   },
+  "options_turn_sound_hint": {
+    "message": "A short chime when the conversation an open side panel shows finishes or waits for your approval while the panel is hidden or its window is in the background."
+  },
+  "options_turn_sound_name": {
+    "message": "Play a sound when a task finishes"
+  },
   "options_work_in_heading": {
     "message": "Side-panel agent"
   },

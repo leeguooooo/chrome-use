@@ -1214,6 +1214,12 @@
   "options_turn_notify_name": {
     "message": "任务结束时通知"
   },
+  "options_turn_sound_hint": {
+    "message": "侧栏打开的会话完成或等待你审批时，如果侧栏被挡住或窗口在后台，播放一声短提示音。"
+  },
+  "options_turn_sound_name": {
+    "message": "任务结束时播放提示音"
+  },
   "options_work_in_heading": {
     "message": "侧栏 agent"
   },

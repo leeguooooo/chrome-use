@@ -14,6 +14,7 @@ import { panelTabKey, panelTabFrom } from './panel-tabs.js';
 import { versionNotices } from './version-notice.js';
 import { renderVersionNotices } from './version-banner.js';
 import { installApprovalKeys, markKey } from './approval-keys.js';
+import { TurnChime, chimePlayer, CHIME_KEY } from './turn-chime.js';
 import { inspectChipsKey, inspectPickKey, chipTitle, composeMessage, clipboardText, removeChip, withinLabel, splitElementContext, sourceShort } from './inspect-chips.js';
 
 const busyPhases = new Set(['starting', 'running', 'waitingInput', 'stopping']);
@@ -605,6 +606,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   // Tell the background which conversation this panel shows, so a turn the
   // user is watching does not notify and its badge count clears.
   let presencePort = null, windowId = null, removeApprovalKeys = () => {};
+  // A sound when the shown conversation ends a turn or waits while the panel is out of sight.
+  const chime = new TurnChime({ play: chimePlayer(), away: () => document.hidden === true || document.hasFocus?.() === false });
   function reportPresence() {
     if (!presencePort || windowId === null) return;
     const visible = document.visibilityState !== 'hidden' && !nodes.chatView.hidden;
@@ -1263,7 +1266,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       while (more && id === selected && epoch === selectionEpoch) {
         const result = await api('conversationRead', { conversationId: id, after: timeline.cursor });
         if (id !== selected || epoch !== selectionEpoch) break;
-        timeline.apply(result.journal.events, result.journal.cursor); conversation = result.conversation; more = result.journal.more === true;
+        timeline.apply(result.journal.events, result.journal.cursor); conversation = result.conversation; more = result.journal.more === true; chime.observe(conversation);
         // A title set by a message sent from another view (a panel tab, the
         // side panel) shows here too.
         const listed = conversations.find(chat => chat.id === id);
@@ -2154,6 +2157,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   storage?.onChanged?.addListener?.((changes, area) => {
     // Another view changed where a conversation works (a take-back in a panel tab).
     if (changes.ab_panel_work_in && area !== 'session') { workInMap = changes.ab_panel_work_in.newValue || {}; renderGrant(); }
+    if (changes[CHIME_KEY] && area === 'sync') chime.enabled = changes[CHIME_KEY].newValue !== false;
     if (!tabBound || area !== 'session') return;
     if (chipKey && changes[chipKey]) applyChips(changes[chipKey].newValue);
     if (tabBound && changes[inspectPickKey(panelTab)]) { picking = !!changes[inspectPickKey(panelTab)].newValue; renderPick(); }
@@ -2175,6 +2179,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       if (chatAgents.has(saved?.ab_panel_agent)) preferredAgent = saved.ab_panel_agent;
       if (saved?.ab_panel_conversation_scope === 'all') scope = 'all';
       workInDefault = (await Promise.resolve(storage?.sync?.get?.({ ab_work_in: 'tab' })).catch(() => null))?.ab_work_in === 'window' ? 'window' : 'tab';
+      void Promise.resolve(storage?.sync?.get?.({ [CHIME_KEY]: true })).then(saved => { if (saved) chime.enabled = saved[CHIME_KEY] !== false; }).catch(() => {});
       renderEmptyDetail();
       workInMap = (await Promise.resolve(storage?.local?.get?.('ab_panel_work_in')).catch(() => null))?.ab_panel_work_in || {};
       if (tabBound) {
