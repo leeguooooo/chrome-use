@@ -1,8 +1,43 @@
 # Changelog
 
-## 1.5.297
+## 1.5.298
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.111 (0.5.110 for everything but the side-panel changes).
+
+### Agent panel speed
+
+- **The panel keeps its agent process between messages again.** A conversation's Claude Code or Codex process is reused after a clean turn only for CLI versions whose MCP-timeout behavior has been captured and checked. The list had stopped at Claude Code 2.1.300 and Codex 0.162.1, so with current CLIs every message started a new process and resumed the session (about 2 s, up to 20 s). Claude Code 2.1.335 and Codex 0.173.0 are now checked and listed, and `scripts/verify-backend-reuse.sh` captures and checks a newly installed version in one command.
+- **New `chrome_use_batch` tool.** The agent can send several predictable steps (open, fill, click, press, snapshot…) in one call instead of one model round trip per step. Steps run in order and stop at the first failure; each step keeps its own action id, lease, approval and recorded check, and consecutive input steps keep a humanized pause. A batch stays under the MCP client timeout.
+- **Read-only turns no longer owe an assessment.** The service decides from the actions it recorded: a turn that only read, looked, scrolled, hovered or navigated ends as "Read only, nothing to check" instead of "The agent did not assess this request". Clicks, input, eval, downloads and tab operations still need `chrome_use_task` `assess`.
+- **Panel text arrives as it streams.** The side panel holds each read open for up to 8 s and returns as soon as the conversation changes, instead of polling every 600 ms. Older services keep the old polling.
+- **Fast / Thorough switch for new conversations.** Fast (the default for new conversations) asks Codex and Claude Code for low reasoning effort and, for Claude Code without a chosen model, picks the Sonnet model. Existing conversations keep their settings.
+- **Output caps.** `chrome_use_snapshot` and `chrome_use_read` return at most 50,000 characters by default, cut at a line or node boundary with a note on the full size and how to narrow it (`maxChars` raises it).
+
+### Agent panel
+
+- **Plan card.** New panel tool `chrome_use_plan` shows the sites and steps of a long task for approval in Ask mode; Reject can carry a reason.
+- **Keyboard on approval cards.** Enter allows once, Cmd/Ctrl+Enter gives the broadest allow the card offers, Esc declines. Cards quoting page text, sensitive-site "always" approvals and question cards keep their click-only answers.
+- **Sound when a task finishes** while the panel is hidden or its window is in the background (option "Play a sound when a task finishes", on by default).
+- **Alt+Shift+K opens the side panel**, moves focus to the message box when it is open, and closes it when pressed again from there.
+
+### Fixes
+
+- A fresh blank background tab whose first `Page.enable` times out (seen on Vivaldi) is initialized once and retried after the CLI and ab-connect 0.5.110 confirm it is the session's own untouched tab (#898, #922).
+- Status and diagnostics distinguish a closed browser, a missing native host and an unavailable extension connection (#918); a still-blocked snapshot reports what extension-frame cleanup attempted (#920); Cursor's rule editor no longer triggers a false payment hold (#915); a session popup that appears late is rechecked once before focus is restored (#908) (#921).
+
+### Verification
+
+- Panel acceptance on the build Mac (Chrome for Testing 158, fixture backends): checks 1–3, 5–12 and 14–23 pass; checks 4 and 13 fail the same way on v1.5.297 (pre-existing). New live checks: 21 (batch steps keep separate action ids, a failing step stops the rest), 22 (read-only vs acting assessment reasons), 23 (a 26 s turn took 7 reads instead of 43; streamed text reached the panel 29–92 ms after the agent emitted it).
+- Real Claude Code and Codex backends were not run in the acceptance; their reuse behavior was checked with captured timeout fixtures.
+
+### Contributors
+
+- @leeguooooo, @mad-gooze
+<!-- release:end -->
+
+## 1.5.297
+
 Works with extension ab-connect 0.5.109.
 
 ### Fixes
@@ -23,7 +58,6 @@ Works with extension ab-connect 0.5.109.
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.296
 
