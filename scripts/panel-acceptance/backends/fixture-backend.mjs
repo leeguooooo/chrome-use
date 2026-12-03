@@ -90,6 +90,11 @@ function loadScenario(text) {
 }
 const actionId = result => result?.structuredContent?.chromeUseAction?.actionId
   || /chrome-use action ([0-9a-f-]{36})/.exec(JSON.stringify(result?.content || ''))?.[1] || null;
+// chrome_use_batch: each step's status and action id (check 21).
+const batchSummary = result => {
+  const b = result?.structuredContent?.batch;
+  return b ? { total: b.total, ran: b.ran, stopReason: b.stopReason, items: (b.items || []).map(i => ({ index: i.index, tool: i.tool, status: i.status, actionId: actionId({ structuredContent: i.result }) })) } : undefined;
+};
 function findKey(value, key, depth = 0) {
   if (!value || typeof value !== 'object' || depth > 10) return undefined;
   if (key in value && value[key] != null) return value[key];
@@ -134,7 +139,7 @@ async function runTurn(text, emit, mcp, control) {
     const p = (async () => {
       if (step.mcpEnv) mcp.start(step.mcpEnv);
       const result = await mcp.call(step.tool, args);
-      log({ event: 'tool', scenario: scenario.name, tool: step.tool, args, ms: Date.now() - started, isError: !!result?.isError, actionId: actionId(result), result: JSON.stringify(result).slice(0, 3000) });
+      log({ event: 'tool', scenario: scenario.name, tool: step.tool, args, ms: Date.now() - started, isError: !!result?.isError, actionId: actionId(result), batch: batchSummary(result), result: JSON.stringify(result).slice(0, 3000) });
       if (step.save) saved[step.save] = result;
       emit.toolEnd(callId, step.tool, args, result);
       return result;

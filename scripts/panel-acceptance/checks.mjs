@@ -848,6 +848,187 @@ export const checks = [
     },
   },
   {
+    // chrome_use_batch (mcp.rs call_batch): every step runs as its own leased
+    // call with its own action id and journal target, and a failing middle
+    // step stops the rest.
+    id: 21, name: 'Batch: an action per step, stop at the first failure', timeout: 180,
+    async run(h, ev) {
+      const conv = await h.create('codex');
+      const draftsBefore = h.siteLog().filter(l => l.path === '/api/draft').length;
+      const text = h.scenario('c21', { steps: [
+        { tool: 'chrome_use_batch', args: { actions: [
+          { tool: 'chrome_use_open', args: { url: h.site('/form') } },
+          { tool: 'chrome_use_fill', args: { selector: '#name', value: 'Alice' } },
+          { tool: 'chrome_use_click', args: { selector: '#save-ok' } },
+        ] }, save: 'b1' },
+        { tool: 'chrome_use_batch', args: { actions: [
+          { tool: 'chrome_use_fill', args: { selector: '#name', value: 'Bob' } },
+          { tool: 'chrome_use_click', args: { selector: '#does-not-exist', timeoutMs: 3000 } },
+          { tool: 'chrome_use_click', args: { selector: '#save-ok' } },
+        ] }, save: 'b2' },
+        { say: 'Ran two batches.' },
+      ] });
+      const { messageId } = await h.send(conv.id, text);
+      const events = await h.turnEnd(conv.id, messageId);
+      const t = turnOf(h, events, messageId);
+      ev.actions = t.actions.map(brief);
+      ev.turnEnded = t.end; ev.assessment = t.final;
+      const batches = h.backendLog().filter(l => l.event === 'tool' && l.tool === 'chrome_use_batch' && l.scenario === 'c21').map(l => l.batch);
+      ev.batches = batches;
+      h.assert.equal(batches.length, 2, 'two batch calls logged');
+      const [b1, b2] = batches;
+      h.assert.deepEqual(b1.items.map(i => i.status), ['ok', 'ok', 'ok']);
+      h.assert.equal(b1.ran, 3); h.assert.equal(b1.stopReason, null);
+      h.assert.deepEqual(b2.items.map(i => i.status), ['ok', 'error', 'notRun']);
+      h.assert.equal(b2.ran, 2); h.assert.match(b2.stopReason, /action 2 \(chrome_use_click\) failed/);
+      // Journal first: one admitted lease and one browserActionTarget per step
+      // that ran, in order, and nothing for the step after the failure.
+      const ran = t.actions.filter(a => a.admitted).sort((a, b) => a.admitted.sequence - b.admitted.sequence);
+      h.assert.deepEqual(ran.map(a => a.admitted.tool), ['chrome_use_open', 'chrome_use_fill', 'chrome_use_click', 'chrome_use_fill', 'chrome_use_click'], 'five leases, one per step that ran');
+      h.assert.equal(new Set(ran.map(a => a.actionId)).size, 5, 'each step has its own action id');
+      for (const [i, a] of ran.entries()) h.assert.ok(a.target, `step ${i + 1} (${a.admitted.tool}) has its own browserActionTarget`);
+      h.assert.equal(ran[4].observed?.verdict, 'failed', 'the failing middle click is journaled as failed');
+      // Then the batch reply: each item's action id should be the journal's.
+      const replyIds = [...b1.items, ...b2.items.slice(0, 2)].map(i => i.actionId);
+      ev.replyIdsMatchJournal = replyIds.map((id, i) => id === ran[i].actionId);
+      if (!ev.replyIdsMatchJournal.every(Boolean)) ev.finding = 'a batch item reply does not carry its action id (see batches vs actions)';
+      h.assert.equal(b2.items[2].actionId, null, 'the step after the failure has no action');
+      const ids = ran.map(a => a.actionId);
+      // Both batch tool steps link their actions.
+      const tools = h.kinds(events, 'tool').filter(e => e.data.completed && e.data.messageId === messageId);
+      ev.toolSteps = tools.map(e => ({ toolCallId: e.data.toolCallId, actionIds: e.data.actionIds }));
+      h.assert.ok(tools.some(e => ids.slice(0, 3).every(id => e.data.actionIds?.includes(id))), 'the first batch step links its three actions');
+      h.assert.ok(tools.some(e => ids.slice(3).every(id => e.data.actionIds?.includes(id))), 'the second batch step links its two actions');
+      // The site saw Alice's draft once and never Bob's.
+      const drafts = h.siteLog().filter(l => l.path === '/api/draft').slice(draftsBefore).map(l => l.body);
+      ev.drafts = drafts;
+      h.assert.deepEqual(drafts, ['Alice'], 'only the first batch saved; the click after the failure never ran');
+      h.assert.equal(t.final.reason, 'notAssessed', 'batched input without an assessment is notAssessed');
+    },
+  },
+  {
+    // An assessment is owed only when a turn may have changed something
+    // (evidence.rs turn_changed_state / READ_ONLY_TOOLS).
+    id: 22, name: 'Assessment owed only after a change', timeout: 240,
+    async run(h, ev) {
+      const cases = [
+        { name: 'c22read', expect: 'readOnly', steps: [
+          { tool: 'chrome_use_open', args: { url: h.site('/list?page=1') } },
+          { tool: 'chrome_use_scroll', args: { direction: 'down', amount: 300 } },
+          { tool: 'chrome_use_snapshot', args: {} },
+          { tool: 'chrome_use_read', args: {} },
+          { tool: 'chrome_use_screenshot', args: {} },
+          { tool: 'chrome_use_open', args: { url: h.site('/a') } },
+          { tool: 'chrome_use_back', args: {} },
+          { say: 'Looked around.' },
+        ] },
+        { name: 'c22batchread', expect: 'readOnly', steps: [
+          { tool: 'chrome_use_batch', args: { actions: [
+            { tool: 'chrome_use_open', args: { url: h.site('/a') } },
+            { tool: 'chrome_use_snapshot', args: {} },
+          ] } },
+          { say: 'Read it in a batch.' },
+        ] },
+        { name: 'c22click', expect: 'notAssessed', steps: [
+          { tool: 'chrome_use_open', args: { url: h.site('/form') } },
+          { tool: 'chrome_use_click', args: { selector: '#save-ok' } },
+          { say: 'Clicked save.' },
+        ] },
+        { name: 'c22batchclick', expect: 'notAssessed', steps: [
+          { tool: 'chrome_use_batch', args: { actions: [
+            { tool: 'chrome_use_open', args: { url: h.site('/form') } },
+            { tool: 'chrome_use_click', args: { selector: '#save-ok' } },
+          ] } },
+          { say: 'Clicked save in a batch.' },
+        ] },
+      ];
+      ev.cases = [];
+      for (const c of cases) {
+        const conv = await h.create('codex');
+        const { messageId } = await h.send(conv.id, h.scenario(c.name, { steps: c.steps }));
+        const events = await h.turnEnd(conv.id, messageId);
+        const t = turnOf(h, events, messageId);
+        const r = { name: c.name, expect: c.expect, outcome: t.end?.outcome, final: t.final && { source: t.final.source, status: t.final.status, reason: t.final.reason }, tools: t.actions.map(a => a.admitted?.tool), verdicts: t.actions.map(a => a.observed?.verdict) };
+        ev.cases.push(r);
+        if (c.name === 'c22click') r.panel = await h.screenshot('check22-click', conv.id);
+        if (c.name === 'c22read') r.panel = await h.screenshot('check22-read', conv.id);
+      }
+      for (const r of ev.cases) {
+        h.assert.equal(r.outcome, 'completed', `${r.name} completed`);
+        h.assert.ok(r.tools.length > 0, `${r.name} ran browser actions`);
+        h.assert.equal(r.final?.source, 'host', `${r.name}: host-written final`);
+        h.assert.equal(r.final?.status, 'notChecked', `${r.name}: notChecked`);
+        h.assert.equal(r.final?.reason, r.expect, `${r.name}: reason ${r.expect}`);
+      }
+    },
+  },
+  {
+    // The real side panel reads a busy conversation with waitMs once the
+    // service advertised readWaitMaxMs (service.rs conversationRead,
+    // sidepanel.js poll/loop): far fewer reads than one per 600 ms, and
+    // streamed text still shows promptly. Counted at the service proxy.
+    id: 23, name: 'Side panel long-polls a busy conversation', timeout: 180,
+    async run(h, ev) {
+      const conv = await h.create('codex');
+      const nonce = randomUUID().slice(0, 8);
+      const panel = (h.panel ||= await h.openPanel());
+      await h.rig.ev(`chrome.storage.local.set({ ab_panel_conversation: ${JSON.stringify(conv.id)}, ab_panel_conversation_scope: "all" })`);
+      const tab = await h.rig.cdp.evaluate(panel.sid, `new URLSearchParams(location.search).get('tab')`).catch(() => null);
+      if (tab) await h.rig.ev(`chrome.storage.session.set({ ['ab_panel_tab_${tab}']: ${JSON.stringify(conv.id)} })`);
+      await h.rig.browser.send('Page.reload', {}, panel.sid);
+      await h.sleep(1000);
+      await h.waitFor(() => h.rig.cdp.evaluate(panel.sid, 'document.readyState === "complete"'), { label: 'panel reload' });
+      await h.sleep(4000);
+      const tokens = ['one', 'two', 'three', 'four', 'final'].map(w => `chunk-${w}-${nonce}`);
+      const steps = [];
+      for (const [i, token] of tokens.entries()) {
+        steps.push({ sleep: i === 4 ? 9000 : 4000 }, { signal: `t${i}` }, { say: `Progress ${token}` });
+      }
+      steps.push({ sleep: 500 }, { signal: 'done' });
+      const reads = h.rig.proxy.reads;
+      const startIndex = reads.length;
+      const startedAt = Date.now();
+      const { messageId } = await h.send(conv.id, h.scenario('c23', { steps }));
+      const seen = {};
+      const transcriptHas = () => h.rig.cdp.evaluate(panel.sid, `(document.getElementById('transcript') || document.body).textContent`).catch(() => '');
+      const signalAt = i => { try { return Number(fs.readFileSync(path.join(h.rig.accept, 'signals', `${conv.id}.t${i}`), 'utf8')); } catch { return null; } };
+      const record = endedAt => {
+        const win = reads.slice(startIndex).filter(r => r.conv === conv.id && r.at <= endedAt);
+        ev.windowMs = endedAt - startedAt;
+        ev.cadenceReads = Math.floor(ev.windowMs / 600);
+        ev.latencyMs = tokens.map((token, i) => seen[token] && signalAt(i) ? seen[token] - signalAt(i) : null);
+        ev.reads = { total: win.length, withWaitMs: win.filter(r => r.waitMs > 0).length, waited: win.filter(r => r.readWaited === true).length, plain: win.filter(r => !(r.waitMs > 0)).length, longestMs: Math.max(0, ...win.map(r => r.ms)), waitMsValues: [...new Set(win.map(r => r.waitMs))] };
+        ev.readLog = win.map(r => ({ dt: r.at - startedAt, waitMs: r.waitMs, ms: r.ms, events: r.events, readWaited: r.readWaited }));
+        // The 9 s quiet gap before the last chunk: reads overlapping the span
+        // from 1 s after chunk four to chunk five.
+        const t3 = signalAt(3), t4 = signalAt(4);
+        if (t3 && t4) {
+          const gap = win.filter(r => r.at < t4 && r.at + r.ms > t3 + 1000);
+          ev.quietGap = { ms: t4 - t3 - 1000, reads: gap.length, heldMs: gap.map(r => r.ms) };
+        }
+        return win;
+      };
+      try {
+        await h.waitFor(async () => {
+          const text = await transcriptHas();
+          for (const token of tokens) if (!seen[token] && text.includes(token)) seen[token] = Date.now();
+          return h.hasSignal(conv.id, 'done') && tokens.every(token => seen[token]) ? true : null;
+        }, { timeout: 90000, interval: 50, label: 'every streamed chunk in the side panel' });
+      } catch (e) { record(Date.now()); ev.seen = seen; throw e; }
+      record(Date.now());
+      await h.turnEnd(conv.id, messageId);
+      h.assert.ok(ev.reads.withWaitMs > 0, 'the side panel sent waitMs once the service advertised readWaitMaxMs');
+      h.assert.ok(ev.reads.longestMs >= 3000, 'at least one read was held by the service');
+      h.assert.ok(ev.reads.total < ev.cadenceReads / 2, `${ev.reads.total} reads in ${ev.windowMs} ms; the 600 ms cadence would make ${ev.cadenceReads}`);
+      h.assert.ok(ev.quietGap, 'chunk signals recorded');
+      h.assert.ok(ev.quietGap.reads <= 3, `${ev.quietGap.reads} reads in the ${ev.quietGap.ms} ms quiet gap (the 600 ms cadence would make ~${Math.floor(ev.quietGap.ms / 600)})`);
+      h.assert.ok(ev.quietGap.heldMs.some(ms => ms >= 7000), 'a read was held through the quiet gap');
+      const sorted = ev.latencyMs.filter(x => x != null).sort((a, b) => a - b);
+      ev.latencyP50 = sorted[Math.floor(sorted.length / 2)];
+      h.assert.ok(sorted.at(-1) < 1500, `streamed text reaches the panel within 1.5 s (latencies ${ev.latencyMs.join(', ')} ms)`);
+    },
+  },
+  {
     id: 'R', name: 'Real backends: scenarios 1, 4 and 12', timeout: 1500,
     async run(h, ev) {
       ev.runs = [];
