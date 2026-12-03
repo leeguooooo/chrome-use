@@ -1017,6 +1017,13 @@ export const checks = [
       } catch (e) { record(Date.now()); ev.seen = seen; throw e; }
       record(Date.now());
       await h.turnEnd(conv.id, messageId);
+      // Waiting reads must not duplicate what they deliver.
+      await h.sleep(2000);
+      const shown = await h.rig.cdp.evaluate(panel.sid, `(document.getElementById('transcript') || document.body).innerText`).catch(() => '');
+      const times = s => shown.split(s).length - 1;
+      ev.shownOnce = { send: times('run scenario c23'), tokens: tokens.map(times) };
+      h.panelCheck(ev, ev.shownOnce.send === 1, 'one card for the message');
+      h.panelCheck(ev, ev.shownOnce.tokens.every(n => n <= 1), 'no streamed chunk shown twice');
       h.assert.ok(ev.reads.withWaitMs > 0, 'the side panel sent waitMs once the service advertised readWaitMaxMs');
       h.assert.ok(ev.reads.longestMs >= 3000, 'at least one read was held by the service');
       h.assert.ok(ev.reads.total < ev.cadenceReads / 2, `${ev.reads.total} reads in ${ev.windowMs} ms; the 600 ms cadence would make ${ev.cadenceReads}`);
