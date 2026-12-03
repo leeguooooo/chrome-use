@@ -1984,6 +1984,87 @@ mod tests {
         closed_before_turn_end(&lines, terminal, pi_tool_end(&lines[done]), id);
     }
 
+    // Every version on the generation-reuse list (`service.rs`) has a timeout
+    // fixture from that version showing what the reuse rule depends on: the
+    // slow chrome_use call closed as a failed tool with the text
+    // `client_timed_out` matches, before an ordinary completed terminal
+    // line, and never mentioned again. Codex 0.173.0 and Claude 2.1.335 also
+    // ended the turn with the call still running; Codex now sends
+    // `notifications/cancelled` too.
+    #[test]
+    fn every_reusable_version_closes_a_timed_out_call_before_the_turn_ends() {
+        for (agent, version) in super::super::service::GENERATION_REUSE {
+            let stem = super::super::service::timeout_fixture(agent, version);
+            let s = slow_call(&format!("{stem}.mcp.jsonl"));
+            assert!(s.call < s.turn_ended, "{stem}");
+            assert!(
+                s.cancelled.is_none_or(|c| s.call < c && c < s.turn_ended),
+                "{stem}"
+            );
+            let lines = fixture(&format!("{stem}.jsonl"));
+            match *agent {
+                "codex" => {
+                    let done = lines
+                        .iter()
+                        .position(|v| {
+                            v["method"] == "item/completed"
+                                && v["params"]["item"]["tool"] == "chrome_use_wait"
+                        })
+                        .unwrap();
+                    let item = &lines[done]["params"]["item"];
+                    assert_eq!(item["status"], "failed", "{stem}");
+                    assert!(item["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("timed out awaiting tools/call"));
+                    let terminal = lines
+                        .iter()
+                        .position(|v| v["method"] == "turn/completed")
+                        .unwrap();
+                    assert!(done < terminal, "{stem}");
+                    assert_eq!(lines[terminal]["params"]["turn"]["status"], "completed");
+                    closed_before_turn_end(
+                        &lines,
+                        terminal,
+                        codex_tool_notice(true, item),
+                        item["id"].as_str().unwrap(),
+                    );
+                }
+                "claude" => {
+                    let mut tools = ClaudeTools::default();
+                    let mut wait = None;
+                    for line in lines.iter().filter(|v| v["type"] == "assistant") {
+                        for block in line["message"]["content"].as_array().unwrap() {
+                            if block["type"] == "tool_use" {
+                                tools.remember(block);
+                                if block["name"] == "mcp__chrome_use__chrome_use_wait" {
+                                    wait = block["id"].as_str();
+                                }
+                            }
+                        }
+                    }
+                    let wait = wait.unwrap();
+                    let done = lines
+                        .iter()
+                        .position(|v| v["type"] == "user" && v.to_string().contains(wait))
+                        .unwrap();
+                    let block = &lines[done]["message"]["content"][0];
+                    assert_eq!(block["is_error"], true, "{stem}");
+                    assert!(block["content"]
+                        .as_str()
+                        .unwrap()
+                        .contains("timed out after"));
+                    let terminal = lines.iter().position(|v| v["type"] == "result").unwrap();
+                    assert!(done < terminal, "{stem}");
+                    assert_eq!(lines[terminal]["subtype"], "success");
+                    let notice = claude_tool_results(&lines[done], &tools).remove(0);
+                    closed_before_turn_end(&lines, terminal, notice, wait);
+                }
+                other => panic!("no timeout fixture check for {other}"),
+            }
+        }
+    }
+
     // OpenCode 2.0.25 takes no client timeout from the ACP server entry and
     // ignored `experimental.mcp_timeout`: the turn waited for the slow call,
     // both with 5 s configured (20 s call) and with nothing set (150 s call).

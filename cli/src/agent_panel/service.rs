@@ -975,8 +975,31 @@ impl From<&str> for StartFailure {
 /// completing the turn while the MCP server still runs it
 /// (`fixtures/README.md`). That close is recognisable ([`client_timed_out`])
 /// and retires the generation, so a turn that keeps its generation had every
-/// chrome_use call return first. Pi reports no version and stays off.
-const GENERATION_REUSE: &[(&str, &str)] = &[("codex", "0.162.1"), ("claude", "2.1.300")];
+/// chrome_use call return first. Pi reports no version and stays off. Codex
+/// 0.173.0 and Claude 2.1.335 close the call the same way (their versioned
+/// fixtures); `scripts/verify-backend-reuse.sh` captures and checks a newly
+/// installed version and prints its entry. Tests check every entry against
+/// its fixture ([`timeout_fixture`]).
+pub(super) const GENERATION_REUSE: &[(&str, &str)] = &[
+    ("codex", "0.162.1"),
+    ("codex", "0.173.0"),
+    ("claude", "2.1.300"),
+    ("claude", "2.1.335"),
+];
+
+/// The `*-mcp-timeout` fixture of a listed backend version: the versioned
+/// one, or the first capture (Codex 0.162.1, Claude 2.1.300) without a version
+/// in its name.
+#[cfg(test)]
+pub(super) fn timeout_fixture(agent: &str, version: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/agent_panel/fixtures");
+    let versioned = format!("{agent}-{version}-mcp-timeout");
+    if dir.join(format!("{versioned}.jsonl")).exists() {
+        versioned
+    } else {
+        format!("{agent}-mcp-timeout")
+    }
+}
 
 /// A chrome_use call the backend's MCP client gave up on, from the closing
 /// tool notice. Matched on the structured error flag plus the text each
@@ -6535,12 +6558,31 @@ mod turn_tests {
         assert!(c.engine.lock().await.admits(&c.id, 0).is_err(), "retired");
     }
 
+    /// Every listed version has a timeout fixture captured from that version
+    /// (`backend.rs` checks what the fixture shows).
     #[test]
     fn only_versions_whose_timeouts_are_recognised_are_allowlisted() {
-        assert_eq!(
-            GENERATION_REUSE,
-            &[("codex", "0.162.1"), ("claude", "2.1.300")]
-        );
+        assert!(!GENERATION_REUSE.is_empty());
+        for (agent, version) in GENERATION_REUSE {
+            let stem = timeout_fixture(agent, version);
+            let lines = fixture(&format!("{stem}.jsonl"));
+            let reported = match *agent {
+                "codex" => lines
+                    .iter()
+                    .find(|v| v["id"] == 1)
+                    .and_then(|v| v["result"]["userAgent"].as_str())
+                    .and_then(|a| a.split_whitespace().next())
+                    .and_then(|a| a.split_once('/'))
+                    .map(|(_, v)| v.to_string()),
+                "claude" => lines
+                    .iter()
+                    .find(|v| v["type"] == "system" && v["subtype"] == "init")
+                    .and_then(|v| v["claude_code_version"].as_str())
+                    .map(String::from),
+                other => panic!("{other} has no version in its handshake"),
+            };
+            assert_eq!(reported.as_deref(), Some(*version), "{stem}");
+        }
     }
 
     fn fixture(name: &str) -> Vec<Value> {
@@ -6556,9 +6598,9 @@ mod turn_tests {
 
     /// The timed-out call's notices, as the adapters build them from the
     /// committed fixtures.
-    fn timeout_notices(agent: &str) -> Vec<Notice> {
+    fn timeout_notices(agent: &str, stem: &str) -> Vec<Notice> {
         match agent {
-            "codex" => fixture("codex-mcp-timeout.jsonl")
+            "codex" => fixture(&format!("{stem}.jsonl"))
                 .iter()
                 .filter(|v| v["params"]["item"]["tool"] == "chrome_use_wait")
                 .filter_map(|v| match v["method"].as_str() {
@@ -6572,7 +6614,7 @@ mod turn_tests {
                 })
                 .collect(),
             "claude" => {
-                let lines = fixture("claude-mcp-timeout.jsonl");
+                let lines = fixture(&format!("{stem}.jsonl"));
                 let mut tools = backend::ClaudeTools::default();
                 let mut out = Vec::new();
                 for line in &lines {
@@ -6598,7 +6640,7 @@ mod turn_tests {
                 }
                 out
             }
-            _ => fixture("pi-mcp-timeout.jsonl")
+            _ => fixture(&format!("{stem}.jsonl"))
                 .iter()
                 .filter(|v| {
                     v["type"] == "tool_execution_end"
@@ -6611,7 +6653,10 @@ mod turn_tests {
 
     #[tokio::test]
     async fn a_call_closed_by_the_client_timeout_retires_even_an_allowlisted_version() {
-        for (agent, version) in [("codex", "0.162.1"), ("claude", "2.1.300"), ("pi", "x")] {
+        let listed = GENERATION_REUSE
+            .iter()
+            .map(|(agent, version)| (*agent, *version, timeout_fixture(agent, version)));
+        for (agent, version, stem) in listed.chain([("pi", "x", "pi-mcp-timeout".to_string())]) {
             let c = chat(agent).await;
             c.engine.lock().await.reuse_allowlist = vec![(agent.into(), version.into())];
             c.notice(
@@ -6620,10 +6665,10 @@ mod turn_tests {
             )
             .await;
             c.send("wait").await;
-            let notices = timeout_notices(agent);
+            let notices = timeout_notices(agent, &stem);
             assert!(
                 notices.iter().any(|n| n.data["completed"] == true),
-                "{agent}"
+                "{stem}"
             );
             for notice in notices {
                 c.notice(notice.kind, notice.data).await;
@@ -6631,8 +6676,8 @@ mod turn_tests {
             c.notice("terminal", json!({"status":"completed","error":null}))
                 .await;
             let retired = c.kinds("generationRetired").await;
-            assert_eq!(retired[0]["reason"], "clientTimeout", "{agent}");
-            assert!(c.kinds("batchInterrupted").await.is_empty(), "{agent}");
+            assert_eq!(retired[0]["reason"], "clientTimeout", "{stem}");
+            assert!(c.kinds("batchInterrupted").await.is_empty(), "{stem}");
         }
         // The clean read of the same Codex fixture is not a timeout.
         let read = fixture("codex-mcp-timeout.jsonl")

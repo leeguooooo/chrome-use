@@ -259,6 +259,42 @@ and `opencode_waits_for_a_slow_mcp_call` in `backend.rs`;
 `a_call_closed_by_the_client_timeout_retires_even_an_allowlisted_version` in
 `service.rs`.
 
+### Newer versions
+
+Captured 2026-12-03 on the laptop with `scripts/verify-backend-reuse.sh`
+(same driver, stub and 5 s timeout as above; files
+`<backend>-<version>-mcp-timeout{,.stdin,.mcp}.jsonl`):
+
+| backend | timed-out call as reported | sent to the MCP server | turn end vs stub reply |
+|---|---|---|---|
+| Codex 0.173.0 | `mcpToolCall` `status: "failed"`, "... timed out awaiting tools/call after 5s" | **now** `notifications/cancelled {reason: "MCP request cancelled by caller"}` at 5.0 s | turn ended before the reply; late reply ignored |
+| Claude 2.1.335 | `tool_result` `is_error: true`, "... timed out after 5s" | `notifications/cancelled` at 5.0 s, as 2.1.300 | turn ended before the reply; late reply ignored |
+
+Both close the call with the text `client_timed_out` matches, before an
+ordinary completed terminal line, so both are on `GENERATION_REUSE`. Matching
+is exact: versions between those captured (seen in journals: Codex
+0.166–0.172, Claude 2.1.318–2.1.322) stay off until captured.
+
+To check a newly installed Claude Code or Codex, run from the repository root
+(the CLI must be on `PATH` and logged in; no build and no browser):
+
+```sh
+scripts/verify-backend-reuse.sh            # both; or name one: claude | codex
+scripts/verify-backend-reuse.sh --no-write # check only
+```
+
+It drives one timeout run per backend in a temporary folder, redacts it with
+`capture/redact.mjs` (run paths, home, user and host names), checks it with
+`capture/check-timeout.mjs`, refuses a capture that still contains an email
+or a home path, writes the versioned fixture files, and prints the entry to add
+to `GENERATION_REUSE`. A failing check prints which assumption broke; do not
+list that version. After adding the entry, `cargo test` checks it:
+`only_versions_whose_timeouts_are_recognised_are_allowlisted` (the fixture
+reports that version),
+`every_reusable_version_closes_a_timed_out_call_before_the_turn_ends`
+(`backend.rs`) and
+`a_call_closed_by_the_client_timeout_retires_even_an_allowlisted_version`.
+
 ## Session resume fixtures (`resume/`)
 
 `/resume` reads CLI sessions that were started outside the panel. Each fixture
