@@ -15,6 +15,7 @@ import { versionNotices } from './version-notice.js';
 import { renderVersionNotices } from './version-banner.js';
 import { installApprovalKeys, markKey } from './approval-keys.js';
 import { TurnChime, chimePlayer, CHIME_KEY } from './turn-chime.js';
+import { SPEED_KEY, speedOf, hasSpeed, speedEffort, speedModel } from './speed-preset.js';
 import { inspectChipsKey, inspectPickKey, chipTitle, composeMessage, clipboardText, removeChip, withinLabel, splitElementContext, sourceShort } from './inspect-chips.js';
 
 const busyPhases = new Set(['starting', 'running', 'waitingInput', 'stopping']);
@@ -73,10 +74,12 @@ function sizeText(bytes) { return !Number.isFinite(bytes) ? '' : bytes < 1024 ? 
 function base64Bytes(data) { const text = atob(data); const bytes = new Uint8Array(text.length); for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i); return bytes; }
 
 export function createPanel({ document, runtime, storage, tabs, windows, permissions, scripting, mode = 'panel', initialConversation = '', panelTab = null, setLocation = () => {}, schedule = setTimeout, cancel = clearTimeout, encodeImage = prepareImage, objectUrls = { create: blob => URL.createObjectURL(blob), revoke: url => URL.revokeObjectURL(url) }, subtle = globalThis.crypto?.subtle }) {
-  const ids = ['agentsSettingsTab', 'skillsSettingsTab', 'schedulesSettingsTab', 'localAgents', 'scheduleSettings', 'reloadSchedules', 'scheduleEntries', 'scheduleId', 'scheduleName', 'scheduleAgent', 'scheduleModel', 'scheduleEffort', 'scheduleTier', 'scheduleAccess', 'scheduleAutomatic', 'scheduleKind', 'scheduleTiming', 'scheduleSkill', 'schedulePrompt', 'scheduleEnabled', 'saveSchedule', 'newSchedule', 'skillPicker', 'skillLibrary', 'reloadSkills', 'skillEntries', 'skillName', 'skillContent', 'saveSkill', 'skillImportKind', 'skillImportSource', 'importSkill', 'attachmentDrafts', 'inspectChips', 'chipActions', 'copyElements', 'copyInput', 'pickElement', 'pickHint', 'pickCancel', 'chipCard', 'chipLive', 'imageFiles', 'attachImages', 'turnAccess', 'turnEffortLabel', 'turnOptions', 'turnEffort', 'turnTier', 'turnTierLabel', 'saveTurnOptions', 'pendingRecovery', 'retryPending', 'clearPending', 'connection', 'hostHint', 'notice', 'refresh', 'deleteChat', 'deleteConfirm', 'confirmDelete', 'cancelDelete', 'settings', 'chatTab', 'agentsTab', 'chatView', 'agentsView', 'conversation', 'conversationButton', 'conversationTitle', 'conversationMenu', 'scopeSite', 'scopeAll', 'conversationItems', 'newChat', 'pageChip', 'pageTitle', 'pageDetach', 'newOptions', 'access', 'accessLabel', 'modelChip', 'agent', 'model', 'customModel', 'modelStatus', 'inspectAgent', 'executable', 'status', 'phase', 'control', 'effectiveModel', 'transcript', 'empty', 'latest', 'requests', 'composer', 'message', 'queue', 'queuedMessages', 'resume', 'stop', 'sendDirect', 'send', 'recordTask', 'recordTaskLabel', 'discover', 'agentList', 'configuration', 'configTitle', 'configPath', 'configWarnings', 'configForm', 'configFields', 'configPreview', 'configDiff', 'applyConfig', 'discardConfig', 'restoreConfig', 'configResult', 'closeConfig', 'settingsTabs', 'skillEditor', 'scheduleEditor', 'scheduleEditorTitle', 'cancelSchedule'];
+  const ids = ['speed', 'agentsSettingsTab', 'skillsSettingsTab', 'schedulesSettingsTab', 'localAgents', 'scheduleSettings', 'reloadSchedules', 'scheduleEntries', 'scheduleId', 'scheduleName', 'scheduleAgent', 'scheduleModel', 'scheduleEffort', 'scheduleTier', 'scheduleAccess', 'scheduleAutomatic', 'scheduleKind', 'scheduleTiming', 'scheduleSkill', 'schedulePrompt', 'scheduleEnabled', 'saveSchedule', 'newSchedule', 'skillPicker', 'skillLibrary', 'reloadSkills', 'skillEntries', 'skillName', 'skillContent', 'saveSkill', 'skillImportKind', 'skillImportSource', 'importSkill', 'attachmentDrafts', 'inspectChips', 'chipActions', 'copyElements', 'copyInput', 'pickElement', 'pickHint', 'pickCancel', 'chipCard', 'chipLive', 'imageFiles', 'attachImages', 'turnAccess', 'turnEffortLabel', 'turnOptions', 'turnEffort', 'turnTier', 'turnTierLabel', 'saveTurnOptions', 'pendingRecovery', 'retryPending', 'clearPending', 'connection', 'hostHint', 'notice', 'refresh', 'deleteChat', 'deleteConfirm', 'confirmDelete', 'cancelDelete', 'settings', 'chatTab', 'agentsTab', 'chatView', 'agentsView', 'conversation', 'conversationButton', 'conversationTitle', 'conversationMenu', 'scopeSite', 'scopeAll', 'conversationItems', 'newChat', 'pageChip', 'pageTitle', 'pageDetach', 'newOptions', 'access', 'accessLabel', 'modelChip', 'agent', 'model', 'customModel', 'modelStatus', 'inspectAgent', 'executable', 'status', 'phase', 'control', 'effectiveModel', 'transcript', 'empty', 'latest', 'requests', 'composer', 'message', 'queue', 'queuedMessages', 'resume', 'stop', 'sendDirect', 'send', 'recordTask', 'recordTaskLabel', 'discover', 'agentList', 'configuration', 'configTitle', 'configPath', 'configWarnings', 'configForm', 'configFields', 'configPreview', 'configDiff', 'applyConfig', 'discardConfig', 'restoreConfig', 'configResult', 'closeConfig', 'settingsTabs', 'skillEditor', 'scheduleEditor', 'scheduleEditorTitle', 'cancelSchedule'];
   const nodes = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
   let selected = '', selectionEpoch = 0, connectionEpoch = 0, connected = false, closed = false, panelSupport = null;
   let timeline = new PanelTimeline(), conversations = [], conversation = null, timer = null, polling = false;
+  // Speed preset for new conversations (speed-preset.js) and the model menu it picks from.
+  let speed = 'fast', menuModels = [];
   const pendingMessages = new Map(), drafts = new Map(), imageDrafts = new Map();
   let convertingImages = false, skillCatalog = [], skillsEpoch = 0, skillChoice = null, visibleSkills = [], skillPickerIndex = 0;
   let schedules = [], schedulesEpoch = 0, settingsSection = 'agents';
@@ -345,10 +348,16 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       const labels = { browserOnly:t('panel_tools_browser_only'), readFiles: optionAgent === 'codex' ? t('panel_tools_read_files_codex') : t('panel_tools_read_files'), writeFiles:t('panel_tools_write_files'), runCommands:t('panel_tools_run_commands') };
       nodes.turnAccess.replaceChildren(access,...modes.map(value => { const node=element('option',labels[value]); node.value=value; return node; }));
       nodes.turnAccess.value = conversation?.options?.toolAccess || '';
-      nodes.turnEffort.value = conversation?.options?.effort || '';
+      // A new conversation starts at the speed preset's effort; the menu can still change it.
+      nodes.turnEffort.value = selected ? conversation?.options?.effort || '' : speedEffort(optionAgent, speed);
       nodes.turnTier.value = conversation?.options?.serviceTier || '';
     }
     nodes.turnOptions.hidden = !panelSupport?.conversationOptions;
+    nodes.speed.hidden = Boolean(selected) || !panelSupport?.conversationOptions || !hasSpeed(optionAgent);
+    nodes.speed.disabled = !writable;
+    nodes.speed.textContent = t(speed === 'fast' ? 'panel_speed_fast' : 'panel_speed_thorough');
+    nodes.speed.title = t(speed === 'fast' ? 'panel_speed_fast_title' : 'panel_speed_thorough_title');
+    nodes.speed.setAttribute('aria-pressed', String(speed === 'fast'));
     nodes.turnEffortLabel.hidden = !['codex','claude'].includes(optionAgent);
     nodes.turnTierLabel.hidden = optionAgent !== 'codex';
     const optionsLocked = !connected || sending || busyPhases.has(conversation?.phase) || conversation?.phase === 'recoveryRequired';
@@ -605,8 +614,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   // Tell the background which conversation this panel shows, so a turn the
   // user is watching does not notify and its badge count clears.
-  let presencePort = null, windowId = null, removeApprovalKeys = () => {};
-  // A sound when the shown conversation ends a turn or waits while the panel is out of sight.
+  let presencePort = null, windowId = null, removeApprovalKeys = () => {};  // A sound when the shown conversation ends a turn or waits while the panel is out of sight.
   const chime = new TurnChime({ play: chimePlayer(), away: () => document.hidden === true || document.hasFocus?.() === false });
   function reportPresence() {
     if (!presencePort || windowId === null) return;
@@ -1345,7 +1353,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       const text = composeMessage(typed, chips, { tabId: panelTab, imageNumbers });
       if (!selected) {
         const options = { agentId: nodes.agent.value };
-        const model = nodes.customModel.value.trim() || nodes.model.value;
+        const model = nodes.customModel.value.trim() || nodes.model.value || speedModel(nodes.agent.value, speed, menuModels);
         if (model) options.model = model;
         if (panelSupport?.conversationOptions) options.options = readTurnOptions();
         if (nodes.executable.value.trim()) options.executable = nodes.executable.value.trim();
@@ -1492,6 +1500,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     return modelCache.get(key);
   }
   function modelOptions(models = []) {
+    menuModels = models;
     const keep = nodes.model.value; const first = element('option', t('panel_default_model')); first.value = '';
     nodes.model.replaceChildren(first);
     for (const model of models) { const option = element('option', model.label || model.id); option.value = model.id; nodes.model.append(option); }
@@ -2107,6 +2116,14 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   function readTurnOptions() {
     return { toolAccess: nodes.turnAccess.value || null, effort: ['codex','claude'].includes(conversation?.agentId || nodes.agent.value) ? nodes.turnEffort.value || null : null, serviceTier: (conversation?.agentId || nodes.agent.value) === 'codex' ? nodes.turnTier.value || null : null };
   }
+  // Fast / Thorough for the next new conversation; remembered for later ones.
+  nodes.speed.addEventListener('click', () => {
+    if (selected) return;
+    speed = speed === 'fast' ? 'thorough' : 'fast';
+    storage?.local?.set({ [SPEED_KEY]: speed })?.catch?.(() => {});
+    nodes.turnEffort.value = speedEffort(nodes.agent.value, speed);
+    controls();
+  });
   nodes.saveTurnOptions.addEventListener('click', () => void (async () => {
     const id = selected, epoch = selectionEpoch;
     if (!id || nodes.saveTurnOptions.disabled) return;
@@ -2173,7 +2190,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       // Agents an administrator turned off (managed `disabledAgents`, #781).
       const disabled = (await Promise.resolve(storage?.managed?.get?.('disabledAgents')).catch(() => null))?.disabledAgents;
       if (Array.isArray(disabled)) for (const agent of disabled) chatAgents.delete(agent);
-      const saved = await storage?.local?.get(['ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies']);
+      const saved = await storage?.local?.get(['ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies', SPEED_KEY]);
+      speed = speedOf(saved?.[SPEED_KEY]); optionsOwner = null;
       // Opened from a reply notification.
       if (Date.now() - Number(saved?.ab_panel_show_replies || 0) < 30000) replyBox.open = true;
       if (chatAgents.has(saved?.ab_panel_agent)) preferredAgent = saved.ab_panel_agent;

@@ -3819,5 +3819,9 @@
   "panel_handoff_until_gone": {"message": "页面上的 $VALUE$ 消失后它会自动继续", "placeholders": {"value": {"content": "$1"}}},
   "panel_handoff_until_change": {"message": "页面变化后它会再看一眼"},
   "panel_handoff_done": {"message": "完成，交还给智能体"},
-  "panel_handoff_sent": {"message": "已标记完成"}
+  "panel_handoff_sent": {"message": "已标记完成"},
+  "panel_speed_fast": {"message": "快速"},
+  "panel_speed_thorough": {"message": "深入"},
+  "panel_speed_fast_title": {"message": "快速：低推理强度；Claude Code 在你没选模型时用 Sonnet。回答开始得更快，适合大多数浏览器任务。只影响新会话；点一下切到深入。"},
+  "panel_speed_thorough_title": {"message": "深入：用 CLI 默认的推理强度和模型。开始得慢一些，适合长任务或难任务。只影响新会话；点一下切到快速。"}
 }

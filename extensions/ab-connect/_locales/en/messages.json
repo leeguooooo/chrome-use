@@ -3819,5 +3819,9 @@
   "panel_handoff_until_gone": {"message": "It continues once $VALUE$ is gone from the page", "placeholders": {"value": {"content": "$1"}}},
   "panel_handoff_until_change": {"message": "It looks again when the page changes"},
   "panel_handoff_done": {"message": "Done, hand back"},
-  "panel_handoff_sent": {"message": "Marked done"}
+  "panel_handoff_sent": {"message": "Marked done"},
+  "panel_speed_fast": {"message": "Fast"},
+  "panel_speed_thorough": {"message": "Thorough"},
+  "panel_speed_fast_title": {"message": "Fast: low reasoning effort, and Sonnet for Claude Code unless you chose a model. Answers start sooner; fine for most browser tasks. Applies to new conversations; click for Thorough."},
+  "panel_speed_thorough_title": {"message": "Thorough: the CLI's default reasoning effort and model. Slower to start; for long or tricky tasks. Applies to new conversations; click for Fast."}
 }

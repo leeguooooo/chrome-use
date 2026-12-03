@@ -659,6 +659,30 @@ test('opening the panel never starts a CLI the user has not picked', async () =>
   assert.match(f.nodes.get('modelStatus').textContent,/not been checked/);f.panel.close();
 });
 
+test('a new conversation starts Fast: low effort and the CLI menu\'s Sonnet; Thorough keeps the CLI defaults', async () => {
+  for (const [saved, model, effort] of [[{}, 'sonnet', 'low'], [{ab_panel_speed:'thorough'}, undefined, null]]) {
+    const created=[];
+    const f=await fixture({status:()=>({connected:true,agentPanel:{...fullSupport,conversationOptions:true}}),
+      agentInspect:params=>({success:true,result:{inspection:{agentId:params.agentId,models:[{id:'opus'},{id:'sonnet'}],account:{status:'unverified'},complete:true}}}),
+      conversationCreate:params=>{created.push(params);return{success:true,result:{conversation:chat('n')}};},conversationSend:()=>({success:true,result:{conversation:chat('n','running')}})},{ab_panel_agent:'claude',...saved});
+    await settle();
+    assert.equal(f.nodes.get('speed').hidden,false);
+    f.nodes.get('message').value='go';await f.panel.send();await settle();
+    assert.equal(created[0].model,model);assert.equal(created[0].options.effort,effort);
+    // Once the conversation exists its options are its own; the preset is for new ones.
+    assert.equal(f.nodes.get('speed').hidden,true);f.panel.close();
+  }
+});
+
+test('the speed button switches the next conversation and remembers the choice', async () => {
+  const f=await fixture({status:()=>({connected:true,agentPanel:{...fullSupport,conversationOptions:true}})},{ab_panel_agent:'codex'});
+  await settle();
+  assert.equal(f.nodes.get('turnEffort').value,'low');
+  f.nodes.get('speed').fire('click');
+  assert.equal(f.nodes.get('turnEffort').value,'');
+  assert.ok(f.writes.some(write=>write.ab_panel_speed==='thorough'));f.panel.close();
+});
+
 test('the saved agent is restored and only its CLI is read', async () => {
   const f=await fixture({agentInspect:params=>({success:true,result:{inspection:{agentId:params.agentId,models:[],account:{status:'unverified'},complete:true}}})},{ab_panel_agent:'claude'});
   assert.equal(f.nodes.get('agent').value,'claude');
