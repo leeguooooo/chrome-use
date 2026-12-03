@@ -42,10 +42,16 @@ test('typing, controls and menus keep their keys', () => {
   assert.equal(ownsKeys(field), true);
   assert.equal(keyTarget(roots, 'enter', field), null);
   assert.equal(keyTarget(roots, 'escape', inMenu), null);
-  // Enter on a focused button presses that button, not the card's.
+  // A focused control elsewhere keeps Enter and Esc; one inside the card hands Esc over.
   assert.equal(keyTarget(roots, 'enter', new Node('BUTTON')), null);
-  assert.ok(keyTarget(roots, 'escape', new Node('BUTTON')));
+  assert.equal(keyTarget(roots, 'escape', new Node('BUTTON')), null);
+  const active = roots[0].children[0]; active.contains = node => active.children.includes(node);
+  assert.equal(keyTarget(roots, 'escape', active.children[0]), active.children[1]);
+  assert.equal(keyTarget(roots, 'enter', active.children[1]), null);
   assert.ok(keyTarget(roots, 'enter', new Node('BODY')));
+  // Nothing answers while the card's view is hidden.
+  const hiddenView = root(card('enter')); hiddenView.closest = () => ({});
+  assert.equal(keyTarget([hiddenView], 'enter', new Node('BODY')), null);
 });
 
 test('the installed handler clicks the button and consumes the key', () => {

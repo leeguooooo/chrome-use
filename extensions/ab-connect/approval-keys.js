@@ -56,12 +56,14 @@ export function ownsKeys(target) {
  */
 export function keyTarget(roots, key, target) {
   if (!key || ownsKeys(target)) return null;
-  // Enter on a focused button already presses it.
-  if (key !== 'escape' && target?.tagName && ACTIVE.has(target.tagName)) return null;
   for (const root of roots) {
-    if (!root || root.hidden) continue;
+    // A card the user cannot see (its view or a parent is hidden) never answers.
+    if (!root || root.hidden || root.closest?.('[hidden]')) continue;
     for (const card of root.children || []) {
       if (card.hidden) continue;
+      // Focus on another control keeps its keys (Enter presses it, Esc closes its menu);
+      // only a control inside this card hands them over.
+      if (target?.tagName && ACTIVE.has(target.tagName) && !(key === 'escape' && card.contains?.(target))) return null;
       // The first card still waiting is the active one, shortcuts or not.
       const buttons = [...(card.querySelectorAll?.('button') || [])].filter(button => !button.disabled && !button.hidden);
       if (!buttons.length) continue;

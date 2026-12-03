@@ -6,7 +6,7 @@
 // Extension pages only. Nothing here is ever put into a web page.
 
 export const PLAN_TOOL = 'chrome_use_plan';
-const MAX_ITEMS = 20, MAX_CHARS = 300;
+const MAX_ITEMS = 12, MAX_CHARS = 150;
 
 function list(value) {
   return Array.isArray(value)

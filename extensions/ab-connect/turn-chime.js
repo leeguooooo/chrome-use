@@ -14,10 +14,10 @@ export const CHIME_URL = 'sounds/turn-chime.wav';
 export class TurnChime {
   /**
    * @param play  plays the sound; may return a promise
-   * @param away  whether the user cannot see the panel now
+   * @param away  whether the user cannot see the panel now (may resolve later)
    */
   constructor({ play, away }) { this.play = play; this.away = away; this.tokens = new Map(); this.enabled = true; }
-  /** Look at the latest summary of a conversation; true when it chimed. */
+  /** Look at the latest summary of a conversation; true when it may chime (if away). */
   observe(conversation) {
     const id = conversation?.id;
     if (!id) return false;
@@ -26,8 +26,10 @@ export class TurnChime {
     this.tokens.set(id, event?.token ?? null);
     // The first look only learns where the conversation is.
     if (!seen || !event || event.token === previous) return false;
-    if (!this.enabled || !this.away()) return false;
-    try { void Promise.resolve(this.play()).catch(() => {}); } catch {}
+    if (!this.enabled) return false;
+    let away;
+    try { away = this.away(); } catch { return false; }
+    void Promise.resolve(away).then(out => { if (out) return this.play(); }).catch(() => {});
     return true;
   }
 }

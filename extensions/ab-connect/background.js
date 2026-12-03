@@ -232,7 +232,8 @@ chrome.action.onClicked.addListener(tab => {
 });
 // Alt+Shift+K: the same panel from the keyboard; an open one takes focus.
 chrome.commands?.onCommand.addListener((command, tab) => {
-  runPanelCommand(command, tab, { panels: panelPresence, open: tabId => openTabPanel(tabId, { sidePanel: chrome.sidePanel }) });
+  // One panel per tab once the entry is configured; otherwise the window's panel, as notifications do.
+  runPanelCommand(command, tab, { panels: panelPresence, open: tabId => agentPanelEntry.ready ? openTabPanel(tabId, { sidePanel: chrome.sidePanel }) : chrome.sidePanel.open({ windowId: tab.windowId }) });
 });
 // A closed tab's panel goes with it; its conversation stays in the history.
 function forgetTabPanel(tabId) {

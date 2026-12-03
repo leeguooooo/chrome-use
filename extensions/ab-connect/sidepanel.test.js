@@ -356,6 +356,24 @@ test('a failed explicit-model conversation offers a retry that starts a default-
   f.panel.close();
 });
 
+test('the default-model retry never takes the speed preset\'s model', async () => {
+  const failed = { ...chat('a', 'failed'), agentId: 'claude', model: 'opus', requestedModel: 'opus' };
+  const created = [];
+  const f = await fixture({
+    status: () => ({ connected: true, agentPanel: { ...fullSupport, conversationOptions: true } }),
+    agentInspect: params => ({ success: true, result: { inspection: { agentId: params.agentId, models: [{ id: 'sonnet' }], account: { status: 'unverified' }, complete: true } } }),
+    conversationList: () => ({ success: true, result: { conversations: [failed] } }),
+    conversationRead: params => ({ success: true, result: { conversation: params.conversationId === 'a' ? failed : chat(params.conversationId), journal: params.conversationId === 'a' ? { events: [{ sequence: 1, kind: 'user', data: { messageId: 'm', text: 'ping' } }, { sequence: 2, kind: 'terminal', data: { status: 'failed', error: 'model not supported' } }], cursor: 2, more: false } : { events: [], cursor: 0, more: false } } }),
+    conversationCreate: params => { created.push(params); return { success: true, result: { conversation: chat('new') } }; },
+    conversationSend: params => ({ success: true, result: { conversation: chat('new', 'running'), echo: params } }),
+  }, { ab_panel_conversation: 'a', ab_panel_agent: 'claude' });
+  await settle();
+  const retry = f.nodes.get('transcript').querySelectorAll('button').find(node => node.textContent === 'Retry with default model');
+  retry.fire('click'); await settle(); await settle();
+  assert.equal(created.length, 1); assert.equal(created[0].model, undefined);
+  f.panel.close();
+});
+
 test('a failure on the CLI-configured model offers its configuration instead of a retry that would repeat it', async () => {
   const failed = { ...chat('a', 'failed'), agentId: 'codex', model: 'configured-model', requestedModel: null };
   const f = await fixture({

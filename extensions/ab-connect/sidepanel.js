@@ -80,7 +80,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   let selected = '', selectionEpoch = 0, connectionEpoch = 0, connected = false, closed = false, panelSupport = null;
   let timeline = new PanelTimeline(), conversations = [], conversation = null, timer = null, polling = false;
   // Speed preset for new conversations (speed-preset.js) and the model menu it picks from.
-  let speed = 'fast', menuModels = [];
+  let speed = 'fast', menuModels = [], retryingDefault = false;
   const pendingMessages = new Map(), drafts = new Map(), imageDrafts = new Map();
   let convertingImages = false, skillCatalog = [], skillsEpoch = 0, skillChoice = null, visibleSkills = [], skillPickerIndex = 0;
   let schedules = [], schedulesEpoch = 0, settingsSection = 'agents';
@@ -616,7 +616,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   // Tell the background which conversation this panel shows, so a turn the
   // user is watching does not notify and its badge count clears.
   let presencePort = null, windowId = null, removeApprovalKeys = () => {};  // A sound when the shown conversation ends a turn or waits while the panel is out of sight.
-  const chime = new TurnChime({ play: chimePlayer(), away: () => document.hidden === true || document.hasFocus?.() === false });
+  // Out of sight: the panel is hidden, or its browser window is not the focused one.
+  const chime = new TurnChime({ play: chimePlayer(), away: async () => document.hidden === true || (await windows?.getCurrent?.())?.focused === false });
   function reportPresence() {
     if (!presencePort || windowId === null) return;
     const visible = document.visibilityState !== 'hidden' && !nodes.chatView.hidden;
@@ -1363,7 +1364,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       const text = composeMessage(typed, chips, { tabId: panelTab, imageNumbers });
       if (!selected) {
         const options = { agentId: nodes.agent.value };
-        const model = nodes.customModel.value.trim() || nodes.model.value || speedModel(nodes.agent.value, speed, menuModels);
+        // The preset's model only where its chip is offered (it also sets the effort).
+        const model = nodes.customModel.value.trim() || nodes.model.value || (panelSupport?.conversationOptions && !retryingDefault ? speedModel(nodes.agent.value, speed, menuModels) : '');
         if (model) options.model = model;
         if (panelSupport?.conversationOptions) options.options = readTurnOptions();
         if (nodes.executable.value.trim()) options.executable = nodes.executable.value.trim();
@@ -1414,7 +1416,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   async function retryWithDefaultModel(agentId, prompt) {
     if (sending) return;
     select(''); nodes.agent.value = agentId; nodes.model.value = ''; nodes.customModel.value = ''; clearModels(); nodes.message.value = prompt;
-    await send();
+    // The CLI's own default, not the speed preset's model.
+    retryingDefault = true;
+    try { await send(); } finally { retryingDefault = false; }
   }
   function showAgents() { settingsTab('agents'); view(true); }
   // The tab beside the panel is what "this page" means. It is attached to the

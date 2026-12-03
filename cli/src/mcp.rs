@@ -392,8 +392,10 @@ fn panel_tools() -> Vec<Value> {
 // rejection reaches the agent as the declined call with the user's reason.
 
 const TOOL_PLAN: &str = "chrome_use_plan";
-const PLAN_MAX_ITEMS: usize = 20;
-const PLAN_MAX_CHARS: usize = 300;
+// Small enough that the largest plan (4-byte characters in both lists) stays
+// under the service's review budget, so its card can always be answered.
+const PLAN_MAX_ITEMS: usize = 12;
+const PLAN_MAX_CHARS: usize = 150;
 
 fn plan_tool() -> Value {
     let list = |what: &str| json!({"type":"array","minItems":1,"maxItems":PLAN_MAX_ITEMS,"items":{"type":"string","maxLength":PLAN_MAX_CHARS},"description":what});
@@ -416,12 +418,13 @@ fn plan_list<'a>(arguments: &'a Value, key: &str) -> Result<Vec<&'a str>, String
         .collect()
 }
 
-/// Reached only once the call was allowed (by the user, or automatically
-/// under full access).
+/// Reached only once the call was allowed: by the user on the plan card, or
+/// automatically where the conversation does not ask (full access, Pi), so
+/// the reply claims no one's approval.
 fn plan_result(arguments: &Value) -> Value {
     match (plan_list(arguments, "steps"), plan_list(arguments, "sites")) {
         (Ok(steps), Ok(sites)) => {
-            json!({"content":[{"type":"text","text":format!("The plan was accepted ({} steps on {}). Carry it out; ask again before going beyond it.", steps.len(), sites.join(", "))}],"isError":false})
+            json!({"content":[{"type":"text","text":format!("Plan recorded ({} steps on {}). This call ran, so it was not rejected: carry out the plan, and ask again before going beyond it.", steps.len(), sites.join(", "))}],"isError":false})
         }
         (Err(error), _) | (_, Err(error)) => {
             json!({"content":[{"type":"text","text":error}],"isError":true})
@@ -2901,13 +2904,17 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("2 steps on a.example, b.example"));
+        assert!(!ok["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("approved"));
         for bad in [
             json!({"steps":[],"sites":["a.example"]}),
             json!({"steps":["x"]}),
             json!({"steps":["x"],"sites":[" "]}),
             json!({"steps":[1],"sites":["a.example"]}),
-            json!({"steps":vec!["x"; 21],"sites":["a.example"]}),
-            json!({"steps":["x".repeat(301)],"sites":["a.example"]}),
+            json!({"steps":vec!["x"; 13],"sites":["a.example"]}),
+            json!({"steps":["x".repeat(151)],"sites":["a.example"]}),
         ] {
             assert_eq!(plan_result(&bad)["isError"], true, "{bad}");
         }

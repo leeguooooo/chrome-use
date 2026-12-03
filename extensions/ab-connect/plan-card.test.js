@@ -24,6 +24,12 @@ test('approve and reject build the bound reply; a Claude reason goes with it', (
   assert.deepEqual(planAnswer(other, codex, false, 'no'), [{ action: 'decline', content: null }, 'decline']);
 });
 
+test('lists are capped like the tool schema', () => {
+  const many = { ...claude, input: { steps: Array.from({ length: 30 }, (_, i) => `s${i}`.padEnd(400, 'x')), sites: ['a.example'] } };
+  const plan = planOf('can_use_tool', many);
+  assert.equal(plan.steps.length, 12); assert.equal(plan.steps[0].length, 150);
+});
+
 test('the card lists the sites and numbers the steps', () => {
   const doc = { createElement: tag => ({ tag, children: [], append(...n) { this.children.push(...n); } }) };
   const nodes = planNodes(doc, planOf('can_use_tool', claude), (key, value) => value ? `${key}:${value}` : key);
