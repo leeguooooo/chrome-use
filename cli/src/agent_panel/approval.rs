@@ -72,11 +72,23 @@ pub(super) fn reply_for_decision(
                 _ => return Err(refused()),
             }
         }
-        "can_use_tool" => match word {
-            Some("allow") => {
+        "can_use_tool" => match (word, field("deny")) {
+            (Some("allow"), _) => {
                 json!({"behavior":"allow","updatedInput":original.get("input").cloned().unwrap_or(json!({}))})
             }
-            Some("deny") => json!({"behavior":"deny","message":"User declined"}),
+            (Some("deny"), _) => json!({"behavior":"deny","message":"User declined"}),
+            // A rejection with the user's reason (the panel's plan card).
+            (None, Some(reason)) => {
+                let reason = reason.as_str().map(str::trim).ok_or_else(refused)?;
+                if reason.is_empty() {
+                    return Err(refused());
+                }
+                let message: String = format!("User declined: {reason}")
+                    .chars()
+                    .take(MAX_DENY_MESSAGE)
+                    .collect();
+                json!({"behavior":"deny","message":message})
+            }
             _ => return Err(refused()),
         },
         "item/tool/requestUserInput" => {
@@ -381,6 +393,40 @@ mod tests {
             {"question":"Which size?","header":"Size","multiSelect":false,"options":[{"label":"Small"},{"label":"Large"}]},
             {"question":"Which extras?","header":"Extras","multiSelect":true,"options":[{"label":"Bag"},{"label":"Card"}]}
         ],"note":"SYNTH_ORIGINAL"}})
+    }
+
+    #[test]
+    fn a_denial_may_carry_the_users_reason() {
+        let original = json!({"tool_name":"mcp__chrome_use__chrome_use_plan","input":{"steps":["a"],"sites":["x.example"]}});
+        assert_eq!(
+            reply_for_decision(
+                "can_use_tool",
+                &original,
+                &json!({"deny":" Not on x.example "})
+            )
+            .unwrap(),
+            json!({"behavior":"deny","message":"User declined: Not on x.example"})
+        );
+        let long = reply_for_decision("can_use_tool", &original, &json!({"deny":"y".repeat(900)}))
+            .unwrap();
+        assert_eq!(
+            long["message"].as_str().unwrap().chars().count(),
+            MAX_DENY_MESSAGE
+        );
+        for bad in [
+            json!({"deny":""}),
+            json!({"deny":"  "}),
+            json!({"deny":1}),
+            json!({"deny":"x","extra":true}),
+        ] {
+            assert!(
+                reply_for_decision("can_use_tool", &original, &bad).is_err(),
+                "{bad}"
+            );
+        }
+        // Questions keep their own answer forms.
+        let question = json!({"tool_name":"AskUserQuestion","input":{"questions":[]}});
+        assert!(reply_for_decision("can_use_tool", &question, &json!({"deny":"no"})).is_err());
     }
 
     #[test]

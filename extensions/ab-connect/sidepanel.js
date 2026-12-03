@@ -14,6 +14,7 @@ import { panelTabKey, panelTabFrom } from './panel-tabs.js';
 import { versionNotices } from './version-notice.js';
 import { renderVersionNotices } from './version-banner.js';
 import { installApprovalKeys, markKey } from './approval-keys.js';
+import { planOf, planAnswer, planNodes } from './plan-card.js';
 import { TurnChime, chimePlayer, CHIME_KEY } from './turn-chime.js';
 import { SPEED_KEY, speedOf, hasSpeed, speedEffort, speedModel } from './speed-preset.js';
 import { inspectChipsKey, inspectPickKey, chipTitle, composeMessage, clipboardText, removeChip, withinLabel, splitElementContext, sourceShort } from './inspect-chips.js';
@@ -1153,7 +1154,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     const container = element('section', undefined, 'request'); const status = element('p', '', 'hint');
     const params = request.params || {}; const method = request.method; const actions = element('div', undefined, 'actions');
     const bound = boundReplies(request);
-    container.append(element('h3', method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion' ? t('panel_request_needs_input') : t('panel_request_review')));
+    const plan = planOf(method, params);
+    container.append(element('h3', plan ? t('panel_plan_title') : method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion' ? t('panel_request_needs_input') : t('panel_request_review')));
     // #781: the command carries a URL or snippet a web page showed the agent,
     // not one the user typed. The service never approves it automatically.
     const taint = request.pageTaint && Array.isArray(request.pageTaint.tokens) ? request.pageTaint : null;
@@ -1166,7 +1168,15 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       container.append(warning);
     }
     if (params.truncated) { container.append(element('p', t('panel_request_truncated'))); }
-    else if (method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion') {
+    else if (plan) {
+      // chrome_use_plan: approving lets the turn go on; rejecting declines the call with the reason.
+      container.classList?.add?.('plan-card');
+      container.append(...planNodes(document, plan, t));
+      const reason = element('input', undefined, 'plan-reason'); reason.placeholder = t('panel_plan_reason'); reason.maxLength = 400;
+      if (plan.agent === 'claude') container.append(reason);
+      actions.append(allow(button(t('panel_plan_approve'), () => respond(key, ...planAnswer(plan, params, true)), 'primary'), 'enter'),
+        markKey(button(t('panel_plan_reject'), () => respond(key, ...planAnswer(plan, params, false, reason.value))), 'escape'));
+    } else if (method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion') {
       const codex = method === 'item/tool/requestUserInput';
       // Codex marks where free text is allowed; Claude always offers "Other".
       const allowCustom = question => !bound || !codex || question.isOther === true || !(question.options || []).length;
@@ -1210,7 +1220,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       actions.append(allow(button(t('panel_allow_turn'), () => respond(key, { permissions: params.permissions || {}, scope: 'turn' }, 'accept'), 'primary'), 'enter'));
     } else { container.append(element('p', t('panel_request_unsupported'))); }
     const question = method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion';
-    if (!question && !taint && !params.truncated && panelSupport?.fullAccess && actions.querySelectorAll('button').length) actions.append(allow(button(t('panel_allow_all'), () => setAccess(true)), 'modEnter'));
+    if (!question && !taint && !plan && !params.truncated && panelSupport?.fullAccess && actions.querySelectorAll('button').length) actions.append(allow(button(t('panel_allow_all'), () => setAccess(true)), 'modEnter'));
     // Page text in the command: allowing it takes a click, never a stray Enter.
     if (taint) for (const node of actions.querySelectorAll('button')) if (node.dataset.key && node.dataset.key !== 'escape') { delete node.dataset.key; delete node.dataset.keyHint; }
     container.append(actions, status); return { container, status, bound, revision: request.requestRevision, generation: request.generation };

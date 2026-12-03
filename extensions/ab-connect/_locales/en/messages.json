@@ -3823,5 +3823,11 @@
   "panel_speed_fast": {"message": "Fast"},
   "panel_speed_thorough": {"message": "Thorough"},
   "panel_speed_fast_title": {"message": "Fast: low reasoning effort, and Sonnet for Claude Code unless you chose a model. Answers start sooner; fine for most browser tasks. Applies to new conversations; click for Thorough."},
-  "panel_speed_thorough_title": {"message": "Thorough: the CLI's default reasoning effort and model. Slower to start; for long or tricky tasks. Applies to new conversations; click for Fast."}
+  "panel_speed_thorough_title": {"message": "Thorough: the CLI's default reasoning effort and model. Slower to start; for long or tricky tasks. Applies to new conversations; click for Fast."},
+  "panel_plan_title": {"message": "Plan to approve"},
+  "panel_plan_detail": {"message": "The agent wants to work through this plan. Approve to let it go on, or reject to stop the task."},
+  "panel_plan_reason": {"message": "Why not? (optional, sent with Reject)"},
+  "panel_plan_approve": {"message": "Approve plan"},
+  "panel_plan_reject": {"message": "Reject"},
+  "panel_plan_sites": {"message": "Sites: $SITES$", "placeholders": {"sites": {"content": "$1"}}}
 }

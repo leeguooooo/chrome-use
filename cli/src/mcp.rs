@@ -355,6 +355,7 @@ fn tools_for(profile: Profile) -> Vec<Value> {
     if crate::agent_panel::panel_mcp_context().is_some() {
         add_restore(&mut tools);
         tools.extend(panel_tools());
+        tools.push(plan_tool());
     }
     tools
 }
@@ -383,6 +384,49 @@ fn panel_tools() -> Vec<Value> {
         json!({"name":TOOL_RECORD,"description":"Record the browser while you work, only when the user turned on recording for this message. start returns the recording's artifact id; stop finishes it. A finished answer does not mean the recording is ready.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop"]},"artifactId":{"type":"string"}},"required":["action"],"additionalProperties":false}}),
         json!({"name":"chrome_use_schedules","description":"Manage recurring prompts only at the user's request. Times are host-local. A schedule cannot gain tools or automatic approval beyond this conversation. Scheduled chats may only list. A dispatched run is not a completed task.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","save","delete","run"]},"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agentId":{"type":"string"},"model":{"type":["string","null"]},"options":{"type":"object","properties":{"effort":{"type":["string","null"]},"serviceTier":{"type":["string","null"]},"toolAccess":{"type":"string","enum":["browserOnly","readFiles","writeFiles","runCommands"]}},"additionalProperties":false},"fullAccess":{"type":"boolean"},"enabled":{"type":"boolean"},"skillId":{"type":["string","null"]},"rule":{"type":"object","properties":{"kind":{"type":"string","enum":["interval","daily","weekdays","cron"]},"minutes":{"type":"integer","minimum":1},"time":{"type":"string"},"expression":{"type":"string"}},"required":["kind"],"additionalProperties":false}},"required":["action"],"additionalProperties":false}}),
     ]
+}
+
+// ---- chrome_use_plan (panel only) ----------------------------------------
+// The tool call itself is the approval: outside full access the panel shows
+// its approval request as a plan card (sites + steps, Approve / Reject), so a
+// rejection reaches the agent as the declined call with the user's reason.
+
+const TOOL_PLAN: &str = "chrome_use_plan";
+const PLAN_MAX_ITEMS: usize = 20;
+const PLAN_MAX_CHARS: usize = 300;
+
+fn plan_tool() -> Value {
+    let list = |what: &str| json!({"type":"array","minItems":1,"maxItems":PLAN_MAX_ITEMS,"items":{"type":"string","maxLength":PLAN_MAX_CHARS},"description":what});
+    json!({"name":TOOL_PLAN,"description":"Show the user your plan before a long task that spans several sites, and wait for their answer. Use it only when the conversation asks before tools run (not under full access), at the start of the task. sites: every site you expect to visit (host names). steps: what you will do, one short line each. If it is approved, carry out that plan and ask again before going beyond it. If the call is declined, do not start the task: end your turn with the user's reason.","inputSchema":{"type":"object","properties":{"steps":list("The steps, in order."),"sites":list("The sites you expect to visit.")},"required":["steps","sites"],"additionalProperties":false}})
+}
+
+fn plan_list<'a>(arguments: &'a Value, key: &str) -> Result<Vec<&'a str>, String> {
+    let items = arguments[key]
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= PLAN_MAX_ITEMS)
+        .ok_or_else(|| format!("{key} must list 1 to {PLAN_MAX_ITEMS} strings"))?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().count() <= PLAN_MAX_CHARS)
+                .ok_or_else(|| format!("each {key} entry must be a non-empty string of at most {PLAN_MAX_CHARS} characters"))
+        })
+        .collect()
+}
+
+/// Reached only once the call was allowed (by the user, or automatically
+/// under full access).
+fn plan_result(arguments: &Value) -> Value {
+    match (plan_list(arguments, "steps"), plan_list(arguments, "sites")) {
+        (Ok(steps), Ok(sites)) => {
+            json!({"content":[{"type":"text","text":format!("The plan was accepted ({} steps on {}). Carry it out; ask again before going beyond it.", steps.len(), sites.join(", "))}],"isError":false})
+        }
+        (Err(error), _) | (_, Err(error)) => {
+            json!({"content":[{"type":"text","text":error}],"isError":true})
+        }
+    }
 }
 
 /// Build a tool's `inputSchema`, merging in the fields every tool accepts
@@ -810,6 +854,7 @@ fn is_known_tool(name: &str, profile: Profile) -> bool {
             "chrome_use_schedules",
             TOOL_TASK,
             TOOL_RECORD,
+            TOOL_PLAN,
         ]
         .contains(&name)
     {
@@ -884,6 +929,7 @@ fn call_tool(params: Option<&Value>, profile: Profile) -> Result<Value, Protocol
                 Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
             })
         }
+        TOOL_PLAN => Ok(plan_result(arguments)),
         TOOL_TASK | TOOL_RECORD => {
             let Some(context) = crate::panel_evidence::context() else {
                 return Ok(
@@ -2835,6 +2881,36 @@ mod tests {
             12
         );
         assert!(schemas.iter().any(|t| t["name"] == TOOL_RECORD));
+        assert!(!names.iter().any(|n| n == TOOL_PLAN));
+        assert!(!is_known_tool(TOOL_PLAN, Profile::All));
+    }
+
+    #[test]
+    fn plan_tool_checks_its_lists_and_reports_acceptance() {
+        let tool = plan_tool();
+        assert_eq!(tool["inputSchema"]["required"], json!(["steps", "sites"]));
+        assert!(tool["description"]
+            .as_str()
+            .unwrap()
+            .contains("not under full access"));
+        let ok = plan_result(
+            &json!({"steps":["Open the cart","Compare prices"],"sites":["a.example","b.example"]}),
+        );
+        assert_eq!(ok["isError"], false);
+        assert!(ok["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("2 steps on a.example, b.example"));
+        for bad in [
+            json!({"steps":[],"sites":["a.example"]}),
+            json!({"steps":["x"]}),
+            json!({"steps":["x"],"sites":[" "]}),
+            json!({"steps":[1],"sites":["a.example"]}),
+            json!({"steps":vec!["x"; 21],"sites":["a.example"]}),
+            json!({"steps":["x".repeat(301)],"sites":["a.example"]}),
+        ] {
+            assert_eq!(plan_result(&bad)["isError"], true, "{bad}");
+        }
     }
 
     #[test]

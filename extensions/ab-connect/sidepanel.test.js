@@ -129,6 +129,19 @@ test('Enter allows the pending tool card once and Esc declines it', async () => 
   }
 });
 
+test('a chrome_use_plan request shows a plan card whose Reject carries the reason', async () => {
+  const params={tool_name:'mcp__chrome_use__chrome_use_plan',input:{steps:['Open the cart','Compare prices'],sites:['a.example','b.example']}};
+  const f=await fixture({conversationRead:async()=>({success:true,result:{conversation:chat('a','waitingInput'),journal:{events:[{sequence:1,kind:'request',data:{requestId:'p1',method:'can_use_tool',params}}],cursor:1,more:false}}}),conversationRespond:async()=>({success:true,result:{}})});
+  f.panel.select('a');await settle();
+  const card=f.nodes.get('requests');
+  assert.equal(card.querySelectorAll('h3')[0].textContent,en.panel_plan_title.message);
+  assert.deepEqual(card.querySelectorAll('li').map(li=>li.textContent),['Open the cart','Compare prices']);
+  assert.equal(card.querySelectorAll('pre').length,0);
+  card.querySelectorAll('input')[0].value='not on b.example';
+  card.querySelectorAll('button').find(b=>b.textContent===en.panel_plan_reject.message).fire('click');await settle();
+  assert.deepEqual(f.calls.find(call=>call.operation==='conversationRespond').params.result,{behavior:'deny',message:'User declined: not on b.example'});f.panel.close();
+});
+
 test('sending locks selection until the acknowledgement and keeps the message identity on failure', async () => {
   const send = deferred();
   const f = await fixture({ conversationSend: () => send.promise });

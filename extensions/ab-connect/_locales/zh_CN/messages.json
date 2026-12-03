@@ -3823,5 +3823,11 @@
   "panel_speed_fast": {"message": "快速"},
   "panel_speed_thorough": {"message": "深入"},
   "panel_speed_fast_title": {"message": "快速：低推理强度；Claude Code 在你没选模型时用 Sonnet。回答开始得更快，适合大多数浏览器任务。只影响新会话；点一下切到深入。"},
-  "panel_speed_thorough_title": {"message": "深入：用 CLI 默认的推理强度和模型。开始得慢一些，适合长任务或难任务。只影响新会话；点一下切到快速。"}
+  "panel_speed_thorough_title": {"message": "深入：用 CLI 默认的推理强度和模型。开始得慢一些，适合长任务或难任务。只影响新会话；点一下切到快速。"},
+  "panel_plan_title": {"message": "待批准的计划"},
+  "panel_plan_detail": {"message": "agent 想按这个计划做。批准后它继续，拒绝则停下这个任务。"},
+  "panel_plan_reason": {"message": "为什么不行？（可选，随拒绝一起发给 agent）"},
+  "panel_plan_approve": {"message": "批准计划"},
+  "panel_plan_reject": {"message": "拒绝"},
+  "panel_plan_sites": {"message": "网站：$SITES$", "placeholders": {"sites": {"content": "$1"}}}
 }
