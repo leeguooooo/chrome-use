@@ -2,7 +2,7 @@ import { loadMessages } from './test-i18n.js';
 const en = loadMessages('en');
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPanel, slashQuery } from './sidepanel.js';
+import { createPanel, readDelay, slashQuery } from './sidepanel.js';
 
 // A deliberately small DOM fixture: controller tests verify asynchronous
 // conversation identity, not browser layout or extension API compatibility.
@@ -67,7 +67,7 @@ async function fixture(overrides = {}, saved = {}) {
     async set(values) { Object.assign(this.data, values); },
     async remove(keys) { for (const key of [].concat(keys)) delete this.data[key]; } } : null;
   let storageChanged = null;
-  const panel = createPanel({ document, runtime, windows, permissions: overrides.permissions, mode: overrides.mode, initialConversation: overrides.initialConversation, panelTab: overrides.panelTab, setLocation: id => locations.push(id), encodeImage: overrides.encodeImage, tabs: overrides.tabs, storage: { local: { async get() { return saved; }, async set(values) { writes.push(structuredClone(values)); } }, ...(overrides.sync ? { sync: { async get(defaults) { return { ...defaults, ...overrides.sync }; } } } : {}), ...(session ? { session, onChanged: { addListener(fn) { storageChanged = fn; } } } : {}) }, schedule() {}, cancel() {} });
+  const panel = createPanel({ document, runtime, windows, permissions: overrides.permissions, mode: overrides.mode, initialConversation: overrides.initialConversation, panelTab: overrides.panelTab, setLocation: id => locations.push(id), encodeImage: overrides.encodeImage, tabs: overrides.tabs, storage: { local: { async get() { return saved; }, async set(values) { writes.push(structuredClone(values)); } }, ...(overrides.sync ? { sync: { async get(defaults) { return { ...defaults, ...overrides.sync }; } } } : {}), ...(session ? { session, onChanged: { addListener(fn) { storageChanged = fn; } } } : {}) }, schedule: overrides.schedule ?? (() => {}), cancel: overrides.cancel ?? (() => {}) });
   await panel.start(); await settle();
   return { panel, nodes, calls, chats, writes, presence, locations, session, document, storageChange(changes) { storageChanged(changes, 'session'); }, grantUpdate(grants) { hostState({ type: 'ab-tab-grants', grants }); }, hostUpdate(state) { hostState({type:'ab-host-state',agentPanel:fullSupport,...state}); } };
 }
@@ -1507,5 +1507,100 @@ test('row deletion follows the polled phase when the listed phase is stale', asy
   assert.equal(f.nodes.get('conversationItems').children[1].children[3].disabled, true);
   phase = 'idle'; await f.panel.refresh(); await settle();
   assert.equal(f.nodes.get('conversationItems').children[1].children[3].disabled, false);
+  f.panel.close();
+});
+
+
+test('read delay: at once after a waiting read while busy, the old cadence otherwise, backing off on failures', () => {
+  assert.equal(readDelay({ busy: true, waited: true, elapsed: 2000 }), 0);
+  assert.equal(readDelay({ busy: true, waited: true, elapsed: 20 }), 130); // floor between reads
+  assert.equal(readDelay({ busy: true }), 600);
+  assert.equal(readDelay({ busy: false, waited: true }), 1800);
+  assert.equal(readDelay({ busy: false }), 1800);
+  assert.equal(readDelay({ busy: true, waited: true, failures: 1 }), 1200);
+  assert.ok(readDelay({ busy: true, failures: 3 }) > readDelay({ busy: true, failures: 2 }));
+  assert.equal(readDelay({ busy: false, failures: 20 }), 30000);
+});
+
+// The read loop with a scheduler the test drives: each run() fires the
+// loop's latest timer and lets its reads finish.
+function readLoop() {
+  const timers = [];
+  return {
+    timers,
+    schedule(fn, delay) { timers.push({ fn, delay }); return timers.length; },
+    cancel(id) { if (timers[id - 1]) timers[id - 1].cancelled = true; },
+    // The read loop's timers (the panel schedules others too).
+    latest() { return timers.filter(t => !t.cancelled && !t.fired && String(t.fn).includes('readFailures')).at(-1); },
+    async run() { const timer = this.latest(); timer.fired = true; await timer.fn(); await settle(); return this.latest(); },
+  };
+}
+
+test('a busy conversation is read with waitMs once the service says it can wait, and again at once after a wait', async () => {
+  const clock = readLoop(), reads = [];
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => { reads.push(params); return { success: true, result: { conversation: chat('a', 'running'), journal: { events: [], cursor: 0, more: false }, readWaitMaxMs: 8000, readWaited: params.waitMs > 0 } }; } });
+  f.panel.select('a'); await settle();
+  assert.ok(reads.length > 0 && reads.every(read => !('waitMs' in read)), 'first reads learn support without waiting');
+  const next = await clock.run();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  assert.ok(next.delay <= 150, `asked again after ${next.delay} ms`);
+  f.panel.close();
+});
+
+test('an older service is never sent waitMs and keeps the 600 ms busy cadence', async () => {
+  const clock = readLoop(), reads = [];
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => { reads.push(params); return { success: true, result: { conversation: chat('a', 'running'), journal: { events: [], cursor: 0, more: false } } }; } });
+  f.panel.select('a'); await settle();
+  for (let i = 0; i < 3; i++) assert.equal((await clock.run()).delay, 600);
+  assert.ok(reads.length >= 3 && reads.every(read => !('waitMs' in read)));
+  f.panel.close();
+});
+
+test('a failed waiting read stops waitMs until the host reconnects, and backs off', async () => {
+  const clock = readLoop(), reads = [];
+  let fail = false;
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => {
+      reads.push(params);
+      // Plain reads keep offering waits; only the waiting ones fail.
+      if (fail && params.waitMs) return { success: false, error: 'The native host did not answer the agent panel request.' };
+      return { success: true, result: { conversation: chat('a', 'running'), journal: { events: [], cursor: 0, more: false }, readWaitMaxMs: 8000, readWaited: params.waitMs > 0 } };
+    } });
+  f.panel.select('a'); await settle();
+  fail = true;
+  const after = await clock.run();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  assert.ok(after.delay > 600, `retried after ${after.delay} ms`);
+  const sent = reads.length;
+  for (let i = 0; i < 3; i++) assert.equal((await clock.run()).delay, 600);
+  assert.ok(reads.length > sent && reads.slice(sent).every(read => !('waitMs' in read)), 'no waiting read after the failure');
+  // A reconnect may reach another service; it is asked again.
+  f.hostUpdate({ connected: false }); await settle();
+  f.hostUpdate({ connected: true }); await settle();
+  fail = false; await clock.run(); await clock.run();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  f.panel.close();
+});
+
+test('a waiting read does not hold up reads after an action or a conversation switch', async () => {
+  const clock = readLoop(), held = deferred(), reads = [];
+  const f = await fixture({ schedule: clock.schedule, cancel: clock.cancel,
+    conversationRead: params => {
+      reads.push(params);
+      const reply = { success: true, result: { conversation: chat(params.conversationId, 'running'), journal: { events: [], cursor: 0, more: false }, readWaitMaxMs: 8000, readWaited: params.waitMs > 0 } };
+      return params.waitMs ? held.promise.then(() => reply) : reply;
+    } });
+  f.panel.select('a'); await settle();
+  const timer = clock.latest(); timer.fired = true; void timer.fn(); await settle();
+  assert.equal(reads.at(-1).waitMs, 8000);
+  const before = reads.length;
+  await f.panel.refresh(); await settle();
+  assert.ok(reads.slice(before).some(read => read.conversationId === 'a' && !('waitMs' in read)), 'refresh read at once');
+  f.panel.select('b'); await settle();
+  assert.ok(reads.some(read => read.conversationId === 'b' && !('waitMs' in read)), 'the newly selected conversation is read at once');
+  assert.ok(clock.latest(), 'the loop keeps reading the new selection meanwhile');
+  held.resolve(); await settle();
   f.panel.close();
 });

@@ -16,6 +16,17 @@ import { renderVersionNotices } from './version-banner.js';
 import { inspectChipsKey, inspectPickKey, chipTitle, composeMessage, clipboardText, removeChip, withinLabel, splitElementContext, sourceShort } from './inspect-chips.js';
 
 const busyPhases = new Set(['starting', 'running', 'waitingInput', 'stopping']);
+// Reading a busy conversation: a service that holds a read until its journal
+// or state changes (it answers with `readWaitMaxMs`) is asked to wait up to
+// this long, and asked again right away, apart from a short floor between
+// reads so streamed text arrives in batches rather than one read per delta.
+const READ_WAIT_MS = 8000, READ_FLOOR_MS = 150;
+/** Milliseconds before the panel reads the selected conversation again. */
+export function readDelay({ busy, waited = false, elapsed = 0, failures = 0 }) {
+  const cadence = busy ? 600 : 1800;
+  if (failures > 0) return Math.min(30000, cadence * 2 ** Math.min(failures, 6));
+  return busy && waited ? Math.max(0, READ_FLOOR_MS - elapsed) : cadence;
+}
 // Main domain of a host: the last two labels, or three under common
 // second-level public suffixes (example.co.uk, example.com.cn).
 const secondLevel = new Set(['co.uk','org.uk','ac.uk','gov.uk','com.cn','net.cn','org.cn','gov.cn','edu.cn','com.hk','com.tw','co.jp','ne.jp','or.jp','ac.jp','co.kr','com.au','net.au','org.au','com.br','com.sg','co.in','co.nz','com.mx']);
@@ -75,6 +86,11 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   const nodes = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
   let selected = '', selectionEpoch = 0, connectionEpoch = 0, connected = false, closed = false, panelSupport = null;
   let timeline = new PanelTimeline(), conversations = [], conversation = null, timer = null, polling = false;
+  // waitingEpoch: the selection a waiting read is for (null: none). readWait:
+  // how long the service will hold a read, 0 until a read reply says it can.
+  // readWaitOff: a waiting read failed, so none is sent again until the
+  // host reconnects (a hop that refuses waitMs must not flap with plain reads).
+  let waitingEpoch = null, readWait = 0, readWaitOff = false, readFailures = 0;
   const pendingMessages = new Map(), drafts = new Map(), imageDrafts = new Map();
   let convertingImages = false, skillCatalog = [], skillsEpoch = 0, skillChoice = null, visibleSkills = [], skillPickerIndex = 0;
   let schedules = [], schedulesEpoch = 0, settingsSection = 'agents';
@@ -264,6 +280,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   function renderConnection(state) {
     renderVersions(state);
     connected = state?.connected === true;
+    // A reconnected host may reach another service build; learn again.
+    if (!connected) { readWait = 0; readWaitOff = false; }
     const hadHandoffDone = Boolean(panelSupport?.handoffDone);
     panelSupport = state?.agentPanel?.schemaVersion === 1 ? state.agentPanel : null;
     // The handoff card's Done button depends on the host; redraw it once known.
@@ -589,6 +607,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     if (!id) refreshProjects(); else projectChoice.hideQuestion();
     reportPresence();
     void poll().catch(error);
+    // A waiting read for the previous conversation holds the loop for up to
+    // READ_WAIT_MS; read this one on the usual cadence meanwhile.
+    if (waitingEpoch !== null) loop();
   }
   // This tab now shows `id`; a conversation is shown by one tab at a time, so
   // another tab that showed it lets it go (its panel starts a new one).
@@ -1243,14 +1264,29 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       if (nodes.queuedMessages.children[index] !== container) nodes.queuedMessages.insertBefore(container, nodes.queuedMessages.children[index] || null);
     }
   }
-  async function poll() {
-    if (closed || polling || !connected || panelSupport?.mode !== 'full' || !selected) return;
-    polling = true; const id = selected, epoch = selectionEpoch;
+  // Reads the selected conversation up to date. With waitMs (the loop, while
+  // a turn runs) the first read may wait for news; a plain poll() (after an
+  // action, on selection) never waits and is not held up by a waiting one.
+  // Resolves whether the service did wait, so the loop may ask again at once.
+  async function poll(waitMs = 0) {
+    if (closed || !connected || panelSupport?.mode !== 'full' || !selected) return false;
+    const id = selected, epoch = selectionEpoch, waiting = waitMs > 0;
+    if (waiting ? waitingEpoch === epoch : polling) return false;
+    if (waiting) waitingEpoch = epoch; else polling = true;
+    let waited = false;
     try {
       let more = true;
       while (more && id === selected && epoch === selectionEpoch) {
-        const result = await api('conversationRead', { conversationId: id, after: timeline.cursor });
+        const params = { conversationId: id, after: timeline.cursor };
+        if (waitMs) params.waitMs = waitMs;
+        let result;
+        try { result = await api('conversationRead', params); }
+        catch (failure) { if (params.waitMs) { readWait = 0; readWaitOff = true; } throw failure; }
+        if (params.waitMs) { waitMs = 0; waited = result.readWaited === true; }
+        readWait = !readWaitOff && Number.isFinite(result.readWaitMaxMs) && result.readWaitMaxMs > 0 ? Math.min(result.readWaitMaxMs, READ_WAIT_MS) : 0;
         if (id !== selected || epoch !== selectionEpoch) break;
+        // The other read path moved the timeline on meanwhile: read again from there.
+        if (params.after !== timeline.cursor) continue;
         timeline.apply(result.journal.events, result.journal.cursor); conversation = result.conversation; more = result.journal.more === true;
         // A title set by a message sent from another view (a panel tab, the
         // side panel) shows here too.
@@ -1279,14 +1315,18 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
           if (id === selected && epoch === selectionEpoch) controls();
         }
       }
-    } finally { polling = false; }
+    } finally { if (!waiting) polling = false; else if (waitingEpoch === epoch) waitingEpoch = null; }
+    return waited;
   }
-  function loop() {
+  const readingBusy = () => busyPhases.has(conversation?.phase) || pendingMessages.has(selected);
+  function loop(delay = readDelay({ busy: readingBusy(), failures: readFailures })) {
     if (closed) return;
     cancel(timer); timer = schedule(async () => {
-      try { await poll(); if (!nodes.agentsView.hidden && settingsSection === 'schedules') await loadSchedules(); } catch (failure) { error(failure); }
-      loop();
-    }, busyPhases.has(conversation?.phase) || pendingMessages.has(selected) ? 600 : 1800);
+      const started = Date.now(); let waited = false;
+      try { waited = await poll(readingBusy() ? readWait : 0); readFailures = 0; } catch (failure) { readFailures++; error(failure); }
+      try { if (!nodes.agentsView.hidden && settingsSection === 'schedules') await loadSchedules(); } catch (failure) { error(failure); }
+      loop(readDelay({ busy: readingBusy(), waited, elapsed: Date.now() - started, failures: readFailures }));
+    }, delay);
   }
   async function recoverPending(retry) {
     const id = selected, pending = pendingMessages.get(id);
