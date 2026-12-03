@@ -70,7 +70,8 @@ export const checks = [
       h.assert.equal(t.end.emptyAnswer, true);
       h.assert.equal(t.final.source, 'host');
       h.assert.equal(t.final.status, 'notChecked');
-      h.assert.equal(t.final.reason, 'notAssessed');
+      // open + read only: no assessment is owed, so none is missing.
+      h.assert.equal(t.final.reason, 'readOnly');
       ev.panel = await h.screenshot('check2', conv.id);
       h.panelCheck(ev, /no answer text/i.test(ev.panel.text), 'panel shows /no answer text/i');
     },

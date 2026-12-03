@@ -112,8 +112,8 @@
         </thead>
         <tbody>
           <tr><td><code>chrome_use_open</code></td><td>打开一个 URL / 新标签</td></tr>
-          <tr><td><code>chrome_use_read</code></td><td>把当前标签或某个 URL 读成 agent 可读文本</td></tr>
-          <tr><td><code>chrome_use_snapshot</code></td><td>拉取结构化、带 <code>@ref</code> 的可访问性快照<br>MCP <code>chrome_use_snapshot</code> 可用 <code>diff: true</code> 增量重读同一页面；快照选项（包括 filter）必须与基线一致，对应 CLI <code>snapshot --diff</code>。无有效基线时返回完整树及 <code>diffNote</code>；需要当前完整树时省略 diff 或设为 false。增量是片段，须保留基线，删除行不能当作当前可操作控件。 有效增量结果的 JSON <code>refs</code> 只包含返回片段中的节点；无变化时为空，但后台实时映射仍保留。回退完整树时保持普通完整快照的行为。</td></tr>
+          <tr><td><code>chrome_use_read</code></td><td>把当前标签或某个 URL 读成 agent 可读文本。正文默认最多 50000 字符（<code>maxChars</code> 可调），超出时在换行处截断并注明全文长度</td></tr>
+          <tr><td><code>chrome_use_snapshot</code></td><td>拉取结构化、带 <code>@ref</code> 的可访问性快照。默认最多约 50000 字符（<code>maxChars</code>，按 UTF-8 字节计，对应 CLI <code>--max-bytes</code>），在节点之间截断并给出 <code>nextFrom</code>，用 <code>from</code> 接着读<br>MCP <code>chrome_use_snapshot</code> 可用 <code>diff: true</code> 增量重读同一页面；快照选项（包括 filter）必须与基线一致，对应 CLI <code>snapshot --diff</code>。无有效基线时返回完整树及 <code>diffNote</code>；需要当前完整树时省略 diff 或设为 false。增量是片段，须保留基线，删除行不能当作当前可操作控件。 有效增量结果的 JSON <code>refs</code> 只包含返回片段中的节点；无变化时为空，但后台实时映射仍保留。回退完整树时保持普通完整快照的行为。</td></tr>
           <tr><td><code>chrome_use_click</code></td><td>按选择器 / <code>@ref</code> 点击</td></tr>
           <tr><td><code>chrome_use_fill</code></td><td>清空后填入表单字段</td></tr>
           <tr><td><code>chrome_use_type</code></td><td>在现有内容后追加输入</td></tr>
@@ -130,7 +130,7 @@
       <h2>扩展 profile：--tools all</h2>
       <p>
         默认的 13 个工具够大多数任务用了。需要更多能力时加 <code>--tools all</code>，
-        把 profile 从 13 个扩到<strong>28 个工具</strong>。核心 13 个之外，再加上下面这些：
+        把 profile 从 13 个扩到<strong>30 个工具</strong>。核心 13 个之外，再加上下面这些：
         （仍不是完整的 CLI 全集）：
       </p>
 
@@ -154,6 +154,7 @@
           <tr><td><code>chrome_use_download</code></td><td>触发并抓取一次下载</td></tr>
           <tr><td><code>chrome_use_download_url</code></td><td>通过当前 Chrome profile 从 URL 发起下载</td></tr>
           <tr><td><code>chrome_use_downloads</code></td><td>列出或清除 Chrome 下载历史</td></tr>
+          <tr><td><code>chrome_use_batch</code></td><td>一次调用按顺序跑多个能预料的步骤（如填两个字段再点提交）：<code>actions: [{tool, args}]</code>，每步参数与单独调用完全相同，各自有 action id 和检查记录。某步失败或被拦下等待用户确认时停下，后面的步骤列为未运行；被拦下的那步用 <code>chrome_use_confirm</code> 单独回应。最多 16 步、总共约 90 秒，可用 click、fill、type、press、select、hover、scroll、open、back、forward、snapshot、read、screenshot、eval、expect、find、tabs，不能嵌套。连续两个输入步骤之间有随机的拟人停顿</td></tr>
         </tbody>
       </table>
 
