@@ -5427,6 +5427,37 @@ mod redaction_tests {
     }
 
     #[tokio::test]
+    async fn the_largest_plan_stays_reviewable_and_a_rejection_carries_the_reason() {
+        let mut f = fixture(false).await;
+        // chrome_use_plan's limits (mcp.rs): 12 entries of 150 characters,
+        // here 4-byte ones, in both lists.
+        let item = "\u{1F600}".repeat(150);
+        f.notice(
+            "request",
+            json!({"requestId":"plan","method":"can_use_tool","params":{"subtype":"can_use_tool",
+                "tool_name":"mcp__chrome_use__chrome_use_plan","tool_use_id":"tool-p",
+                "input":{"steps":vec![item.clone(); 12],"sites":vec![item.clone(); 12]}}}),
+        )
+        .await;
+        let request = f.request_event().await;
+        assert!(request["params"].get("truncated").is_none());
+        assert_eq!(
+            request["params"]["tool_name"],
+            "mcp__chrome_use__chrome_use_plan"
+        );
+        assert_eq!(request["params"]["input"]["steps"][11], item.as_str());
+        assert_eq!(request["params"]["input"]["sites"][0], item.as_str());
+        let revision = request["requestRevision"].as_u64().unwrap();
+        f.respond(json!({"requestId":"plan","generation":0,"requestRevision":revision,"decision":{"deny":"Not on b.example"}}))
+            .await
+            .unwrap();
+        assert_eq!(
+            f.sent().unwrap(),
+            json!({"behavior":"deny","message":"User declined: Not on b.example"})
+        );
+    }
+
+    #[tokio::test]
     async fn a_request_too_large_to_review_is_redacted_whole_and_refused() {
         let mut f = fixture(false).await;
         f.notice(

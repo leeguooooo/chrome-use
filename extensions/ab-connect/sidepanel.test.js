@@ -22,6 +22,7 @@ class Node {
   querySelectorAll(tag) { return this.children.flatMap(node => [ ...(node.tag === tag ? [node] : []), ...node.querySelectorAll(tag)]); }
   remove() { this.parent.children = this.parent.children.filter(node => node !== this); }
   fire(type, details = {}) { this.listeners[type]?.({ preventDefault() {}, ...details }); }
+  click() { this.fire('click'); }
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -112,6 +113,33 @@ test('MCP approvals show arguments and send a once-only decision without persist
   const allow=f.nodes.get('requests').querySelectorAll('button').find(button=>button.textContent==='Allow once');
   allow.fire('click');await settle();
   assert.deepEqual(f.calls.find(call=>call.operation==='conversationRespond').params.result,{action:'accept',content:{}});f.panel.close();
+});
+
+test('Enter allows the pending tool card once and Esc declines it', async () => {
+  const params={tool_name:'mcp__chrome_use__chrome_use_open',input:{url:'https://example.com'}};
+  const read=async()=>({success:true,result:{conversation:chat('a','waitingInput'),journal:{events:[{sequence:1,kind:'request',data:{requestId:'r1',method:'can_use_tool',params}}],cursor:1,more:false}}});
+  for (const [key, behavior] of [['Enter','allow'],['Escape','deny']]) {
+    const f=await fixture({conversationRead:read,conversationRespond:async()=>({success:true,result:{}})});
+    f.panel.select('a');await settle();
+    const buttons=f.nodes.get('requests').querySelectorAll('button');
+    assert.equal(buttons.find(b=>b.textContent==='Allow once').dataset.key,'enter');
+    for (const listener of f.document.listeners.keydown) listener({key,target:{tagName:'BODY'},preventDefault(){}});
+    await settle();
+    assert.equal(f.calls.find(call=>call.operation==='conversationRespond').params.result.behavior,behavior);f.panel.close();
+  }
+});
+
+test('a chrome_use_plan request shows a plan card whose Reject carries the reason', async () => {
+  const params={tool_name:'mcp__chrome_use__chrome_use_plan',input:{steps:['Open the cart','Compare prices'],sites:['a.example','b.example']}};
+  const f=await fixture({conversationRead:async()=>({success:true,result:{conversation:chat('a','waitingInput'),journal:{events:[{sequence:1,kind:'request',data:{requestId:'p1',method:'can_use_tool',params}}],cursor:1,more:false}}}),conversationRespond:async()=>({success:true,result:{}})});
+  f.panel.select('a');await settle();
+  const card=f.nodes.get('requests');
+  assert.equal(card.querySelectorAll('h3')[0].textContent,en.panel_plan_title.message);
+  assert.deepEqual(card.querySelectorAll('li').map(li=>li.textContent),['Open the cart','Compare prices']);
+  assert.equal(card.querySelectorAll('pre').length,0);
+  card.querySelectorAll('input')[0].value='not on b.example';
+  card.querySelectorAll('button').find(b=>b.textContent===en.panel_plan_reject.message).fire('click');await settle();
+  assert.deepEqual(f.calls.find(call=>call.operation==='conversationRespond').params.result,{behavior:'deny',message:'User declined: not on b.example'});f.panel.close();
 });
 
 test('sending locks selection until the acknowledgement and keeps the message identity on failure', async () => {
@@ -325,6 +353,24 @@ test('a failed explicit-model conversation offers a retry that starts a default-
   assert.ok(retry); retry.fire('click'); await settle(); await settle();
   assert.deepEqual(created, [{ agentId: 'codex' }]);
   assert.equal(f.calls.find(call => call.operation === 'conversationSend').params.text, 'ping');
+  f.panel.close();
+});
+
+test('the default-model retry never takes the speed preset\'s model', async () => {
+  const failed = { ...chat('a', 'failed'), agentId: 'claude', model: 'opus', requestedModel: 'opus' };
+  const created = [];
+  const f = await fixture({
+    status: () => ({ connected: true, agentPanel: { ...fullSupport, conversationOptions: true } }),
+    agentInspect: params => ({ success: true, result: { inspection: { agentId: params.agentId, models: [{ id: 'sonnet' }], account: { status: 'unverified' }, complete: true } } }),
+    conversationList: () => ({ success: true, result: { conversations: [failed] } }),
+    conversationRead: params => ({ success: true, result: { conversation: params.conversationId === 'a' ? failed : chat(params.conversationId), journal: params.conversationId === 'a' ? { events: [{ sequence: 1, kind: 'user', data: { messageId: 'm', text: 'ping' } }, { sequence: 2, kind: 'terminal', data: { status: 'failed', error: 'model not supported' } }], cursor: 2, more: false } : { events: [], cursor: 0, more: false } } }),
+    conversationCreate: params => { created.push(params); return { success: true, result: { conversation: chat('new') } }; },
+    conversationSend: params => ({ success: true, result: { conversation: chat('new', 'running'), echo: params } }),
+  }, { ab_panel_conversation: 'a', ab_panel_agent: 'claude' });
+  await settle();
+  const retry = f.nodes.get('transcript').querySelectorAll('button').find(node => node.textContent === 'Retry with default model');
+  retry.fire('click'); await settle(); await settle();
+  assert.equal(created.length, 1); assert.equal(created[0].model, undefined);
   f.panel.close();
 });
 
@@ -642,6 +688,30 @@ test('opening the panel never starts a CLI the user has not picked', async () =>
   const f=await fixture({hiddenNodes:['agentsView'],discover:()=>({success:true,result:{agents:installed}}),agentInspect:()=>{throw new Error('probe started');}});
   assert.equal(f.calls.filter(call=>call.operation==='agentInspect').length,0);
   assert.match(f.nodes.get('modelStatus').textContent,/not been checked/);f.panel.close();
+});
+
+test('a new conversation starts Fast: low effort and the CLI menu\'s Sonnet; Thorough keeps the CLI defaults', async () => {
+  for (const [saved, model, effort] of [[{}, 'sonnet', 'low'], [{ab_panel_speed:'thorough'}, undefined, null]]) {
+    const created=[];
+    const f=await fixture({status:()=>({connected:true,agentPanel:{...fullSupport,conversationOptions:true}}),
+      agentInspect:params=>({success:true,result:{inspection:{agentId:params.agentId,models:[{id:'opus'},{id:'sonnet'}],account:{status:'unverified'},complete:true}}}),
+      conversationCreate:params=>{created.push(params);return{success:true,result:{conversation:chat('n')}};},conversationSend:()=>({success:true,result:{conversation:chat('n','running')}})},{ab_panel_agent:'claude',...saved});
+    await settle();
+    assert.equal(f.nodes.get('speed').hidden,false);
+    f.nodes.get('message').value='go';await f.panel.send();await settle();
+    assert.equal(created[0].model,model);assert.equal(created[0].options.effort,effort);
+    // Once the conversation exists its options are its own; the preset is for new ones.
+    assert.equal(f.nodes.get('speed').hidden,true);f.panel.close();
+  }
+});
+
+test('the speed button switches the next conversation and remembers the choice', async () => {
+  const f=await fixture({status:()=>({connected:true,agentPanel:{...fullSupport,conversationOptions:true}})},{ab_panel_agent:'codex'});
+  await settle();
+  assert.equal(f.nodes.get('turnEffort').value,'low');
+  f.nodes.get('speed').fire('click');
+  assert.equal(f.nodes.get('turnEffort').value,'');
+  assert.ok(f.writes.some(write=>write.ab_panel_speed==='thorough'));f.panel.close();
 });
 
 test('the saved agent is restored and only its CLI is read', async () => {

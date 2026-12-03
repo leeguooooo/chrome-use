@@ -57,6 +57,13 @@
         "mac": "Alt+Shift+C"
       },
       "description": "__MSG_ext_command_inspect_element__"
+    },
+    "toggle-side-panel": {
+      "suggested_key": {
+        "default": "Alt+Shift+K",
+        "mac": "Alt+Shift+K"
+      },
+      "description": "__MSG_ext_command_toggle_panel__"
     }
   },
   "web_accessible_resources": [

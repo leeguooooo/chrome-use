@@ -362,14 +362,13 @@ fn host_final(message_id: &str, reason: &str) -> Value {
 }
 
 /// Acting tools that leave what the user asked for as it was: moving between
-/// pages and tabs, scrolling, hovering, and screenshots. With every
+/// pages, scrolling, hovering, and screenshots. With every
 /// observing tool they make a read-only turn.
 const READ_ONLY_TOOLS: &[&str] = &[
     "chrome_use_open",
     "chrome_use_back",
     "chrome_use_forward",
     "chrome_use_reload",
-    "chrome_use_tabs",
     "chrome_use_scroll",
     "chrome_use_hover",
     "chrome_use_screenshot",

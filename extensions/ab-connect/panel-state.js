@@ -202,6 +202,7 @@ export function notStarted(turn, queued) {
 export const assessmentLabels = messageMap({ checksPassed: 'timeline_assessment_checks_passed', someChecksPassed: 'timeline_assessment_some_checks_passed', notChecked: 'timeline_assessment_not_checked', blocked: 'timeline_assessment_blocked' });
 export function assessmentLabel(turn) {
   const final = turn.assessment.final;
+  if (final?.reason === 'readOnly') return t('timeline_assessment_read_only');
   if (final) return assessmentLabels[final.status] || t('timeline_assessment_not_checked');
   if (turn.recorded && turn.state !== 'ended') return t('timeline_assessment_pending');
   return t('timeline_assessment_not_recorded');

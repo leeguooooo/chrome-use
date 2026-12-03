@@ -13,6 +13,10 @@ import { grantRefusal, originOf } from './tab-grant.js';
 import { panelTabKey, panelTabFrom } from './panel-tabs.js';
 import { versionNotices } from './version-notice.js';
 import { renderVersionNotices } from './version-banner.js';
+import { installApprovalKeys, markKey } from './approval-keys.js';
+import { planOf, planAnswer, planNodes } from './plan-card.js';
+import { TurnChime, chimePlayer, CHIME_KEY } from './turn-chime.js';
+import { SPEED_KEY, speedOf, hasSpeed, speedEffort, speedModel } from './speed-preset.js';
 import { inspectChipsKey, inspectPickKey, chipTitle, composeMessage, clipboardText, removeChip, withinLabel, splitElementContext, sourceShort } from './inspect-chips.js';
 
 const busyPhases = new Set(['starting', 'running', 'waitingInput', 'stopping']);
@@ -82,7 +86,7 @@ function sizeText(bytes) { return !Number.isFinite(bytes) ? '' : bytes < 1024 ? 
 function base64Bytes(data) { const text = atob(data); const bytes = new Uint8Array(text.length); for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i); return bytes; }
 
 export function createPanel({ document, runtime, storage, tabs, windows, permissions, scripting, mode = 'panel', initialConversation = '', panelTab = null, setLocation = () => {}, schedule = setTimeout, cancel = clearTimeout, encodeImage = prepareImage, objectUrls = { create: blob => URL.createObjectURL(blob), revoke: url => URL.revokeObjectURL(url) }, subtle = globalThis.crypto?.subtle }) {
-  const ids = ['agentsSettingsTab', 'skillsSettingsTab', 'schedulesSettingsTab', 'localAgents', 'scheduleSettings', 'reloadSchedules', 'scheduleEntries', 'scheduleId', 'scheduleName', 'scheduleAgent', 'scheduleModel', 'scheduleEffort', 'scheduleTier', 'scheduleAccess', 'scheduleAutomatic', 'scheduleKind', 'scheduleTiming', 'scheduleSkill', 'schedulePrompt', 'scheduleEnabled', 'saveSchedule', 'newSchedule', 'skillPicker', 'skillLibrary', 'reloadSkills', 'skillEntries', 'skillName', 'skillContent', 'saveSkill', 'skillImportKind', 'skillImportSource', 'importSkill', 'attachmentDrafts', 'inspectChips', 'chipActions', 'copyElements', 'copyInput', 'pickElement', 'pickHint', 'pickCancel', 'chipCard', 'chipLive', 'imageFiles', 'attachImages', 'turnAccess', 'turnEffortLabel', 'turnOptions', 'turnEffort', 'turnTier', 'turnTierLabel', 'saveTurnOptions', 'pendingRecovery', 'retryPending', 'clearPending', 'connection', 'hostHint', 'notice', 'refresh', 'deleteChat', 'deleteConfirm', 'confirmDelete', 'cancelDelete', 'settings', 'chatTab', 'agentsTab', 'chatView', 'agentsView', 'conversation', 'conversationButton', 'conversationTitle', 'conversationMenu', 'scopeSite', 'scopeAll', 'conversationItems', 'newChat', 'pageChip', 'pageTitle', 'pageDetach', 'newOptions', 'access', 'accessLabel', 'modelChip', 'agent', 'model', 'customModel', 'modelStatus', 'inspectAgent', 'executable', 'status', 'phase', 'control', 'effectiveModel', 'transcript', 'empty', 'latest', 'requests', 'composer', 'message', 'queue', 'queuedMessages', 'resume', 'stop', 'sendDirect', 'send', 'recordTask', 'recordTaskLabel', 'discover', 'agentList', 'configuration', 'configTitle', 'configPath', 'configWarnings', 'configForm', 'configFields', 'configPreview', 'configDiff', 'applyConfig', 'discardConfig', 'restoreConfig', 'configResult', 'closeConfig', 'settingsTabs', 'skillEditor', 'scheduleEditor', 'scheduleEditorTitle', 'cancelSchedule'];
+  const ids = ['speed', 'agentsSettingsTab', 'skillsSettingsTab', 'schedulesSettingsTab', 'localAgents', 'scheduleSettings', 'reloadSchedules', 'scheduleEntries', 'scheduleId', 'scheduleName', 'scheduleAgent', 'scheduleModel', 'scheduleEffort', 'scheduleTier', 'scheduleAccess', 'scheduleAutomatic', 'scheduleKind', 'scheduleTiming', 'scheduleSkill', 'schedulePrompt', 'scheduleEnabled', 'saveSchedule', 'newSchedule', 'skillPicker', 'skillLibrary', 'reloadSkills', 'skillEntries', 'skillName', 'skillContent', 'saveSkill', 'skillImportKind', 'skillImportSource', 'importSkill', 'attachmentDrafts', 'inspectChips', 'chipActions', 'copyElements', 'copyInput', 'pickElement', 'pickHint', 'pickCancel', 'chipCard', 'chipLive', 'imageFiles', 'attachImages', 'turnAccess', 'turnEffortLabel', 'turnOptions', 'turnEffort', 'turnTier', 'turnTierLabel', 'saveTurnOptions', 'pendingRecovery', 'retryPending', 'clearPending', 'connection', 'hostHint', 'notice', 'refresh', 'deleteChat', 'deleteConfirm', 'confirmDelete', 'cancelDelete', 'settings', 'chatTab', 'agentsTab', 'chatView', 'agentsView', 'conversation', 'conversationButton', 'conversationTitle', 'conversationMenu', 'scopeSite', 'scopeAll', 'conversationItems', 'newChat', 'pageChip', 'pageTitle', 'pageDetach', 'newOptions', 'access', 'accessLabel', 'modelChip', 'agent', 'model', 'customModel', 'modelStatus', 'inspectAgent', 'executable', 'status', 'phase', 'control', 'effectiveModel', 'transcript', 'empty', 'latest', 'requests', 'composer', 'message', 'queue', 'queuedMessages', 'resume', 'stop', 'sendDirect', 'send', 'recordTask', 'recordTaskLabel', 'discover', 'agentList', 'configuration', 'configTitle', 'configPath', 'configWarnings', 'configForm', 'configFields', 'configPreview', 'configDiff', 'applyConfig', 'discardConfig', 'restoreConfig', 'configResult', 'closeConfig', 'settingsTabs', 'skillEditor', 'scheduleEditor', 'scheduleEditorTitle', 'cancelSchedule'];
   const nodes = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
   let selected = '', selectionEpoch = 0, connectionEpoch = 0, connected = false, closed = false, panelSupport = null;
   let timeline = new PanelTimeline(), conversations = [], conversation = null, timer = null, polling = false;
@@ -91,6 +95,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   // readWaitOff: a waiting read failed, so none is sent again until the
   // host reconnects (a hop that refuses waitMs must not flap with plain reads).
   let waitingEpoch = null, readWait = 0, readWaitOff = false, readFailures = 0;
+  // Speed preset for new conversations (speed-preset.js) and the model menu it picks from.
+  let speed = 'fast', menuModels = [], retryingDefault = false;
   const pendingMessages = new Map(), drafts = new Map(), imageDrafts = new Map();
   let convertingImages = false, skillCatalog = [], skillsEpoch = 0, skillChoice = null, visibleSkills = [], skillPickerIndex = 0;
   let schedules = [], schedulesEpoch = 0, settingsSection = 'agents';
@@ -361,10 +367,16 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       const labels = { browserOnly:t('panel_tools_browser_only'), readFiles: optionAgent === 'codex' ? t('panel_tools_read_files_codex') : t('panel_tools_read_files'), writeFiles:t('panel_tools_write_files'), runCommands:t('panel_tools_run_commands') };
       nodes.turnAccess.replaceChildren(access,...modes.map(value => { const node=element('option',labels[value]); node.value=value; return node; }));
       nodes.turnAccess.value = conversation?.options?.toolAccess || '';
-      nodes.turnEffort.value = conversation?.options?.effort || '';
+      // A new conversation starts at the speed preset's effort; the menu can still change it.
+      nodes.turnEffort.value = selected ? conversation?.options?.effort || '' : speedEffort(optionAgent, speed);
       nodes.turnTier.value = conversation?.options?.serviceTier || '';
     }
     nodes.turnOptions.hidden = !panelSupport?.conversationOptions;
+    nodes.speed.hidden = Boolean(selected) || !panelSupport?.conversationOptions || !hasSpeed(optionAgent);
+    nodes.speed.disabled = !writable;
+    nodes.speed.textContent = t(speed === 'fast' ? 'panel_speed_fast' : 'panel_speed_thorough');
+    nodes.speed.title = t(speed === 'fast' ? 'panel_speed_fast_title' : 'panel_speed_thorough_title');
+    nodes.speed.setAttribute('aria-pressed', String(speed === 'fast'));
     nodes.turnEffortLabel.hidden = !['codex','claude'].includes(optionAgent);
     nodes.turnTierLabel.hidden = optionAgent !== 'codex';
     const optionsLocked = !connected || sending || busyPhases.has(conversation?.phase) || conversation?.phase === 'recoveryRequired';
@@ -624,7 +636,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   // Tell the background which conversation this panel shows, so a turn the
   // user is watching does not notify and its badge count clears.
-  let presencePort = null, windowId = null;
+  let presencePort = null, windowId = null, removeApprovalKeys = () => {};  // A sound when the shown conversation ends a turn or waits while the panel is out of sight.
+  // Out of sight: the panel is hidden, or its browser window is not the focused one.
+  const chime = new TurnChime({ play: chimePlayer(), away: async () => document.hidden === true || (await windows?.getCurrent?.())?.focused === false });
   function reportPresence() {
     if (!presencePort || windowId === null) return;
     const visible = document.visibilityState !== 'hidden' && !nodes.chatView.hidden;
@@ -645,6 +659,13 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     cancel(replyTimer);
     replyTimer = schedule(() => { if (!closed) void loadReplies().catch(() => {}).finally(replyLoop); }, 20000);
   }
+  // The keyboard command (panel-command.js) on an open panel: a panel without
+  // focus takes it in the message box; one that has it closes.
+  function panelCommand() {
+    if (tabMode) return;
+    if (document.hasFocus?.() && document.activeElement === nodes.message) { globalThis.close?.(); return; }
+    globalThis.focus?.(); nodes.message.focus?.();
+  }
   function showReplies() {
     replyBox.open = true;
     void loadReplies().then(() => replyBox.scrollIntoView?.({ block: 'nearest' })).catch(error);
@@ -656,6 +677,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     presencePort.onMessage.addListener(message => {
       if (message?.type === 'select' && typeof message.conversationId === 'string') select(message.conversationId);
       if (message?.type === 'showReplies') showReplies();
+      if (message?.type === 'panelCommand') panelCommand();
     });
     // The service worker restarting closes the port; reconnect to the new one.
     presencePort.onDisconnect.addListener(() => { presencePort = null; schedule(connectPresence, 1000); });
@@ -995,7 +1017,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     const label = assessmentLabel(turn);
     section(card, 'assessment', { label, final, provisional: Boolean(provisional) }, () => {
       const box = element('details', undefined, 'assessment');
-      const summary = element('summary'); summary.append(element('span', label, `badge ${final?.status || (!final && turn.recorded && turn.state !== 'ended' ? 'pending' : 'none')}`)); box.append(summary);
+      const summary = element('summary'); summary.append(element('span', label, `badge ${final?.reason === 'readOnly' ? 'none' : final?.status || (!final && turn.recorded && turn.state !== 'ended' ? 'pending' : 'none')}`)); box.append(summary);
       if (!final) return [box];
       if (final.blocker?.text) box.append(element('p', t('panel_assessment_blocked', final.blocker.text)));
       if (final.reason === 'notAssessed') box.append(element('p', t('panel_assessment_not_assessed'), 'hint'));
@@ -1148,12 +1170,14 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   // Buttons that let a requested action run. They stay disabled once Stop was
   // requested; the service refuses them then as well (decline still works).
-  function allow(node) { node.dataset.decision = 'allow'; return node; }
+  // `shortcut` is the key that presses it (approval-keys.js).
+  function allow(node, shortcut) { node.dataset.decision = 'allow'; if (shortcut) markKey(node, shortcut); return node; }
   function requestView(key, request) {
     const container = element('section', undefined, 'request'); const status = element('p', '', 'hint');
     const params = request.params || {}; const method = request.method; const actions = element('div', undefined, 'actions');
     const bound = boundReplies(request);
-    container.append(element('h3', method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion' ? t('panel_request_needs_input') : t('panel_request_review')));
+    const plan = planOf(method, params);
+    container.append(element('h3', plan ? t('panel_plan_title') : method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion' ? t('panel_request_needs_input') : t('panel_request_review')));
     // #781: the command carries a URL or snippet a web page showed the agent,
     // not one the user typed. The service never approves it automatically.
     const taint = request.pageTaint && Array.isArray(request.pageTaint.tokens) ? request.pageTaint : null;
@@ -1166,7 +1190,15 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       container.append(warning);
     }
     if (params.truncated) { container.append(element('p', t('panel_request_truncated'))); }
-    else if (method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion') {
+    else if (plan) {
+      // chrome_use_plan: approving lets the turn go on; rejecting declines the call with the reason.
+      container.classList?.add?.('plan-card');
+      container.append(...planNodes(document, plan, t));
+      const reason = element('input', undefined, 'plan-reason'); reason.placeholder = t('panel_plan_reason'); reason.maxLength = 400;
+      if (plan.agent === 'claude') container.append(reason);
+      actions.append(allow(button(t('panel_plan_approve'), () => respond(key, ...planAnswer(plan, params, true)), 'primary'), 'enter'),
+        markKey(button(t('panel_plan_reject'), () => respond(key, ...planAnswer(plan, params, false, reason.value))), 'escape'));
+    } else if (method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion') {
       const codex = method === 'item/tool/requestUserInput';
       // Codex marks where free text is allowed; Claude always offers "Other".
       const allowCustom = question => !bound || !codex || question.isOther === true || !(question.options || []).length;
@@ -1185,7 +1217,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       container.append(element('p', params.reason || t('panel_request_decision')));
       if (params.command) container.append(element('pre', params.command));
       if (params.cwd) container.append(element('p', t('panel_working_folder', params.cwd), 'hint'));
-      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { decision: 'accept' }, 'accept'), 'primary')), button(t('panel_decline'), () => respond(key, { decision: 'decline' }, 'decline')));
+      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { decision: 'accept' }, 'accept'), 'primary'), 'enter'), markKey(button(t('panel_decline'), () => respond(key, { decision: 'decline' }, 'decline')), 'escape'));
     } else if (method === 'mcpServer/elicitation/request') {
       container.append(element('p', params.message || t('panel_request_mcp')));
       const properties = params.requestedSchema?.properties;
@@ -1194,23 +1226,25 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         container.dataset.approvalKind = 'mcpTool'; container.dataset.serverName = params.serverName;
         if (params._meta.tool_description) container.append(element('p', params._meta.tool_description, 'hint'));
         container.append(element('pre', JSON.stringify(params._meta.tool_params, null, 2), 'tool-arguments'));
-        actions.append(allow(button(t('panel_allow_once'), () => respond(key, {action:'accept',content:{}}, 'accept'), 'primary')));
+        actions.append(allow(button(t('panel_allow_once'), () => respond(key, {action:'accept',content:{}}, 'accept'), 'primary'), 'enter'));
       } else container.append(element('p', t('panel_request_form_unsafe')));
-      actions.append(button(t('panel_decline'), () => respond(key, {action:'decline',content:null}, 'decline')), button(t('panel_cancel_request'), () => respond(key, {action:'cancel',content:null}, 'cancel')));
+      actions.append(markKey(button(t('panel_decline'), () => respond(key, {action:'decline',content:null}, 'decline')), 'escape'), button(t('panel_cancel_request'), () => respond(key, {action:'cancel',content:null}, 'cancel')));
     } else if (method === 'session/request_permission') {
       container.append(element('p', params.toolCall?.title || t('panel_request_opencode')));
       container.append(element('pre', JSON.stringify(params.toolCall?.rawInput || {}, null, 2)));
-      for (const option of params.options || []) { const choice = button(option.name || option.optionId, () => respond(key, { outcome: { outcome: 'selected', optionId: option.optionId } }, { optionId: option.optionId }), option.kind === 'allow_once' ? 'primary' : 'quiet'); actions.append(String(option.kind || '').startsWith('allow') ? allow(choice) : choice); }
+      for (const option of params.options || []) { const choice = button(option.name || option.optionId, () => respond(key, { outcome: { outcome: 'selected', optionId: option.optionId } }, { optionId: option.optionId }), option.kind === 'allow_once' ? 'primary' : 'quiet'); if (option.kind === 'reject_once') markKey(choice, 'escape'); actions.append(String(option.kind || '').startsWith('allow') ? allow(choice, { allow_once: 'enter', allow_always: 'modEnter' }[option.kind]) : choice); }
       actions.append(button(t('panel_cancel_request'), () => respond(key, { outcome: { outcome: 'cancelled' } }, 'cancel')));
     } else if (method === 'can_use_tool') {
       container.append(element('p', params.tool_name || t('panel_request_tool'))); container.append(element('pre', JSON.stringify(params.input || {}, null, 2)));
-      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { behavior: 'allow', updatedInput: params.input || {} }, 'allow'), 'primary')), button(t('panel_decline'), () => respond(key, { behavior: 'deny', message: 'User declined' }, 'deny')));
+      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { behavior: 'allow', updatedInput: params.input || {} }, 'allow'), 'primary'), 'enter'), markKey(button(t('panel_decline'), () => respond(key, { behavior: 'deny', message: 'User declined' }, 'deny')), 'escape'));
     } else if (method === 'item/permissions/requestApproval') {
       container.append(element('p', params.reason || t('panel_request_permissions'))); container.append(element('pre', JSON.stringify(params.permissions || {}, null, 2)));
-      actions.append(allow(button(t('panel_allow_turn'), () => respond(key, { permissions: params.permissions || {}, scope: 'turn' }, 'accept'), 'primary')));
+      actions.append(allow(button(t('panel_allow_turn'), () => respond(key, { permissions: params.permissions || {}, scope: 'turn' }, 'accept'), 'primary'), 'enter'));
     } else { container.append(element('p', t('panel_request_unsupported'))); }
     const question = method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion';
-    if (!question && !taint && !params.truncated && panelSupport?.fullAccess && actions.querySelectorAll('button').length) actions.append(allow(button(t('panel_allow_all'), () => setAccess(true))));
+    if (!question && !taint && !plan && !params.truncated && panelSupport?.fullAccess && actions.querySelectorAll('button').length) actions.append(allow(button(t('panel_allow_all'), () => setAccess(true)), 'modEnter'));
+    // Page text in the command: allowing it takes a click, never a stray Enter.
+    if (taint) for (const node of actions.querySelectorAll('button')) if (node.dataset.key && node.dataset.key !== 'escape') { delete node.dataset.key; delete node.dataset.keyHint; }
     container.append(actions, status); return { container, status, bound, revision: request.requestRevision, generation: request.generation };
   }
   function renderRequests() {
@@ -1287,7 +1321,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         if (id !== selected || epoch !== selectionEpoch) break;
         // The other read path moved the timeline on meanwhile: read again from there.
         if (params.after !== timeline.cursor) continue;
-        timeline.apply(result.journal.events, result.journal.cursor); conversation = result.conversation; more = result.journal.more === true;
+        timeline.apply(result.journal.events, result.journal.cursor); conversation = result.conversation; more = result.journal.more === true; chime.observe(conversation);
         // A title set by a message sent from another view (a panel tab, the
         // side panel) shows here too.
         const listed = conversations.find(chat => chat.id === id);
@@ -1370,7 +1404,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       const text = composeMessage(typed, chips, { tabId: panelTab, imageNumbers });
       if (!selected) {
         const options = { agentId: nodes.agent.value };
-        const model = nodes.customModel.value.trim() || nodes.model.value;
+        // The preset's model only where its chip is offered (it also sets the effort).
+        const model = nodes.customModel.value.trim() || nodes.model.value || (panelSupport?.conversationOptions && !retryingDefault ? speedModel(nodes.agent.value, speed, menuModels) : '');
         if (model) options.model = model;
         if (panelSupport?.conversationOptions) options.options = readTurnOptions();
         if (nodes.executable.value.trim()) options.executable = nodes.executable.value.trim();
@@ -1421,7 +1456,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   async function retryWithDefaultModel(agentId, prompt) {
     if (sending) return;
     select(''); nodes.agent.value = agentId; nodes.model.value = ''; nodes.customModel.value = ''; clearModels(); nodes.message.value = prompt;
-    await send();
+    // The CLI's own default, not the speed preset's model.
+    retryingDefault = true;
+    try { await send(); } finally { retryingDefault = false; }
   }
   function showAgents() { settingsTab('agents'); view(true); }
   // The tab beside the panel is what "this page" means. It is attached to the
@@ -1517,6 +1554,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     return modelCache.get(key);
   }
   function modelOptions(models = []) {
+    menuModels = models;
     const keep = nodes.model.value; const first = element('option', t('panel_default_model')); first.value = '';
     nodes.model.replaceChildren(first);
     for (const model of models) { const option = element('option', model.label || model.id); option.value = model.id; nodes.model.append(option); }
@@ -2132,6 +2170,14 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   function readTurnOptions() {
     return { toolAccess: nodes.turnAccess.value || null, effort: ['codex','claude'].includes(conversation?.agentId || nodes.agent.value) ? nodes.turnEffort.value || null : null, serviceTier: (conversation?.agentId || nodes.agent.value) === 'codex' ? nodes.turnTier.value || null : null };
   }
+  // Fast / Thorough for the next new conversation; remembered for later ones.
+  nodes.speed.addEventListener('click', () => {
+    if (selected) return;
+    speed = speed === 'fast' ? 'thorough' : 'fast';
+    storage?.local?.set({ [SPEED_KEY]: speed })?.catch?.(() => {});
+    nodes.turnEffort.value = speedEffort(nodes.agent.value, speed);
+    controls();
+  });
   nodes.saveTurnOptions.addEventListener('click', () => void (async () => {
     const id = selected, epoch = selectionEpoch;
     if (!id || nodes.saveTurnOptions.disabled) return;
@@ -2182,6 +2228,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   storage?.onChanged?.addListener?.((changes, area) => {
     // Another view changed where a conversation works (a take-back in a panel tab).
     if (changes.ab_panel_work_in && area !== 'session') { workInMap = changes.ab_panel_work_in.newValue || {}; renderGrant(); }
+    if (changes[CHIME_KEY] && area === 'sync') chime.enabled = changes[CHIME_KEY].newValue !== false;
     if (!tabBound || area !== 'session') return;
     if (chipKey && changes[chipKey]) applyChips(changes[chipKey].newValue);
     if (tabBound && changes[inspectPickKey(panelTab)]) { picking = !!changes[inspectPickKey(panelTab)].newValue; renderPick(); }
@@ -2197,12 +2244,14 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       // Agents an administrator turned off (managed `disabledAgents`, #781).
       const disabled = (await Promise.resolve(storage?.managed?.get?.('disabledAgents')).catch(() => null))?.disabledAgents;
       if (Array.isArray(disabled)) for (const agent of disabled) chatAgents.delete(agent);
-      const saved = await storage?.local?.get(['ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies']);
+      const saved = await storage?.local?.get(['ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies', SPEED_KEY]);
+      speed = speedOf(saved?.[SPEED_KEY]); optionsOwner = null;
       // Opened from a reply notification.
       if (Date.now() - Number(saved?.ab_panel_show_replies || 0) < 30000) replyBox.open = true;
       if (chatAgents.has(saved?.ab_panel_agent)) preferredAgent = saved.ab_panel_agent;
       if (saved?.ab_panel_conversation_scope === 'all') scope = 'all';
       workInDefault = (await Promise.resolve(storage?.sync?.get?.({ ab_work_in: 'tab' })).catch(() => null))?.ab_work_in === 'window' ? 'window' : 'tab';
+      void Promise.resolve(storage?.sync?.get?.({ [CHIME_KEY]: true })).then(saved => { if (saved) chime.enabled = saved[CHIME_KEY] !== false; }).catch(() => {});
       renderEmptyDetail();
       workInMap = (await Promise.resolve(storage?.local?.get?.('ab_panel_work_in')).catch(() => null))?.ab_panel_work_in || {};
       if (tabBound) {
@@ -2220,12 +2269,14 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         if (typeof messageId === 'string' && messageId.length <= 80) pendingMessages.set(id, { id: messageId });
       }
       document.addEventListener?.('visibilitychange', reportPresence);
+      // Site approvals first: they hold an action that is already running.
+      removeApprovalKeys = installApprovalKeys(document, () => [document.getElementById?.('siteApprovals'), nodes.requests]);
       if (tabMode) ownTabId = (await Promise.resolve(tabs?.getCurrent?.()).catch(() => null))?.id ?? null;
       void Promise.resolve(windows?.getCurrent?.()).then(current => { if (Number.isInteger(current?.id)) { windowId = current.id; connectPresence(); if (tabMode) void refreshPage().catch(() => {}); } }).catch(() => {});
       await refresh();
       projectChoice.setAgent(nodes.agent.value); refreshProjects();
     } catch (failure) { error(failure); }
-  }, refresh, select, send, togglePick, timeline: () => timeline, close() { closed = true; onboarding.close(); try { presencePort?.disconnect(); } catch {} cancel(replyTimer); clearTurnView(); modelEpoch++; discoverEpoch++; skillsEpoch++; schedulesEpoch++; cancel(timer); selectionEpoch++; configEpoch++; connectionEpoch++; } };
+  }, refresh, select, send, togglePick, timeline: () => timeline, close() { closed = true; onboarding.close(); removeApprovalKeys(); try { presencePort?.disconnect(); } catch {} cancel(replyTimer); clearTurnView(); modelEpoch++; discoverEpoch++; skillsEpoch++; schedulesEpoch++; cancel(timer); selectionEpoch++; configEpoch++; connectionEpoch++; } };
 }
 
 // The English fallback loads first, so the first render has no raw keys.

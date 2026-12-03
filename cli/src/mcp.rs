@@ -363,6 +363,7 @@ fn tools_for(profile: Profile) -> Vec<Value> {
     if crate::agent_panel::panel_mcp_context().is_some() {
         add_restore(&mut tools);
         tools.extend(panel_tools());
+        tools.push(plan_tool());
     }
     tools
 }
@@ -387,10 +388,56 @@ fn add_restore(tools: &mut [Value]) {
 fn panel_tools() -> Vec<Value> {
     vec![
         json!({"name":"chrome_use_skills","description":"List skills, read a skill or a selected skill's relative text asset, or save a profile-library skill when the user asks. Asset reads need path; omit id for the active message's selected skill. Scheduled chats may only list and read.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","read","save"]},"id":{"type":"string"},"path":{"type":"string"},"name":{"type":"string"},"content":{"type":"string"}},"required":["action"],"additionalProperties":false}}),
-        json!({"name":TOOL_TASK,"description":"Before your final answer, record how the user's request went, unless every browser call of the request was a read, snapshot, screenshot, expect, scroll, hover, tab or navigation call (a click, fill, type, press, select, eval, download, upload, site adapter or any other call needs it). List each thing the user asked for as a requirement marked met, unmet or unknown. A requirement marked met needs a check from a browser action of this request: an expect, a readBack or a urlMatch (copy the predicate verbatim from the action result's `recorded check <kind>: <predicate> (cite action <id>)` line, and that action id) or a downloadType (the expected MIME type and the artifact id). A predicate that differs from the recorded one does not count. A check goes stale when a later acting call of this request touches the same page, so order the work: first the checks that need a temporary state (open the drawer, expect, then close it again with restore: true on the closing call), then every other check, and act no more before this call. Never mark met what no check showed. If you cannot continue, set status blocked and give the blocker.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["assess"]},"status":{"type":"string","enum":["complete","partial","blocked","failed"]},"reason":{"type":"string"},"requirements":{"type":"array","maxItems":12,"items":{"type":"object","properties":{"text":{"type":"string"},"status":{"type":"string","enum":["met","unmet","unknown"]},"check":{"type":"object","properties":{"kind":{"type":"string","enum":["expect","readBack","urlMatch","downloadType"]},"predicate":{"type":"string","description":"For expect, readBack and urlMatch: the recorded check's predicate, copied verbatim from the action result. For downloadType: the expected MIME type."},"evidence":{"type":"string","description":"The action id (chrome-use action <id>) or artifact id that ran the check."}},"required":["kind","predicate","evidence"],"additionalProperties":false}},"required":["text","status"],"additionalProperties":false}},"blocker":{"type":"object","properties":{"kind":{"type":"string","enum":["humanCheck","login","permission","missingInput","siteError","other"]},"text":{"type":"string"}},"required":["kind","text"],"additionalProperties":false}},"required":["action","status","requirements"],"additionalProperties":false}}),
+        json!({"name":TOOL_TASK,"description":"Before your final answer, record how the user's request went, unless every browser call of the request was a read, snapshot, screenshot, expect, scroll, hover or navigation call (listing tabs counts as acting, since the same tool also closes them) (a click, fill, type, press, select, eval, download, upload, site adapter or any other call needs it). List each thing the user asked for as a requirement marked met, unmet or unknown. A requirement marked met needs a check from a browser action of this request: an expect, a readBack or a urlMatch (copy the predicate verbatim from the action result's `recorded check <kind>: <predicate> (cite action <id>)` line, and that action id) or a downloadType (the expected MIME type and the artifact id). A predicate that differs from the recorded one does not count. A check goes stale when a later acting call of this request touches the same page, so order the work: first the checks that need a temporary state (open the drawer, expect, then close it again with restore: true on the closing call), then every other check, and act no more before this call. Never mark met what no check showed. If you cannot continue, set status blocked and give the blocker.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["assess"]},"status":{"type":"string","enum":["complete","partial","blocked","failed"]},"reason":{"type":"string"},"requirements":{"type":"array","maxItems":12,"items":{"type":"object","properties":{"text":{"type":"string"},"status":{"type":"string","enum":["met","unmet","unknown"]},"check":{"type":"object","properties":{"kind":{"type":"string","enum":["expect","readBack","urlMatch","downloadType"]},"predicate":{"type":"string","description":"For expect, readBack and urlMatch: the recorded check's predicate, copied verbatim from the action result. For downloadType: the expected MIME type."},"evidence":{"type":"string","description":"The action id (chrome-use action <id>) or artifact id that ran the check."}},"required":["kind","predicate","evidence"],"additionalProperties":false}},"required":["text","status"],"additionalProperties":false}},"blocker":{"type":"object","properties":{"kind":{"type":"string","enum":["humanCheck","login","permission","missingInput","siteError","other"]},"text":{"type":"string"}},"required":["kind","text"],"additionalProperties":false}},"required":["action","status","requirements"],"additionalProperties":false}}),
         json!({"name":TOOL_RECORD,"description":"Record the browser while you work, only when the user turned on recording for this message. start returns the recording's artifact id; stop finishes it. A finished answer does not mean the recording is ready.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["start","stop"]},"artifactId":{"type":"string"}},"required":["action"],"additionalProperties":false}}),
         json!({"name":"chrome_use_schedules","description":"Manage recurring prompts only at the user's request. Times are host-local. A schedule cannot gain tools or automatic approval beyond this conversation. Scheduled chats may only list. A dispatched run is not a completed task.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["list","save","delete","run"]},"id":{"type":"string"},"name":{"type":"string"},"prompt":{"type":"string"},"agentId":{"type":"string"},"model":{"type":["string","null"]},"options":{"type":"object","properties":{"effort":{"type":["string","null"]},"serviceTier":{"type":["string","null"]},"toolAccess":{"type":"string","enum":["browserOnly","readFiles","writeFiles","runCommands"]}},"additionalProperties":false},"fullAccess":{"type":"boolean"},"enabled":{"type":"boolean"},"skillId":{"type":["string","null"]},"rule":{"type":"object","properties":{"kind":{"type":"string","enum":["interval","daily","weekdays","cron"]},"minutes":{"type":"integer","minimum":1},"time":{"type":"string"},"expression":{"type":"string"}},"required":["kind"],"additionalProperties":false}},"required":["action"],"additionalProperties":false}}),
     ]
+}
+
+// ---- chrome_use_plan (panel only) ----------------------------------------
+// The tool call itself is the approval: outside full access the panel shows
+// its approval request as a plan card (sites + steps, Approve / Reject), so a
+// rejection reaches the agent as the declined call with the user's reason.
+
+const TOOL_PLAN: &str = "chrome_use_plan";
+// Small enough that the largest plan (4-byte characters in both lists) stays
+// under the service's review budget, so its card can always be answered.
+const PLAN_MAX_ITEMS: usize = 12;
+const PLAN_MAX_CHARS: usize = 150;
+
+fn plan_tool() -> Value {
+    let list = |what: &str| json!({"type":"array","minItems":1,"maxItems":PLAN_MAX_ITEMS,"items":{"type":"string","maxLength":PLAN_MAX_CHARS},"description":what});
+    json!({"name":TOOL_PLAN,"description":"Show the user your plan before a long task that spans several sites, and wait for their answer. Use it only when the conversation asks before tools run (not under full access), at the start of the task. sites: every site you expect to visit (host names). steps: what you will do, one short line each. If it is approved, carry out that plan and ask again before going beyond it. If the call is declined, do not start the task: end your turn with the user's reason.","inputSchema":{"type":"object","properties":{"steps":list("The steps, in order."),"sites":list("The sites you expect to visit.")},"required":["steps","sites"],"additionalProperties":false}})
+}
+
+fn plan_list<'a>(arguments: &'a Value, key: &str) -> Result<Vec<&'a str>, String> {
+    let items = arguments[key]
+        .as_array()
+        .filter(|a| !a.is_empty() && a.len() <= PLAN_MAX_ITEMS)
+        .ok_or_else(|| format!("{key} must list 1 to {PLAN_MAX_ITEMS} strings"))?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().count() <= PLAN_MAX_CHARS)
+                .ok_or_else(|| format!("each {key} entry must be a non-empty string of at most {PLAN_MAX_CHARS} characters"))
+        })
+        .collect()
+}
+
+/// Reached only once the call was allowed: by the user on the plan card, or
+/// automatically where the conversation does not ask (full access, Pi), so
+/// the reply claims no one's approval.
+fn plan_result(arguments: &Value) -> Value {
+    match (plan_list(arguments, "steps"), plan_list(arguments, "sites")) {
+        (Ok(steps), Ok(sites)) => {
+            json!({"content":[{"type":"text","text":format!("Plan recorded ({} steps on {}). This call ran, so it was not rejected: carry out the plan, and ask again before going beyond it.", steps.len(), sites.join(", "))}],"isError":false})
+        }
+        (Err(error), _) | (_, Err(error)) => {
+            json!({"content":[{"type":"text","text":error}],"isError":true})
+        }
+    }
 }
 
 /// Build a tool's `inputSchema`, merging in the fields every tool accepts
@@ -846,6 +893,7 @@ fn is_known_tool(name: &str, profile: Profile) -> bool {
             "chrome_use_schedules",
             TOOL_TASK,
             TOOL_RECORD,
+            TOOL_PLAN,
         ]
         .contains(&name)
     {
@@ -921,6 +969,7 @@ fn call_tool(params: Option<&Value>, profile: Profile) -> Result<Value, Protocol
                 Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
             })
         }
+        TOOL_PLAN => Ok(plan_result(arguments)),
         TOOL_TASK | TOOL_RECORD => {
             let Some(context) = crate::panel_evidence::context() else {
                 return Ok(
@@ -3274,6 +3323,40 @@ mod tests {
             12
         );
         assert!(schemas.iter().any(|t| t["name"] == TOOL_RECORD));
+        assert!(!names.iter().any(|n| n == TOOL_PLAN));
+        assert!(!is_known_tool(TOOL_PLAN, Profile::All));
+    }
+
+    #[test]
+    fn plan_tool_checks_its_lists_and_reports_acceptance() {
+        let tool = plan_tool();
+        assert_eq!(tool["inputSchema"]["required"], json!(["steps", "sites"]));
+        assert!(tool["description"]
+            .as_str()
+            .unwrap()
+            .contains("not under full access"));
+        let ok = plan_result(
+            &json!({"steps":["Open the cart","Compare prices"],"sites":["a.example","b.example"]}),
+        );
+        assert_eq!(ok["isError"], false);
+        assert!(ok["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("2 steps on a.example, b.example"));
+        assert!(!ok["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("approved"));
+        for bad in [
+            json!({"steps":[],"sites":["a.example"]}),
+            json!({"steps":["x"]}),
+            json!({"steps":["x"],"sites":[" "]}),
+            json!({"steps":[1],"sites":["a.example"]}),
+            json!({"steps":vec!["x"; 13],"sites":["a.example"]}),
+            json!({"steps":["x".repeat(151)],"sites":["a.example"]}),
+        ] {
+            assert_eq!(plan_result(&bad)["isError"], true, "{bad}");
+        }
     }
 
     #[test]

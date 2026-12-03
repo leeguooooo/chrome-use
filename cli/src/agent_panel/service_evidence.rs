@@ -2346,7 +2346,7 @@ mod tests {
     }
 
     /// Whether a turn owed an assessment comes from the leases the service
-    /// admitted for it: reads, navigation, tabs and screenshots do not owe
+    /// admitted for it: reads, navigation and screenshots do not owe
     /// one; input, eval and downloads do.
     #[tokio::test]
     async fn only_a_turn_that_changed_something_owes_an_assessment() {
@@ -2366,7 +2366,6 @@ mod tests {
         assert_eq!(
             reason_after(vec![
                 ("chrome_use_open", ToolClass::Act),
-                ("chrome_use_tabs", ToolClass::Act),
                 ("chrome_use_snapshot", ToolClass::Observe),
                 ("chrome_use_scroll", ToolClass::Act),
                 ("chrome_use_screenshot", ToolClass::Capture),
@@ -2381,6 +2380,8 @@ mod tests {
             ("chrome_use_fill", ToolClass::Act),
             ("chrome_use_eval", ToolClass::Act),
             ("chrome_use_download_url", ToolClass::Capture),
+            // One tool lists, opens, switches and closes tabs.
+            ("chrome_use_tabs", ToolClass::Act),
             ("chrome_use_something_new", ToolClass::Act),
         ] {
             assert_eq!(
