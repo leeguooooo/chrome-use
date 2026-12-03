@@ -20,6 +20,7 @@ import { createConversationWindows } from './conversation-window.js';
 import { getRelayHealth, observeDebuggerCommand } from './relay-health.js';
 import { ScheduleNotifications } from './schedule-notifications.js';
 import { TurnNotifications, openFromNotification } from './turn-notifications.js';
+import { runPanelCommand } from './panel-command.js';
 import { AgentPanelBridge, isAgentPanelSender, pageOperationAllowed } from './agent-panel-bridge.js';
 import { InspectController } from './inspect-controller.js';
 import { TeachController } from './teach-controller.js';
@@ -228,6 +229,10 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => activeTabs.set(wind
 chrome.action.onClicked.addListener(tab => {
   if (!Number.isInteger(tab?.id)) return;
   void openTabPanel(tab.id, { sidePanel: chrome.sidePanel }).catch(error => console.warn('Open the side panel:', String(error?.message || error)));
+});
+// Alt+Shift+K: the same panel from the keyboard; an open one takes focus.
+chrome.commands?.onCommand.addListener((command, tab) => {
+  runPanelCommand(command, tab, { panels: panelPresence, open: tabId => openTabPanel(tabId, { sidePanel: chrome.sidePanel }) });
 });
 // A closed tab's panel goes with it; its conversation stays in the history.
 function forgetTabPanel(tabId) {

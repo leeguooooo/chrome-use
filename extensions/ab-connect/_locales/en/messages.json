@@ -111,6 +111,9 @@
   "ext_action_title": {
     "message": "chrome-use"
   },
+  "ext_command_toggle_panel": {
+    "message": "Open the chrome-use side panel; press again to type in it, and again to close it"
+  },
   "ext_command_inspect_element": {
     "message": "Inspect & Ask: pick an element and send a change request to your coding agent"
   },

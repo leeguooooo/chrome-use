@@ -111,6 +111,9 @@
   "ext_action_title": {
     "message": "chrome-use"
   },
+  "ext_command_toggle_panel": {
+    "message": "打开 chrome-use 侧边栏；再按一次把光标移到输入框，再按一次关闭"
+  },
   "ext_command_inspect_element": {
     "message": "点选改代码：选中一个元素，把修改请求发给你的编程 agent"
   },

@@ -625,6 +625,13 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     cancel(replyTimer);
     replyTimer = schedule(() => { if (!closed) void loadReplies().catch(() => {}).finally(replyLoop); }, 20000);
   }
+  // The keyboard command (panel-command.js) on an open panel: a panel without
+  // focus takes it in the message box; one that has it closes.
+  function panelCommand() {
+    if (tabMode) return;
+    if (document.hasFocus?.() && document.activeElement === nodes.message) { globalThis.close?.(); return; }
+    globalThis.focus?.(); nodes.message.focus?.();
+  }
   function showReplies() {
     replyBox.open = true;
     void loadReplies().then(() => replyBox.scrollIntoView?.({ block: 'nearest' })).catch(error);
@@ -636,6 +643,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     presencePort.onMessage.addListener(message => {
       if (message?.type === 'select' && typeof message.conversationId === 'string') select(message.conversationId);
       if (message?.type === 'showReplies') showReplies();
+      if (message?.type === 'panelCommand') panelCommand();
     });
     // The service worker restarting closes the port; reconnect to the new one.
     presencePort.onDisconnect.addListener(() => { presencePort = null; schedule(connectPresence, 1000); });
