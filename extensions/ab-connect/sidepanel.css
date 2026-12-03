@@ -151,6 +151,7 @@ details summary { cursor:pointer; color:var(--muted); font-size:12px; }
 .request p { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
 .request pre { font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap; overflow-wrap:anywhere; max-height:160px; overflow:auto; margin:6px 0; padding:6px 8px; background:var(--bg); border-radius:6px; }
 .request .actions { display:flex; gap:8px; margin-top:9px; }
+.request button[data-key-hint]::after { content:attr(data-key-hint); margin-left:6px; font-size:11px; opacity:.6; }
 .request-taint { border:1px solid var(--error); border-radius:10px; padding:8px 10px; margin:6px 0; color:var(--error); }
 .request-taint code { display:block; font:12px/1.5 ui-monospace,monospace; overflow-wrap:anywhere; }
 .recovery { border:1px solid var(--warning); border-radius:10px; padding:8px 12px; margin:6px 12px; }

@@ -13,6 +13,7 @@ import { grantRefusal, originOf } from './tab-grant.js';
 import { panelTabKey, panelTabFrom } from './panel-tabs.js';
 import { versionNotices } from './version-notice.js';
 import { renderVersionNotices } from './version-banner.js';
+import { installApprovalKeys, markKey } from './approval-keys.js';
 import { inspectChipsKey, inspectPickKey, chipTitle, composeMessage, clipboardText, removeChip, withinLabel, splitElementContext, sourceShort } from './inspect-chips.js';
 
 const busyPhases = new Set(['starting', 'running', 'waitingInput', 'stopping']);
@@ -603,7 +604,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   // Tell the background which conversation this panel shows, so a turn the
   // user is watching does not notify and its badge count clears.
-  let presencePort = null, windowId = null;
+  let presencePort = null, windowId = null, removeApprovalKeys = () => {};
   function reportPresence() {
     if (!presencePort || windowId === null) return;
     const visible = document.visibilityState !== 'hidden' && !nodes.chatView.hidden;
@@ -1127,7 +1128,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   // Buttons that let a requested action run. They stay disabled once Stop was
   // requested; the service refuses them then as well (decline still works).
-  function allow(node) { node.dataset.decision = 'allow'; return node; }
+  // `shortcut` is the key that presses it (approval-keys.js).
+  function allow(node, shortcut) { node.dataset.decision = 'allow'; if (shortcut) markKey(node, shortcut); return node; }
   function requestView(key, request) {
     const container = element('section', undefined, 'request'); const status = element('p', '', 'hint');
     const params = request.params || {}; const method = request.method; const actions = element('div', undefined, 'actions');
@@ -1164,7 +1166,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       container.append(element('p', params.reason || t('panel_request_decision')));
       if (params.command) container.append(element('pre', params.command));
       if (params.cwd) container.append(element('p', t('panel_working_folder', params.cwd), 'hint'));
-      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { decision: 'accept' }, 'accept'), 'primary')), button(t('panel_decline'), () => respond(key, { decision: 'decline' }, 'decline')));
+      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { decision: 'accept' }, 'accept'), 'primary'), 'enter'), markKey(button(t('panel_decline'), () => respond(key, { decision: 'decline' }, 'decline')), 'escape'));
     } else if (method === 'mcpServer/elicitation/request') {
       container.append(element('p', params.message || t('panel_request_mcp')));
       const properties = params.requestedSchema?.properties;
@@ -1173,23 +1175,25 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         container.dataset.approvalKind = 'mcpTool'; container.dataset.serverName = params.serverName;
         if (params._meta.tool_description) container.append(element('p', params._meta.tool_description, 'hint'));
         container.append(element('pre', JSON.stringify(params._meta.tool_params, null, 2), 'tool-arguments'));
-        actions.append(allow(button(t('panel_allow_once'), () => respond(key, {action:'accept',content:{}}, 'accept'), 'primary')));
+        actions.append(allow(button(t('panel_allow_once'), () => respond(key, {action:'accept',content:{}}, 'accept'), 'primary'), 'enter'));
       } else container.append(element('p', t('panel_request_form_unsafe')));
-      actions.append(button(t('panel_decline'), () => respond(key, {action:'decline',content:null}, 'decline')), button(t('panel_cancel_request'), () => respond(key, {action:'cancel',content:null}, 'cancel')));
+      actions.append(markKey(button(t('panel_decline'), () => respond(key, {action:'decline',content:null}, 'decline')), 'escape'), button(t('panel_cancel_request'), () => respond(key, {action:'cancel',content:null}, 'cancel')));
     } else if (method === 'session/request_permission') {
       container.append(element('p', params.toolCall?.title || t('panel_request_opencode')));
       container.append(element('pre', JSON.stringify(params.toolCall?.rawInput || {}, null, 2)));
-      for (const option of params.options || []) { const choice = button(option.name || option.optionId, () => respond(key, { outcome: { outcome: 'selected', optionId: option.optionId } }, { optionId: option.optionId }), option.kind === 'allow_once' ? 'primary' : 'quiet'); actions.append(String(option.kind || '').startsWith('allow') ? allow(choice) : choice); }
+      for (const option of params.options || []) { const choice = button(option.name || option.optionId, () => respond(key, { outcome: { outcome: 'selected', optionId: option.optionId } }, { optionId: option.optionId }), option.kind === 'allow_once' ? 'primary' : 'quiet'); if (option.kind === 'reject_once') markKey(choice, 'escape'); actions.append(String(option.kind || '').startsWith('allow') ? allow(choice, { allow_once: 'enter', allow_always: 'modEnter' }[option.kind]) : choice); }
       actions.append(button(t('panel_cancel_request'), () => respond(key, { outcome: { outcome: 'cancelled' } }, 'cancel')));
     } else if (method === 'can_use_tool') {
       container.append(element('p', params.tool_name || t('panel_request_tool'))); container.append(element('pre', JSON.stringify(params.input || {}, null, 2)));
-      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { behavior: 'allow', updatedInput: params.input || {} }, 'allow'), 'primary')), button(t('panel_decline'), () => respond(key, { behavior: 'deny', message: 'User declined' }, 'deny')));
+      actions.append(allow(button(t('panel_allow_once'), () => respond(key, { behavior: 'allow', updatedInput: params.input || {} }, 'allow'), 'primary'), 'enter'), markKey(button(t('panel_decline'), () => respond(key, { behavior: 'deny', message: 'User declined' }, 'deny')), 'escape'));
     } else if (method === 'item/permissions/requestApproval') {
       container.append(element('p', params.reason || t('panel_request_permissions'))); container.append(element('pre', JSON.stringify(params.permissions || {}, null, 2)));
-      actions.append(allow(button(t('panel_allow_turn'), () => respond(key, { permissions: params.permissions || {}, scope: 'turn' }, 'accept'), 'primary')));
+      actions.append(allow(button(t('panel_allow_turn'), () => respond(key, { permissions: params.permissions || {}, scope: 'turn' }, 'accept'), 'primary'), 'enter'));
     } else { container.append(element('p', t('panel_request_unsupported'))); }
     const question = method === 'item/tool/requestUserInput' || params.tool_name === 'AskUserQuestion';
-    if (!question && !taint && !params.truncated && panelSupport?.fullAccess && actions.querySelectorAll('button').length) actions.append(allow(button(t('panel_allow_all'), () => setAccess(true))));
+    if (!question && !taint && !params.truncated && panelSupport?.fullAccess && actions.querySelectorAll('button').length) actions.append(allow(button(t('panel_allow_all'), () => setAccess(true)), 'modEnter'));
+    // Page text in the command: allowing it takes a click, never a stray Enter.
+    if (taint) for (const node of actions.querySelectorAll('button')) if (node.dataset.key && node.dataset.key !== 'escape') { delete node.dataset.key; delete node.dataset.keyHint; }
     container.append(actions, status); return { container, status, bound, revision: request.requestRevision, generation: request.generation };
   }
   function renderRequests() {
@@ -2180,12 +2184,14 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         if (typeof messageId === 'string' && messageId.length <= 80) pendingMessages.set(id, { id: messageId });
       }
       document.addEventListener?.('visibilitychange', reportPresence);
+      // Site approvals first: they hold an action that is already running.
+      removeApprovalKeys = installApprovalKeys(document, () => [document.getElementById?.('siteApprovals'), nodes.requests]);
       if (tabMode) ownTabId = (await Promise.resolve(tabs?.getCurrent?.()).catch(() => null))?.id ?? null;
       void Promise.resolve(windows?.getCurrent?.()).then(current => { if (Number.isInteger(current?.id)) { windowId = current.id; connectPresence(); if (tabMode) void refreshPage().catch(() => {}); } }).catch(() => {});
       await refresh();
       projectChoice.setAgent(nodes.agent.value); refreshProjects();
     } catch (failure) { error(failure); }
-  }, refresh, select, send, togglePick, timeline: () => timeline, close() { closed = true; onboarding.close(); try { presencePort?.disconnect(); } catch {} cancel(replyTimer); clearTurnView(); modelEpoch++; discoverEpoch++; skillsEpoch++; schedulesEpoch++; cancel(timer); selectionEpoch++; configEpoch++; connectionEpoch++; } };
+  }, refresh, select, send, togglePick, timeline: () => timeline, close() { closed = true; onboarding.close(); removeApprovalKeys(); try { presencePort?.disconnect(); } catch {} cancel(replyTimer); clearTurnView(); modelEpoch++; discoverEpoch++; skillsEpoch++; schedulesEpoch++; cancel(timer); selectionEpoch++; configEpoch++; connectionEpoch++; } };
 }
 
 // The English fallback loads first, so the first render has no raw keys.

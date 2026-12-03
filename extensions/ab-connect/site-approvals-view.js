@@ -18,6 +18,9 @@ const REASON_KEYS = {
   managed_action: 'panel_site_reason_managed',
 };
 
+// Reasons whose "always" may be answered with Cmd/Ctrl+Enter.
+const LASTING_KEY = new Set(['first_visit', 'confirm_site']);
+
 /** The card spec for one request. */
 export function requestSpec(request, t) {
   return {
@@ -29,9 +32,10 @@ export function requestSpec(request, t) {
       [t('panel_site_approval_session'), request.session],
     ],
     choices: [
-      { id: 'once', label: t('panel_site_allow_once'), primary: true },
-      { id: 'always', label: t('panel_site_allow_always') },
-      { id: 'decline', label: t('panel_site_decline') },
+      { id: 'once', label: t('panel_site_allow_once'), primary: true, key: 'enter' },
+      // One keystroke never grants a lasting approval for a sensitive action.
+      { id: 'always', label: t('panel_site_allow_always'), ...(LASTING_KEY.has(request.reason) ? { key: 'modEnter' } : {}) },
+      { id: 'decline', label: t('panel_site_decline'), key: 'escape' },
     ],
   };
 }

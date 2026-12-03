@@ -22,6 +22,7 @@ class Node {
   querySelectorAll(tag) { return this.children.flatMap(node => [ ...(node.tag === tag ? [node] : []), ...node.querySelectorAll(tag)]); }
   remove() { this.parent.children = this.parent.children.filter(node => node !== this); }
   fire(type, details = {}) { this.listeners[type]?.({ preventDefault() {}, ...details }); }
+  click() { this.fire('click'); }
 }
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -112,6 +113,20 @@ test('MCP approvals show arguments and send a once-only decision without persist
   const allow=f.nodes.get('requests').querySelectorAll('button').find(button=>button.textContent==='Allow once');
   allow.fire('click');await settle();
   assert.deepEqual(f.calls.find(call=>call.operation==='conversationRespond').params.result,{action:'accept',content:{}});f.panel.close();
+});
+
+test('Enter allows the pending tool card once and Esc declines it', async () => {
+  const params={tool_name:'mcp__chrome_use__chrome_use_open',input:{url:'https://example.com'}};
+  const read=async()=>({success:true,result:{conversation:chat('a','waitingInput'),journal:{events:[{sequence:1,kind:'request',data:{requestId:'r1',method:'can_use_tool',params}}],cursor:1,more:false}}});
+  for (const [key, behavior] of [['Enter','allow'],['Escape','deny']]) {
+    const f=await fixture({conversationRead:read,conversationRespond:async()=>({success:true,result:{}})});
+    f.panel.select('a');await settle();
+    const buttons=f.nodes.get('requests').querySelectorAll('button');
+    assert.equal(buttons.find(b=>b.textContent==='Allow once').dataset.key,'enter');
+    for (const listener of f.document.listeners.keydown) listener({key,target:{tagName:'BODY'},preventDefault(){}});
+    await settle();
+    assert.equal(f.calls.find(call=>call.operation==='conversationRespond').params.result.behavior,behavior);f.panel.close();
+  }
 });
 
 test('sending locks selection until the acknowledgement and keeps the message identity on failure', async () => {
