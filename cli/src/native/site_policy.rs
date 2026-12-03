@@ -244,7 +244,7 @@ pub fn field_kind(
 ) -> Option<SiteActionKind> {
     let mut password = false;
     let mut parts = Vec::new();
-    for pair in attrs.chunks_exact(2) {
+    for pair in attrs.as_chunks::<2>().0 {
         let value = pair[1].to_lowercase();
         match pair[0].as_str() {
             "autocomplete" => {
