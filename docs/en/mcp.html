@@ -116,8 +116,8 @@
         </thead>
         <tbody>
           <tr><td><code>chrome_use_open</code></td><td>Open a URL / new tab</td></tr>
-          <tr><td><code>chrome_use_read</code></td><td>Read the active tab or a URL as agent-readable text</td></tr>
-          <tr><td><code>chrome_use_snapshot</code></td><td>Pull a structured accessibility snapshot with <code>@ref</code>s<br>MCP <code>chrome_use_snapshot</code> accepts <code>diff: true</code> for a reread of the same page with the same snapshot options, including the filter. It maps to CLI <code>snapshot --diff</code>. Without a valid baseline it returns the full tree and <code>diffNote</code>; omit <code>diff</code> or set it to false when a complete current tree is required. A diff is an excerpt, so keep its baseline and do not interpret a removed line as a current control. Valid incremental results include JSON <code>refs</code> only for the returned delta; unchanged results have empty refs while the live session map is retained. Full-tree fallback keeps normal full-snapshot behavior.</td></tr>
+          <tr><td><code>chrome_use_read</code></td><td>Read the active tab or a URL as agent-readable text. Page text is capped at 50000 characters by default (<code>maxChars</code>), cut at a line break with a note giving the full size</td></tr>
+          <tr><td><code>chrome_use_snapshot</code></td><td>Pull a structured accessibility snapshot with <code>@ref</code>s. Capped at about 50000 characters by default (<code>maxChars</code>, counted in UTF-8 bytes, CLI <code>--max-bytes</code>), cut between nodes with a <code>nextFrom</code> to continue from with <code>from</code><br>MCP <code>chrome_use_snapshot</code> accepts <code>diff: true</code> for a reread of the same page with the same snapshot options, including the filter. It maps to CLI <code>snapshot --diff</code>. Without a valid baseline it returns the full tree and <code>diffNote</code>; omit <code>diff</code> or set it to false when a complete current tree is required. A diff is an excerpt, so keep its baseline and do not interpret a removed line as a current control. Valid incremental results include JSON <code>refs</code> only for the returned delta; unchanged results have empty refs while the live session map is retained. Full-tree fallback keeps normal full-snapshot behavior.</td></tr>
           <tr><td><code>chrome_use_click</code></td><td>Click by selector / <code>@ref</code></td></tr>
           <tr><td><code>chrome_use_fill</code></td><td>Clear and fill a form field</td></tr>
           <tr><td><code>chrome_use_type</code></td><td>Type, appending after existing content</td></tr>
@@ -134,7 +134,7 @@
       <h2>Extended profile: --tools all</h2>
       <p>
         The default 13 tools cover most tasks. When a host needs more, add <code>--tools all</code> to
-        expand the profile from 13 to <strong>28 tools</strong> — the core 13 plus the ones below
+        expand the profile from 13 to <strong>30 tools</strong> — the core 13 plus the ones below
         (still not full CLI parity):
       </p>
 
@@ -158,6 +158,7 @@
           <tr><td><code>chrome_use_download</code></td><td>Trigger and capture a download</td></tr>
           <tr><td><code>chrome_use_download_url</code></td><td>Start a URL download through the current Chrome profile</td></tr>
           <tr><td><code>chrome_use_downloads</code></td><td>List or clear Chrome download history</td></tr>
+          <tr><td><code>chrome_use_batch</code></td><td>Run steps you can predict in one call, in order (fill two fields, then click Submit): <code>actions: [{tool, args}]</code>, each step with exactly the arguments of the same call alone and its own action id and recorded check. It stops at a step that fails or is held for the user's confirmation and lists the rest as not run; answer a held step on its own with <code>chrome_use_confirm</code>. At most 16 steps and about 90 seconds in all, no nesting; takes click, fill, type, press, select, hover, scroll, open, back, forward, snapshot, read, screenshot, eval, expect, find and tabs. Two input steps in a row get a randomized human-like pause</td></tr>
         </tbody>
       </table>
 
