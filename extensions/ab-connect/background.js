@@ -2214,20 +2214,33 @@ async function handleForwardCdpCommand(msg) {
             interrupted = true;
             throw new Error('the blank task tab changed before muted navigation');
           }
-          if (dispatching) {
-            navigationDispatched = true;
-            navigation.finish();
-          }
+          if (dispatching) navigationDispatched = true;
         };
         try {
           await navigateMutedTaskTab(chrome.tabs, taskTabAudio.mute, tab.id, url, assertBlank);
         } catch (error) {
           const current = await chrome.tabs.get(tab.id).catch(() => null);
-          if (!navigationDispatched && !interrupted && ownsBlank(current)) {
-            await withRelayTimeout(removeAgentTab(tab.id, agentTabRemoval), 'remove blank task tab')
-              .catch(logTaskAudioError);
-          } else if ((interrupted || !navigation.unchanged(tab.id)) && current?.id === tab.id &&
-                     ownedTabs.has(tab.id) && !tabGrants.get(tab.id)) {
+          // A timed-out tabs.update may still navigate the tab later. A
+          // definite rejection can reclaim the original blank tab.
+          const outcomeUnknown = navigationDispatched && isRelayTimeoutError(error);
+          let releaseChangedTab = interrupted || !navigation.unchanged(tab.id);
+          if (!outcomeUnknown && !interrupted && ownsBlank(current)) {
+            await withRelayTimeout(removeAgentTab(tab.id, {
+              ...agentTabRemoval,
+              async remove(id) {
+                // removeAgentTab can wait for ungrouping. Validate again at
+                // the actual removal boundary after those waits.
+                const latest = await chrome.tabs.get(id).catch(() => null);
+                if (!ownsBlank(latest)) {
+                  releaseChangedTab = true;
+                  return;
+                }
+                await agentTabRemoval.remove(id);
+              },
+            }), 'remove blank task tab').catch(logTaskAudioError);
+          }
+          if (!outcomeUnknown && releaseChangedTab && current?.id === tab.id &&
+              ownedTabs.has(tab.id) && !tabGrants.get(tab.id)) {
             await releaseTaskTab(tab.id).catch(logTaskAudioError);
           }
           throw new Error(`createTarget: could not prepare muted navigation for tab ${tab.id}: ${error?.message || error}`);

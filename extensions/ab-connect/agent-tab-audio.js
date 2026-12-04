@@ -18,7 +18,7 @@ export function createTaskTabNavigation() {
       const changed = new Set();
       active.add(changed);
       return {
-        unchanged: (tabId) => !changed.has(tabId),
+        unchanged: (tabId) => active.has(changed) && !changed.has(tabId),
         finish: () => active.delete(changed),
       };
     },
