@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import vm from 'node:vm';
 import {
   createTaskTabAudio,
+  createTaskTabNavigation,
   MUTE_TASK_TABS,
   navigateMutedTaskTab,
   shouldMuteTaskTabs,
@@ -123,4 +126,69 @@ test('handoff waits for a browser mute already in flight and blocks later automa
   await Promise.all([muting, handingOff]);
   await audio.mute(taskId);
   assert.deepEqual(calls, [[taskId, { muted: true }], [taskId, { muted: false }]]);
+});
+
+test('a user navigation during mute confirmation cancels the pending destination', async () => {
+  const { tabs, audio, calls } = harness();
+  const navigation = createTaskTabNavigation();
+  const creation = navigation.begin();
+  const update = tabs.update;
+  tabs.update = async (id, properties) => {
+    const result = await update(id, properties);
+    if (properties.muted) navigation.invalidate(id);
+    return result;
+  };
+  const assertBlank = () => {
+    if (!creation.unchanged(taskId)) throw new Error('the blank task tab changed');
+  };
+  await assert.rejects(navigateMutedTaskTab(tabs, audio.mute, taskId, taskUrl, assertBlank), /blank task tab changed/);
+  assert.deepEqual(calls, [[taskId, { muted: true }]]);
+  await audio.leaveForUser(taskId);
+  assert.deepEqual(calls, [[taskId, { muted: true }], [taskId, { muted: false }]]);
+  creation.finish();
+});
+
+test('a failed audio restore keeps the recorded automatic mute available for retry', async () => {
+  const { audio, calls, tabs } = harness();
+  await audio.mute(taskId);
+  const update = tabs.update;
+  tabs.update = async () => { throw new Error('Chrome rejected unmute'); };
+  await assert.rejects(audio.leaveForUser(taskId), /Chrome rejected unmute/);
+  assert.equal(await audio.wasKept(taskId), false);
+  assert.equal((await tabs.get(taskId)).mutedInfo.muted, true);
+
+  tabs.update = update;
+  await audio.leaveForUser(taskId);
+  assert.equal(await audio.wasKept(taskId), true);
+  assert.deepEqual(calls, [[taskId, { muted: true }], [taskId, { muted: false }]]);
+});
+
+test('the extension keeps ownership and attachment until release restores audio', async () => {
+  const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
+  const start = source.indexOf('async function releaseTaskTab(tabId) {');
+  const end = source.indexOf('\n//', start);
+  assert.ok(start >= 0 && end > start);
+  const owned = new Set([taskId]);
+  const detached = [];
+  const context = {
+    taskTabAudio: { leaveForUser: async () => { throw new Error('Chrome rejected unmute'); } },
+    withRelayTimeout: (operation) => operation,
+    unmarkOwned: async (id) => owned.delete(id),
+    navigationPopups: new Set(),
+    forgetAgentPopup: async () => {},
+    userTouched: { removed: () => false },
+    releasedTabs: new Set(),
+    setTimeout: () => {},
+    detachTab: (id) => detached.push(id),
+    chrome: { debugger: { detach: async () => {} } },
+  };
+  const release = vm.runInNewContext(source.slice(start, end) + '\nreleaseTaskTab;', context);
+  await assert.rejects(release(taskId), /Chrome rejected unmute/);
+  assert.equal(owned.has(taskId), true);
+  assert.deepEqual(detached, []);
+
+  context.taskTabAudio.leaveForUser = async () => {};
+  await release(taskId);
+  assert.equal(owned.has(taskId), false);
+  assert.deepEqual(detached, [taskId]);
 });

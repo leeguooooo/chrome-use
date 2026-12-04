@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { createBlankTargetRecovery } from './blank-target.js';
-import { isUntouchedPlaceholder } from './agent-window.js';
+import { createTaskTabNavigation, isBlankTaskTab, navigateMutedTaskTab } from './agent-tab-audio.js';
 
 const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
 const start = source.indexOf("  if (method === 'ABExt.initializeBlankTarget') {");
@@ -135,13 +135,13 @@ test('only the creating session’s actual Page.enable relay timeout authorizes 
   assert.equal((await f.run()).id, f.id);
 });
 
-function eventListeners(recovery) {
+function eventListeners(recovery, taskTabNavigation = createTaskTabNavigation()) {
   const start = source.indexOf('chrome.tabs.onActivated.addListener(({ tabId }) => blankTargetRecovery.forget');
   const end = source.indexOf('// Which agent tabs the user switched', start);
   assert.ok(start > 0 && end > start);
   const listeners = {};
   const hooks = names => Object.fromEntries(names.map(name => [name, { addListener(fn) { listeners[name] = fn; } }]));
-  vm.runInNewContext(source.slice(start, end), { blankTargetRecovery: recovery, chrome: {
+  vm.runInNewContext(source.slice(start, end), { blankTargetRecovery: recovery, taskTabNavigation, chrome: {
     tabs: hooks(['onActivated', 'onRemoved', 'onReplaced', 'onUpdated']),
     debugger: hooks(['onDetach']), webNavigation: hooks(['onBeforeNavigate']),
   } });
@@ -170,6 +170,8 @@ function createTargetHandler(f, createAgentTab, overrides = {}) {
     {
       ...f.state, agentSession: 'original', createAgentTab, creatingTabGroups: new Map(),
       shouldMuteTaskTabs: async () => false,
+      taskTabNavigation: createTaskTabNavigation(),
+      isBlankTaskTab,
       conversationWindows: { observe: async () => {} }, markOwned: async () => {},
       attachCreatedTab: async id => f.state.tabs.get(id), attachTab() {}, isPermanentAttachError: () => false,
       ...overrides,
@@ -249,7 +251,11 @@ test('default audio policy prepares a blank relay tab before it attaches', async
 });
 
 test('failed audio setup removes only the original untouched blank tab', async () => {
-  for (const pendingUrl of ['about:blank', 'https://example.test/video']) {
+  for (const [pendingUrl, dispatched, shouldRemove] of [
+    ['about:blank', false, true],
+    ['https://example.test/video', false, false],
+    ['about:blank', true, false],
+  ]) {
     const f = fixture();
     Object.assign(f.tab, { windowId: 9, url: 'about:blank', pendingUrl });
     f.state.chrome.tabs.create = async () => f.tab;
@@ -257,13 +263,39 @@ test('failed audio setup removes only the original untouched blank tab', async (
     const create = createTargetHandler(f, () => assert.fail('unexpected dedicated queue'), {
       shouldMuteTaskTabs: async () => true,
       taskTabAudio: { mute: () => {} },
-      navigateMutedTaskTab: async () => { throw new Error('Chrome audio error'); },
-      isUntouchedPlaceholder,
+      navigateMutedTaskTab: async (tabs, mute, id, url, checkBlank) => {
+        if (dispatched) checkBlank(f.tab, true);
+        throw new Error('Chrome audio error');
+      },
       removeAgentTab: async (id) => removed.push(id),
       agentTabRemoval: {},
       logTaskAudioError: (error) => assert.fail(error),
     });
     await assert.rejects(create({ url: 'https://example.test/video' }), /tab 17: Chrome audio error/);
-    assert.deepEqual(removed, pendingUrl === 'about:blank' ? [f.id] : []);
+    assert.deepEqual(removed, shouldRemove ? [f.id] : []);
   }
+});
+
+test('a dedicated creation never overwrites a tab that left and returned to blank while queued', async () => {
+  const f = fixture();
+  Object.assign(f.tab, { windowId: 9, url: 'about:blank' });
+  const navigation = createTaskTabNavigation();
+  const listeners = eventListeners(f.recovery, navigation);
+  const released = [];
+  const create = createTargetHandler(f, async () => {
+    listeners.onBeforeNavigate({ tabId: f.id, frameId: 0, url: 'https://example.test/user' });
+    listeners.onBeforeNavigate({ tabId: f.id, frameId: 0, url: 'about:blank' });
+    return f.tab;
+  }, {
+    shouldMuteTaskTabs: async () => true,
+    taskTabNavigation: navigation,
+    taskTabAudio: { mute: () => assert.fail('A user-modified tab must not be muted') },
+    navigateMutedTaskTab,
+    releaseTaskTab: async (id) => released.push(id),
+    logTaskAudioError: (error) => assert.fail(error),
+    removeAgentTab: () => assert.fail('A user-modified tab must not be removed'),
+  });
+  await assert.rejects(create({ url: 'https://example.test/video', dedicatedWindow: true }), /blank task tab changed/);
+  assert.deepEqual(f.updates, []);
+  assert.deepEqual(released, [f.id]);
 });
