@@ -1220,6 +1220,15 @@
   "options_turn_sound_name": {
     "message": "任务结束时播放提示音"
   },
+  "options_task_tabs_heading": {
+    "message": "任务标签页"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "将新任务标签页静音"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "将代理新建的标签页及其弹窗静音。你自行打开的标签页保留原有音频设置。"
+  },
   "options_work_in_heading": {
     "message": "侧栏 agent"
   },

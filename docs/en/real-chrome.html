@@ -476,6 +476,16 @@
         follow you.
       </p>
 
+      <p>
+        When an agent opens a URL in a new tab, the extension mutes the tab before navigation. Chrome applies the mute
+        to the entire tab, including audio from cross-origin players. The extension mutes popups after Chrome reports
+        the agent tab that opened them and native <code>tab duplicate</code> results after Chrome returns the new tab ID. Personal and
+        adopted tabs keep their audio settings. Turn off <strong>Mute new task tabs</strong> in extension settings to
+        allow audio in future agent tabs and popups. Both <code>keep</code> and <code>done --keep</code> clear the
+        automatic mute when handing a tab back. Reclaiming it with <code>keep --release</code> preserves its
+        current audio settings.
+      </p>
+
       <div class="du-callout warn">
         <div class="du-callout-title">⚠️ But a background tab really is hidden</div>
         <code>document.visibilityState</code> stays <code>'hidden'</code>—focus emulation does not change it, and no CDP
