@@ -445,6 +445,15 @@
         焦点是模拟的，所以页面照常渲染、计时器照常跑，不会被后台节流。你什么都不用做；只是别指望用户的视图跟着你跑。
       </p>
 
+      <p>
+        agent 在新标签页打开网址时，扩展会在首次导航前静音。Chrome 会将静音应用到整个标签页，包括跨站嵌入的播放器。
+        Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 <code>tab duplicate</code> 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。
+        用户自己打开的标签页和交给 agent 操作的已有标签页保留原有声音设置。
+        要让之后新开的任务标签页和弹窗播放声音，可在扩展设置中关闭 <strong>将新任务标签页静音</strong>。
+        <code>keep</code> 和 <code>done --keep</code> 交还标签页时只解除扩展自动设置的静音。
+        之后用 <code>keep --release</code> 收回标签页时，仍保留它当时的声音设置。
+      </p>
+
       <div class="du-callout warn">
         <div class="du-callout-title">⚠️ 但后台标签页确实是「隐藏」的</div>
         <code>document.visibilityState</code> 始终是 <code>'hidden'</code>——焦点模拟改不了它，CDP 也没有能改它的开关。
