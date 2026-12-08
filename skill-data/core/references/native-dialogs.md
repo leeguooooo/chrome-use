@@ -109,12 +109,16 @@ Unlock the screen or ask the user to bring the picker window into view, then
 retry `dialog cert`. If the AX tree still exposes no rows on a given setup,
 fallbacks in order:
 
-1. Ask the user to unlock the screen or bring Chrome into view, or (only when
-   the user explicitly authorized activating the tab) activate the owning
-   window with `chrome-use tab select <tab> --activate` and click the row and
-   confirm button by coordinates derived from `dialog.bounds`.
-2. Press Return or Escape while Chrome is frontmost (the confirm and cancel
-   buttons are the default and cancel keys).
+1. Ask the user to unlock the screen or bring Chrome into view and operate the
+   picker manually. Only when the user explicitly authorized activating the tab,
+   activate the owning window with `chrome-use tab select <tab> --activate`
+   (note: `dialog.bounds` is the outer native window rectangle and `chrome-use
+   click` sends CDP input to the page viewport, not to native windows, so native
+   clicks require an OS input/accessibility client that locates controls in the
+   exact picker window).
+2. Press Return or Escape only after verifying that the picker window itself
+   has keyboard focus and, for Return, that the intended certificate is
+   selected (prefer asking the user to verify both rather than guessing).
 3. Use an external OS accessibility client such as the `peekaboo` CLI, pinned
    to the same browser pid/window.
 

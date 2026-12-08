@@ -5420,9 +5420,15 @@ Operations:
   status               Check if a dialog is currently open (reports a
                        native dialog as `nativeDialog` when one is open)
   cert                 List the TLS certificate picker's rows (index,
-                       name, selected) and buttons
-  cert select <target> Press a row (index or certificate name), then OK/Select
+                       name, selected) and buttons (macOS only)
+  cert select <target> Select a row (index or certificate name), then OK/Select
   cert dismiss         Press Cancel
+
+Native Dialog Prerequisites (macOS):
+  Title-based detection via CGWindowList requires Screen Recording permission
+  on macOS 10.15+. Reading rows, selecting certificates, and pressing buttons
+  require Accessibility trust (and also serve as a detection fallback when
+  Screen Recording is not granted). Other platforms report "macOS-only".
 
 Global Options:
   --json               Output as JSON

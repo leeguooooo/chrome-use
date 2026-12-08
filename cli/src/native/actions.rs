@@ -18980,13 +18980,16 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
     let pids = mgr.candidate_browser_pids();
 
     if !nd::SUPPORTED {
-        return Ok(nd::cert_payload(
-            None,
-            None,
-            None,
-            None,
-            Some("Native dialog support is macOS-only for now."),
-        ));
+        if kind.is_empty() {
+            return Ok(nd::cert_payload(
+                None,
+                None,
+                None,
+                None,
+                Some("Native dialog support is macOS-only for now."),
+            ));
+        }
+        return Err("Native dialog support is macOS-only for now.".to_string());
     }
 
     match kind {
@@ -19021,7 +19024,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
             }
             if let Some(dialog) = &inspect.dialog {
                 if inspect.ax_trusted && !inspect.rows.is_empty() {
-                    nd::record_listing(dialog.window_id, &inspect.rows);
+                    nd::record_listing(dialog.owner_pid, dialog.window_id, &inspect.rows);
                 }
             }
             let (rows, buttons) = match inspect.dialog {
@@ -19040,6 +19043,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
             let warning = match (&inspect.dialog, inspect.ax_trusted) {
                 (Some(_), false) => Some(nd::untrusted_warning()),
                 (Some(_), true) if inspect.rows.is_empty() => Some(nd::empty_ax_warning()),
+                (None, _) if inspect.scan_failed => Some(nd::scan_failed_warning()),
                 (None, _) if inspect.titles_redacted => Some(nd::screen_recording_warning()),
                 _ => None,
             };
