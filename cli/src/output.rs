@@ -488,6 +488,96 @@ fn bwu_login_message(data: &serde_json::Value) -> (bool, String) {
     )
 }
 
+/// One line describing a detected native dialog (`nativeDialog` object).
+fn print_native_dialog_line(native: &serde_json::Value, indent: &str) {
+    let title = native
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("native dialog");
+    let window_id = native.get("windowId").and_then(|v| v.as_u64());
+    let on_screen = native
+        .get("onScreen")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let mut line = format!("{indent}Native dialog open: \"{title}\"");
+    if let Some(id) = window_id {
+        line.push_str(&format!(" (window {id}"));
+        if !on_screen {
+            line.push_str(", on another Space");
+        }
+        line.push(')');
+    }
+    println!("{}", color::warning_indicator().to_string() + &line);
+}
+
+/// Text rendering for the `dialog cert` family payloads (`kind: cert`
+/// lists the picker; `kind: certPress` reports a press result).
+fn print_native_dialog_text(data: &serde_json::Value) {
+    if data.get("kind").and_then(|v| v.as_str()) == Some("certPress") {
+        let action = data
+            .get("action")
+            .and_then(|v| v.as_str())
+            .unwrap_or("cert");
+        let closed = data
+            .get("dialogClosed")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let row = data.get("row").and_then(|v| v.as_str());
+        let button = data.get("button").and_then(|v| v.as_str());
+        let icon = if closed {
+            color::success_indicator()
+        } else {
+            color::warning_indicator()
+        };
+        match (row, button) {
+            (Some(row), Some(button)) => {
+                println!(
+                    "{icon} Selected \"{row}\" and pressed {button} (dialog closed: {closed})"
+                );
+            }
+            (None, Some(button)) => {
+                println!("{icon} Pressed {button} (dialog closed: {closed})");
+            }
+            _ => println!("{icon} Native dialog {action} (dialog closed: {closed})"),
+        }
+    } else {
+        let open = data.get("open").and_then(|v| v.as_bool()).unwrap_or(false);
+        if !open {
+            println!("{} No native dialog is open", color::success_indicator());
+        } else if let Some(native) = data.get("dialog") {
+            print_native_dialog_line(native, "");
+        }
+        if let Some(rows) = data.get("rows").and_then(|v| v.as_array()) {
+            if rows.is_empty() {
+                println!("  No rows were read (see the warning below)");
+            }
+            for row in rows {
+                let index = row.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
+                let name = row.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let selected = match row.get("selected").and_then(|v| v.as_bool()) {
+                    Some(true) => " (selected)",
+                    _ => "",
+                };
+                println!("  {index}: {name}{selected}");
+            }
+        }
+        if let Some(buttons) = data.get("buttons").and_then(|v| v.as_array()) {
+            let labels: Vec<&str> = buttons.iter().filter_map(|b| b.as_str()).collect();
+            if !labels.is_empty() {
+                println!("  Buttons: {}", labels.join(", "));
+            }
+        }
+        if let Some(trusted) = data.get("accessibilityTrusted").and_then(|v| v.as_bool()) {
+            if !trusted {
+                println!("  Accessibility trust: not granted");
+            }
+        }
+    }
+    if let Some(warning) = data.get("warning").and_then(|v| v.as_str()) {
+        println!("{} {warning}", color::warning_indicator());
+    }
+}
+
 fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptions) {
     if opts.json {
         if opts.content_boundaries {
@@ -871,6 +961,14 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
 
         // Dialog status response
         if action == Some("dialog") {
+            // Native dialog payloads: `dialog cert` (list) and
+            // `dialog cert select|dismiss` (press results).
+            if let Some(kind) = data.get("kind").and_then(|v| v.as_str()) {
+                if kind == "cert" || kind == "certPress" {
+                    print_native_dialog_text(data);
+                    return;
+                }
+            }
             if let Some(has_dialog) = data.get("hasDialog").and_then(|v| v.as_bool()) {
                 if has_dialog {
                     let dtype = data
@@ -891,6 +989,12 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                     println!("  Use `dialog accept [text]` or `dialog dismiss` to resolve it");
                 } else {
                     println!("{} No dialog is currently open", color::success_indicator());
+                }
+                if let Some(native) = data.get("nativeDialog") {
+                    print_native_dialog_line(native, "  ");
+                    println!(
+                        "  Native dialogs are not JS dialogs: answer with `dialog cert select <index|name>` or `dialog cert dismiss`"
+                    );
                 }
                 return;
             }
@@ -5293,14 +5397,21 @@ Examples:
             r##"
 chrome-use dialog - Handle browser dialogs
 
-Usage: chrome-use dialog <accept|dismiss|status> [text]
+Usage: chrome-use dialog <accept|dismiss|status|cert> [text]
 
-Respond to or check for browser dialogs (alert, confirm, prompt).
+Respond to or check for browser dialogs (alert, confirm, prompt), and
+handle Chrome's native dialogs (the TLS client-certificate picker),
+which CDP cannot see.
 
 Operations:
   accept [text]        Accept dialog, optionally with prompt text
   dismiss              Dismiss/cancel dialog
-  status               Check if a dialog is currently open
+  status               Check if a dialog is currently open (reports a
+                       native dialog as `nativeDialog` when one is open)
+  cert                 List the TLS certificate picker's rows (index,
+                       name, selected) and buttons
+  cert select <target> Press a row (index or certificate name), then OK/Select
+  cert dismiss         Press Cancel
 
 Global Options:
   --json               Output as JSON
@@ -5311,6 +5422,9 @@ Examples:
   chrome-use dialog accept "my input"
   chrome-use dialog dismiss
   chrome-use dialog status
+  chrome-use dialog cert
+  chrome-use dialog cert select 0
+  chrome-use dialog cert dismiss
 "##
         }
 

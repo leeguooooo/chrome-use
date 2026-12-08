@@ -33,6 +33,8 @@ pub mod interaction;
 pub mod login_wall;
 mod monaco_model;
 #[allow(dead_code)]
+pub mod native_dialog;
+#[allow(dead_code)]
 pub mod network;
 mod observation;
 pub mod page_reloads;

@@ -5989,6 +5989,20 @@ impl BrowserManager {
         }
     }
 
+    /// The browser pids whose window lists may own a native dialog (the
+    /// TLS certificate picker): the browser this daemon launched, or (on
+    /// the relay, where this daemon did not launch Chrome) the Chrome
+    /// processes pgrep finds. Empty where no local Chrome can own a
+    /// window, e.g. Lightpanda.
+    pub fn candidate_browser_pids(&self) -> Vec<u32> {
+        match &self.browser_process {
+            Some(BrowserProcess::Chrome(p)) => vec![p.pid()],
+            Some(BrowserProcess::Lightpanda(_)) => Vec::new(),
+            None if self.on_relay() => super::native_dialog::pgrep_browser_pids(),
+            None => Vec::new(),
+        }
+    }
+
     /// Whether a click here may take over a `target=_blank` link and open it
     /// in a background tab of this session (#468, opt-in with
     /// AGENT_BROWSER_BACKGROUND_LINKS): only on the relay (the

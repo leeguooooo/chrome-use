@@ -1,0 +1,1651 @@
+//! Native browser dialogs the DevTools Protocol cannot see.
+//!
+//! CDP exposes JavaScript dialogs (`alert`, `confirm`, `prompt`,
+//! `beforeunload`) as `Page.javascriptDialogOpening`. Chrome's native
+//! dialogs have no CDP surface at all: the TLS client-certificate picker
+//! emits no event, the tab stays `status: loading`, and CDP commands time
+//! out while the picker blocks the handshake. Observed on macOS 2026-12:
+//! the picker is a standalone on-screen window ("Select a certificate",
+//! localized titles exist) owned by the browser process pid, a regular
+//! window in the CG window list, not a sheet and not in the DOM.
+//!
+//! This module bridges it in two layers, both loaded with `dlopen` the
+//! same way [`super::focus_restore`] does:
+//!
+//! - Detection ([`detect`]) via `CGWindowListCopyWindowInfo` over ALL
+//!   windows of the browser pid (a picker sitting on a Space the display
+//!   is not showing is still listed there, with `onScreen: false`), matched
+//!   case-insensitively against localized picker titles. Needs no
+//!   permission and works on a locked screen.
+//! - Acting ([`inspect`], [`select`], [`dismiss`]) via the Accessibility
+//!   API (`AXUIElementCreateApplication`, `AXUIElementCopyAttributeValue`,
+//!   `AXUIElementPerformAction`), gated on `AXIsProcessTrusted`. When
+//!   untrusted the result says so instead of pretending: rows stay empty
+//!   and a warning names the fallback.
+//!
+//! macOS is the only supported platform for now; elsewhere every entry
+//! point degrades to `None` / `SUPPORTED == false` rather than guessing.
+//!
+//! Title matching, row extraction and the JSON payloads are plain
+//! functions over plain structs, unit-tested without a live Chrome.
+
+use serde_json::{json, Value};
+
+/// Whether this platform has native dialog support at all. Detection is
+/// macOS-only for now (the window list bridge); Windows detection via
+/// `EnumWindows`/`GetWindowText` is a later change.
+pub const SUPPORTED: bool = cfg!(target_os = "macos");
+
+// ---------------------------------------------------------------------------
+// Data types
+// ---------------------------------------------------------------------------
+
+/// Window bounds in points, as the CG window list reports them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DialogBounds {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl DialogBounds {
+    /// The JSON shape shared by `dialog status` (`nativeDialog.bounds`) and
+    /// the `dialog cert` payloads.
+    pub fn to_json(self) -> Value {
+        json!({ "x": self.x, "y": self.y, "width": self.width, "height": self.height })
+    }
+}
+
+/// A detected native dialog window owned by the browser process.
+///
+/// `owner_pid` is the browser pid whose window list contained it; it is
+/// used to open the Accessibility tree for acting, and deliberately not
+/// serialized (callers pin the pid, the payload does not need it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeDialog {
+    pub owner_pid: u32,
+    pub title: String,
+    pub window_id: u32,
+    pub bounds: DialogBounds,
+    /// Whether the window is on a Space the display is currently showing.
+    /// Reported, never filtered on: a picker on another Space still owns
+    /// the blocked handshake.
+    pub on_screen: bool,
+}
+
+impl NativeDialog {
+    /// The `nativeDialog` JSON object: `{title, windowId, bounds, onScreen}`.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "title": self.title,
+            "windowId": self.window_id,
+            "bounds": self.bounds.to_json(),
+            "onScreen": self.on_screen,
+        })
+    }
+}
+
+/// One window of the CG window list, before title matching.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowInfo {
+    pub owner_pid: u32,
+    pub window_id: u32,
+    pub name: String,
+    pub bounds: DialogBounds,
+    pub on_screen: bool,
+}
+
+/// An owned `AXUIElementRef` handle on macOS (retained on creation and
+/// clone, released on drop), or a null (`0`) placeholder in unit tests and
+/// on non-macOS targets.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AxHandle(usize);
+
+impl AxHandle {
+    /// A null handle (no underlying AX element; used in unit tests).
+    pub const fn null() -> Self {
+        Self(0)
+    }
+
+    pub const fn as_raw(&self) -> usize {
+        self.0
+    }
+}
+
+impl Clone for AxHandle {
+    fn clone(&self) -> Self {
+        if self.0 != 0 {
+            platform::retain(self.0);
+        }
+        Self(self.0)
+    }
+}
+
+impl Drop for AxHandle {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            platform::release(self.0);
+        }
+    }
+}
+
+/// A node of the picker's Accessibility tree, materialized so the pure
+/// extraction and matching functions below can run over it (and be
+/// unit-tested) without a live Chrome.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AxNode {
+    pub role: String,
+    /// Title, falling back to value then description, whichever is non-empty.
+    pub label: String,
+    /// `AXSelected`, when the attribute is readable at all.
+    pub selected: Option<bool>,
+    pub children: Vec<AxNode>,
+    pub handle: AxHandle,
+}
+
+/// One certificate row of the picker.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CertRow {
+    pub name: String,
+    pub role: String,
+    pub selected: Option<bool>,
+    pub handle: AxHandle,
+}
+
+/// One button of the picker (Cancel, OK, Select).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ButtonInfo {
+    pub label: String,
+    pub handle: AxHandle,
+}
+
+// ---------------------------------------------------------------------------
+// Title matching (pure)
+// ---------------------------------------------------------------------------
+
+/// Lowercase phrases that identify a localized TLS certificate picker
+/// title. Keep phrases specific enough that normal browser tabs mentioning
+/// "certificate" / "certificado" / "zertifikat" do not falsely match.
+pub const PICKER_TITLE_MARKERS: &[&str] = &[
+    "select a certificate",
+    "zertifikat auswählen",
+    "seleccionar certificado",
+    "seleccionar un certificado",
+    "sélectionner un certificat",
+    "seleziona un certificato",
+];
+
+/// Maximum window dimensions (in points) for a native certificate picker.
+/// Observed pickers are ~544x310; capping at 1200x900 prevents a full
+/// browser window whose page title happens to contain a marker phrase from
+/// being mistaken for a picker when no dialog is open.
+const MAX_PICKER_WIDTH: f64 = 1200.0;
+const MAX_PICKER_HEIGHT: f64 = 900.0;
+
+/// Whether a window name looks like a localized certificate picker title.
+/// Case-insensitive substring match against [`PICKER_TITLE_MARKERS`].
+pub fn matches_picker_title(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    PICKER_TITLE_MARKERS
+        .iter()
+        .any(|marker| lower.contains(marker))
+}
+
+/// Within the windows of one browser pid, find the certificate picker.
+///
+/// `windows` must already be filtered to the owner pid (or may contain
+/// several pids; the filter is applied here). Filters out full-size
+/// browser windows via [`MAX_PICKER_WIDTH`] / [`MAX_PICKER_HEIGHT`], and
+/// when several dialog-sized windows match the title, the smallest one
+/// wins. The `on_screen` flag is reported on the result, never used to
+/// filter: the live picker was once observed on a Space the display was
+/// not showing.
+pub fn find_dialog_in(windows: &[WindowInfo], pid: u32) -> Option<WindowInfo> {
+    windows
+        .iter()
+        .filter(|w| {
+            w.owner_pid == pid
+                && matches_picker_title(&w.name)
+                && w.bounds.width <= MAX_PICKER_WIDTH
+                && w.bounds.height <= MAX_PICKER_HEIGHT
+        })
+        .min_by(|a, b| {
+            (a.bounds.width * a.bounds.height).total_cmp(&(b.bounds.width * b.bounds.height))
+        })
+        .cloned()
+}
+
+// ---------------------------------------------------------------------------
+// Row and button extraction (pure)
+// ---------------------------------------------------------------------------
+
+/// Selectable roles that represent a certificate row. Standalone
+/// `AXStaticText` is intentionally excluded so dialog prompts, column
+/// headers, and detail panes are not collected as certificate rows; text
+/// inside an `AXRow` or `AXRadioButton` is resolved via [`first_label`].
+pub const ROW_ROLES: &[&str] = &["axrow", "axcell", "axradiobutton"];
+
+/// Roles that carry a picker button.
+pub const BUTTON_ROLES: &[&str] = &["axbutton"];
+
+/// Roles that represent table headers, skipped so column header rows are
+/// never reported as selectable certificates.
+const HEADER_ROLES: &[&str] = &["axheader", "axcolumnheader"];
+
+/// Localized table header labels that Chrome's certificate picker places in
+/// the first `AXRow` of its `AXTable` (e.g. "Subject" on macOS). Filtered out
+/// so `index: 0` is always the first actual certificate.
+const ROW_HEADER_LABELS: &[&str] = &[
+    "subject",
+    "asunto",
+    "antragsteller",
+    "objet",
+    "oggetto",
+    "issuer",
+    "emisor",
+    "aussteller",
+];
+
+/// Labels that confirm a selection (localized across the supported picker
+/// languages).
+pub const CONFIRM_LABELS: &[&str] = &[
+    "ok",
+    "select",
+    "auswählen",
+    "aceptar",
+    "seleccionar",
+    "sélectionner",
+    "seleziona",
+];
+
+/// Labels that cancel the picker (localized across the supported picker
+/// languages).
+pub const CANCEL_LABELS: &[&str] = &["cancel", "abbrechen", "cancelar", "annuler", "annulla"];
+
+/// Maximum depth of the Accessibility subtree walk, so a pathological
+/// tree cannot run the daemon's thread away.
+const MAX_TREE_DEPTH: u32 = 32;
+
+/// First non-empty trimmed label on `node` or its non-button descendants.
+/// On macOS `NSTableView` / Chrome Views `AXTable`, `AXRow` often has an
+/// empty title/value while the certificate name lives on a child `AXCell`
+/// or `AXStaticText`.
+fn first_label(node: &AxNode) -> Option<String> {
+    let trimmed = node.label.trim();
+    if !trimmed.is_empty() {
+        return Some(trimmed.to_string());
+    }
+    for child in &node.children {
+        if BUTTON_ROLES.contains(&child.role.to_lowercase().as_str()) {
+            continue;
+        }
+        if let Some(label) = first_label(child) {
+            return Some(label);
+        }
+    }
+    None
+}
+
+/// Collect certificate rows and buttons from a materialized AX tree in
+/// document order.
+///
+/// A node whose (lowercased) role is in [`ROW_ROLES`] with a non-empty
+/// label (direct or on a descendant) contributes a row with that node's
+/// handle and does not recurse into its cells; nodes inside [`BUTTON_ROLES`]
+/// contribute buttons and never rows. Rows are deduplicated by name keeping
+/// the first occurrence.
+fn collect(tree: &AxNode) -> (Vec<CertRow>, Vec<ButtonInfo>) {
+    let mut rows = Vec::new();
+    let mut buttons = Vec::new();
+    walk(tree, &mut rows, &mut buttons);
+    let mut seen = std::collections::HashSet::new();
+    rows.retain(|r| seen.insert(r.name.clone()));
+    (rows, buttons)
+}
+
+fn walk(node: &AxNode, rows: &mut Vec<CertRow>, buttons: &mut Vec<ButtonInfo>) {
+    let role = node.role.to_lowercase();
+    if HEADER_ROLES.contains(&role.as_str()) {
+        return;
+    }
+    if BUTTON_ROLES.contains(&role.as_str()) {
+        if let Some(label) = first_label(node) {
+            buttons.push(ButtonInfo {
+                label,
+                handle: node.handle.clone(),
+            });
+        }
+        // A button's own subtree (icon, label text) is not row material.
+        return;
+    }
+    if ROW_ROLES.contains(&role.as_str()) {
+        if let Some(name) = first_label(node) {
+            if ROW_HEADER_LABELS.contains(&name.to_lowercase().as_str()) {
+                return;
+            }
+            rows.push(CertRow {
+                name,
+                role: node.role.clone(),
+                selected: node.selected,
+                handle: node.handle.clone(),
+            });
+            // Keep the row/radio-button handle as the selectable target and
+            // avoid emitting duplicate rows for its cells or static text.
+            return;
+        }
+    }
+    for child in &node.children {
+        walk(child, rows, buttons);
+    }
+}
+
+/// Rows of a picker tree, in document order. See [`collect`].
+pub fn extract_rows(tree: &AxNode) -> Vec<CertRow> {
+    collect(tree).0
+}
+
+/// Buttons of a picker tree, in document order. See [`collect`].
+pub fn extract_buttons(tree: &AxNode) -> Vec<ButtonInfo> {
+    collect(tree).1
+}
+
+/// Resolve a `dialog cert select` target to a row index: a plain index
+/// ("0") into the rows, or a certificate name matched case-insensitively
+/// against the row names. `None` when nothing matches; the caller refuses
+/// with the available rows rather than guessing.
+pub fn find_row(rows: &[CertRow], target: &str) -> Option<usize> {
+    if let Ok(index) = target.trim().parse::<usize>() {
+        return rows.get(index).map(|_| index);
+    }
+    let lower = target.trim().to_lowercase();
+    rows.iter().position(|r| r.name.to_lowercase() == lower)
+}
+
+/// The first button whose label is a confirm label ("OK" / "Select").
+pub fn find_confirm_button(buttons: &[ButtonInfo]) -> Option<usize> {
+    buttons
+        .iter()
+        .position(|b| CONFIRM_LABELS.contains(&b.label.trim().to_lowercase().as_str()))
+}
+
+/// The first button whose label is a cancel label.
+pub fn find_cancel_button(buttons: &[ButtonInfo]) -> Option<usize> {
+    buttons
+        .iter()
+        .position(|b| CANCEL_LABELS.contains(&b.label.trim().to_lowercase().as_str()))
+}
+
+// ---------------------------------------------------------------------------
+// JSON payloads (pure)
+// ---------------------------------------------------------------------------
+
+/// The `dialog cert` payload: the detected dialog, the rows with index,
+/// name and selected state (null when not readable), the buttons, and the
+/// Accessibility trust state. `rows`/`buttons` are `None` when the picker
+/// was not read (untrusted AX), which the payload then says with
+/// `accessibilityTrusted: false` plus a warning instead of an empty list
+/// that would read as "no certificates".
+pub fn cert_payload(
+    dialog: Option<&NativeDialog>,
+    rows: Option<&[CertRow]>,
+    buttons: Option<&[ButtonInfo]>,
+    trusted: Option<bool>,
+    warning: Option<&str>,
+) -> Value {
+    let mut obj = json!({ "kind": "cert" });
+    match dialog {
+        Some(dialog) => {
+            obj["open"] = json!(true);
+            obj["dialog"] = dialog.to_json();
+        }
+        None => {
+            obj["open"] = json!(false);
+        }
+    }
+    if let Some(trusted) = trusted {
+        obj["accessibilityTrusted"] = json!(trusted);
+    }
+    if let Some(rows) = rows {
+        obj["rows"] = json!(rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                json!({
+                    "index": index,
+                    "name": row.name,
+                    "selected": row.selected,
+                })
+            })
+            .collect::<Vec<_>>());
+    }
+    if let Some(buttons) = buttons {
+        obj["buttons"] = json!(buttons.iter().map(|b| b.label.clone()).collect::<Vec<_>>());
+    }
+    if let Some(warning) = warning {
+        obj["warning"] = json!(warning);
+    }
+    obj
+}
+
+/// The result payload of `dialog cert select` / `dialog cert dismiss`.
+/// `dialogClosed` is verified by re-reading the window list after the
+/// press, never assumed from the press succeeding.
+pub fn press_payload(
+    action: &str,
+    dialog: &NativeDialog,
+    target: Option<&str>,
+    button: Option<&str>,
+    dialog_closed: bool,
+    warning: Option<&str>,
+) -> Value {
+    let mut obj = json!({
+        "kind": "certPress",
+        "action": action,
+        "open": true,
+        "dialog": dialog.to_json(),
+        "dialogClosed": dialog_closed,
+    });
+    if let Some(target) = target {
+        obj["row"] = json!(target);
+    }
+    if let Some(button) = button {
+        obj["button"] = json!(button);
+    }
+    if let Some(warning) = warning {
+        obj["warning"] = json!(warning);
+    }
+    obj
+}
+
+/// The sentence the relay-timeout diagnostics append when a native dialog
+/// explains the hang.
+pub fn blocking_note(dialog: &NativeDialog) -> String {
+    format!(
+        "A native dialog is blocking the page: \"{}\" (window {}, {}). \
+         While it is open the tab stays loading and every CDP command times \
+         out. List its rows with `dialog cert`, answer with \
+         `dialog cert select <index|name>` or `dialog cert dismiss`.",
+        dialog.title,
+        dialog.window_id,
+        if dialog.on_screen {
+            "on screen"
+        } else {
+            "on another Space"
+        },
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Platform bridge
+// ---------------------------------------------------------------------------
+
+/// Detection and the AX bridge. macOS implements them; every other
+/// platform returns `None` / `false` so callers degrade to "not
+/// supported" instead of a silent empty result.
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::*;
+    use std::ffi::{c_char, c_void, CStr};
+    use std::sync::OnceLock;
+
+    type CfRef = *const c_void;
+
+    /// `kCFStringEncodingUTF8`.
+    const UTF8: u32 = 0x0800_0100;
+    /// `kCFNumberFloat64Type`. CFNumberGetValue converts any stored
+    /// numeric type to Double, so integer fields read through this type.
+    const CF_FLOAT64: i32 = 13;
+    /// `kCGWindowListOptionAll`: every window of the session, including
+    /// windows on Spaces the display is not showing.
+    const CG_ALL_WINDOWS: u32 = 0;
+    /// `kCGNullWindowID`.
+    const CG_NULL_WINDOW: u32 = 0;
+    /// `AXErrorSuccess`.
+    const AX_SUCCESS: i32 = 0;
+
+    struct Api {
+        cg_window_list_copy_window_info: unsafe extern "C" fn(u32, u32) -> CfRef,
+        cf_array_get_count: unsafe extern "C" fn(CfRef) -> isize,
+        cf_array_get_value_at_index: unsafe extern "C" fn(CfRef, isize) -> CfRef,
+        cf_dictionary_get_value: unsafe extern "C" fn(CfRef, CfRef) -> CfRef,
+        cf_string_create_with_c_string: unsafe extern "C" fn(CfRef, *const c_char, u32) -> CfRef,
+        cf_string_get_c_string: unsafe extern "C" fn(CfRef, *mut c_char, isize, u32) -> u8,
+        cf_number_get_value: unsafe extern "C" fn(CfRef, i32, *mut c_void) -> u8,
+        cf_boolean_get_value: unsafe extern "C" fn(CfRef) -> u8,
+        cf_get_type_id: unsafe extern "C" fn(CfRef) -> usize,
+        cf_string_get_type_id: unsafe extern "C" fn() -> usize,
+        cf_number_get_type_id: unsafe extern "C" fn() -> usize,
+        cf_boolean_get_type_id: unsafe extern "C" fn() -> usize,
+        cf_array_get_type_id: unsafe extern "C" fn() -> usize,
+        cf_dictionary_get_type_id: unsafe extern "C" fn() -> usize,
+        cf_retain: unsafe extern "C" fn(CfRef) -> CfRef,
+        cf_release: unsafe extern "C" fn(CfRef),
+        cf_boolean_true: usize,
+        ax_is_process_trusted: unsafe extern "C" fn() -> u8,
+        ax_ui_element_create_application: unsafe extern "C" fn(i32) -> CfRef,
+        ax_ui_element_copy_attribute_value: unsafe extern "C" fn(CfRef, CfRef, *mut CfRef) -> i32,
+        ax_ui_element_set_attribute_value: unsafe extern "C" fn(CfRef, CfRef, CfRef) -> i32,
+        ax_ui_element_perform_action: unsafe extern "C" fn(CfRef, CfRef) -> i32,
+    }
+
+    fn api() -> Option<&'static Api> {
+        static API: OnceLock<Option<Api>> = OnceLock::new();
+        API.get_or_init(|| unsafe { load() }).as_ref()
+    }
+
+    /// SAFETY: fixed system framework paths and symbol names, same pattern
+    /// as `focus_restore.rs` and `focus_recovery/macos_probe.rs`.
+    unsafe fn load() -> Option<Api> {
+        for lib in [
+            c"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+            c"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
+        ] {
+            if libc::dlopen(lib.as_ptr(), libc::RTLD_LAZY | libc::RTLD_GLOBAL).is_null() {
+                return None;
+            }
+        }
+        let sym = |name: &CStr| {
+            let p = libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr());
+            (!p.is_null()).then_some(p)
+        };
+        macro_rules! f {
+            ($name:literal, $signature:ty) => {
+                std::mem::transmute::<*mut c_void, $signature>(sym($name)?)
+            };
+        }
+        Some(Api {
+            cg_window_list_copy_window_info: f!(
+                c"CGWindowListCopyWindowInfo",
+                unsafe extern "C" fn(u32, u32) -> CfRef
+            ),
+            cf_array_get_count: f!(c"CFArrayGetCount", unsafe extern "C" fn(CfRef) -> isize),
+            cf_array_get_value_at_index: f!(
+                c"CFArrayGetValueAtIndex",
+                unsafe extern "C" fn(CfRef, isize) -> CfRef
+            ),
+            cf_dictionary_get_value: f!(
+                c"CFDictionaryGetValue",
+                unsafe extern "C" fn(CfRef, CfRef) -> CfRef
+            ),
+            cf_string_create_with_c_string: f!(
+                c"CFStringCreateWithCString",
+                unsafe extern "C" fn(CfRef, *const c_char, u32) -> CfRef
+            ),
+            cf_string_get_c_string: f!(
+                c"CFStringGetCString",
+                unsafe extern "C" fn(CfRef, *mut c_char, isize, u32) -> u8
+            ),
+            cf_number_get_value: f!(
+                c"CFNumberGetValue",
+                unsafe extern "C" fn(CfRef, i32, *mut c_void) -> u8
+            ),
+            cf_boolean_get_value: f!(c"CFBooleanGetValue", unsafe extern "C" fn(CfRef) -> u8),
+            cf_get_type_id: f!(c"CFGetTypeID", unsafe extern "C" fn(CfRef) -> usize),
+            cf_string_get_type_id: f!(c"CFStringGetTypeID", unsafe extern "C" fn() -> usize),
+            cf_number_get_type_id: f!(c"CFNumberGetTypeID", unsafe extern "C" fn() -> usize),
+            cf_boolean_get_type_id: f!(c"CFBooleanGetTypeID", unsafe extern "C" fn() -> usize),
+            cf_array_get_type_id: f!(c"CFArrayGetTypeID", unsafe extern "C" fn() -> usize),
+            cf_dictionary_get_type_id: f!(
+                c"CFDictionaryGetTypeID",
+                unsafe extern "C" fn() -> usize
+            ),
+            cf_retain: f!(c"CFRetain", unsafe extern "C" fn(CfRef) -> CfRef),
+            cf_release: f!(c"CFRelease", unsafe extern "C" fn(CfRef)),
+            cf_boolean_true: {
+                let p = sym(c"kCFBooleanTrue")?;
+                let val = *(p as *const CfRef);
+                if val.is_null() {
+                    return None;
+                }
+                val as usize
+            },
+            ax_is_process_trusted: f!(c"AXIsProcessTrusted", unsafe extern "C" fn() -> u8),
+            ax_ui_element_create_application: f!(
+                c"AXUIElementCreateApplication",
+                unsafe extern "C" fn(i32) -> CfRef
+            ),
+            ax_ui_element_copy_attribute_value: f!(
+                c"AXUIElementCopyAttributeValue",
+                unsafe extern "C" fn(CfRef, CfRef, *mut CfRef) -> i32
+            ),
+            ax_ui_element_set_attribute_value: f!(
+                c"AXUIElementSetAttributeValue",
+                unsafe extern "C" fn(CfRef, CfRef, CfRef) -> i32
+            ),
+            ax_ui_element_perform_action: f!(
+                c"AXUIElementPerformAction",
+                unsafe extern "C" fn(CfRef, CfRef) -> i32
+            ),
+        })
+    }
+
+    pub fn retain(handle: usize) {
+        if handle == 0 {
+            return;
+        }
+        if let Some(a) = api() {
+            unsafe {
+                (a.cf_retain)(handle as CfRef);
+            }
+        }
+    }
+
+    pub fn release(handle: usize) {
+        if handle == 0 {
+            return;
+        }
+        if let Some(a) = api() {
+            unsafe {
+                (a.cf_release)(handle as CfRef);
+            }
+        }
+    }
+
+    /// Retain a borrowed `AXUIElementRef` into an owned [`AxHandle`].
+    unsafe fn retain_borrowed(a: &Api, raw: CfRef) -> AxHandle {
+        if raw.is_null() {
+            return AxHandle::null();
+        }
+        (a.cf_retain)(raw);
+        AxHandle(raw as usize)
+    }
+
+    /// A new CFString from a C literal, or null. Caller releases.
+    /// SAFETY: literal CStr, fixed UTF-8 encoding.
+    unsafe fn cf_str(a: &Api, name: &CStr) -> CfRef {
+        (a.cf_string_create_with_c_string)(std::ptr::null(), name.as_ptr(), UTF8)
+    }
+
+    /// The value of a CFDictionary key, type-checked, or null. Not
+    /// retained: the dictionary keeps it alive (CFDictionaryGetValue
+    /// semantics).
+    /// SAFETY: `dict` must be a CFDictionary of the checked type.
+    unsafe fn dict_value(a: &Api, dict: CfRef, key: &CStr, type_id: usize) -> CfRef {
+        let k = cf_str(a, key);
+        if k.is_null() {
+            return std::ptr::null();
+        }
+        let value = (a.cf_dictionary_get_value)(dict, k);
+        (a.cf_release)(k);
+        if !value.is_null() && (a.cf_get_type_id)(value) == type_id {
+            value
+        } else {
+            std::ptr::null()
+        }
+    }
+
+    /// A CFString as a Rust String, or `None`. Type-checked so polymorphic
+    /// attributes like `AXValue` (which may be a CFNumber or CFBoolean)
+    /// return `None` instead of crashing `CFStringGetCString`. The string
+    /// is BORROWED: the caller owns the reference and releases it.
+    unsafe fn cf_to_string(a: &Api, s: CfRef) -> Option<String> {
+        if s.is_null() || (a.cf_get_type_id)(s) != (a.cf_string_get_type_id)() {
+            return None;
+        }
+        let mut buf = [0 as c_char; 1024];
+        let ok = (a.cf_string_get_c_string)(s, buf.as_mut_ptr(), buf.len() as isize, UTF8) != 0;
+        ok.then(|| CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
+    }
+
+    /// A CFNumber as f64. SAFETY: `n` must be a CFNumber.
+    unsafe fn cf_number(a: &Api, n: CfRef, ty: i32, out: &mut f64) -> bool {
+        !n.is_null() && (a.cf_number_get_value)(n, ty, out as *mut f64 as *mut c_void) != 0
+    }
+
+    /// Every window of the session as [`WindowInfo`], for `pid` only.
+    /// SAFETY: fixed C signatures and CF ownership rules (copy + release).
+    fn list_windows(pid: u32) -> Vec<WindowInfo> {
+        let Some(a) = api() else { return Vec::new() };
+        unsafe {
+            let list = (a.cg_window_list_copy_window_info)(CG_ALL_WINDOWS, CG_NULL_WINDOW);
+            if list.is_null() {
+                return Vec::new();
+            }
+            let count = (a.cf_array_get_count)(list);
+            let string_id = (a.cf_string_get_type_id)();
+            let number_id = (a.cf_number_get_type_id)();
+            let boolean_id = (a.cf_boolean_get_type_id)();
+            let dictionary_id = (a.cf_dictionary_get_type_id)();
+            let mut windows = Vec::new();
+            for i in 0..count {
+                let dict = (a.cf_array_get_value_at_index)(list, i);
+                if dict.is_null() || (a.cf_get_type_id)(dict) != dictionary_id {
+                    continue;
+                }
+                let owner = dict_value(a, dict, c"kCGWindowOwnerPID", number_id);
+                let mut owner_f = 0.0;
+                // Request the Double type: CFNumberGetValue converts the
+                // stored integer, and the destination buffer is an f64. A
+                // SInt32 request would write 4 bytes into the f64 storage
+                // and read the pair back as a denormal, so every window
+                // would fail the owner check.
+                if !cf_number(a, owner, CF_FLOAT64, &mut owner_f) || owner_f as u32 != pid {
+                    continue;
+                }
+                let number = dict_value(a, dict, c"kCGWindowNumber", number_id);
+                let mut number_f = 0.0;
+                let window_id = if cf_number(a, number, CF_FLOAT64, &mut number_f) {
+                    number_f as u32
+                } else {
+                    0
+                };
+                let name_value = dict_value(a, dict, c"kCGWindowName", string_id);
+                let name = cf_to_string(a, name_value).unwrap_or_default();
+                let bounds_dict = dict_value(a, dict, c"kCGWindowBounds", dictionary_id);
+                let mut bounds = DialogBounds {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.0,
+                    height: 0.0,
+                };
+                if !bounds_dict.is_null() {
+                    // The bounds dictionary maps "X", "Y", "Width",
+                    // "Height" to numbers.
+                    for (key, field) in [
+                        (c"X", &mut bounds.x),
+                        (c"Y", &mut bounds.y),
+                        (c"Width", &mut bounds.width),
+                        (c"Height", &mut bounds.height),
+                    ] {
+                        let value = dict_value(a, bounds_dict, key, number_id);
+                        cf_number(a, value, CF_FLOAT64, field);
+                    }
+                }
+                let onscreen = dict_value(a, dict, c"kCGWindowIsOnscreen", boolean_id);
+                let on_screen = !onscreen.is_null() && (a.cf_boolean_get_value)(onscreen) != 0;
+                windows.push(WindowInfo {
+                    owner_pid: pid,
+                    window_id,
+                    name,
+                    bounds,
+                    on_screen,
+                });
+            }
+            (a.cf_release)(list);
+            windows
+        }
+    }
+
+    /// The picker window of `pid`, if one is open. Detection only; no
+    /// Accessibility permission involved.
+    pub fn picker_window(pid: u32) -> Option<NativeDialog> {
+        let windows = list_windows(pid);
+        let found = find_dialog_in(&windows, pid)?;
+        Some(NativeDialog {
+            owner_pid: pid,
+            title: found.name,
+            window_id: found.window_id,
+            bounds: found.bounds,
+            on_screen: found.on_screen,
+        })
+    }
+
+    /// Whether this process holds Accessibility trust (TCC). Same query
+    /// `focus_recovery/macos_probe.rs` reports.
+    pub fn ax_trusted() -> bool {
+        api().is_some_and(|a| unsafe { (a.ax_is_process_trusted)() != 0 })
+    }
+
+    /// One AX attribute value, copied (+1) and type-checked, or null.
+    /// Caller releases the result. SAFETY: `el` a live AXUIElementRef.
+    unsafe fn ax_attr(a: &Api, el: CfRef, attr: &CStr) -> CfRef {
+        let key = cf_str(a, attr);
+        if key.is_null() {
+            return std::ptr::null();
+        }
+        let mut out: CfRef = std::ptr::null();
+        let err = (a.ax_ui_element_copy_attribute_value)(el, key, &mut out);
+        (a.cf_release)(key);
+        if err == AX_SUCCESS && !out.is_null() {
+            out
+        } else {
+            std::ptr::null()
+        }
+    }
+
+    /// An AX attribute as a String. See [`ax_attr`]. The attribute value is
+    /// owned (+1), so it is released here after conversion.
+    unsafe fn ax_string(a: &Api, el: CfRef, attr: &CStr) -> Option<String> {
+        let value = ax_attr(a, el, attr);
+        let out = cf_to_string(a, value);
+        if !value.is_null() {
+            (a.cf_release)(value);
+        }
+        out
+    }
+
+    /// An AX attribute as a boolean (CFBoolean or CFNumber). See
+    /// [`ax_attr`]. `None` when unreadable.
+    unsafe fn ax_bool(a: &Api, el: CfRef, attr: &CStr) -> Option<bool> {
+        let value = ax_attr(a, el, attr);
+        if value.is_null() {
+            return None;
+        }
+        let type_id = (a.cf_get_type_id)(value);
+        let boolean_id = (a.cf_boolean_get_type_id)();
+        let number_id = (a.cf_number_get_type_id)();
+        let result = if type_id == boolean_id {
+            (a.cf_boolean_get_value)(value) != 0
+        } else if type_id == number_id {
+            let mut f = 0.0;
+            if cf_number(a, value, CF_FLOAT64, &mut f) {
+                f != 0.0
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        (a.cf_release)(value);
+        Some(result)
+    }
+
+    /// The children of an AX element as owned [`AxHandle`]s. Each element is
+    /// `CFRetain`ed before releasing the containing `CFArray`.
+    /// SAFETY: `el` a live AXUIElementRef.
+    unsafe fn ax_children(a: &Api, el: CfRef) -> Vec<AxHandle> {
+        let value = ax_attr(a, el, c"AXChildren");
+        if value.is_null() {
+            return Vec::new();
+        }
+        let array_id = (a.cf_array_get_type_id)();
+        if (a.cf_get_type_id)(value) != array_id {
+            (a.cf_release)(value);
+            return Vec::new();
+        }
+        let count = (a.cf_array_get_count)(value);
+        let children = (0..count)
+            .filter_map(|i| {
+                let child = (a.cf_array_get_value_at_index)(value, i);
+                (!child.is_null()).then(|| retain_borrowed(a, child))
+            })
+            .collect();
+        (a.cf_release)(value);
+        children
+    }
+
+    /// Materialize an AX element subtree as an [`AxNode`]. Depth-capped
+    /// (see [`MAX_TREE_DEPTH`]). Takes ownership of `handle` (retained).
+    unsafe fn build_tree(a: &Api, handle: AxHandle, depth: u32) -> AxNode {
+        let el = handle.as_raw() as CfRef;
+        let role = ax_string(a, el, c"AXRole").unwrap_or_default();
+        let title = ax_string(a, el, c"AXTitle");
+        let value = ax_string(a, el, c"AXValue");
+        let description = ax_string(a, el, c"AXDescription");
+        let label = title
+            .filter(|t| !t.is_empty())
+            .or(value.filter(|v| !v.is_empty()))
+            .or(description.filter(|d| !d.is_empty()))
+            .unwrap_or_default();
+        let selected = ax_bool(a, el, c"AXSelected");
+        let children = if depth < MAX_TREE_DEPTH {
+            ax_children(a, el)
+                .into_iter()
+                .map(|child| build_tree(a, child, depth + 1))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        AxNode {
+            role,
+            label,
+            selected,
+            children,
+            handle,
+        }
+    }
+
+    /// The picker window's Accessibility subtree, located among the app's
+    /// `AXWindows` (preferring an exact title match against `expected_title`,
+    /// then any picker title match), with a fallback scan of `AXSheets` on
+    /// each window. Every retained `AXUIElementRef` in the returned tree is
+    /// owned by its [`AxHandle`] and released on drop.
+    pub fn picker_tree(pid: u32, expected_title: &str) -> Option<AxNode> {
+        let a = api()?;
+        unsafe {
+            let app = (a.ax_ui_element_create_application)(pid as i32);
+            if app.is_null() {
+                return None;
+            }
+            let windows_value = ax_attr(a, app, c"AXWindows");
+            let array_id = (a.cf_array_get_type_id)();
+            let mut exact: Option<AxHandle> = None;
+            let mut fallback: Option<AxHandle> = None;
+            let mut sheet_candidate: Option<AxHandle> = None;
+            if !windows_value.is_null() && (a.cf_get_type_id)(windows_value) == array_id {
+                let count = (a.cf_array_get_count)(windows_value);
+                for i in 0..count {
+                    let window = (a.cf_array_get_value_at_index)(windows_value, i);
+                    if window.is_null() {
+                        continue;
+                    }
+                    let title = ax_string(a, window, c"AXTitle").unwrap_or_default();
+                    if !expected_title.is_empty() && title.eq_ignore_ascii_case(expected_title) {
+                        exact = Some(retain_borrowed(a, window));
+                        break;
+                    }
+                    if fallback.is_none() && matches_picker_title(&title) {
+                        fallback = Some(retain_borrowed(a, window));
+                    }
+                    if sheet_candidate.is_none() {
+                        let sheets = ax_attr(a, window, c"AXSheets");
+                        if !sheets.is_null() && (a.cf_get_type_id)(sheets) == array_id {
+                            let scount = (a.cf_array_get_count)(sheets);
+                            for j in 0..scount {
+                                let sheet = (a.cf_array_get_value_at_index)(sheets, j);
+                                if sheet.is_null() {
+                                    continue;
+                                }
+                                let stitle = ax_string(a, sheet, c"AXTitle").unwrap_or_default();
+                                if stitle.is_empty()
+                                    || stitle.eq_ignore_ascii_case(expected_title)
+                                    || matches_picker_title(&stitle)
+                                {
+                                    sheet_candidate = Some(retain_borrowed(a, sheet));
+                                    break;
+                                }
+                            }
+                        }
+                        if !sheets.is_null() {
+                            (a.cf_release)(sheets);
+                        }
+                    }
+                }
+            }
+            if !windows_value.is_null() {
+                (a.cf_release)(windows_value);
+            }
+            (a.cf_release)(app);
+            let target = exact.or(fallback).or(sheet_candidate)?;
+            Some(build_tree(a, target, 0))
+        }
+    }
+
+    /// Set `AXSelected = true` on an element.
+    fn set_selected(handle: usize) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        let Some(a) = api() else { return false };
+        unsafe {
+            let attr = cf_str(a, c"AXSelected");
+            if attr.is_null() {
+                return false;
+            }
+            let err = (a.ax_ui_element_set_attribute_value)(
+                handle as CfRef,
+                attr,
+                a.cf_boolean_true as CfRef,
+            );
+            (a.cf_release)(attr);
+            err == AX_SUCCESS
+        }
+    }
+
+    /// Select a certificate row. Table rows (`AXRow`/`AXCell`) prefer
+    /// `AXSelected = true` with `AXPress` as fallback; radio buttons prefer
+    /// `AXPress` with `AXSelected = true` as fallback.
+    pub fn select_row(handle: usize, role: &str) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        if role.eq_ignore_ascii_case("axradiobutton") {
+            if press(handle) {
+                return true;
+            }
+            set_selected(handle)
+        } else {
+            if set_selected(handle) {
+                return true;
+            }
+            press(handle)
+        }
+    }
+
+    /// Perform `AXPress` on an element. `false` when the press was
+    /// refused or the handle is null.
+    pub fn press(handle: usize) -> bool {
+        if handle == 0 {
+            return false;
+        }
+        let Some(a) = api() else { return false };
+        unsafe {
+            let action = cf_str(a, c"AXPress");
+            if action.is_null() {
+                return false;
+            }
+            let err = (a.ax_ui_element_perform_action)(handle as CfRef, action);
+            (a.cf_release)(action);
+            err == AX_SUCCESS
+        }
+    }
+}
+
+/// Non-macOS: nothing to detect or act on yet. Every entry point
+/// degrades to `None` / `false` so [`SUPPORTED`] and the payloads say so.
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    use super::*;
+
+    pub fn retain(_handle: usize) {}
+
+    pub fn release(_handle: usize) {}
+
+    pub fn picker_window(_pid: u32) -> Option<NativeDialog> {
+        None
+    }
+
+    pub fn ax_trusted() -> bool {
+        false
+    }
+
+    pub fn picker_tree(_pid: u32, _expected_title: &str) -> Option<AxNode> {
+        None
+    }
+
+    pub fn select_row(_handle: usize, _role: &str) -> bool {
+        false
+    }
+
+    pub fn press(_handle: usize) -> bool {
+        false
+    }
+}
+
+/// The browser pids whose window lists may own a native dialog: pgrep
+/// discovery for an attached Chrome (the daemon did not launch it, so
+/// there is no [`super::cdp::chrome::ChromeProcess`] pid to read). Empty
+/// where pgrep cannot run or finds nothing.
+pub fn pgrep_browser_pids() -> Vec<u32> {
+    #[cfg(target_os = "macos")]
+    let names = [
+        "Google Chrome",
+        "Google Chrome Beta",
+        "Google Chrome Canary",
+        "Chromium",
+    ];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let names = ["chrome", "google-chrome", "chromium", "chromium-browser"];
+    #[cfg(not(unix))]
+    let names: &[&str] = &[];
+    let mut pids = Vec::new();
+    for name in names {
+        let Ok(out) = std::process::Command::new("pgrep")
+            .args(["-x", name])
+            .output()
+        else {
+            continue;
+        };
+        // pgrep exit codes: 0 found, 1 none found; anything else is a
+        // failure to run, not an answer.
+        if out.status.code() == Some(0) {
+            pids.extend(
+                String::from_utf8_lossy(&out.stdout)
+                    .split_whitespace()
+                    .filter_map(|pid| pid.parse::<u32>().ok()),
+            );
+        }
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+// ---------------------------------------------------------------------------
+// Public entry points
+// ---------------------------------------------------------------------------
+
+/// Detect the native dialog among the window lists of `pids`. No
+/// permissions, works on a locked screen, reports `onScreen` rather than
+/// filtering on it. `None` when no picker window is open (or the platform
+/// has no support yet).
+pub fn detect(pids: &[u32]) -> Option<NativeDialog> {
+    pids.iter().find_map(|pid| platform::picker_window(*pid))
+}
+
+/// What [`inspect`] found: the dialog, the trust state, and the rows and
+/// buttons read through Accessibility (empty when untrusted or when the
+/// AX tree could not be read).
+pub struct Inspect {
+    pub dialog: Option<NativeDialog>,
+    pub ax_trusted: bool,
+    pub rows: Vec<CertRow>,
+    pub buttons: Vec<ButtonInfo>,
+}
+
+/// Detect the dialog and, when Accessibility trust is granted, read its
+/// rows and buttons. Untrusted AX yields the dialog with empty rows and
+/// no tree: the caller says so in the payload instead of reporting an
+/// empty picker (never a silent success).
+pub fn inspect(pids: &[u32]) -> Inspect {
+    let dialog = detect(pids);
+    let ax_trusted = platform::ax_trusted();
+    let (rows, buttons) = match &dialog {
+        Some(dialog) if ax_trusted => {
+            match platform::picker_tree(dialog.owner_pid, &dialog.title) {
+                Some(tree) => (extract_rows(&tree), extract_buttons(&tree)),
+                None => (Vec::new(), Vec::new()),
+            }
+        }
+        _ => (Vec::new(), Vec::new()),
+    };
+    Inspect {
+        dialog,
+        ax_trusted,
+        rows,
+        buttons,
+    }
+}
+
+/// The warning text used when the picker was detected and Accessibility
+/// trust is granted, but the AX tree exposed no rows/buttons (for example
+/// while the screen is locked, the window is on an inactive Space, or
+/// Chrome exposes no AXWindow).
+pub fn empty_ax_warning() -> &'static str {
+    "The picker is open but Accessibility exposed no certificate rows or \
+     buttons (this happens when the screen is locked, the picker is on an \
+     inactive Space, or Chrome exposes no AXWindow). Unlock the screen or \
+     activate the owning window and retry, or drive the window via bounds / \
+     Return / Escape / an external accessibility client."
+}
+
+/// The warning text used when the picker was detected but the rows could
+/// not be read (no Accessibility trust).
+pub fn untrusted_warning() -> &'static str {
+    "Accessibility trust is not granted, so the picker rows and buttons \
+     could not be read. Grant this process Accessibility access (System \
+     Settings > Privacy & Security > Accessibility), or drive the window \
+     from an external OS accessibility client such as the peekaboo CLI: \
+     the picker is a regular window owned by the browser pid, titled \
+     per `dialog.title`."
+}
+
+/// `dialog cert select <index|name>`: select the row, then press the
+/// confirm button ("OK" or "Select"), then verify the window actually
+/// closed by re-reading the window list. Refuses (Err) when no dialog is
+/// open or no row matches; aborts before confirming if row selection fails
+/// so the wrong certificate is never submitted.
+pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
+    let inspect = inspect(pids);
+    let dialog = inspect.dialog.ok_or("No native dialog is open")?;
+    if !inspect.ax_trusted {
+        return Ok(press_payload(
+            "select",
+            &dialog,
+            None,
+            None,
+            false,
+            Some(untrusted_warning()),
+        ));
+    }
+    let index = find_row(&inspect.rows, target).ok_or_else(|| {
+        if inspect.rows.is_empty() {
+            return empty_ax_warning().to_string();
+        }
+        let rows = inspect
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| format!("{i}: {}", r.name))
+            .collect::<Vec<_>>()
+            .join("; ");
+        format!("No certificate row matches \"{target}\". Rows: {rows}")
+    })?;
+    let row = &inspect.rows[index];
+    let row_selected = platform::select_row(row.handle.as_raw(), &row.role);
+    if !row_selected {
+        let warning = format!(
+            "The row \"{}\" refused selection (AXSelected/AXPress); confirm button was NOT pressed to avoid submitting the wrong certificate.",
+            row.name
+        );
+        return Ok(press_payload(
+            "select",
+            &dialog,
+            Some(&row.name),
+            None,
+            false,
+            Some(&warning),
+        ));
+    }
+    let confirm = find_confirm_button(&inspect.buttons);
+    let mut warning = None;
+    let button = match confirm {
+        Some(index) => {
+            let button = &inspect.buttons[index];
+            let pressed = platform::press(button.handle.as_raw());
+            if !pressed {
+                warning = Some(format!("The \"{}\" button refused AXPress.", button.label));
+            }
+            Some(button.label.clone())
+        }
+        None => {
+            warning = Some(
+                "No confirm button (OK/Select) was found; the row was selected but nothing confirmed it."
+                    .to_string(),
+            );
+            None
+        }
+    };
+    let closed = wait_closed(pids).await;
+    if !closed && warning.is_none() {
+        warning = Some(
+            "The picker window is still open after the press; the choice may not have taken \
+             effect. Check `dialog cert` before retrying."
+                .to_string(),
+        );
+    }
+    Ok(press_payload(
+        "select",
+        &dialog,
+        Some(&row.name),
+        button.as_deref(),
+        closed,
+        warning.as_deref(),
+    ))
+}
+
+/// `dialog cert dismiss`: press the Cancel button and verify the window
+/// closed. Refuses when no dialog is open or no Cancel button exists.
+pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
+    let inspect = inspect(pids);
+    let dialog = inspect.dialog.ok_or("No native dialog is open")?;
+    if !inspect.ax_trusted {
+        return Ok(press_payload(
+            "dismiss",
+            &dialog,
+            None,
+            None,
+            false,
+            Some(untrusted_warning()),
+        ));
+    }
+    let cancel = find_cancel_button(&inspect.buttons).ok_or_else(|| {
+        if inspect.buttons.is_empty() {
+            return empty_ax_warning().to_string();
+        }
+        let buttons = inspect
+            .buttons
+            .iter()
+            .map(|b| b.label.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("No Cancel button was found in the picker. Buttons: {buttons}")
+    })?;
+    let button = &inspect.buttons[cancel];
+    let pressed = platform::press(button.handle.as_raw());
+    let mut warning = None;
+    if !pressed {
+        warning = Some(format!("The \"{}\" button refused AXPress.", button.label));
+    }
+    let closed = wait_closed(pids).await;
+    if !closed && warning.is_none() {
+        warning = Some(
+            "The picker window is still open after the press; the dismissal may not have taken \
+             effect. Check `dialog cert` before retrying."
+                .to_string(),
+        );
+    }
+    Ok(press_payload(
+        "dismiss",
+        &dialog,
+        None,
+        Some(&button.label),
+        closed,
+        warning.as_deref(),
+    ))
+}
+
+/// Poll the window list until the picker is gone (or ~1s passes). The
+/// press dispatching is not the press performing; this is the observed
+/// effect behind `dialogClosed`.
+async fn wait_closed(pids: &[u32]) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1000);
+    loop {
+        if detect(pids).is_none() {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bounds(w: f64, h: f64) -> DialogBounds {
+        DialogBounds {
+            x: 0.0,
+            y: 0.0,
+            width: w,
+            height: h,
+        }
+    }
+
+    fn window(pid: u32, name: &str, w: f64, h: f64, on_screen: bool) -> WindowInfo {
+        WindowInfo {
+            owner_pid: pid,
+            window_id: 1,
+            name: name.to_string(),
+            bounds: bounds(w, h),
+            on_screen,
+        }
+    }
+
+    #[test]
+    fn title_matches_localized_picker_titles() {
+        assert!(matches_picker_title("Select a certificate"));
+        assert!(matches_picker_title("SELECT A CERTIFICATE"));
+        assert!(matches_picker_title("Zertifikat auswählen"));
+        assert!(matches_picker_title("Seleccionar certificado"));
+        assert!(matches_picker_title("Seleccionar un certificado"));
+        assert!(matches_picker_title("Sélectionner un certificat"));
+        assert!(matches_picker_title("Seleziona un certificato"));
+        // Normal browser tab windows are not the picker, even when the page
+        // mentions certificates.
+        assert!(!matches_picker_title("Google Chrome"));
+        assert!(!matches_picker_title("Agencia Tributaria"));
+        assert!(!matches_picker_title("Certificado digital - Site"));
+        assert!(!matches_picker_title("Client Certificate Test"));
+        assert!(!matches_picker_title("Zertifikat verwalten"));
+        assert!(!matches_picker_title(""));
+    }
+
+    #[test]
+    fn find_dialog_pins_owner_and_rejects_oversized_browser_windows() {
+        let windows = vec![
+            // A full browser window whose page title literally matches the
+            // picker phrase: oversized, must not match.
+            window(42, "Select a certificate - Docs", 1920.0, 1080.0, true),
+            // The real picker, observed off-screen on another Space.
+            window(42, "Select a certificate", 544.0, 310.0, false),
+            // Another browser profile's picker: right title, wrong pid.
+            window(99, "Select a certificate", 544.0, 310.0, true),
+        ];
+        let found = find_dialog_in(&windows, 42).expect("picker found");
+        assert_eq!(found.name, "Select a certificate");
+        assert_eq!(found.window_id, 1);
+        // Reported, never filtered on.
+        assert!(!found.on_screen);
+        assert_eq!(found.bounds.width, 544.0);
+        // An oversized browser window alone must not trigger a false positive.
+        assert!(find_dialog_in(&windows[..1], 42).is_none());
+        // A pid without a picker finds nothing.
+        assert!(find_dialog_in(&windows, 7).is_none());
+    }
+
+    fn node(role: &str, label: &str, children: Vec<AxNode>) -> AxNode {
+        AxNode {
+            role: role.to_string(),
+            label: label.to_string(),
+            selected: None,
+            children,
+            handle: AxHandle::null(),
+        }
+    }
+
+    #[test]
+    fn rows_come_from_row_roles_and_ignore_standalone_static_text() {
+        // Standalone prompt text outside the table and the table header row
+        // ("Subject") are ignored; rows with empty AXRow labels resolve
+        // their text from nested cell/static-text children while keeping
+        // the AXRow role.
+        let tree = node(
+            "AXWindow",
+            "Select a certificate",
+            vec![
+                node(
+                    "AXStaticText",
+                    "The site https://example.com requires a certificate.",
+                    vec![],
+                ),
+                node(
+                    "AXTable",
+                    "",
+                    vec![
+                        node(
+                            "AXRow",
+                            "",
+                            vec![node(
+                                "AXCell",
+                                "",
+                                vec![node("AXStaticText", "Subject", vec![])],
+                            )],
+                        ),
+                        node(
+                            "AXRow",
+                            "ADA LOVELACE - 12345678A",
+                            vec![node(
+                                "AXCell",
+                                "ADA LOVELACE - 12345678A",
+                                vec![node("AXStaticText", "ADA LOVELACE - 12345678A", vec![])],
+                            )],
+                        ),
+                        node(
+                            "AXRow",
+                            "",
+                            vec![node(
+                                "AXCell",
+                                "",
+                                vec![node("AXStaticText", "OTHER CERT", vec![])],
+                            )],
+                        ),
+                    ],
+                ),
+            ],
+        );
+        let rows = extract_rows(&tree);
+        assert_eq!(
+            rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
+            vec!["ADA LOVELACE - 12345678A", "OTHER CERT"]
+        );
+        assert!(rows.iter().all(|r| r.role == "AXRow"));
+    }
+
+    #[test]
+    fn radio_button_rows_carry_selection_and_buttons_are_not_rows() {
+        let tree = node(
+            "AXWindow",
+            "Select a certificate",
+            vec![
+                node(
+                    "AXRadioButton",
+                    "FIRST",
+                    vec![node("AXStaticText", "FIRST", vec![])],
+                ),
+                {
+                    let mut n = node("AXRadioButton", "SECOND", vec![]);
+                    n.selected = Some(true);
+                    n
+                },
+                node("AXButton", "Cancel", vec![]),
+                node("AXButton", "OK", vec![]),
+            ],
+        );
+        let rows = extract_rows(&tree);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name, "FIRST");
+        assert_eq!(rows[0].selected, None);
+        assert_eq!(rows[1].name, "SECOND");
+        assert_eq!(rows[1].selected, Some(true));
+        let buttons = extract_buttons(&tree);
+        assert_eq!(
+            buttons.iter().map(|b| b.label.as_str()).collect::<Vec<_>>(),
+            vec!["Cancel", "OK"]
+        );
+        // The button label text is not a certificate row.
+        assert!(!rows.iter().any(|r| r.name == "Cancel" || r.name == "OK"));
+    }
+
+    #[test]
+    fn row_targets_resolve_by_index_or_name() {
+        let rows = vec![
+            CertRow {
+                name: "ADA LOVELACE - 12345678A".into(),
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+            CertRow {
+                name: "OTHER CERT".into(),
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+        ];
+        assert_eq!(find_row(&rows, "0"), Some(0));
+        assert_eq!(find_row(&rows, "1"), Some(1));
+        assert_eq!(find_row(&rows, "9"), None);
+        assert_eq!(find_row(&rows, "other cert"), Some(1));
+        assert_eq!(find_row(&rows, " OTHER CERT "), Some(1));
+        assert_eq!(find_row(&rows, "nope"), None);
+    }
+
+    #[test]
+    fn confirm_and_cancel_labels_resolve() {
+        let buttons = vec![
+            ButtonInfo {
+                label: "Cancel".into(),
+                handle: AxHandle::null(),
+            },
+            ButtonInfo {
+                label: "OK".into(),
+                handle: AxHandle::null(),
+            },
+        ];
+        assert_eq!(find_confirm_button(&buttons), Some(1));
+        assert_eq!(find_cancel_button(&buttons), Some(0));
+        let select_variant = vec![ButtonInfo {
+            label: "Select".into(),
+            handle: AxHandle::null(),
+        }];
+        assert_eq!(find_confirm_button(&select_variant), Some(0));
+        assert_eq!(find_confirm_button(&buttons[..1]), None);
+        let localized = vec![
+            ButtonInfo {
+                label: "Cancelar".into(),
+                handle: AxHandle::null(),
+            },
+            ButtonInfo {
+                label: "Aceptar".into(),
+                handle: AxHandle::null(),
+            },
+        ];
+        assert_eq!(find_cancel_button(&localized), Some(0));
+        assert_eq!(find_confirm_button(&localized), Some(1));
+    }
+
+    #[test]
+    fn cert_payload_shape() {
+        let dialog = NativeDialog {
+            owner_pid: 42,
+            title: "Select a certificate".into(),
+            window_id: 7,
+            bounds: bounds(544.0, 310.0),
+            on_screen: false,
+        };
+        let rows = vec![CertRow {
+            name: "CERT".into(),
+            role: "AXRow".into(),
+            selected: Some(true),
+            handle: AxHandle::null(),
+        }];
+        let buttons = vec![ButtonInfo {
+            label: "OK".into(),
+            handle: AxHandle::null(),
+        }];
+        let open = cert_payload(Some(&dialog), Some(&rows), Some(&buttons), Some(true), None);
+        assert_eq!(open["kind"], "cert");
+        assert_eq!(open["open"], true);
+        assert_eq!(open["dialog"]["title"], "Select a certificate");
+        assert_eq!(open["dialog"]["windowId"], 7);
+        assert_eq!(open["dialog"]["bounds"]["width"], 544.0);
+        assert_eq!(open["dialog"]["onScreen"], false);
+        // owner_pid stays internal.
+        assert!(open["dialog"].get("ownerPid").is_none());
+        assert_eq!(open["rows"][0]["index"], 0);
+        assert_eq!(open["rows"][0]["name"], "CERT");
+        assert_eq!(open["rows"][0]["selected"], true);
+        assert_eq!(open["buttons"], json!(["OK"]));
+        assert_eq!(open["accessibilityTrusted"], true);
+
+        // Untrusted: no rows key, the warning says why.
+        let untrusted = cert_payload(Some(&dialog), None, None, Some(false), Some("why"));
+        assert_eq!(untrusted["open"], true);
+        assert_eq!(untrusted["accessibilityTrusted"], false);
+        assert!(untrusted.get("rows").is_none());
+        assert_eq!(untrusted["warning"], "why");
+
+        // Closed dialog.
+        let closed = cert_payload(None, None, None, None, None);
+        assert_eq!(closed["open"], false);
+        assert!(closed.get("dialog").is_none());
+        assert!(closed.get("rows").is_none());
+        assert!(closed.get("accessibilityTrusted").is_none());
+
+        // Unreadable selection state stays null, not false.
+        let unknown = vec![CertRow {
+            name: "X".into(),
+            role: "AXRow".into(),
+            selected: None,
+            handle: AxHandle::null(),
+        }];
+        let payload = cert_payload(Some(&dialog), Some(&unknown), None, Some(true), None);
+        assert_eq!(payload["rows"][0]["selected"], Value::Null);
+    }
+
+    #[test]
+    fn press_payload_shape() {
+        let dialog = NativeDialog {
+            owner_pid: 42,
+            title: "Select a certificate".into(),
+            window_id: 7,
+            bounds: bounds(544.0, 310.0),
+            on_screen: true,
+        };
+        let ok = press_payload("select", &dialog, Some("CERT"), Some("OK"), true, None);
+        assert_eq!(ok["kind"], "certPress");
+        assert_eq!(ok["action"], "select");
+        assert_eq!(ok["row"], "CERT");
+        assert_eq!(ok["button"], "OK");
+        assert_eq!(ok["dialogClosed"], true);
+        assert!(ok.get("warning").is_none());
+
+        let warned = press_payload(
+            "dismiss",
+            &dialog,
+            None,
+            Some("Cancel"),
+            false,
+            Some("still open"),
+        );
+        assert_eq!(warned["action"], "dismiss");
+        assert_eq!(warned["dialogClosed"], false);
+        assert_eq!(warned["warning"], "still open");
+        assert!(warned.get("row").is_none());
+    }
+
+    #[test]
+    fn blocking_note_names_the_dialog_and_the_commands() {
+        let dialog = NativeDialog {
+            owner_pid: 42,
+            title: "Select a certificate".into(),
+            window_id: 7,
+            bounds: bounds(544.0, 310.0),
+            on_screen: false,
+        };
+        let note = blocking_note(&dialog);
+        assert!(note.contains("Select a certificate"));
+        assert!(note.contains("window 7"));
+        assert!(note.contains("another Space"));
+        assert!(note.contains("dialog cert select"));
+        assert!(note.contains("dialog cert dismiss"));
+    }
+}

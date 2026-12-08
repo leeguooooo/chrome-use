@@ -3450,9 +3450,20 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             // extension about the tab, which needs no renderer (#661).
             let e = match state.browser.as_ref() {
                 Some(mgr) if super::browser::is_relay_timeout(&e) => {
-                    match mgr.probe_pinned_tab().await {
+                    let diagnosed = match mgr.probe_pinned_tab().await {
                         Some(probe) => super::browser::diagnose_relay_timeout(&e, &probe),
-                        None => e,
+                        None => e.clone(),
+                    };
+                    // A native dialog (the TLS certificate picker) blocks
+                    // the handshake and every CDP command with it, and CDP
+                    // has no event for it. Say so instead of letting the
+                    // timeout read as a hung page.
+                    match super::native_dialog::detect(&mgr.candidate_browser_pids()) {
+                        Some(dialog) => format!(
+                            "{diagnosed}\n{}",
+                            super::native_dialog::blocking_note(&dialog)
+                        ),
+                        None => diagnosed,
                     }
                 }
                 _ => e,
@@ -18909,9 +18920,19 @@ async fn handle_permissions(cmd: &Value, state: &DaemonState) -> Result<Value, S
 async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let response = cmd.get("response").and_then(|v| v.as_str());
 
+    // Native (non-JS) dialog verbs: `dialog cert`, `dialog cert select
+    // <index|name>`, `dialog cert dismiss`. They read the browser
+    // process's window list and Accessibility tree, never CDP: the
+    // picker blocks the TLS handshake, so CDP commands time out while it
+    // is open.
+    if let Some(cert) = response.and_then(|r| r.strip_prefix("cert")) {
+        let kind = cert.strip_prefix('-').unwrap_or(cert);
+        return handle_cert_dialog(kind, cmd, state).await;
+    }
+
     // dialog status — return pending dialog info
     if response == Some("status") {
-        return Ok(match &state.pending_dialog {
+        let mut obj = match &state.pending_dialog {
             Some(dialog) => {
                 let mut obj = json!({
                     "hasDialog": true,
@@ -18924,7 +18945,16 @@ async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                 obj
             }
             None => json!({ "hasDialog": false }),
-        });
+        };
+        // A native dialog (the TLS certificate picker) is invisible to CDP
+        // and to `pending_dialog`; report it next to the JS dialog state so
+        // `dialog status` explains a page that hangs without a JS dialog.
+        if let Some(mgr) = state.browser.as_ref() {
+            if let Some(dialog) = super::native_dialog::detect(&mgr.candidate_browser_pids()) {
+                obj["nativeDialog"] = dialog.to_json();
+            }
+        }
+        return Ok(obj);
     }
 
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
@@ -18937,6 +18967,67 @@ async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
     mgr.handle_dialog(accept, prompt_text).await?;
     state.pending_dialog = None;
     Ok(json!({ "handled": true, "accepted": accept }))
+}
+
+/// The `dialog cert` family: list the TLS certificate picker's rows, or
+/// answer it. `kind` is `""` (list), `"select"` or `"dismiss"`. Detection
+/// and acting live in [`super::native_dialog`]; this only assembles the
+/// payloads and degrades to "not supported" on other platforms.
+async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    use super::native_dialog as nd;
+
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let pids = mgr.candidate_browser_pids();
+
+    if !nd::SUPPORTED {
+        return Ok(nd::cert_payload(
+            None,
+            None,
+            None,
+            None,
+            Some("Native dialog support is macOS-only for now."),
+        ));
+    }
+
+    match kind {
+        "" => {
+            let inspect = nd::inspect(&pids);
+            let (rows, buttons) = match inspect.dialog {
+                Some(_) if inspect.ax_trusted => (Some(inspect.rows.as_slice()), Some(inspect.buttons.as_slice())),
+                // Untrusted: no rows key; the warning below says why, so an
+                // empty list never reads as "no certificates".
+                _ => (None, None),
+            };
+            let trusted = if inspect.dialog.is_some() {
+                Some(inspect.ax_trusted)
+            } else {
+                None
+            };
+            let warning = match (&inspect.dialog, inspect.ax_trusted) {
+                (Some(_), false) => Some(nd::untrusted_warning()),
+                (Some(_), true) if inspect.rows.is_empty() => Some(nd::empty_ax_warning()),
+                _ => None,
+            };
+            Ok(nd::cert_payload(
+                inspect.dialog.as_ref(),
+                rows,
+                buttons,
+                trusted,
+                warning,
+            ))
+        }
+        "select" => {
+            let target = cmd
+                .get("certTarget")
+                .and_then(|v| v.as_str())
+                .ok_or("dialog cert select needs a row index or name")?;
+            nd::select(&pids, target).await
+        }
+        "dismiss" => nd::dismiss(&pids).await,
+        other => Err(format!(
+            "Unknown cert dialog operation \"{other}\". Use: dialog cert, dialog cert select <index|name>, dialog cert dismiss"
+        )),
+    }
 }
 
 async fn handle_upload(cmd: &Value, state: &DaemonState) -> Result<Value, String> {

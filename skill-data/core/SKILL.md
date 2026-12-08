@@ -86,7 +86,6 @@ you did not open or adopt (`tab list --all`, `--force`: `core/tabs`).
 page the user asked to see, a result to act on, or a login left for them.
 Everything else you opened closes. For a `Page.enable` timeout during tab
 setup, see `core/tabs` for the retry in the default window mode and cleanup instructions.
-That reference also covers reconnects, `close` and cleanup timers.
 
 When chrome-use got in your way, offer `chrome-use report --note "<goal>"`
 at the end; file it (`--submit --yes`) only once the user agrees.
@@ -133,6 +132,7 @@ waits for that choice, and your own `confirm` never approves it.
 | `[chrome-use Inspect & Ask]` message | `core/inspect-and-ask` |
 | Persistence, idle recovery, parallel sessions | `core/session-management` |
 | Blocked autofill frames, failures, friction log | `core/known-traps`, `core/troubleshooting` |
+| Native dialogs (TLS certificate picker) | `core/native-dialogs` |
 | Commands, flags, env, device resets | `core/commands` |
 | Page leaks (`diag pages`) | `core/diag-pages` |
 | Install, runners, `--full`, Git hooks | `core/installation` |
