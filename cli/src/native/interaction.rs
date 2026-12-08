@@ -5921,9 +5921,142 @@ fn visibility_reply_is_hidden(reply: &Value) -> bool {
 /// `Input.insertText` are not hit-tested, so they do not need this.
 ///
 /// One evaluate when the page is visible. Best-effort throughout: a failure
-/// here leaves the click as it was. `AGENT_BROWSER_KEEP_HIDDEN=1` opts out.
+/// here leaves the click as it was.
+///
+/// With `AGENT_BROWSER_KEEP_HIDDEN=1` ([`keeps_pages_hidden`]) the page is
+/// never shown: a hidden page gets one frame drawn instead (a small
+/// screenshot), which gives the input current hit-test data, and this
+/// returns `false`.
 pub(crate) async fn restore_rendering_if_hidden(client: &CdpClient, session_id: &str) -> bool {
     restore_rendering(client, session_id, Blur::None).await
+}
+
+/// Whether agent pages stay hidden: `AGENT_BROWSER_KEEP_HIDDEN=1` (or `true`).
+///
+/// By default a page chrome-use drives in a background tab gets focus
+/// emulation (`enable_domains` in browser.rs), so it reports `visible` and
+/// `document.hasFocus()`, renders at full rate, and looks like a page a person
+/// is reading. Some pages act on that: a chat app can mark the open
+/// conversation read or show its user as active. With this set, chrome-use
+/// never turns focus emulation on, and never shows a hidden page to make an
+/// input land; the page keeps the background tab's real state. Read once per
+/// call, from the daemon's environment.
+pub(crate) fn keeps_pages_hidden() -> bool {
+    keep_hidden_value(std::env::var("AGENT_BROWSER_KEEP_HIDDEN").ok().as_deref())
+}
+
+fn keep_hidden_value(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+/// How long [`draw_frame_if_hidden`] waits for the frame. A tab whose window
+/// does not draw at all (minimised, or on a display nobody repaints) never
+/// produces one; the input then goes ahead as it would have without the
+/// frame.
+const HIDDEN_FRAME_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Draw one frame of a hidden page without showing it.
+///
+/// Chrome routes a mouse event by the hit-test data of the page's last frame,
+/// and a hidden page draws none on its own: a click there waited about 5 s
+/// (see [`restore_rendering_if_hidden`]), and one aimed at content the page
+/// changed since its last frame can miss. `Page.captureScreenshot` makes the
+/// renderer produce a frame while `document.visibilityState` stays `hidden`
+/// and no focus or visibility event fires, so the page sees nothing. Returns
+/// whether a frame was drawn; a visible page needs none.
+pub(crate) async fn draw_frame_if_hidden(client: &CdpClient, session_id: &str) -> bool {
+    let probe = tokio::time::timeout(
+        std::time::Duration::from_millis(1000),
+        client.send_command(
+            "Runtime.evaluate",
+            Some(json!({ "expression": "document.visibilityState", "returnByValue": true })),
+            Some(session_id),
+        ),
+    )
+    .await;
+    match probe {
+        Ok(Ok(reply)) if visibility_reply_is_hidden(&reply) => {}
+        _ => return false,
+    }
+    matches!(
+        tokio::time::timeout(
+            HIDDEN_FRAME_TIMEOUT,
+            client.send_command(
+                "Page.captureScreenshot",
+                Some(json!({ "format": "jpeg", "quality": 10 })),
+                Some(session_id),
+            ),
+        )
+        .await,
+        Ok(Ok(_))
+    )
+}
+
+/// How long [`await_input_drawing_frames`] lets an input command go
+/// unanswered before it draws the first frame, and how often after that.
+const HIDDEN_INPUT_FIRST_FRAME: std::time::Duration = std::time::Duration::from_millis(20);
+const HIDDEN_INPUT_FRAME_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// Await `input`, an `Input.dispatchMouseEvent` already on its way, and draw
+/// frames of the page while it is unanswered. With pages kept hidden
+/// ([`keeps_pages_hidden`]), the CDP client sends every mouse event through
+/// here (`CdpClient::send_command`).
+///
+/// Kept hidden, a background page draws no frames, and Chrome answered each
+/// mouse event only after 3.4 to 4.2 s, so a humanized click (6 to 12 events)
+/// took 20 to 50 s; a wheel `scroll` waited out its timeout although the page
+/// had scrolled. An event answered within [`HIDDEN_INPUT_FIRST_FRAME`] costs
+/// no frame, and an answer is returned as soon as it arrives, also while a
+/// frame is being drawn.
+pub(crate) async fn await_input_drawing_frames<F, T>(
+    client: &CdpClient,
+    session_id: &str,
+    input: F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    tokio::pin!(input);
+    let mut wait = HIDDEN_INPUT_FIRST_FRAME;
+    loop {
+        tokio::select! {
+            out = &mut input => return out,
+            _ = tokio::time::sleep(wait) => {}
+        }
+        wait = HIDDEN_INPUT_FRAME_EVERY;
+        let frame = tokio::time::timeout(
+            HIDDEN_FRAME_TIMEOUT,
+            client.send_command(
+                "Page.captureScreenshot",
+                Some(json!({ "format": "jpeg", "quality": 10 })),
+                Some(session_id),
+            ),
+        );
+        tokio::select! {
+            out = &mut input => return out,
+            _ = frame => {}
+        }
+    }
+}
+
+/// Whether the page has the input focus (`document.hasFocus()`), or `None`
+/// when that could not be read.
+pub(crate) async fn page_has_focus(client: &CdpClient, session_id: &str) -> Option<bool> {
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_millis(1000),
+        client.send_command(
+            "Runtime.evaluate",
+            Some(json!({ "expression": "document.hasFocus()", "returnByValue": true })),
+            Some(session_id),
+        ),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    reply
+        .get("result")
+        .and_then(|r| r.get("value"))
+        .and_then(Value::as_bool)
 }
 
 /// [`restore_rendering_if_hidden`] before a mouse press at (x, y): a hidden
@@ -5962,7 +6095,19 @@ enum Blur {
 }
 
 async fn restore_rendering(client: &CdpClient, session_id: &str, blur: Blur) -> bool {
-    if std::env::var("AGENT_BROWSER_KEEP_HIDDEN").as_deref() == Ok("1") {
+    restore_rendering_with(client, session_id, blur, keeps_pages_hidden()).await
+}
+
+async fn restore_rendering_with(
+    client: &CdpClient,
+    session_id: &str,
+    blur: Blur,
+    keep_hidden: bool,
+) -> bool {
+    if keep_hidden {
+        // The page is not shown, so no field gets a new `focus` event and
+        // nothing needs blurring first.
+        draw_frame_if_hidden(client, session_id).await;
         return false;
     }
     // Every expression answers the visibility state.
@@ -7573,7 +7718,10 @@ mod trusted_input_diagnostics_tests {
 
 #[cfg(test)]
 mod hidden_page_tests {
-    use super::{restore_rendering_if_hidden, visibility_reply_is_hidden};
+    use super::{
+        await_input_drawing_frames, keep_hidden_value, restore_rendering_if_hidden,
+        restore_rendering_with, visibility_reply_is_hidden, Blur,
+    };
     use crate::native::cdp::client::CdpClient;
     use futures_util::{SinkExt, StreamExt};
     use serde_json::{json, Value};
@@ -7670,6 +7818,111 @@ mod hidden_page_tests {
             .filter(|m| !m.starts_with("Page."))
             .collect();
         assert_eq!(methods, ["Runtime.evaluate"]);
+    }
+
+    /// The commands a test page was sent, without the isolated-world setup.
+    fn sent(seen: &Seen) -> Vec<(String, Value)> {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, _)| m != "Page.getFrameTree" && m != "Page.createIsolatedWorld")
+            .cloned()
+            .collect()
+    }
+
+    /// Kept hidden, a hidden page gets one frame drawn and is never shown:
+    /// no focus emulation, and no blur of its focused field.
+    #[tokio::test]
+    async fn kept_hidden_a_hidden_page_gets_a_frame_and_stays_hidden() {
+        let (client, seen) = fake_page("hidden").await;
+        assert!(!restore_rendering_with(&client, "S1", Blur::UnlessAt(10.0, 20.0), true).await);
+        let sent = sent(&seen);
+        let methods: Vec<&str> = sent.iter().map(|(m, _)| m.as_str()).collect();
+        assert_eq!(methods, ["Runtime.evaluate", "Page.captureScreenshot"]);
+        assert_eq!(sent[0].1["expression"], json!("document.visibilityState"));
+    }
+
+    /// Kept hidden, a visible page costs the one evaluate, as without it.
+    #[tokio::test]
+    async fn kept_hidden_a_visible_page_is_left_alone() {
+        let (client, seen) = fake_page("visible").await;
+        assert!(!restore_rendering_with(&client, "S1", Blur::Any, true).await);
+        let methods: Vec<String> = sent(&seen).into_iter().map(|(m, _)| m).collect();
+        assert_eq!(methods, ["Runtime.evaluate"]);
+    }
+
+    /// A fake hidden page that, like Chrome, answers a mouse event only once
+    /// a frame has been drawn (`Page.captureScreenshot`).
+    async fn fake_page_answering_mouse_after_a_frame() -> (CdpClient, Seen) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen: Seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut held: Option<Value> = None;
+            while let Some(Ok(msg)) = ws.next().await {
+                let Message::Text(text) = msg else { continue };
+                let cmd: Value = serde_json::from_str(&text).unwrap();
+                let method = cmd["method"].as_str().unwrap_or("").to_string();
+                log.lock()
+                    .unwrap()
+                    .push((method.clone(), cmd["params"].clone()));
+                let reply = |cmd: &Value| json!({ "id": cmd["id"], "result": {}, "sessionId": cmd["sessionId"] });
+                if method == "Input.dispatchMouseEvent" {
+                    held = Some(cmd);
+                    continue;
+                }
+                ws.send(Message::Text(reply(&cmd).to_string().into()))
+                    .await
+                    .unwrap();
+                if method == "Page.captureScreenshot" {
+                    if let Some(mouse) = held.take() {
+                        ws.send(Message::Text(reply(&mouse).to_string().into()))
+                            .await
+                            .unwrap();
+                    }
+                }
+            }
+        });
+        let client = CdpClient::connect(&format!("ws://127.0.0.1:{port}"))
+            .await
+            .unwrap();
+        (client, seen)
+    }
+
+    fn mouse_move() -> Option<Value> {
+        Some(json!({ "type": "mouseMoved", "x": 10, "y": 20 }))
+    }
+
+    /// A mouse event held until the page draws is answered after one frame.
+    #[tokio::test]
+    async fn a_mouse_event_waiting_for_a_frame_gets_one() {
+        let (client, seen) = fake_page_answering_mouse_after_a_frame().await;
+        let started = std::time::Instant::now();
+        let answer = await_input_drawing_frames(
+            &client,
+            "S1",
+            client.send_command("Input.dispatchMouseEvent", mouse_move(), Some("S1")),
+        )
+        .await;
+        assert!(answer.is_ok(), "{answer:?}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        let methods: Vec<String> = sent(&seen).into_iter().map(|(m, _)| m).collect();
+        assert_eq!(methods[0], "Input.dispatchMouseEvent");
+        assert!(methods[1..].iter().all(|m| m == "Page.captureScreenshot"));
+        assert!(methods.len() >= 2, "{methods:?}");
+    }
+
+    #[test]
+    fn keep_hidden_takes_one_or_true() {
+        assert!(keep_hidden_value(Some("1")));
+        assert!(keep_hidden_value(Some("true")));
+        assert!(keep_hidden_value(Some("TRUE")));
+        assert!(!keep_hidden_value(Some("0")));
+        assert!(!keep_hidden_value(Some("")));
+        assert!(!keep_hidden_value(None));
     }
 }
 
