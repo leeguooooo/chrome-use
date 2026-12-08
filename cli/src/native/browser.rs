@@ -5602,8 +5602,20 @@ impl BrowserManager {
         //
         // `AGENT_BROWSER_KEEP_HIDDEN=1` turns all of this off: no tab gets
         // focus emulation, so a background tab stays `hidden` and unfocused,
-        // as it would without chrome-use (`keeps_pages_hidden`).
+        // as it would without chrome-use (`keeps_pages_hidden`). A tab that
+        // an earlier daemon emulated can get it back: the extension keeps an
+        // adopted tab's attachment and, with idle detach on, replays the
+        // tab's last `Emulation.set*` commands after re-attaching. Switching
+        // it off here also replaces the value the extension would replay.
         if super::interaction::keeps_pages_hidden() {
+            let _ = self
+                .client
+                .send_command(
+                    "Emulation.setFocusEmulationEnabled",
+                    Some(json!({ "enabled": false })),
+                    Some(session_id),
+                )
+                .await;
             return Ok(());
         }
         let emulate = self.emulates_focus_unconditionally()

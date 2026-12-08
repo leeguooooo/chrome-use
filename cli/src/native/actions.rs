@@ -3117,7 +3117,11 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     };
     // Kept hidden (`AGENT_BROWSER_KEEP_HIDDEN=1`), a background page draws no
     // frames of its own, so draw one before a command reads what it shows.
-    if super::interaction::keeps_pages_hidden() && reads_rendered_page(action) {
+    // A `read` of an explicit URL fetches it over HTTP and reads no tab.
+    if super::interaction::keeps_pages_hidden()
+        && reads_rendered_page(action)
+        && !independent_resource
+    {
         if let Some(mgr) = state.browser.as_ref() {
             if let Ok(session_id) = mgr.active_session_id() {
                 super::interaction::draw_frame_if_hidden(&mgr.client, session_id).await;
@@ -12175,9 +12179,11 @@ async fn scroll_until(cmd: &Value, state: &mut DaemonState, target: &str) -> Res
         // With humanize on (the default), scroll with the wheel over what is
         // scrolled, as a person does; a page sees scrollBy as scrolling with
         // no input at all. A wheel that moves nothing (some pages, headless
-        // setups) falls back to scrollBy for that step.
+        // setups) falls back to scrollBy for that step. Kept hidden
+        // (`AGENT_BROWSER_KEEP_HIDDEN=1`), every step uses scrollBy, as
+        // `scroll` does: the wheel's mouse events give a hidden page focus.
         let mut wheeled = false;
-        if !humanize::active_level().is_off() {
+        if !humanize::active_level().is_off() && !interaction::keeps_pages_hidden() {
             let at = match container.as_deref() {
                 Some(c) => super::element::resolve_element_center(
                     &mgr.client,
