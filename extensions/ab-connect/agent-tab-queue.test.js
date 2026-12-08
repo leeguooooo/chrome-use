@@ -91,8 +91,14 @@ test('late created tab adopted by another request is not closed', async () => {
 test('normal creation uses the initial agent tab without a blank placeholder', async () => {
   const f = fixture()
   const create = createAgentTabQueue(f.deps)
-  const first = await create('https://first.test')
-  const second = await create('https://second.test')
+  const announced = []
+  const onCreated = tab => {
+    assert.equal(f.ownedTabs.has(tab.id), false)
+    announced.push(tab.id)
+  }
+  const first = await create('https://first.test', onCreated)
+  const second = await create('https://second.test', onCreated)
+  assert.deepEqual(announced, [first.id, second.id])
   assert.deepEqual(f.windowOptions, [{ focused: false, url: 'https://first.test' }])
   assert.equal(second.active, false)
   assert.equal(second.windowId, first.windowId)

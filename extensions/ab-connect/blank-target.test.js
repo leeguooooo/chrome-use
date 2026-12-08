@@ -167,6 +167,8 @@ function createTargetHandler(f, createAgentTab) {
     '(async params => { const method = "Target.createTarget";\n' + source.slice(start, end) + '\n})',
     {
       ...f.state, agentSession: 'original', createAgentTab, creatingTabGroups: new Map(),
+      chrome: { ...f.state.chrome, storage: { sync: {} } },
+      shouldMuteTaskTabs: async () => false, logTaskAudioError: error => { throw error; },
       conversationWindows: { observe: async () => {} }, markOwned: async () => {},
       attachCreatedTab: async id => f.state.tabs.get(id), attachTab() {}, isPermanentAttachError: () => false,
     },
@@ -183,8 +185,14 @@ for (const event of ['activate', 'navigate']) {
     const f = fixture(false), listeners = eventListeners(f.recovery);
     const initial = { ...f.tab };
     let completeQueue;
-    const create = createTargetHandler(f, () => new Promise(resolve => { completeQueue = resolve; }));
+    let queueStarted;
+    const started = new Promise(resolve => { queueStarted = resolve; });
+    const create = createTargetHandler(f, () => new Promise(resolve => {
+      completeQueue = resolve;
+      queueStarted();
+    }));
     const pending = create({ url: 'about:blank', dedicatedWindow: true });
+    await started;
     if (event === 'activate') {
       f.tab.active = true;
       listeners.onActivated({ tabId: f.id });

@@ -1220,6 +1220,15 @@
   "options_turn_sound_name": {
     "message": "Play a sound when a task finishes"
   },
+  "options_task_tabs_heading": {
+    "message": "Task tabs"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "Mute new task tabs"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "Mute audio from new agent-created tabs and their popups. Tabs you open yourself keep their audio settings."
+  },
   "options_work_in_heading": {
     "message": "Side-panel agent"
   },

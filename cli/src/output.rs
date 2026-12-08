@@ -2899,6 +2899,10 @@ URL in a new background tab, verifies its renderer and leaves the originals
 in place. Older relays without ABExt.inspectTab use cached tab records and
 can reuse an unloaded tab. `--new-tab` (or `-t`) always opens a new tab.
 
+Extension versions with "Mute new task tabs" in settings mute new task tabs
+by default as soon as Chrome returns them. Turn off the setting to allow
+audio in future task tabs.
+
 If Page.enable times out on a blank background tab the session just created
 in your window, ab-connect 0.5.110+ checks its identity, ownership, activity
 and URLs before opening about:blank in the same tab. chrome-use then retries
@@ -6476,6 +6480,9 @@ or you adopted are theirs and stay open either way; naming one with --keep
 keeps nothing and the reply's notes say so. Running `done` again, or with
 nothing open, does nothing and succeeds.
 
+Extension versions with "Mute new task tabs" clear their automatic mute on
+tabs handed back to the user.
+
 Decide yourself; do not ask the user which tabs to keep. Keep a page the user
 asked to see, a result they will act on, or a logged-in page left for them to
 finish. Close searches, sources, intermediate steps and anything else.
@@ -6504,6 +6511,9 @@ Usage: chrome-use keep [--as deliverable|handoff]
 Exempts the active tab from the daemon's auto-close and removes it from the
 session's tab group, so it survives after the session ends.
 
+Extension versions with "Mute new task tabs" clear their automatic mute when
+handing the tab back.
+
 Keeping works by dropping ownership: the tab leaves the session's created-tab
 record, which is what exempts it. That erases the only trace we had, so
 `--as` records WHY it was left — otherwise `tab list` shows it as `foreign`
@@ -6519,7 +6529,7 @@ and cannot answer "why is this still open?".
 Bare `keep` means `--as deliverable`, so existing callers are unchanged.
 
   --release          take the tab back: ownership is restored and it closes
-                     with the session again.
+                     with the session again. Its current audio settings carry over.
 
 `--release` only works on a tab THIS session created and then kept — the
 recorded keep is the proof. Without that record the command would claim the
@@ -6730,6 +6740,8 @@ Core Commands:
                              Unavailable IP: wait/retry in 1–60s, without changing
                              the address. Ready only after bind; other errors fail.
   open <url>                 Navigate to URL
+                             Extension versions with "Mute new task tabs"
+                             mute new task tabs by default.
   read [url]                 Fetch a URL (or the active tab) as agent-readable text
                              [--raw --require-md --llms <index|full> --outline --filter <t> --timeout <ms>]
                              Text a person can't see on the active tab is left out
