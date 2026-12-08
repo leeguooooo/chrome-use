@@ -128,14 +128,69 @@ fn on_path(bin: &str) -> bool {
         .is_ok_and(|s| s.success())
 }
 
-/// Install or update the pinned package. Best-effort: Ok(None) when skipped
-/// (disabled, or no node/npm on PATH), Ok(Some(n)) with the command count.
-pub fn sync() -> Result<Option<usize>, String> {
+/// Why the OpenCLI package cannot be installed on this machine right now, or
+/// `None` when nothing stops it. `site update` used to skip the install
+/// silently in these cases and still report success, so a command such as
+/// `xianyu/whoami` worked on one machine and was "not found" on another
+/// running the same version. Spawns `node` / `npm`: not for hot paths.
+pub fn unavailable_reason() -> Option<String> {
     if disabled() {
-        return Ok(None);
+        return Some("turned off with AGENT_BROWSER_SITES_NO_OPENCLI".to_string());
     }
-    if !on_path("node") || !on_path(npm()) {
-        return Ok(None);
+    if !on_path("node") {
+        return Some("`node` was not found on PATH (OpenCLI adapters run in Node.js)".to_string());
+    }
+    if !on_path(npm()) {
+        return Some(format!("`{}` was not found on PATH", npm()));
+    }
+    None
+}
+
+/// What `site update` did about the OpenCLI package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SyncOutcome {
+    /// Installed at the pinned version; this many commands are available.
+    Synced(usize),
+    /// Not installed, for this reason ([`unavailable_reason`]).
+    Skipped(String),
+    /// Turned off on purpose (`AGENT_BROWSER_SITES_NO_OPENCLI`): nothing to fix.
+    Disabled,
+}
+
+/// One line for `site update` about the OpenCLI package: how many of its
+/// commands are available, or that none are, why, and how to fix it.
+pub fn sync_summary(outcome: &Result<SyncOutcome, String>) -> String {
+    match outcome {
+        Ok(SyncOutcome::Synced(n)) => {
+            format!(
+                "OpenCLI {PACKAGE}@{}: {n} third-party commands available",
+                version()
+            )
+        }
+        Ok(SyncOutcome::Skipped(why)) => format!(
+            "OpenCLI {PACKAGE} not installed: {why}. Its third-party commands (xianyu/*, …) \
+             are unavailable until it is. Install Node.js with npm, make sure both are on PATH \
+             in the shell that runs chrome-use, then re-run `chrome-use site update`."
+        ),
+        Ok(SyncOutcome::Disabled) => {
+            "OpenCLI turned off (AGENT_BROWSER_SITES_NO_OPENCLI)".to_string()
+        }
+        Err(e) => format!(
+            "{e}. Its third-party commands (xianyu/*, …) are unavailable; fix that and re-run \
+             `chrome-use site update`."
+        ),
+    }
+}
+
+/// Install or update the pinned package. Best-effort: `Skipped` with the
+/// reason when it cannot be installed here (disabled, or no node/npm on
+/// PATH), `Synced(n)` with the command count.
+pub fn sync() -> Result<SyncOutcome, String> {
+    if disabled() {
+        return Ok(SyncOutcome::Disabled);
+    }
+    if let Some(why) = unavailable_reason() {
+        return Ok(SyncOutcome::Skipped(why));
     }
     let root = root().ok_or("opencli: cannot resolve home dir")?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -165,7 +220,7 @@ pub fn sync() -> Result<Option<usize>, String> {
         }
     }
     write_runner(&root)?;
-    Ok(Some(manifest().len()))
+    Ok(SyncOutcome::Synced(manifest().len()))
 }
 
 fn write_runner(root: &Path) -> Result<PathBuf, String> {
@@ -1081,6 +1136,28 @@ pub fn index_sources() -> Result<Vec<SourceReport>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `site update` reports the OpenCLI package either way: what it got, or
+    /// that it was skipped, why, and the fix. It used to say nothing.
+    #[test]
+    fn sync_summary_says_why_opencli_was_skipped() {
+        let ok = sync_summary(&Ok(SyncOutcome::Synced(87)));
+        assert!(ok.contains("87 third-party commands"), "{ok}");
+        let skipped = sync_summary(&Ok(SyncOutcome::Skipped(
+            "`node` was not found on PATH (OpenCLI adapters run in Node.js)".into(),
+        )));
+        assert!(
+            skipped.contains("not installed: `node` was not found"),
+            "{skipped}"
+        );
+        assert!(skipped.contains("xianyu/*"), "{skipped}");
+        assert!(skipped.contains("chrome-use site update"), "{skipped}");
+        let failed = sync_summary(&Err("opencli: npm install failed: E404".into()));
+        assert!(
+            failed.starts_with("opencli: npm install failed"),
+            "{failed}"
+        );
+    }
 
     fn video_entry(site: &str) -> Value {
         json!({"site":site,"name":"publish","args":[]})

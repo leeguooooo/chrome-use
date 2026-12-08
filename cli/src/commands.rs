@@ -129,6 +129,21 @@ const SCREENSHOT_USAGE: &str = "screenshot [selector|@ref] [path] | screenshot [
 /// not be shaped like a selector. CSS starts with `.`, `#`, `@` or carries
 /// `[`; XPath starts with `/` too, so `//main` and anything with `(` or
 /// `[` stays a selector. Everything else keeps the old selector-first order.
+/// The error for a `connect` argument that is neither a port nor a URL. A
+/// flag there (`connect --install`, which an old `extension status` hint
+/// told people to run) gets the commands that do exist.
+fn connect_endpoint_error(endpoint: &str) -> String {
+    if endpoint.starts_with('-') {
+        format!(
+            "Invalid value: '{endpoint}' is not a valid port number or URL — `connect` takes a \
+             CDP port or URL. To install the extension run `chrome-use extension install`; to \
+             connect a Chrome profile, `chrome-use connect --browser <profile>`."
+        )
+    } else {
+        format!("Invalid value: '{endpoint}' is not a valid port number or URL")
+    }
+}
+
 fn screenshot_arg_is_image_path(s: &str) -> bool {
     let relative = s.starts_with("./") || s.starts_with("../");
     if !relative && (s.starts_with('.') || s.starts_with('#') || s.starts_with('@')) {
@@ -2869,10 +2884,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     Ok(p) => p as u16,
                     Err(_) => {
                         return Err(ParseError::InvalidValue {
-                            message: format!(
-                                "Invalid value: '{}' is not a valid port number or URL",
-                                endpoint
-                            ),
+                            message: connect_endpoint_error(endpoint),
                             usage: "connect <port|url>",
                         });
                     }
@@ -9882,6 +9894,21 @@ mod tests {
         let err = result.unwrap_err();
         assert!(matches!(err, ParseError::InvalidValue { .. }));
         assert!(err.format().contains("not a valid port number or URL"));
+    }
+
+    /// An old `extension status` hint said `chrome-use connect --install`,
+    /// which only ever failed as a bad port. A flag there names the commands
+    /// that exist.
+    #[test]
+    fn test_connect_flag_names_real_commands() {
+        let err = parse_command(&args("connect --install"), &default_flags()).unwrap_err();
+        let text = err.format();
+        assert!(text.contains("not a valid port number or URL"), "{text}");
+        assert!(text.contains("chrome-use extension install"), "{text}");
+        assert!(
+            text.contains("chrome-use connect --browser <profile>"),
+            "{text}"
+        );
     }
 
     #[test]

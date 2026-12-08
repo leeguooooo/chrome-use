@@ -4047,24 +4047,57 @@ fn is_final_relay_refusal(error: &str) -> bool {
         || super::browser::is_failed_adopt(error)
 }
 
-async fn retry_relay_connect_after_wait(mut last_err: String) -> Result<BrowserManager, String> {
+async fn retry_relay_connect_after_wait(last_err: String) -> Result<BrowserManager, String> {
+    // Chrome has the extension disabled: no keepalive will bring the relay
+    // back, so waiting only turns the reason into a long silent hang.
+    if let Some(blocker) =
+        crate::connect::disabled_extension_blocker(&crate::connect::chrome_profiles(), None)
+    {
+        return Err(blocker);
+    }
     let budget = env::var("AGENT_BROWSER_RELAY_REVIVE_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(45);
-    let step = 3u64;
-    let mut waited = 0u64;
-    while waited < budget {
-        tokio::time::sleep(std::time::Duration::from_secs(step)).await;
-        waited += step;
-        match connect_auto_with_fresh_tab().await {
+    retry_until(
+        std::time::Instant::now() + Duration::from_secs(budget),
+        Duration::from_secs(3),
+        last_err,
+        connect_auto_with_fresh_tab,
+    )
+    .await
+}
+
+/// Retry `attempt` every `step` until `deadline`, measured on the clock.
+/// The budget used to count only the sleeps, while each attempt itself polls
+/// the relay for up to 15s (`auto_connect_cdp`), so "45s" ran for minutes.
+/// Now an attempt is only started before the deadline; the one in flight may
+/// finish past it, so the total stays within budget plus one attempt.
+async fn retry_until<F, Fut>(
+    deadline: std::time::Instant,
+    step: Duration,
+    mut last_err: String,
+    mut attempt: F,
+) -> Result<BrowserManager, String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<BrowserManager, String>>,
+{
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(last_err);
+        }
+        // A budget shorter than one step still gets its attempt, at the
+        // deadline: the relay may have come back during the sleep.
+        tokio::time::sleep(step.min(left)).await;
+        match attempt().await {
             Ok(mgr) => return Ok(mgr),
             // The relay is back and answered for good (#486): stop waiting.
             Err(e) if is_final_relay_refusal(&e) => return Err(e),
             Err(e) => last_err = e,
         }
     }
-    Err(last_err)
 }
 
 /// The current relay endpoint of the Chrome profile this session is bound to
@@ -4269,6 +4302,14 @@ async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
                 return Ok(());
             }
             Err(e) => {
+                // Disabled by Chrome: that, not a missing install, is why
+                // nothing connected; don't open the Web Store over it.
+                if let Some(blocker) = crate::connect::disabled_extension_blocker(
+                    &crate::connect::chrome_profiles(),
+                    None,
+                ) {
+                    return Err(blocker);
+                }
                 if !crate::connect::host_installed() {
                     // The native host isn't registered → the user hasn't set the
                     // extension up. Register the host FOR them and open the Web
@@ -4280,7 +4321,8 @@ async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
                 }
                 // Host installed but the relay never came back within the wait —
                 // point at the cheap reconnect, not a Chrome restart (#54).
-                if is_final_relay_refusal(&e) {
+                // A disabled extension already says what to do.
+                if is_final_relay_refusal(&e) || crate::connect::is_disabled_extension_blocker(&e) {
                     return Err(e);
                 }
                 return Err(auto_connect_failure_message(&e, true));
@@ -5323,6 +5365,13 @@ async fn handle_launch(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                 return Ok(json!({ "launched": true }));
             }
             Err(e) => {
+                // Disabled by Chrome: report that, not a missing install.
+                if let Some(blocker) = crate::connect::disabled_extension_blocker(
+                    &crate::connect::chrome_profiles(),
+                    None,
+                ) {
+                    return Err(blocker);
+                }
                 if !crate::connect::host_installed() {
                     // Host not registered → set it up + open the Store page (one
                     // click), never the remote-debugging lecture (#54).
@@ -5330,7 +5379,7 @@ async fn handle_launch(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                     crate::connect::open_url(crate::connect::STORE_INSTALL_URL);
                     return Err(crate::connect::extension_not_installed_message());
                 }
-                if is_final_relay_refusal(&e) {
+                if is_final_relay_refusal(&e) || crate::connect::is_disabled_extension_blocker(&e) {
                     return Err(e);
                 }
                 return Err(auto_connect_failure_message(&e, true));
@@ -27853,6 +27902,58 @@ fn error_response(id: &str, error: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    /// The relay revive wait is bounded by the clock. It used to count only
+    /// its 3s sleeps while each attempt spent up to 15s polling the relay, so
+    /// the "45s" wait of `open` with the relay down ran for minutes.
+    #[tokio::test]
+    async fn relay_revive_wait_is_bounded_by_the_clock_not_the_sleeps() {
+        use std::time::{Duration, Instant};
+        let started = Instant::now();
+        let mut attempts = 0u32;
+        let result = super::retry_until(
+            started + Duration::from_millis(400),
+            Duration::from_millis(20),
+            "first".to_string(),
+            || {
+                attempts += 1;
+                async {
+                    // Each attempt is slow, as a relay poll is.
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    Err("relay still down".to_string())
+                }
+            },
+        )
+        .await;
+        let elapsed = started.elapsed();
+        assert_eq!(result.err().as_deref(), Some("relay still down"));
+        // Budget plus at most one attempt in flight, never budget x attempts.
+        // (Counting only the sleeps would run ~20 attempts, over 3 s.)
+        assert!(
+            elapsed < Duration::from_millis(400 + 150 + 600),
+            "{elapsed:?}"
+        );
+        assert!((1..=4).contains(&attempts), "{attempts} attempts");
+    }
+
+    /// A positive budget shorter than one step still makes one attempt.
+    #[tokio::test]
+    async fn relay_revive_wait_attempts_within_a_short_budget() {
+        use std::time::{Duration, Instant};
+        let mut attempts = 0u32;
+        let result = super::retry_until(
+            Instant::now() + Duration::from_millis(30),
+            Duration::from_millis(200),
+            "first".to_string(),
+            || {
+                attempts += 1;
+                async { Err("relay still down".to_string()) }
+            },
+        )
+        .await;
+        assert_eq!(result.err().as_deref(), Some("relay still down"));
+        assert_eq!(attempts, 1);
+    }
+
     #[test]
     fn clipboard_failure_is_not_replayed_as_a_debugger_access_recovery() {
         let response = serde_json::json!({"success":false,"error":format!("{}: debugger_access_denied: protected extension frame", super::interaction::MONACO_CLIPBOARD_STOPPED)});

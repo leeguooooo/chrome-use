@@ -5983,8 +5983,11 @@ Usage: chrome-use connect <port|url>
 
 --browser <profile>: request a window in that Chrome profile and wait for its
 relay (default 120s). If the extension is missing, request its Chrome Web Store
-page so the user can click "Add to Chrome". If it is disabled, request the
-extensions page. The command reports success once the profile's relay is live.
+page so the user can click "Add to Chrome". If Chrome has it disabled, request
+the extensions page and fail at once with Chrome's reason code and the fix
+(1024 = corrupted: Repair, or reinstall from the Web Store); --wait <secs>
+waits instead while the user turns it on. The first wait line says what it is
+waiting for. The command reports success once the profile's relay is live.
 This can open a window in the user's Chrome, so agents ask the user first.
 
 On timeout, check chrome-use status and the extension popup in that profile.
@@ -6575,7 +6578,9 @@ An adapter extracts structured JSON from a site through its own API/DOM,
 in the site's real logged-in page — so it replaces a snapshot+click scrape
 with one call. Adapters ship in the official leeguooooo/chrome-use-sites pack
 and the community epiral/bb-sites pack; `update` syncs both. When Node.js 20+
-is on PATH, `update` also installs OpenCLI (jackwener/OpenCLI): a `name/command`
+is on PATH, `update` also installs OpenCLI (jackwener/OpenCLI); otherwise it
+says it skipped OpenCLI and why (--json: "opencli": {"installed", "reason"}),
+and a missing name/command names the missing package. A `name/command`
 neither pack has runs through OpenCLI's own runtime over this session, marked
 "(opencli)" in `site list`. Ours always win on a shared name, and
 douyin/delete, douyin/update, twitter/delete, twitter/like, twitter/follow,

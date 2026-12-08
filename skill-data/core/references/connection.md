@@ -151,9 +151,15 @@ another the personal one. Pick the profile before the task, not after a login wa
 **Connecting another profile.** Only profiles running the extension are
 connected. `chrome-use connect --browser <name>` requests a window in the
 selected profile. If the extension is missing, the request opens its Web Store
-page for the user to click "Add to Chrome". If it is disabled, the request
-opens the extensions page. The CLI waits for that profile's relay before it
-reports success. **This can open a window in the user's Chrome, so ask the
+page for the user to click "Add to Chrome". If Chrome has it disabled, the
+request opens the extensions page and fails at once with Chrome's reason code
+and fix (`1024 = corrupted`: Repair, or reinstall from the Web Store); pass
+`--wait <secs>` to wait while the user turns it on. Otherwise the CLI waits for
+that profile's relay before it reports success. Any command that would wait
+for a relay (`open`, ...) also fails at once, with the same reason, when the
+extension is disabled everywhere it is installed, and otherwise fails after
+the CLI's ~45s reconnect wait with what to check; `extension status` and
+`browsers` both show such a profile as disabled. **This can open a window in the user's Chrome, so ask the
 user before running it.** `--browser` naming an unconnected profile
 fails with exactly this command.
 

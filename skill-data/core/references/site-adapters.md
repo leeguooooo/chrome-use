@@ -40,7 +40,10 @@ chrome-use site github/issues owner/repo --json   # run it → JSON (navigates t
   reported as `status: "blocked_by_dialog"` with its title and buttons for the user to decide.
   A new conversation is `--fresh true`; `--new` and `--model` are global flags and never reach an adapter.
 - **OpenCLI is a last resort.** When Node.js 20+ is on PATH, `site update` also installs
-  [OpenCLI](https://github.com/jackwener/OpenCLI) (~1,300 commands over ~180 sites). A
+  [OpenCLI](https://github.com/jackwener/OpenCLI) (~1,300 commands over ~180 sites). Without
+  node/npm it prints that OpenCLI was skipped and why (`--json`: `opencli.installed: false`,
+  `opencli.reason`), and `site xianyu/...`-style OpenCLI names then fail as not found with a
+  note naming the missing package: fix PATH, re-run `site update`. A
   `name/cmd` that neither pack has runs through OpenCLI's own runtime in Node, driving this
   same session. They show as `(opencli)` in `site list`, `site info` shows their args, and they come
   last in the `siteAdapters` hint. If one of our adapters fails and OpenCLI has a read command

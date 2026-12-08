@@ -194,11 +194,15 @@ fn site_add_opencli(src: &str, trust_flag: bool, json_out: bool) -> Option<i32> 
 
     if !opencli::installed() {
         match opencli::sync() {
-            Ok(Some(_)) => {}
-            Ok(None) => {
-                return fail(
-                    "OpenCLI sources need Node.js 20+ and npm on PATH (https://nodejs.org)".into(),
-                )
+            Ok(opencli::SyncOutcome::Synced(_)) => {}
+            Ok(opencli::SyncOutcome::Skipped(why)) => {
+                return fail(format!(
+                    "OpenCLI sources need Node.js 20+ and npm on PATH (https://nodejs.org): {why}"
+                ))
+            }
+            // site_add_opencli returns early when OpenCLI is turned off.
+            Ok(opencli::SyncOutcome::Disabled) => {
+                return fail("OpenCLI is turned off (AGENT_BROWSER_SITES_NO_OPENCLI)".into())
             }
             Err(e) => return fail(e),
         }
@@ -1713,6 +1717,18 @@ fn wait_for_relay(
     }
 }
 
+/// The relay a command needs stayed down through the CLI's reconnect wait.
+fn relay_never_came_up_message(waited_secs: u64) -> String {
+    format!(
+        "the chrome-use extension relay did not come up within {waited_secs}s: the native host \
+         is registered, but no extension worker connected to it. `chrome-use extension status` \
+         and `chrome-use browsers` show whether the extension is disabled or missing in a \
+         profile, with the fix. If it is enabled, click its toolbar icon or reload it at \
+         chrome://extensions, then retry; `chrome-use connect --browser <profile>` connects \
+         one profile and waits for it."
+    )
+}
+
 /// The profile `status --browser <selector>` reports on (#910): found among
 /// every profile, connected or not, so a profile whose relay is down is
 /// reported as down instead of the default profile being shown.
@@ -2848,13 +2864,50 @@ fn main() {
                 let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
                 match rt.block_on(site::update()) {
                     Ok(n) if flags.json => {
-                        println!("{}", json!({ "success": true, "adapters": n }))
+                        let opencli = match site::last_opencli_sync() {
+                            Some(Ok(opencli::SyncOutcome::Synced(c))) => {
+                                json!({ "installed": true, "commands": c })
+                            }
+                            Some(Ok(opencli::SyncOutcome::Skipped(why))) => {
+                                json!({ "installed": false, "reason": why })
+                            }
+                            Some(Ok(opencli::SyncOutcome::Disabled)) => {
+                                json!({ "installed": opencli::installed(), "disabled": true })
+                            }
+                            Some(Err(e)) => {
+                                json!({ "installed": opencli::installed(), "error": e })
+                            }
+                            None => Value::Null,
+                        };
+                        println!(
+                            "{}",
+                            json!({ "success": true, "adapters": n, "opencli": opencli })
+                        )
                     }
-                    Ok(n) => println!(
-                        "{} synced {} site adapters → ~/.chrome-use/sites (run `chrome-use site list`)",
-                        color::success_indicator(),
-                        n
-                    ),
+                    Ok(n) => {
+                        println!(
+                            "{} synced {} site adapters → ~/.chrome-use/sites (run `chrome-use site list`)",
+                            color::success_indicator(),
+                            n
+                        );
+                        // OpenCLI's commands are a separate install that can
+                        // be skipped (no node/npm): say so, not just a ✓.
+                        match site::last_opencli_sync() {
+                            Some(Ok(opencli::SyncOutcome::Synced(c))) => println!(
+                                "{} {}",
+                                color::success_indicator(),
+                                opencli::sync_summary(&Ok(opencli::SyncOutcome::Synced(c)))
+                            ),
+                            Some(Ok(skipped @ opencli::SyncOutcome::Skipped(_))) => eprintln!(
+                                "{} {}",
+                                color::warning_indicator(),
+                                opencli::sync_summary(&Ok(skipped))
+                            ),
+                            // Turned off on purpose: nothing to report. An
+                            // npm failure was already printed by update().
+                            Some(Ok(opencli::SyncOutcome::Disabled)) | Some(Err(_)) | None => {}
+                        }
+                    }
                     Err(e) => {
                         eprintln!("{} {}", color::error_indicator(), e);
                         exit(1);
@@ -4119,16 +4172,46 @@ fn main() {
     if let Some(id) = bound_relay_profile.as_deref().filter(|_| heal_relay) {
         recover_pinned_relay(&mut flags, id);
     }
+    // `connect <port|url>` and `-p <provider>` name their own browser: the
+    // relay is not theirs to wait for or to fail on.
+    let explicit_endpoint = cmd.get("cdpPort").is_some() || cmd.get("cdpUrl").is_some();
     let target_browser = flags.browser.as_deref().or(flags.profile.as_deref());
     let relay_target_up = connect::relay_url_for_selector_or_default(target_browser)
         .ok()
         .flatten()
         .is_some();
+    // The relay is down and Chrome has the extension disabled: nothing this
+    // command could wait for will bring it up, so say why now instead of
+    // sitting through the reconnect waits below and the daemon's own (which
+    // printed nothing for minutes). Only for a session with no daemon yet: a
+    // running one may be driving a --launch'ed browser that needs no relay,
+    // and checks the same thing itself before it waits.
     if bound_relay_profile.is_none()
         && heal_relay
         && flags.auto_connect
         && flags.cdp.is_none()
         && !flags.force_launch
+        && flags.provider.is_none()
+        && !explicit_endpoint
+        && !relay_target_up
+        && !connection::daemon_ready(&flags.session)
+    {
+        if let Some(msg) = profiles::disabled_extension_blocker_for(target_browser) {
+            if flags.json {
+                print_json_error(msg);
+            } else {
+                eprintln!("{} {msg}", color::error_indicator());
+            }
+            exit(1);
+        }
+    }
+    if bound_relay_profile.is_none()
+        && heal_relay
+        && flags.auto_connect
+        && flags.cdp.is_none()
+        && !flags.force_launch
+        && flags.provider.is_none()
+        && !explicit_endpoint
         && std::env::var("AGENT_BROWSER_NO_AUTO_RECONNECT").is_err()
         && connect::host_installed()
         && !relay_target_up
@@ -4159,6 +4242,16 @@ fn main() {
             .is_none()
             && !connection::probe_daemon_healthy(&flags.session, std::time::Duration::from_secs(3))
         {
+            // A running daemon skipped the check above; the relay is still
+            // down, so a disabled extension is still the answer, not a wait.
+            if let Some(msg) = profiles::disabled_extension_blocker_for(target_browser) {
+                if flags.json {
+                    print_json_error(msg);
+                } else {
+                    eprintln!("{} {msg}", color::error_indicator());
+                }
+                exit(1);
+            }
             connection::kill_stale_daemon(&flags.session);
             connect::ensure_host_installed();
             // Reap native-messaging hosts left without their Chrome (it already
@@ -4205,6 +4298,7 @@ fn main() {
                 color::success_indicator()
             );
             let _ = std::io::Write::flush(&mut std::io::stderr());
+            let started_wait = std::time::Instant::now();
             let closed = wait_for_relay(
                 target_browser,
                 std::time::Duration::from_millis(300),
@@ -4217,6 +4311,22 @@ fn main() {
                     print_json_error(message);
                 } else {
                     eprintln!("{} {}", color::error_indicator(), message);
+                }
+                exit(1);
+            }
+            // Still down after that wait: the daemon would only wait for the
+            // same relay again (about a minute more) before failing with the
+            // same advice. Fail now, saying what was waited for.
+            if connect::relay_url_for_selector_or_default(target_browser)
+                .ok()
+                .flatten()
+                .is_none()
+            {
+                let message = relay_never_came_up_message(started_wait.elapsed().as_secs());
+                if flags.json {
+                    print_json_error(message);
+                } else {
+                    eprintln!("{} {message}", color::error_indicator());
                 }
                 exit(1);
             }

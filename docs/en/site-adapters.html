@@ -351,6 +351,7 @@ site adapters for github.com — prefer these for structured data:
       <h3>OpenCLI is a last resort</h3>
       <p>
         With Node.js 20+ on PATH, <code>site update</code> also installs <a href="https://github.com/jackwener/OpenCLI">OpenCLI</a> (about 180 sites and 1,300 commands; a pinned version, installed with <code>--ignore-scripts</code>).
+        Without node or npm on PATH, <code>site update</code> says it skipped OpenCLI and why (<code>--json</code>: <code>opencli.installed: false</code> and <code>opencli.reason</code>); OpenCLI names such as <code>xianyu/*</code> then fail as not found, and the error names the missing OpenCLI package. Put node and npm on PATH and re-run <code>site update</code>.
         A <code>name/cmd</code> that neither adapter pack has runs through OpenCLI's own runtime, driving your current chrome-use session and its logins, e.g.
         <code>chrome-use site hackernews/best --limit 5 --json</code>. They show as <code>(opencli)</code> in <code>site list</code>, <code>site info</code> shows their args, and they come last in the site hint.
         On a shared name ours always win (priority: a <code>site add</code> source, then the official chrome-use-sites pack, then the bb-sites community pack, then OpenCLI); if ours fails and OpenCLI has a read command of the same name, that runs instead (writes never retry). <code>AGENT_BROWSER_SITES_NO_OPENCLI=1</code> turns them off.
