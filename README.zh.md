@@ -277,6 +277,8 @@ AI 标签默认开在你正在用的窗口里，以后台标签打开、不抢�
 
 扩展设置中有 **将新任务标签页静音** 的版本默认启用这项功能。Chrome 按原有导航流程打开任务标签页，扩展会在 Chrome 返回新标签页后立即将其静音，跨站嵌入的播放器也会静音。Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 `tab duplicate` 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。你自己的标签页和交给 agent 操作的已有标签页保留原有声音设置。关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。`keep` 和 `done --keep` 交还标签页时只解除扩展自动设置的静音。之后用 `keep --release` 收回标签页时，仍保留它当时的声音设置。
 
+chrome-use 默认对后台标签页做焦点模拟，让它们照常全速渲染、跑计时器。在我们的测试里（Chrome 158，Linux），这样的标签页报告 `document.visibilityState` 为 `visible`、`document.hasFocus()` 为 true，页面可能据此行动：聊天应用可能把打开的会话标为已读，或把你显示为在线。在 daemon 的环境里设置 `AGENT_BROWSER_KEEP_HIDDEN=1`（改动后运行 `chrome-use daemon restart`），agent 标签页就保持 `hidden`、不获得焦点。此时命令需要画面时，chrome-use 会在不显示页面的情况下绘制一帧；页面没有输入焦点时用 `Input.insertText` 输入文字；滚动用 `scrollBy`，除非 `--at` 或 `--frame` 明确要求滚轮。点击和输入仍会让页面获得输入焦点。
+
 浏览器命令通常要求所选 Chrome profile 已有打开的窗口。如果 Chrome 正在运行、relay 未连接，且 Local State 未把该 profile 列为 active，恢复流程会先等同一个 profile 持续未列出满 20 秒，给刚打开的窗口或 relay 留出启动时间；状态变为 active 或无法判断时，会取消待发出的开窗请求。之后最多请求打开一个 profile 窗口，并在请求后 20 秒再次检查，总等待仍不超过原有的 45 秒。打开窗口不代表 relay 已连接。这项恢复在 macOS 上可能短暂把 Chrome 提到前台；焦点恢复只是尽力而为，不保证回到原来的另一个 Chrome 窗口。这个例外仅限 profile 恢复，普通标签页操作仍留在后台。`status` 只读元数据，不会打开窗口。`AGENT_BROWSER_NO_AUTO_RECONNECT` 可关闭自动恢复。元数据缺失或格式错误时不会请求开窗。进程参数有歧义时，仍按用户浏览器正在运行处理；只有能明确识别为其他数据目录下的自动化实例才会排除。恢复后仍未连接时，按错误中给出的 profile 或 relay 状态处理，不要只因 relay 断开就重启 Chrome。
 
 中继超时仅表示命令未在期限内完成。标签元数据无法证明 JavaScript 阻塞或命令通道正常。

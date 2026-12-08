@@ -1,8 +1,24 @@
 # Changelog
 
-## 1.5.298
+## 1.5.299
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.111 (0.5.110 for everything but the side-panel changes).
+
+### Keep agent pages hidden
+
+- **`AGENT_BROWSER_KEEP_HIDDEN=1` now keeps background agent tabs really hidden.** On the relay every agent tab gets focus emulation, so a page in a background tab reports itself as `visible` and focused, and a chat app can mark the open conversation read or show its user as present. The variable used to stop only the page being shown before a click; focus emulation stayed on. With it set in the daemon's environment, focus emulation is never turned on (and a leftover one is switched off), so agent tabs stay `hidden` and unfocused (#931, #932).
+- Input still works on the hidden page: while a mouse event waits for its answer, the page draws frames with a small `Page.captureScreenshot` instead of being shown, which took a humanized click from 20–50 s to 1.5–2.9 s. `snapshot`, `read`, `get text`, `content`, `is visible`, `boundingbox` and `find` draw one frame first, and so does each `scroll --until` step.
+- In this mode `type` on a page without input focus (or whose focus cannot be read) uses `Input.insertText`, since key presses lost their text there, and `scroll` / `scroll --until` use `scrollBy` instead of the wheel, whose mouse events gave the page focus. `--key-events`, `--at` and `--frame` keep their input. Without the variable nothing changes.
+- A CDP request whose caller gave up before the answer no longer leaves its entry in the pending map.
+
+### Contributors
+
+- @DeMonkeyCoder, @leeguooooo
+<!-- release:end -->
+
+## 1.5.298
+
 Works with extension ab-connect 0.5.111 (0.5.110 for everything but the side-panel changes).
 
 ### Agent panel speed
@@ -34,7 +50,6 @@ Works with extension ab-connect 0.5.111 (0.5.110 for everything but the side-pan
 ### Contributors
 
 - @leeguooooo, @mad-gooze
-<!-- release:end -->
 
 ## 1.5.297
 

@@ -250,6 +250,17 @@ tab is hidden. When you hit that, surface the tab on purpose with
 `chrome-use bringToFront` and read it again — that is also the only thing that
 makes the user's view follow you, so use it deliberately, not by habit.
 
+**Keeping agent tabs hidden.** Focus emulation can make a page act as if
+someone were reading it: in our tests (Chrome 158, Linux) a background agent
+tab reported `visibilityState` `visible` and `document.hasFocus()` true, and a
+chat app may mark the open conversation read. When the user wants agent tabs
+left in their real background state, they set `AGENT_BROWSER_KEEP_HIDDEN=1` in
+the daemon's environment (`chrome-use daemon restart` after a change). Pages
+then stay `hidden` and unfocused; commands still work: a frame is drawn
+without showing the page when a command needs one, typing on a page without
+input focus inserts the text, and `scroll` uses `scrollBy` unless `--at` or
+`--frame` asks for the wheel. Clicks and typing give the page input focus.
+
 **Human-like input for behavioural anti-bot.** Beyond fingerprint stealth,
 `--humanize off|fast|human` (or `AGENT_BROWSER_HUMANIZE`) makes clicks follow a
 curved, decelerating path with in-element landing jitter, typing use variable

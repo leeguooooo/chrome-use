@@ -5599,6 +5599,25 @@ impl BrowserManager {
         // tab in front of it (`emulate_focus_on_other_tabs`) or finds it
         // hidden before a click or screenshot (`restore_rendering_if_hidden`).
         // The relay always emulates: its agent tabs sit behind the user's.
+        //
+        // `AGENT_BROWSER_KEEP_HIDDEN=1` turns all of this off: no tab gets
+        // focus emulation, so a background tab stays `hidden` and unfocused,
+        // as it would without chrome-use (`keeps_pages_hidden`). A tab that
+        // an earlier daemon emulated can get it back: the extension keeps an
+        // adopted tab's attachment and, with idle detach on, replays the
+        // tab's last `Emulation.set*` commands after re-attaching. Switching
+        // it off here also replaces the value the extension would replay.
+        if super::interaction::keeps_pages_hidden() {
+            let _ = self
+                .client
+                .send_command(
+                    "Emulation.setFocusEmulationEnabled",
+                    Some(json!({ "enabled": false })),
+                    Some(session_id),
+                )
+                .await;
+            return Ok(());
+        }
         let emulate = self.emulates_focus_unconditionally()
             || self.tab_needs_focus_emulation(session_id).await;
         if !emulate {
@@ -5657,7 +5676,7 @@ impl BrowserManager {
     /// changes nothing the page can see; on a tab that already has it,
     /// Chrome ignores the request.
     async fn emulate_focus_on_other_tabs(&self, front: &str) {
-        if self.emulates_focus_unconditionally() {
+        if self.emulates_focus_unconditionally() || super::interaction::keeps_pages_hidden() {
             return;
         }
         for page in self

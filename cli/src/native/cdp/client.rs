@@ -21,6 +21,42 @@ use super::types::{CdpCommand, CdpEvent, CdpMessage};
 mod focus_transport;
 
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<CdpMessage>>>>;
+
+/// A request's entry in the pending map, removed again if the request's
+/// future is dropped before its answer arrives: a caller's own timeout, or a
+/// `select!` that finished on another branch, would otherwise leave the
+/// sender in the map until a reply that may never come (a hidden page that
+/// cannot draw never answers `Page.captureScreenshot`).
+struct PendingRegistration {
+    pending: PendingMap,
+    id: u64,
+    armed: bool,
+}
+
+impl PendingRegistration {
+    /// The reader has taken the entry out with its answer.
+    fn answered(mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for PendingRegistration {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let id = self.id;
+        if let Ok(mut pending) = self.pending.try_lock() {
+            pending.remove(&id);
+        } else if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let pending = self.pending.clone();
+            runtime.spawn(async move {
+                pending.lock().await.remove(&id);
+            });
+        }
+    }
+}
+
 type WsSink = Arc<
     Mutex<
         futures_util::stream::SplitSink<
@@ -480,6 +516,19 @@ impl CdpClient {
             "Runtime.evaluate" | "DOM.resolveNode" => {
                 self.send_quietly(method, params, session_id).await
             }
+            // Kept hidden (`AGENT_BROWSER_KEEP_HIDDEN=1`), the page draws
+            // frames while a mouse event waits for its answer.
+            "Input.dispatchMouseEvent"
+                if session_id.is_some_and(|s| !s.is_empty())
+                    && crate::native::interaction::keeps_pages_hidden() =>
+            {
+                Box::pin(crate::native::interaction::await_input_drawing_frames(
+                    self,
+                    session_id.unwrap_or_default(),
+                    self.send_command_untimed(method, params, session_id),
+                ))
+                .await
+            }
             _ => {
                 // The main-world marker means nothing to other methods.
                 let mut params = params;
@@ -647,10 +696,15 @@ impl CdpClient {
 
         let (tx, rx) = oneshot::channel();
 
-        {
+        let registration = {
             let mut pending = self.pending.lock().await;
             pending.insert(id, tx);
-        }
+            PendingRegistration {
+                pending: self.pending.clone(),
+                id,
+                armed: true,
+            }
+        };
 
         let sent = {
             let mut ws_tx = self.ws_tx.lock().await;
@@ -664,7 +718,10 @@ impl CdpClient {
         }
 
         let response = match tokio::time::timeout(budget, rx).await {
-            Ok(Ok(resp)) => resp,
+            Ok(Ok(resp)) => {
+                registration.answered();
+                resp
+            }
             Ok(Err(_)) => return Err(format!("action_outcome_unknown: CDP response channel closed after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
@@ -1049,6 +1106,49 @@ mod malformed_reply_tests {
                 "failed write leaked an in-flight request"
             );
         }
+    }
+
+    /// A request whose future is dropped before its answer (a caller's own
+    /// timeout, a `select!` that finished on another branch) leaves no
+    /// pending sender behind.
+    #[tokio::test]
+    async fn a_dropped_request_leaves_no_pending_entry() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (received_tx, received_rx) = oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut received_tx = Some(received_tx);
+            // Reads every command and answers none.
+            while let Some(Ok(msg)) = ws.next().await {
+                if matches!(msg, Message::Text(_)) {
+                    if let Some(tx) = received_tx.take() {
+                        let _ = tx.send(());
+                    }
+                }
+            }
+        });
+        let client = CdpClient::connect(&format!("ws://{address}"))
+            .await
+            .unwrap();
+        {
+            let request = client.send_command("Page.captureScreenshot", None, Some("S1"));
+            tokio::pin!(request);
+            tokio::select! {
+                _ = &mut request => panic!("the server answers nothing"),
+                _ = received_rx => {}
+            }
+            assert_eq!(client.pending.lock().await.len(), 1);
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while !client.pending.lock().await.is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the dropped request left its sender in the pending map");
+        server.abort();
     }
 
     #[test]
