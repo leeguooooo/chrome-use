@@ -191,13 +191,34 @@ pub fn load_adapter(spec: &str) -> Result<Adapter, String> {
     let dir = sites_dir().ok_or("site: cannot resolve home dir")?;
     let path = dir.join(name).join(format!("{cmd}.js"));
     if !path.exists() {
-        return Err(format!(
-            "site: adapter `{spec}` not found. Run `chrome-use site update` to sync adapters, \
-             or `chrome-use site list` to see what's installed."
+        return Err(not_found_message(
+            spec,
+            !crate::opencli::disabled() && !crate::opencli::installed(),
         ));
     }
     let raw = std::fs::read_to_string(&path).map_err(|e| format!("site: read {spec}: {e}"))?;
     parse_adapter(&raw, spec)
+}
+
+/// `site: adapter … not found`. When the OpenCLI package is missing, the
+/// command may well be one of its third-party ones (`xianyu/*` is), which
+/// `site update` cannot provide without Node.js: say that instead of only
+/// "run site update", which already printed success. (Cheap: no process is
+/// spawned here, `load_adapter` runs on every `site` command.)
+fn not_found_message(spec: &str, opencli_missing: bool) -> String {
+    let mut msg = format!(
+        "site: adapter `{spec}` not found. Run `chrome-use site update` to sync adapters, \
+         or `chrome-use site list` to see what's installed."
+    );
+    if opencli_missing {
+        msg.push_str(&format!(
+            " The OpenCLI package ({}) is not installed on this machine, so its third-party \
+             commands (such as xianyu/*) are unavailable: it needs Node.js and npm on PATH, \
+             and `chrome-use site update` installs it then (it says why when it can't).",
+            crate::opencli::PACKAGE
+        ));
+    }
+    msg
 }
 
 /// Split the `@meta` JSON block and the function source from an adapter file.
@@ -1242,10 +1263,15 @@ pub async fn update() -> Result<usize, String> {
     }
     // OpenCLI's adapters run from its own package (see opencli.rs); a failure
     // here never fails the update.
-    match tokio::task::spawn_blocking(crate::opencli::sync).await {
-        Ok(Err(e)) => eprintln!("site update: {e}"),
-        Err(e) => eprintln!("site update: opencli: {e}"),
-        _ => {}
+    let opencli = match tokio::task::spawn_blocking(crate::opencli::sync).await {
+        Ok(outcome) => outcome,
+        Err(e) => Err(format!("opencli: {e}")),
+    };
+    if let Err(e) = &opencli {
+        eprintln!("site update: {e}");
+    }
+    if let Ok(mut last) = LAST_OPENCLI_SYNC.lock() {
+        *last = Some(opencli);
     }
     sync_opencli_sources().await;
     write_domain_index(&dir);
@@ -1253,6 +1279,17 @@ pub async fn update() -> Result<usize, String> {
         let _ = std::fs::write(p, now_secs().to_string());
     }
     Ok(count)
+}
+
+/// What the last [`update`] in this process did about the OpenCLI package,
+/// for `site update` to report next to its adapter count. Kept out of
+/// `update`'s return value because the automatic syncs before a `site` run
+/// have nothing to say about it.
+static LAST_OPENCLI_SYNC: std::sync::Mutex<Option<Result<crate::opencli::SyncOutcome, String>>> =
+    std::sync::Mutex::new(None);
+
+pub fn last_opencli_sync() -> Option<Result<crate::opencli::SyncOutcome, String>> {
+    LAST_OPENCLI_SYNC.lock().ok().and_then(|l| l.clone())
 }
 
 /// Refresh the OpenCLI-format sources added with `site add` and re-list them.
@@ -2769,6 +2806,22 @@ pub fn map_args(adapter: &Adapter, positional: &[String], named: &[(String, Stri
 
 #[cfg(test)]
 mod tests {
+    /// `site xianyu/whoami` on a machine whose `site update` skipped the
+    /// OpenCLI package said only "run site update", which had just reported
+    /// success. It names the missing package when that is the case.
+    #[test]
+    fn not_found_names_the_missing_opencli_package() {
+        let plain = super::not_found_message("xianyu/whoami", false);
+        assert!(
+            plain.contains("adapter `xianyu/whoami` not found"),
+            "{plain}"
+        );
+        assert!(!plain.contains("OpenCLI"), "{plain}");
+        let missing = super::not_found_message("xianyu/whoami", true);
+        assert!(missing.contains(crate::opencli::PACKAGE), "{missing}");
+        assert!(missing.contains("Node.js and npm"), "{missing}");
+    }
+
     /// A HOME holding `~/.chrome-use/sites/<pack>/<cmd>.js` adapters, each with
     /// the given required args.
     fn home_with_adapters(adapters: &[(&str, &[&str])]) -> std::path::PathBuf {

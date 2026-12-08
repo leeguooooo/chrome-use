@@ -405,6 +405,23 @@ pub fn not_connected_message(selector: &str, row: &ProfileRow) -> String {
 
 /// Pure resolution to any profile (connected or not), with the user-facing
 /// error for no match / several matches.
+/// [`connect::disabled_extension_blocker`] over this machine's profiles:
+/// the one `selector` names (when it names exactly one), else all of them.
+/// A selector that does not resolve here is left to the usual path, which
+/// reports it.
+pub(crate) fn disabled_extension_blocker_for(selector: Option<&str>) -> Option<String> {
+    let local = connect::chrome_profiles();
+    let target = match selector.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(sel) => {
+            // No relays: rows line up one to one with `local`.
+            let rows = join_rows(&local, &[], &|_| None);
+            Some(local.get(resolve_in(&rows, sel).ok()?)?)
+        }
+    };
+    connect::disabled_extension_blocker(&local, target)
+}
+
 pub fn resolve_in(rows: &[ProfileRow], selector: &str) -> Result<usize, String> {
     resolved_match(rows, selector.trim(), match_selector(rows, selector))
 }
@@ -1620,6 +1637,19 @@ fn run_who(domain: &str, json_out: bool) {
 
 // --- `chrome-use connect --browser <selector>` ---------------------------------
 
+/// What the wait in `connect --browser` is waiting for, named on its first
+/// line so a long wait is not a silent one.
+fn connect_wait_reason(action: &str) -> &'static str {
+    match action {
+        "store" => "click \"Add to Chrome\" on the Web Store page opened in that profile",
+        "enable" => "turn the extension on at chrome://extensions in that profile",
+        "open-window" => {
+            "the extension is installed; waiting for its worker to connect in the window requested"
+        }
+        _ => "the profile's relay endpoint is recorded but has not answered yet",
+    }
+}
+
 fn connect_timeout_hint(action: &str) -> &'static str {
     match action {
         "store" => "Check that Add to Chrome completed in that profile.",
@@ -1658,9 +1688,10 @@ fn request_connect_window(row: &ProfileRow) -> Result<(&'static str, String), St
                 "enable",
                 format!(
                     "The chrome-use extension is installed in {} but Chrome has it disabled \
-                     ({}). Turn it on (and accept any permission prompt) in chrome://extensions in that profile. Requested its extensions page in Chrome.",
+                     ({}). Fix: {}. Requested its extensions page in Chrome.",
                     row.label(),
-                    ext.disable_reasons.join(", ")
+                    connect::describe_disable_reasons(&ext.disable_reasons),
+                    connect::disabled_extension_fix(ext)
                 ),
             )
         }
@@ -1698,12 +1729,12 @@ fn request_connect_window(row: &ProfileRow) -> Result<(&'static str, String), St
 /// (one click: "Add to Chrome"), or — if the extension is already there —
 /// request a window and wait for the extension to answer on its relay.
 pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
-    let wait_secs: u64 = args
+    let explicit_wait: Option<u64> = args
         .iter()
         .position(|a| a == "--wait")
         .and_then(|i| args.get(i + 1))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(120);
+        .and_then(|v| v.parse().ok());
+    let wait_secs: u64 = explicit_wait.unwrap_or(120);
     // Even --wait 0 makes one quick protocol check on an existing listener.
     // Positive waits share one deadline across selection, probes and poll sleeps.
     let mut rows = load_rows();
@@ -1763,6 +1794,25 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
     } else {
         match request_connect_window(&row) {
             Ok((action, told)) => {
+                // Disabled by Chrome: no relay can come up until the user
+                // turns it on, so waiting out the default 120s only hides
+                // the reason. Fail now with it; an explicit --wait still
+                // waits, for someone enabling it meanwhile.
+                if action == "enable" && explicit_wait.is_none() {
+                    let msg = format!(
+                        "{told} Not waiting: re-run `{}` once it is on (or add --wait <secs> to wait while you turn it on).",
+                        connect_command(selector.trim())
+                    );
+                    if json_out {
+                        println!(
+                            "{}",
+                            json!({"success": false, "error": msg, "data": {"connected": false, "windowRequested": true, "action": action, "profile": row.to_json()}})
+                        );
+                    } else {
+                        eprintln!("{} {msg}", color::error_indicator());
+                    }
+                    std::process::exit(1);
+                }
                 if !json_out {
                     eprintln!("{told}");
                 }
@@ -1798,7 +1848,10 @@ pub fn run_connect_profile(selector: &str, args: &[String], json_out: bool) {
             break;
         }
         if first && !json_out {
-            eprintln!("Waiting up to {wait_secs}s for the extension relay to respond.");
+            eprintln!(
+                "Waiting up to {wait_secs}s for the extension relay to respond ({}).",
+                connect_wait_reason(action)
+            );
         }
         first = false;
         std::thread::sleep(left.min(budget / 4).min(Duration::from_millis(1500)));

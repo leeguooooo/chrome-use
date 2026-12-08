@@ -176,6 +176,9 @@ pub fn run_connect(args: &[String], json: bool) {
                 "success": true,
                 "data": {
                     "installed": installed,
+                    // The extension itself, across profiles (`installed` is
+                    // the native-messaging host): enabled | disabled | absent.
+                    "extensionState": extension_presence(&profiles).as_str(),
                     "manifests": manifests.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
                     "manifest": manifests.first().map(|p| p.display().to_string()),
                     "hostNames": HOST_NAMES,
@@ -212,6 +215,12 @@ pub fn run_connect(args: &[String], json: bool) {
         println!("✓ native-messaging host installed ({HOST_NAME}).");
         for path in &manifests {
             println!("  {}", path.display());
+        }
+        if extension_presence(&profiles) == ExtensionPresence::Disabled {
+            println!(
+                "✗ extension installed but disabled by Chrome in every profile that has it — \
+                 see the profile list below for the reason and fix."
+            );
         }
         println!("  Web Store extension id: {STORE_EXTENSION_ID}");
         println!("  unpacked/dev extension id: {EXTENSION_ID}");
@@ -301,20 +310,7 @@ pub fn run_connect(args: &[String], json: bool) {
                 with_ext
             );
         }
-        for p in &profiles {
-            match &p.extension {
-                Some(ext) => println!(
-                    "    ✓ {}  —  {}",
-                    p.label(),
-                    ext.version.as_deref().unwrap_or("?")
-                ),
-                None => println!(
-                    "    ✗ {}  —  {}",
-                    p.label(),
-                    if zh { "未安装" } else { "missing" }
-                ),
-            }
-        }
+        print_profile_extension_rows(&profiles, zh);
         match &policy {
             PolicyState::Active => {
                 println!(
@@ -375,7 +371,105 @@ pub fn run_connect(args: &[String], json: bool) {
             }
         }
     } else {
-        println!("✗ not installed. Run: chrome-use connect --install");
+        print_status_without_host(&profiles, ui_zh());
+    }
+}
+
+/// One line per Chrome profile: the extension's version, or why it can't be
+/// used there. Classified like `chrome-use browsers`, so a disabled extension
+/// reads as disabled here too instead of as a ✓.
+fn print_profile_extension_rows(profiles: &[ChromeProfileInfo], zh: bool) {
+    for p in profiles {
+        match &p.extension {
+            Some(ext) if extension_disabled(ext) => println!(
+                "    ✗ {}  —  {} {}{}",
+                p.label(),
+                ext.version.as_deref().unwrap_or("?"),
+                if zh {
+                    "已安装但被 Chrome 停用："
+                } else {
+                    "installed but disabled by Chrome: "
+                },
+                describe_disable_reasons(&ext.disable_reasons)
+            ),
+            Some(ext) => println!(
+                "    ✓ {}  —  {}",
+                p.label(),
+                ext.version.as_deref().unwrap_or("?")
+            ),
+            None => println!(
+                "    ✗ {}  —  {}",
+                p.label(),
+                if zh { "未安装" } else { "missing" }
+            ),
+        }
+    }
+}
+
+/// The headline when the native-messaging host is not registered. That is
+/// only half the story: the extension itself may be installed, disabled or
+/// missing in each profile, and the fix differs, so say which, then list the
+/// profiles. (This used to print a bare "not installed" with a command that
+/// does not exist, `chrome-use connect --install`.)
+fn print_status_without_host(profiles: &[ChromeProfileInfo], zh: bool) {
+    let presence = extension_presence(profiles);
+    let register = if zh {
+        "注册 native-messaging host：chrome-use extension install（或 chrome-use connect --browser <profile>，会顺带注册）"
+    } else {
+        "register the native-messaging host: chrome-use extension install (or chrome-use connect --browser <profile>, which registers it too)"
+    };
+    match presence {
+        ExtensionPresence::Absent => {
+            if zh {
+                println!("✗ 扩展未安装（没有任何 Chrome profile 装了它），native-messaging host 也未注册。");
+                println!("  修复：chrome-use extension install");
+            } else {
+                println!(
+                    "✗ extension not installed in any Chrome profile, and the native-messaging host is not registered."
+                );
+                println!("  fix: chrome-use extension install");
+            }
+        }
+        ExtensionPresence::Disabled => {
+            if zh {
+                println!("✗ 扩展已安装，但被 Chrome 停用（所有装了它的 profile 都是）；native-messaging host 也未注册。");
+            } else {
+                println!(
+                    "✗ extension installed but disabled by Chrome (in every profile that has it); the native-messaging host is not registered either."
+                );
+            }
+            for p in profiles {
+                if let Some(ext) = p.extension.as_ref() {
+                    println!(
+                        "  {}: {}\n    fix: {}",
+                        p.label(),
+                        describe_disable_reasons(&ext.disable_reasons),
+                        disabled_extension_fix(ext)
+                    );
+                }
+            }
+            println!("  {}{register}", if zh { "然后" } else { "then " });
+        }
+        ExtensionPresence::Enabled => {
+            if zh {
+                println!(
+                    "✗ 扩展已安装，但 native-messaging host 未注册，所以它连不上 chrome-use。"
+                );
+            } else {
+                println!(
+                    "✗ extension installed, but the native-messaging host is not registered, so it cannot reach chrome-use."
+                );
+            }
+            println!("  {}{register}", if zh { "修复：" } else { "fix: " });
+        }
+    }
+    if !profiles.is_empty() {
+        if zh {
+            println!("\n  Chrome profile（找到 {} 个）：", profiles.len());
+        } else {
+            println!("\n  Chrome profiles ({} found):", profiles.len());
+        }
+        print_profile_extension_rows(profiles, zh);
     }
 }
 
@@ -3398,19 +3492,25 @@ fn parse_chrome_extension_status(
                 .collect()
         })
         .unwrap_or_default();
-    let disable_reasons = settings
-        .get("disable_reasons")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| {
-                    x.as_str()
-                        .map(ToString::to_string)
-                        .or_else(|| x.as_i64().map(|n| n.to_string()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    // Current Chrome writes a list of reason values (`[1024]`); older builds
+    // wrote one bitmask integer. A non-zero integer is kept as is and split
+    // into its reasons when printed ([`describe_disable_reasons`]).
+    let disable_reasons = match settings.get("disable_reasons") {
+        Some(serde_json::Value::Array(a)) => a
+            .iter()
+            .filter_map(|x| {
+                x.as_str()
+                    .map(ToString::to_string)
+                    .or_else(|| x.as_i64().map(|n| n.to_string()))
+            })
+            .collect(),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| *n != 0)
+            .map(|n| vec![n.to_string()])
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
     ChromeExtensionStatus {
         id: id.to_string(),
         name: manifest
@@ -3440,6 +3540,271 @@ fn parse_chrome_extension_status(
         from_webstore: settings.get("from_webstore").and_then(|v| v.as_bool()),
         location: settings.get("location").and_then(|v| v.as_i64()),
     }
+}
+
+/// Chromium's `extensions::disable_reason::DisableReason` values
+/// (extensions/browser/disable_reason.h): each is one bit. Chrome's
+/// Preferences store the reasons of a disabled extension as a list of these
+/// values (`"disable_reasons": [1024]`), or as one OR-ed integer in older
+/// builds. Unlisted bits are deprecated or never written to prefs.
+const DISABLE_REASONS: &[(u64, &str, &str)] = &[
+    (1, "user_action", "turned off by hand"),
+    (
+        1 << 1,
+        "permissions_increase",
+        "an update asks for new permissions",
+    ),
+    (1 << 2, "reload", "being reloaded"),
+    (
+        1 << 3,
+        "unsupported_requirement",
+        "this Chrome lacks a feature it needs",
+    ),
+    (1 << 4, "sideload_wipeout", "sideloaded extension wipeout"),
+    (
+        1 << 8,
+        "not_verified",
+        "Chrome could not verify the install",
+    ),
+    (1 << 9, "greylist", "greylisted by Safe Browsing"),
+    (
+        1 << 10,
+        "corrupted",
+        "Chrome found its files modified or corrupted",
+    ),
+    (
+        1 << 11,
+        "remote_install",
+        "installed from another device, not yet accepted",
+    ),
+    (
+        1 << 13,
+        "external_extension",
+        "installed externally, not yet accepted",
+    ),
+    (
+        1 << 14,
+        "update_required_by_policy",
+        "older than policy allows",
+    ),
+    (
+        1 << 15,
+        "custodian_approval_required",
+        "needs a parent's approval",
+    ),
+    (1 << 16, "blocked_by_policy", "blocked by policy"),
+    (1 << 19, "reinstall", "being reinstalled"),
+    (
+        1 << 20,
+        "not_allowlisted",
+        "not on the Safe Browsing allowlist",
+    ),
+    (
+        1 << 22,
+        "published_in_store_required_by_policy",
+        "policy requires a Web Store install",
+    ),
+    (
+        1 << 23,
+        "unsupported_manifest_version",
+        "manifest version no longer supported",
+    ),
+    (
+        1 << 24,
+        "unsupported_developer_extension",
+        "unpacked build while Developer mode is off",
+    ),
+    (
+        1 << 26,
+        "blocked_by_cloud_policy_check",
+        "failed a cloud policy check",
+    ),
+    (
+        1 << 27,
+        "by_another_extension",
+        "turned off by another extension",
+    ),
+];
+
+/// One reason value as Chrome stores it, split into the known reason bits it
+/// carries: `(value, name, meaning)`. A value that is not a number (some
+/// builds wrote names) is returned as its own name.
+fn decode_disable_reason(raw: &str) -> Vec<(u64, &'static str, &'static str)> {
+    let Ok(n) = raw.trim().parse::<u64>() else {
+        return Vec::new();
+    };
+    let mut out: Vec<_> = DISABLE_REASONS
+        .iter()
+        .filter(|(bit, _, _)| n & bit != 0)
+        .copied()
+        .collect();
+    let known = out.iter().fold(0, |acc, (bit, _, _)| acc | bit);
+    if n & !known != 0 {
+        out.push((
+            n & !known,
+            "unknown",
+            "a reason this chrome-use does not know",
+        ));
+    }
+    out
+}
+
+/// `1024 = corrupted (Chrome found its files modified or corrupted)` for each
+/// stored reason, joined; raw values Chrome wrote by name are kept verbatim.
+pub(crate) fn describe_disable_reasons(raw: &[String]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for r in raw {
+        let decoded = decode_disable_reason(r);
+        if decoded.is_empty() {
+            parts.push(r.clone());
+        }
+        for (bit, name, meaning) in decoded {
+            parts.push(format!("{bit} = {name} ({meaning})"));
+        }
+    }
+    parts.join(", ")
+}
+
+/// What to do about a disabled extension, from its reasons. The fix differs
+/// by reason: a corrupted install has no working toggle (Chrome offers Repair,
+/// or a reinstall from the Web Store), a policy block is the administrator's.
+pub(crate) fn disabled_extension_fix(ext: &ChromeExtensionStatus) -> String {
+    let names: Vec<&str> = ext
+        .disable_reasons
+        .iter()
+        .flat_map(|r| {
+            let d = decode_disable_reason(r);
+            if d.is_empty() {
+                vec![r.as_str()]
+            } else {
+                d.into_iter().map(|(_, name, _)| name).collect()
+            }
+        })
+        .collect();
+    let page = format!("chrome://extensions/?id={}", ext.id);
+    let has = |n: &str| names.contains(&n);
+    if has("corrupted") {
+        format!(
+            "open {page} in that profile and click Repair; if it stays off, remove it and \
+             reinstall it from {STORE_URL}"
+        )
+    } else if names.iter().any(|n| {
+        matches!(
+            *n,
+            "blocked_by_policy"
+                | "blocked_by_cloud_policy_check"
+                | "not_allowlisted"
+                | "published_in_store_required_by_policy"
+                | "update_required_by_policy"
+        )
+    }) {
+        format!(
+            "Chrome policy blocks it in that profile ({page}); an administrator has to allow it, \
+             or use another profile"
+        )
+    } else if has("unsupported_developer_extension") {
+        format!(
+            "turn on Developer mode at chrome://extensions, or install the Web Store build \
+             from {STORE_URL}"
+        )
+    } else if has("permissions_increase") {
+        format!("open {page} in that profile and accept the new permissions (Enable)")
+    } else {
+        format!("open {page} in that profile and turn its toggle on")
+    }
+}
+
+/// Whether Chrome has the extension disabled in this profile.
+pub(crate) fn extension_disabled(ext: &ChromeExtensionStatus) -> bool {
+    !ext.disable_reasons.is_empty()
+}
+
+/// The extension across the profiles Chrome lists, as `chrome-use browsers`
+/// classifies each one: enabled somewhere, present but disabled everywhere it
+/// is, or in no profile at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExtensionPresence {
+    Enabled,
+    Disabled,
+    Absent,
+}
+
+impl ExtensionPresence {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            ExtensionPresence::Enabled => "enabled",
+            ExtensionPresence::Disabled => "disabled",
+            ExtensionPresence::Absent => "absent",
+        }
+    }
+}
+
+pub(crate) fn extension_presence(profiles: &[ChromeProfileInfo]) -> ExtensionPresence {
+    let mut any = false;
+    for ext in profiles.iter().filter_map(|p| p.extension.as_ref()) {
+        if !extension_disabled(ext) {
+            return ExtensionPresence::Enabled;
+        }
+        any = true;
+    }
+    if any {
+        ExtensionPresence::Disabled
+    } else {
+        ExtensionPresence::Absent
+    }
+}
+
+/// The error for a command that would wait on the extension relay while
+/// Chrome has the extension disabled, so no relay can come up until the user
+/// acts: in `target` when a profile was selected, else in every profile that
+/// has the extension. `None` when that is not the case (absent, or enabled
+/// somewhere): those keep their own paths. Callers check the relay first,
+/// because Preferences can lag a just-enabled extension.
+pub(crate) fn disabled_extension_blocker(
+    profiles: &[ChromeProfileInfo],
+    target: Option<&ChromeProfileInfo>,
+) -> Option<String> {
+    let disabled: Vec<&ChromeProfileInfo> = match target {
+        Some(p) => p
+            .extension
+            .as_ref()
+            .filter(|e| extension_disabled(e))
+            .map(|_| vec![p])
+            .unwrap_or_default(),
+        None if extension_presence(profiles) == ExtensionPresence::Disabled => {
+            profiles.iter().filter(|p| p.extension.is_some()).collect()
+        }
+        None => Vec::new(),
+    };
+    if disabled.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = disabled
+        .iter()
+        .filter_map(|p| {
+            let ext = p.extension.as_ref()?;
+            Some(format!(
+                "  {}: disabled by Chrome — {}\n    fix: {}",
+                p.label(),
+                describe_disable_reasons(&ext.disable_reasons),
+                disabled_extension_fix(ext)
+            ))
+        })
+        .collect();
+    Some(format!(
+        "{DISABLED_BLOCKER_PREFIX}, so its relay cannot connect (not waiting for it):\n{}\n\
+         Then re-run the command. `chrome-use browsers` shows each profile's state.",
+        lines.join("\n")
+    ))
+}
+
+const DISABLED_BLOCKER_PREFIX: &str =
+    "the chrome-use extension is installed but Chrome has it disabled";
+
+/// Whether an error is [`disabled_extension_blocker`]'s: already the answer,
+/// so it is passed through instead of being wrapped in reconnect advice.
+pub(crate) fn is_disabled_extension_blocker(error: &str) -> bool {
+    error.starts_with(DISABLED_BLOCKER_PREFIX)
 }
 
 /// What to tell a user whose live extension is behind the published build.
@@ -3525,11 +3890,11 @@ fn print_chrome_extension_status(
             );
         }
     }
-    if !status.disable_reasons.is_empty() {
+    if extension_disabled(status) {
         println!(
-            "! extension has disable reasons: {} (open chrome://extensions/?id={} and accept permissions/enable it)",
-            status.disable_reasons.join(", "),
-            status.id
+            "✗ extension is installed but disabled by Chrome: {}\n    fix: {}",
+            describe_disable_reasons(&status.disable_reasons),
+            disabled_extension_fix(status)
         );
     }
     if !status.active_permissions.is_empty() {
@@ -7611,6 +7976,116 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
             vec!["debugger", "nativeMessaging"]
         );
         assert_eq!(status.from_webstore, Some(true));
+    }
+
+    fn ext_with(reasons: serde_json::Value) -> ChromeExtensionStatus {
+        parse_chrome_extension_status(
+            STORE_EXTENSION_ID,
+            &json!({
+                "manifest": { "name": "chrome-use", "version": "0.5.111" },
+                "disable_reasons": reasons
+            }),
+            Path::new("/tmp/Secure Preferences"),
+        )
+    }
+
+    fn profile_with(dir: &str, ext: Option<ChromeExtensionStatus>) -> ChromeProfileInfo {
+        let mut p = parse_local_state_profiles(
+            Path::new("/root"),
+            &json!({"profile": {"info_cache": {dir: {"name": dir}}}}),
+        )
+        .pop()
+        .unwrap();
+        p.extension = ext;
+        p
+    }
+
+    /// The field report: macOS 15.3.1 on a Mac mini, `disable_reasons: [1024]`.
+    /// Per extensions/browser/disable_reason.h that is DISABLE_CORRUPTED
+    /// (1 << 10), and its fix is Repair / a Web Store reinstall, not a toggle.
+    #[test]
+    fn decodes_1024_as_corrupted_with_a_reinstall_fix() {
+        let ext = ext_with(json!([1024]));
+        assert_eq!(ext.disable_reasons, vec!["1024"]);
+        assert!(extension_disabled(&ext));
+        let described = describe_disable_reasons(&ext.disable_reasons);
+        assert!(described.starts_with("1024 = corrupted"), "{described}");
+        let fix = disabled_extension_fix(&ext);
+        assert!(fix.contains("Repair"), "{fix}");
+        assert!(fix.contains(STORE_URL), "{fix}");
+        assert!(fix.contains(&format!("chrome://extensions/?id={STORE_EXTENSION_ID}")));
+    }
+
+    /// Older Chrome wrote one OR-ed integer instead of a list. It used to be
+    /// dropped, so a disabled extension read as enabled.
+    #[test]
+    fn a_legacy_bitmask_is_kept_and_split_into_its_reasons() {
+        let ext = ext_with(json!(1 | 2));
+        assert_eq!(ext.disable_reasons, vec!["3"]);
+        let described = describe_disable_reasons(&ext.disable_reasons);
+        assert!(described.contains("1 = user_action"), "{described}");
+        assert!(
+            described.contains("2 = permissions_increase"),
+            "{described}"
+        );
+        assert!(disabled_extension_fix(&ext).contains("accept the new permissions"));
+        assert!(!extension_disabled(&ext_with(json!(0))));
+        assert!(!extension_disabled(&ext_with(json!([]))));
+        // Unknown bits and named values are reported, not swallowed.
+        assert!(describe_disable_reasons(&["4096".into()]).contains("4096 = unknown"));
+        assert_eq!(
+            describe_disable_reasons(&["permissions_increase".into()]),
+            "permissions_increase"
+        );
+    }
+
+    #[test]
+    fn presence_matches_how_browsers_classifies_profiles() {
+        let disabled = profile_with("Default", Some(ext_with(json!([1024]))));
+        let enabled = profile_with("Profile 1", Some(ext_with(json!([]))));
+        let none = profile_with("Profile 2", None);
+        assert_eq!(extension_presence(&[]), ExtensionPresence::Absent);
+        assert_eq!(
+            extension_presence(&[none.clone()]),
+            ExtensionPresence::Absent
+        );
+        assert_eq!(
+            extension_presence(&[disabled.clone(), none.clone()]),
+            ExtensionPresence::Disabled
+        );
+        assert_eq!(
+            extension_presence(&[disabled, enabled, none]),
+            ExtensionPresence::Enabled
+        );
+    }
+
+    /// `open` with the relay down used to wait in silence while Chrome had
+    /// the extension disabled; the blocker is what it fails with instead.
+    #[test]
+    fn a_disabled_extension_is_a_blocker_only_where_nothing_else_can_connect() {
+        let disabled = profile_with("Default", Some(ext_with(json!([1024]))));
+        let enabled = profile_with("Profile 1", Some(ext_with(json!([]))));
+        let none = profile_with("Profile 2", None);
+
+        let all = [disabled.clone(), none.clone()];
+        let msg = disabled_extension_blocker(&all, None).expect("disabled everywhere");
+        assert!(is_disabled_extension_blocker(&msg), "{msg}");
+        assert!(msg.contains("1024 = corrupted"), "{msg}");
+        assert!(msg.contains("Default"), "{msg}");
+        assert!(msg.contains("not waiting"), "{msg}");
+
+        // Enabled in another profile: the relay may still come up from there.
+        let mixed = [disabled.clone(), enabled.clone()];
+        assert_eq!(disabled_extension_blocker(&mixed, None), None);
+        // But a command aimed at the disabled profile cannot be served.
+        assert!(disabled_extension_blocker(&mixed, Some(&disabled)).is_some());
+        assert_eq!(disabled_extension_blocker(&mixed, Some(&enabled)), None);
+        // Absent is the install path's business, not this one.
+        assert_eq!(disabled_extension_blocker(&[none.clone()], None), None);
+        assert_eq!(
+            disabled_extension_blocker(&[none.clone()], Some(&none)),
+            None
+        );
     }
 
     #[test]

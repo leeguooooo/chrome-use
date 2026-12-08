@@ -356,7 +356,8 @@
       </ol>
       <p>The RELAY LISTENER column in <code>browsers</code> reports a TCP check. Use <code>status</code> on the profile to confirm an extension reply. When the port is already listening, <code>connect</code> waits without requesting another window.</p>
       <p><code>chrome-use connect --browser &lt;profile&gt;</code> can request a window. It waits up to 120 seconds
-        by default for that profile’s relay. If an earlier write was interrupted, check the page before repeating it.</p>
+        by default for that profile’s relay, and its first wait line says what it is waiting for.
+        When Chrome has the extension disabled it does not wait: it fails at once with Chrome’s reason code and the fix (for example <code>1024 = corrupted</code>: click Repair on the extensions page, or reinstall from the Chrome Web Store); add <code>--wait &lt;secs&gt;</code> to wait while you turn it on. Commands that need a relay, such as <code>open</code>, also fail at once with the same reason when the extension is disabled everywhere it is installed, and <code>extension status</code> and <code>browsers</code> both show such a profile as disabled. If an earlier write was interrupted, check the page before repeating it.</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ Don't serialize agents to dodge "fragility"</div>

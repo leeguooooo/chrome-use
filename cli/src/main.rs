@@ -194,11 +194,11 @@ fn site_add_opencli(src: &str, trust_flag: bool, json_out: bool) -> Option<i32> 
 
     if !opencli::installed() {
         match opencli::sync() {
-            Ok(Some(_)) => {}
-            Ok(None) => {
-                return fail(
-                    "OpenCLI sources need Node.js 20+ and npm on PATH (https://nodejs.org)".into(),
-                )
+            Ok(opencli::SyncOutcome::Synced(_)) => {}
+            Ok(opencli::SyncOutcome::Skipped(why)) => {
+                return fail(format!(
+                    "OpenCLI sources need Node.js 20+ and npm on PATH (https://nodejs.org): {why}"
+                ))
             }
             Err(e) => return fail(e),
         }
@@ -2848,13 +2848,45 @@ fn main() {
                 let rt = tokio::runtime::Runtime::new().expect("Failed to create tokio runtime");
                 match rt.block_on(site::update()) {
                     Ok(n) if flags.json => {
-                        println!("{}", json!({ "success": true, "adapters": n }))
+                        let opencli = match site::last_opencli_sync() {
+                            Some(Ok(opencli::SyncOutcome::Synced(c))) => {
+                                json!({ "installed": true, "commands": c })
+                            }
+                            Some(Ok(opencli::SyncOutcome::Skipped(why))) => {
+                                json!({ "installed": false, "reason": why })
+                            }
+                            Some(Err(e)) => {
+                                json!({ "installed": opencli::installed(), "error": e })
+                            }
+                            None => Value::Null,
+                        };
+                        println!(
+                            "{}",
+                            json!({ "success": true, "adapters": n, "opencli": opencli })
+                        )
                     }
-                    Ok(n) => println!(
-                        "{} synced {} site adapters → ~/.chrome-use/sites (run `chrome-use site list`)",
-                        color::success_indicator(),
-                        n
-                    ),
+                    Ok(n) => {
+                        println!(
+                            "{} synced {} site adapters → ~/.chrome-use/sites (run `chrome-use site list`)",
+                            color::success_indicator(),
+                            n
+                        );
+                        // OpenCLI's commands are a separate install that can
+                        // be skipped (no node/npm): say so, not just a ✓.
+                        match site::last_opencli_sync() {
+                            Some(Ok(opencli::SyncOutcome::Synced(c))) => println!(
+                                "{} {}",
+                                color::success_indicator(),
+                                opencli::sync_summary(&Ok(opencli::SyncOutcome::Synced(c)))
+                            ),
+                            Some(other) => eprintln!(
+                                "{} {}",
+                                color::warning_indicator(),
+                                opencli::sync_summary(&other)
+                            ),
+                            None => {}
+                        }
+                    }
                     Err(e) => {
                         eprintln!("{} {}", color::error_indicator(), e);
                         exit(1);
@@ -4124,6 +4156,30 @@ fn main() {
         .ok()
         .flatten()
         .is_some();
+    // The relay is down and Chrome has the extension disabled: nothing this
+    // command could wait for will bring it up, so say why now instead of
+    // sitting through the reconnect waits below and the daemon's own (which
+    // printed nothing for minutes). Only for a session with no daemon yet: a
+    // running one may be driving a --launch'ed browser that needs no relay,
+    // and checks the same thing itself before it waits.
+    if bound_relay_profile.is_none()
+        && heal_relay
+        && flags.auto_connect
+        && flags.cdp.is_none()
+        && !flags.force_launch
+        && flags.provider.is_none()
+        && !relay_target_up
+        && !connection::daemon_ready(&flags.session)
+    {
+        if let Some(msg) = profiles::disabled_extension_blocker_for(target_browser) {
+            if flags.json {
+                print_json_error(msg);
+            } else {
+                eprintln!("{} {msg}", color::error_indicator());
+            }
+            exit(1);
+        }
+    }
     if bound_relay_profile.is_none()
         && heal_relay
         && flags.auto_connect
