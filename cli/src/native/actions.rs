@@ -10782,7 +10782,8 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
     // the input focus (`document.hasFocus()` false) drops the text of key
     // presses: typing "héllo 😀" left "é😀", the two characters that went in
     // through an input-method commit. There, without `--key-events`, the text
-    // goes in with `Input.insertText`, as on a page that is not http(s).
+    // goes in with `Input.insertText`, as on a page that is not http(s); so
+    // does a page whose focus could not be read.
     let key_events = cmd
         .get("keyEvents")
         .and_then(|v| v.as_bool())
@@ -10793,7 +10794,7 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
                 url.starts_with("https://") || url.starts_with("http://")
             }
             && !(interaction::keeps_pages_hidden()
-                && interaction::page_has_focus(&mgr.client, &session_id).await == Some(false)));
+                && interaction::page_has_focus(&mgr.client, &session_id).await != Some(true)));
 
     // `--enter`: after typing, press Enter to commit the highlighted candidate in
     // an async-autocomplete widget (juejin tag input — issue #50). The parser
@@ -12246,6 +12247,12 @@ async fn scroll_until(cmd: &Value, state: &mut DaemonState, target: &str) -> Res
             .await?;
         }
         steps += 1;
+        // Kept hidden, the page draws no frames of its own: draw one so the
+        // scroll-driven callbacks (rAF, IntersectionObserver) that load more
+        // rows run before the position is read again.
+        if interaction::keeps_pages_hidden() {
+            interaction::draw_frame_if_hidden(&mgr.client, &session_id).await;
+        }
         tokio::time::sleep(tokio::time::Duration::from_millis(SCROLL_UNTIL_SETTLE_MS)).await;
         let now = position(
             scroll_position(
