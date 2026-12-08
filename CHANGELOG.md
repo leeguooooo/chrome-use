@@ -1,8 +1,24 @@
 # Changelog
 
-## 1.5.300
+## 1.5.301
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute).
+
+### A disabled extension is reported, not waited on
+
+- **`extension status` agrees with `browsers`.** A profile whose ab-connect is installed but disabled by Chrome now shows as disabled, with Chrome's reason decoded (`1024 = corrupted`, user-disabled, permissions increase, Enhanced Safe Browsing, policy, …) and a fix for that reason, instead of "not installed" or a ✓. `--json` adds `extensionState` (`enabled` / `disabled` / `absent`). The legacy integer form of `disable_reasons` is read too.
+- **Real install hints.** With no native-messaging host, `extension status` said to run `chrome-use connect --install`, which does not exist. It now says what is missing (the host, the extension, or both) and names `chrome-use extension install` or `chrome-use connect --browser <profile>`.
+- **`open` with the relay down no longer takes minutes.** With the extension disabled, `open` and the other relay commands fail at once with the reason and fix (240 s → 0 s in a fixture). With the extension enabled but the relay down, the CLI fails after its ~45 s reconnect wait, saying what to check, instead of handing the command to a daemon that waited again (226 s → 46 s). The daemon's revive wait is now bounded by the clock. `connect <port|url>` and `-p <provider>` are not affected. `connect --browser` on a disabled profile fails at once unless `--wait` is given.
+- **`site update` reports a skipped OpenCLI.** It said "synced 192" while `xianyu/*` was missing because node or npm was not on PATH. It now prints how many OpenCLI commands are available, or that the package was skipped, why, and how to fix it (`--json`: `opencli`). A not-found adapter also says when the OpenCLI package is missing (#933).
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.300
+
 Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute).
 
 ### Mute new task tabs
@@ -13,7 +29,6 @@ Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-pan
 ### Contributors
 
 - @chunyangai001, @leeguooooo
-<!-- release:end -->
 
 ## 1.5.299
 
