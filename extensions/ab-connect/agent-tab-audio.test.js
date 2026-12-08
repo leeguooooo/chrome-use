@@ -4,15 +4,12 @@ import test from 'node:test';
 import vm from 'node:vm';
 import {
   createTaskTabAudio,
-  createTaskTabNavigation,
   MUTE_TASK_TABS,
-  navigateMutedTaskTab,
   shouldMuteTaskTabs,
 } from './agent-tab-audio.js';
 
 const taskId = 11;
 const personalId = 12;
-const taskUrl = 'https://example.test/video';
 const extensionId = 'task-extension';
 
 function harness(initialMute, { muteConfirmed = true } = {}) {
@@ -52,38 +49,18 @@ test('new task tabs are muted by default and honor the saved opt-out', async () 
   assert.equal(await shouldMuteTaskTabs(optedOut), false);
 });
 
-test('Chrome confirms the mute before navigation starts', async () => {
+test('Chrome mutes the returned task tab and leaves personal tabs alone', async () => {
   const { tabs, audio, calls } = harness();
-  const update = tabs.update;
-  let confirmMute;
-  const pendingMute = new Promise((resolve) => { confirmMute = resolve; });
-  tabs.update = async (id, properties) => {
-    const result = await update(id, properties);
-    if (properties.muted) await pendingMute;
-    return result;
-  };
-
-  const navigating = navigateMutedTaskTab(tabs, audio.mute, taskId, taskUrl);
-  await new Promise((resolve) => setImmediate(resolve));
-  try {
-    assert.deepEqual(calls, [[taskId, { muted: true }]]);
-  } finally {
-    confirmMute();
-    await navigating;
-  }
-  assert.deepEqual(calls, [[taskId, { muted: true }], [taskId, { url: taskUrl }]]);
+  await audio.mute(await tabs.get(taskId));
+  assert.deepEqual(calls, [[taskId, { muted: true }]]);
+  assert.equal((await tabs.get(taskId)).mutedInfo.muted, true);
   assert.equal((await tabs.get(personalId)).mutedInfo.muted, false);
 });
 
-test('a new blank task tab does not require a second navigation', async () => {
-  const { tabs, audio, calls } = harness();
-  await navigateMutedTaskTab(tabs, audio.mute, taskId, 'about:blank');
-  assert.deepEqual(calls, [[taskId, { muted: true }]]);
-});
-
-test('an unconfirmed browser mute leaves the task tab blank', async () => {
+test('an unconfirmed browser mute clears the automatic mute record', async () => {
   const { tabs, audio, calls } = harness(undefined, { muteConfirmed: false });
-  await assert.rejects(navigateMutedTaskTab(tabs, audio.mute, taskId, taskUrl), /did not confirm mute/);
+  await assert.rejects(audio.mute(await tabs.get(taskId)), /did not confirm mute/);
+  await audio.leaveForUser(taskId);
   assert.deepEqual(calls, [[taskId, { muted: true }]]);
 });
 
@@ -94,15 +71,15 @@ test('handoff preserves existing mutes, including one from an explicit call by t
     { muted: true, reason: 'extension', extensionId },
   ]) {
     const { tabs, audio, calls } = harness(mute);
-    await navigateMutedTaskTab(tabs, audio.mute, taskId, taskUrl);
+    await audio.mute(await tabs.get(taskId));
     await audio.leaveForUser(taskId);
-    assert.deepEqual(calls, [[taskId, { url: taskUrl }]]);
+    assert.deepEqual(calls, []);
   }
 });
 
 test('handoff restores an automatic mute after a worker restart', async () => {
   const { audio, calls, tabs, storage } = harness();
-  await audio.mute(taskId);
+  await audio.mute(await tabs.get(taskId));
   const recovered = createTaskTabAudio(tabs, storage, extensionId);
   await recovered.leaveForUser(taskId);
   assert.equal(await recovered.wasKept(taskId), true);
@@ -118,39 +95,19 @@ test('handoff waits for a browser mute already in flight and blocks later automa
     if (properties.muted) await wait;
     return update(id, properties);
   };
-  const muting = audio.mute(taskId);
+  const muting = audio.mute(await tabs.get(taskId));
   await new Promise((resolve) => setImmediate(resolve));
   const handingOff = audio.leaveForUser(taskId);
   assert.ok(await audio.wasKept(taskId));
   resumeMute();
   await Promise.all([muting, handingOff]);
-  await audio.mute(taskId);
+  await audio.mute(await tabs.get(taskId));
   assert.deepEqual(calls, [[taskId, { muted: true }], [taskId, { muted: false }]]);
-});
-
-test('a user navigation during mute confirmation cancels the pending destination', async () => {
-  const { tabs, audio, calls } = harness();
-  const navigation = createTaskTabNavigation();
-  const creation = navigation.begin();
-  const update = tabs.update;
-  tabs.update = async (id, properties) => {
-    const result = await update(id, properties);
-    if (properties.muted) navigation.invalidate(id);
-    return result;
-  };
-  const assertBlank = () => {
-    if (!creation.unchanged(taskId)) throw new Error('the blank task tab changed');
-  };
-  await assert.rejects(navigateMutedTaskTab(tabs, audio.mute, taskId, taskUrl, assertBlank), /blank task tab changed/);
-  assert.deepEqual(calls, [[taskId, { muted: true }]]);
-  await audio.leaveForUser(taskId);
-  assert.deepEqual(calls, [[taskId, { muted: true }], [taskId, { muted: false }]]);
-  creation.finish();
 });
 
 test('a failed audio restore keeps the recorded automatic mute available for retry', async () => {
   const { audio, calls, tabs } = harness();
-  await audio.mute(taskId);
+  await audio.mute(await tabs.get(taskId));
   const update = tabs.update;
   tabs.update = async () => { throw new Error('Chrome rejected unmute'); };
   await assert.rejects(audio.leaveForUser(taskId), /Chrome rejected unmute/);

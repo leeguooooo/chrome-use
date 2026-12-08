@@ -19,7 +19,7 @@ export function createAgentTabQueue(deps) {
     // Never remove a whole window: it may now contain the user's tabs.
     for (const tab of win?.tabs || []) await discard(tab)
   }
-  function create(url) {
+  function create(url, onCreated) {
     const run = chain.then(async () => {
       const tx = { active: true }
       let created
@@ -120,6 +120,7 @@ export function createAgentTabQueue(deps) {
           created = win.tabs?.[0]
           if (!Number.isInteger(created?.id) || created.windowId !== winId)
             throw new Error(`createTarget: window ${winId} was created but its initial tab identity is unknown; inspect tab list --all before retrying`)
+          onCreated?.(created)
           await step('load tab ownership', deps.loadOwnedTabs)
           deps.ownedTabs.add(created.id)
           committed = true
@@ -133,8 +134,11 @@ export function createAgentTabQueue(deps) {
           })
         }
         deps.setWindowId(winId)
-        created ??= await step('create tab', () => chrome.tabs.create({ url, active: false, windowId: winId }), discard)
-        if (created?.id == null) throw new Error('createTarget: chrome.tabs.create returned no tab')
+        if (!created) {
+          created = await step('create tab', () => chrome.tabs.create({ url, active: false, windowId: winId }), discard)
+          if (created?.id == null) throw new Error('createTarget: chrome.tabs.create returned no tab')
+          onCreated?.(created)
+        }
         await step('load tab ownership', deps.loadOwnedTabs)
         // No await between the token check and the in-memory ownership commit.
         deps.ownedTabs.add(created.id)

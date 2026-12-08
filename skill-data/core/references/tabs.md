@@ -12,12 +12,13 @@ session working on that project; each session drives only the tabs it opened.
 that page instead of opening it twice; `open --new-tab <url>` opens another. `tab list --all` uses a passive connection: even a fresh session
 starts no daemon, opens no window or tab, and attaches to no page.
 
-When an agent opens a URL in a new tab, the extension mutes the tab before
-navigation, including audio in cross-origin frames. It mutes popups after
-Chrome reports an agent tab as the opener and native `tab duplicate` results
-after Chrome returns the new tab ID. Personal and adopted tabs keep their
-audio settings. The user can turn off **Mute new task tabs** in extension
-settings to allow audio in future agent tabs and popups.
+Extension versions with **Mute new task tabs** in settings enable it by
+default. Chrome opens task tabs through its normal navigation path. The
+extension mutes each new tab as soon as Chrome returns it, including audio
+in cross-origin frames. It mutes popups after Chrome reports an agent tab as
+the opener and native `tab duplicate` results after Chrome returns the new tab
+ID. Personal and adopted tabs keep their audio settings. The user can turn
+off the setting to allow audio in future agent tabs and popups.
 
 A new background tab can time out at `Page.enable` before loading its first
 page. In the default tab group in the user's window, ab-connect 0.5.110+

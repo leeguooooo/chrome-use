@@ -81,9 +81,6 @@ works: `wait --text` instead of activating it. Never `--activate`, `--front`
 or `bringToFront` unless the user asked to see the tab, and never touch tabs
 you did not open or adopt (`tab list --all`, `--force`: `core/tabs`).
 
-On the extension relay, new agent tabs are muted by default. To allow audio
-in future tabs, turn off **Mute new task tabs** in extension settings.
-
 **End every task that opened tabs with `done`.** Decide yourself; do not ask.
 `done --keep <tab>` (repeatable; bare `--keep` is the active tab) leaves a
 page the user asked to see, a result to act on, or a login left for them.

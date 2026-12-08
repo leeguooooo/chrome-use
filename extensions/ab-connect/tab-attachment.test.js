@@ -133,6 +133,52 @@ test('created-tab attachment retries are bounded and permanent failures never re
   assert.equal(waited, false)
 })
 
+test('real createTarget navigates directly and mutes only the returned task tab by default', async () => {
+  const url = 'https://example.com/video'
+  for (const muteEnabled of [true, false]) {
+    const calls = []
+    const tab = { id: 1, active: false }
+    const context = {
+      agentSession: 'audio-test',
+      chrome: {
+        storage: { sync: {} },
+        tabs: {
+          create: async options => {
+            calls.push(['create', options.url, options.active])
+            return tab
+          },
+        },
+      },
+      shouldMuteTaskTabs: async () => muteEnabled,
+      muteNewTaskTab: async created => {
+        assert.equal(created, tab)
+        calls.push(['mute', created.id])
+      },
+      creatingTabGroups: new Map(),
+      conversationWindows: { observe: async () => {} },
+      markOwned: async () => {},
+      groupTabInto: async id => { calls.push(['group', id]) },
+      attachCreatedTab: async id => {
+        calls.push(['attach', id])
+        return { targetId: 'T1' }
+      },
+      attachTab: async () => {},
+      isPermanentAttachError: () => true,
+      logTaskAudioError: error => { throw error },
+    }
+    vm.createContext(context)
+    vm.runInContext('async function createTarget(params) { const method = "Target.createTarget";\n' +
+      section("  if (method === 'Target.createTarget') {", "  if (method === 'Target.closeTarget') {") + '\n}', context)
+    assert.equal((await context.createTarget({ url, agentGroup: 'audio-test' })).targetId, 'T1')
+    assert.deepEqual(calls, [
+      ['create', url, false],
+      ...(muteEnabled ? [['mute', 1]] : []),
+      ['group', 1],
+      ['attach', 1],
+    ])
+  }
+})
+
 test('real createTarget announces the requested group before replying even if visual grouping fails (#550)', async () => {
   const gate = deferred()
   const announcing = deferred()
@@ -143,6 +189,7 @@ test('real createTarget announces the requested group before replying even if vi
     conversationWindows: { observe: async () => {} },
     chrome: { storage: { sync: {} }, tabs: { create: async () => ({ id: 1 }), get: async () => ({ id: 1, groupId: -1 }) } },
     shouldMuteTaskTabs: async () => false,
+    logTaskAudioError: error => { throw error },
     markOwned: async id => { assert.equal(creatingTabGroups.get(id), 'agent-a') },
     groupTabInto: async () => { throw new Error('Chrome visual grouping unavailable') },
     isPermanentAttachError: () => true,

@@ -1,6 +1,3 @@
-import { withRelayTimeout } from './relay-timeout.js';
-import { isUntouchedPlaceholder } from './agent-window.js';
-
 export const MUTE_TASK_TABS = 'ab_mute_task_tabs';
 
 export async function shouldMuteTaskTabs(storage) {
@@ -9,55 +6,28 @@ export async function shouldMuteTaskTabs(storage) {
 
 const audioKey = (tabId) => `ab_task_audio_${tabId}`;
 
-// Observe changes even before a queued Chrome create call returns its tab ID.
-// A tab that navigated away and back is no longer the original blank tab.
-export function createTaskTabNavigation() {
-  const active = new Set();
-  return {
-    begin() {
-      const changed = new Set();
-      active.add(changed);
-      return {
-        unchanged: (tabId) => active.has(changed) && !changed.has(tabId),
-        finish: () => active.delete(changed),
-      };
-    },
-    invalidate(tabId) {
-      for (const changed of active) changed.add(tabId);
-    },
-  };
-}
-
-export function isBlankTaskTab(tab, original) {
-  // tabs.create can return while the initial about:blank is still pending.
-  if (!tab?.url && tab?.pendingUrl === 'about:blank') {
-    return isUntouchedPlaceholder({ ...tab, url: 'about:blank' }, original);
-  }
-  return isUntouchedPlaceholder(tab, original);
-}
-
 // Session storage keeps track of which mutes the worker applied. Chrome's
 // extension ID alone cannot distinguish an automatic mute from a direct API call.
 export function createTaskTabAudio(tabs, storage, extensionId) {
   const pending = new Map();
   const handingOff = new Map();
 
-  function mute(tabId, assertBlank) {
+  function mute(tab) {
+    const tabId = tab.id;
     if (pending.has(tabId)) return pending.get(tabId);
-    const operation = applyMute(tabId, assertBlank).finally(() => pending.delete(tabId));
+    const operation = applyMute(tab).finally(() => pending.delete(tabId));
     pending.set(tabId, operation);
     return operation;
   }
 
-  async function applyMute(tabId, assertBlank) {
-    const tab = await tabs.get(tabId);
+  async function applyMute(tab) {
+    const tabId = tab.id;
     if (tab.mutedInfo?.muted === true || await wasKept(tabId)) return;
     const key = audioKey(tabId);
     // Record the intent before asking Chrome to change the tab.
     await storage.set({ [key]: 'automatic' });
     let confirmed = false;
     try {
-      if (assertBlank) assertBlank(await tabs.get(tabId));
       if (handingOff.has(tabId)) return;
       const updated = await tabs.update(tabId, { muted: true });
       confirmed = updated?.id === tabId && updated.mutedInfo?.muted === true;
@@ -109,14 +79,4 @@ export function createTaskTabAudio(tabs, storage, extensionId) {
   }
 
   return { mute, leaveForUser, wasKept, forget };
-}
-
-// Confirm the browser's output mute while the new task tab is still blank.
-export async function navigateMutedTaskTab(tabs, mute, tabId, url, assertBlank) {
-  if (assertBlank) assertBlank(await withRelayTimeout(tabs.get(tabId), 'check new task tab'));
-  await withRelayTimeout(mute(tabId, assertBlank), 'mute new task tab');
-  if (url !== 'about:blank') {
-    if (assertBlank) assertBlank(await withRelayTimeout(tabs.get(tabId), 'check muted task tab before navigation'), true);
-    await withRelayTimeout(tabs.update(tabId, { url }), 'navigate muted task tab');
-  }
 }
