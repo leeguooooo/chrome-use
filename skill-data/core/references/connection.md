@@ -157,7 +157,8 @@ and fix (`1024 = corrupted`: Repair, or reinstall from the Web Store); pass
 `--wait <secs>` to wait while the user turns it on. Otherwise the CLI waits for
 that profile's relay before it reports success. Any command that would wait
 for a relay (`open`, ...) also fails at once, with the same reason, when the
-extension is disabled everywhere it is installed; `extension status` and
+extension is disabled everywhere it is installed, and otherwise fails after
+the CLI's ~45s reconnect wait with what to check; `extension status` and
 `browsers` both show such a profile as disabled. **This can open a window in the user's Chrome, so ask the
 user before running it.** `--browser` naming an unconnected profile
 fails with exactly this command.

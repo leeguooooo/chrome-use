@@ -135,7 +135,7 @@ fn on_path(bin: &str) -> bool {
 /// running the same version. Spawns `node` / `npm`: not for hot paths.
 pub fn unavailable_reason() -> Option<String> {
     if disabled() {
-        return Some("AGENT_BROWSER_SITES_NO_OPENCLI is set".to_string());
+        return Some("turned off with AGENT_BROWSER_SITES_NO_OPENCLI".to_string());
     }
     if !on_path("node") {
         return Some("`node` was not found on PATH (OpenCLI adapters run in Node.js)".to_string());
@@ -153,6 +153,8 @@ pub enum SyncOutcome {
     Synced(usize),
     /// Not installed, for this reason ([`unavailable_reason`]).
     Skipped(String),
+    /// Turned off on purpose (`AGENT_BROWSER_SITES_NO_OPENCLI`): nothing to fix.
+    Disabled,
 }
 
 /// One line for `site update` about the OpenCLI package: how many of its
@@ -170,6 +172,9 @@ pub fn sync_summary(outcome: &Result<SyncOutcome, String>) -> String {
              are unavailable until it is. Install Node.js with npm, make sure both are on PATH \
              in the shell that runs chrome-use, then re-run `chrome-use site update`."
         ),
+        Ok(SyncOutcome::Disabled) => {
+            "OpenCLI turned off (AGENT_BROWSER_SITES_NO_OPENCLI)".to_string()
+        }
         Err(e) => format!(
             "{e}. Its third-party commands (xianyu/*, …) are unavailable; fix that and re-run \
              `chrome-use site update`."
@@ -181,6 +186,9 @@ pub fn sync_summary(outcome: &Result<SyncOutcome, String>) -> String {
 /// reason when it cannot be installed here (disabled, or no node/npm on
 /// PATH), `Synced(n)` with the command count.
 pub fn sync() -> Result<SyncOutcome, String> {
+    if disabled() {
+        return Ok(SyncOutcome::Disabled);
+    }
     if let Some(why) = unavailable_reason() {
         return Ok(SyncOutcome::Skipped(why));
     }

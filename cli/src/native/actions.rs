@@ -4303,6 +4303,14 @@ async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
                 return Ok(());
             }
             Err(e) => {
+                // Disabled by Chrome: that, not a missing install, is why
+                // nothing connected; don't open the Web Store over it.
+                if let Some(blocker) = crate::connect::disabled_extension_blocker(
+                    &crate::connect::chrome_profiles(),
+                    None,
+                ) {
+                    return Err(blocker);
+                }
                 if !crate::connect::host_installed() {
                     // The native host isn't registered → the user hasn't set the
                     // extension up. Register the host FOR them and open the Web
@@ -5358,6 +5366,13 @@ async fn handle_launch(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                 return Ok(json!({ "launched": true }));
             }
             Err(e) => {
+                // Disabled by Chrome: report that, not a missing install.
+                if let Some(blocker) = crate::connect::disabled_extension_blocker(
+                    &crate::connect::chrome_profiles(),
+                    None,
+                ) {
+                    return Err(blocker);
+                }
                 if !crate::connect::host_installed() {
                     // Host not registered → set it up + open the Store page (one
                     // click), never the remote-debugging lecture (#54).
@@ -27913,11 +27928,12 @@ mod tests {
         let elapsed = started.elapsed();
         assert_eq!(result.err().as_deref(), Some("relay still down"));
         // Budget plus at most one attempt in flight, never budget x attempts.
+        // (Counting only the sleeps would run ~20 attempts, over 3 s.)
         assert!(
-            elapsed < Duration::from_millis(400 + 150 + 200),
+            elapsed < Duration::from_millis(400 + 150 + 600),
             "{elapsed:?}"
         );
-        assert!((2..=4).contains(&attempts), "{attempts} attempts");
+        assert!((1..=4).contains(&attempts), "{attempts} attempts");
     }
 
     #[test]

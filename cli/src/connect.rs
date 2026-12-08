@@ -3890,13 +3890,9 @@ fn print_chrome_extension_status(
             );
         }
     }
-    if extension_disabled(status) {
-        println!(
-            "✗ extension is installed but disabled by Chrome: {}\n    fix: {}",
-            describe_disable_reasons(&status.disable_reasons),
-            disabled_extension_fix(status)
-        );
-    }
+    // A disabled extension is reported per profile in the list below (with
+    // its reason and fix): this block describes one profile without naming
+    // it, which in a mixed setup would read as if it held for all.
     if !status.active_permissions.is_empty() {
         println!(
             "  active permissions: {}",
