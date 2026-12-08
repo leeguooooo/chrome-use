@@ -18991,9 +18991,43 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
 
     match kind {
         "" => {
+            if pids.is_empty() {
+                return Ok(nd::cert_payload(
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(nd::no_browser_pid_warning()),
+                ));
+            }
             let inspect = nd::inspect(&pids);
+            if inspect.multiple_dialogs.len() > 1 {
+                let ids = inspect
+                    .multiple_dialogs
+                    .iter()
+                    .map(|id| id.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let warn = format!(
+                    "Multiple native certificate pickers are open (windowIds: {ids}); close extra pickers before running `dialog cert select` or `dismiss`."
+                );
+                return Ok(nd::cert_payload(
+                    inspect.dialog.as_ref(),
+                    None,
+                    None,
+                    Some(inspect.ax_trusted),
+                    Some(&warn),
+                ));
+            }
+            if let Some(dialog) = &inspect.dialog {
+                if inspect.ax_trusted && !inspect.rows.is_empty() {
+                    nd::record_listing(dialog.window_id, &inspect.rows);
+                }
+            }
             let (rows, buttons) = match inspect.dialog {
-                Some(_) if inspect.ax_trusted => (Some(inspect.rows.as_slice()), Some(inspect.buttons.as_slice())),
+                Some(_) if inspect.ax_trusted => {
+                    (Some(inspect.rows.as_slice()), Some(inspect.buttons.as_slice()))
+                }
                 // Untrusted: no rows key; the warning below says why, so an
                 // empty list never reads as "no certificates".
                 _ => (None, None),
@@ -19006,6 +19040,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
             let warning = match (&inspect.dialog, inspect.ax_trusted) {
                 (Some(_), false) => Some(nd::untrusted_warning()),
                 (Some(_), true) if inspect.rows.is_empty() => Some(nd::empty_ax_warning()),
+                (None, _) if inspect.titles_redacted => Some(nd::screen_recording_warning()),
                 _ => None,
             };
             Ok(nd::cert_payload(

@@ -529,20 +529,31 @@ fn print_native_dialog_text(data: &serde_json::Value) {
         } else {
             color::warning_indicator()
         };
+        let has_warning = data.get("warning").and_then(|v| v.as_str()).is_some();
+        let confirmed = closed && !has_warning;
         match (row, button) {
-            (Some(row), Some(button)) => {
+            (Some(row), Some(button)) if confirmed => {
                 println!(
                     "{icon} Selected \"{row}\" and pressed {button} (dialog closed: {closed})"
                 );
             }
-            (None, Some(button)) => {
+            (Some(row), Some(button)) => {
+                println!(
+                    "{icon} Selected \"{row}\" and attempted to press {button} (dialog closed: {closed})"
+                );
+            }
+            (None, Some(button)) if confirmed => {
                 println!("{icon} Pressed {button} (dialog closed: {closed})");
+            }
+            (None, Some(button)) => {
+                println!("{icon} Attempted to press {button} (dialog closed: {closed})");
             }
             _ => println!("{icon} Native dialog {action} (dialog closed: {closed})"),
         }
     } else {
         let open = data.get("open").and_then(|v| v.as_bool()).unwrap_or(false);
-        if !open {
+        let has_warning = data.get("warning").and_then(|v| v.as_str()).is_some();
+        if !open && !has_warning {
             println!("{} No native dialog is open", color::success_indicator());
         } else if let Some(native) = data.get("dialog") {
             print_native_dialog_line(native, "");

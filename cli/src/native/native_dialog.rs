@@ -183,25 +183,20 @@ pub const PICKER_TITLE_MARKERS: &[&str] = &[
 const MAX_PICKER_WIDTH: f64 = 1200.0;
 const MAX_PICKER_HEIGHT: f64 = 900.0;
 
-/// Whether a window name looks like a localized certificate picker title.
-/// Case-insensitive substring match against [`PICKER_TITLE_MARKERS`].
+/// Whether a window name matches a localized certificate picker title.
+/// Exact case-insensitive match (after trimming) against [`PICKER_TITLE_MARKERS`]
+/// so normal browser tabs whose page title happens to mention certificates
+/// (e.g. "Select a certificate - Docs" at 800x600) do not falsely match.
 pub fn matches_picker_title(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    PICKER_TITLE_MARKERS
-        .iter()
-        .any(|marker| lower.contains(marker))
+    let lower = name.trim().to_lowercase();
+    PICKER_TITLE_MARKERS.contains(&lower.as_str())
 }
 
-/// Within the windows of one browser pid, find the certificate picker.
-///
-/// `windows` must already be filtered to the owner pid (or may contain
-/// several pids; the filter is applied here). Filters out full-size
-/// browser windows via [`MAX_PICKER_WIDTH`] / [`MAX_PICKER_HEIGHT`], and
-/// when several dialog-sized windows match the title, the smallest one
-/// wins. The `on_screen` flag is reported on the result, never used to
-/// filter: the live picker was once observed on a Space the display was
-/// not showing.
-pub fn find_dialog_in(windows: &[WindowInfo], pid: u32) -> Option<WindowInfo> {
+/// All dialog-sized windows of `pid` that match a localized picker title.
+/// Filters out full-size browser windows via [`MAX_PICKER_WIDTH`] /
+/// [`MAX_PICKER_HEIGHT`]. The `on_screen` flag is reported on the result,
+/// never used to filter.
+pub fn find_dialogs_in(windows: &[WindowInfo], pid: u32) -> Vec<WindowInfo> {
     windows
         .iter()
         .filter(|w| {
@@ -210,10 +205,16 @@ pub fn find_dialog_in(windows: &[WindowInfo], pid: u32) -> Option<WindowInfo> {
                 && w.bounds.width <= MAX_PICKER_WIDTH
                 && w.bounds.height <= MAX_PICKER_HEIGHT
         })
-        .min_by(|a, b| {
-            (a.bounds.width * a.bounds.height).total_cmp(&(b.bounds.width * b.bounds.height))
-        })
         .cloned()
+        .collect()
+}
+
+/// Within the windows of one browser pid, find the smallest matching
+/// certificate picker window.
+pub fn find_dialog_in(windows: &[WindowInfo], pid: u32) -> Option<WindowInfo> {
+    find_dialogs_in(windows, pid).into_iter().min_by(|a, b| {
+        (a.bounds.width * a.bounds.height).total_cmp(&(b.bounds.width * b.bounds.height))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -293,14 +294,12 @@ fn first_label(node: &AxNode) -> Option<String> {
 /// A node whose (lowercased) role is in [`ROW_ROLES`] with a non-empty
 /// label (direct or on a descendant) contributes a row with that node's
 /// handle and does not recurse into its cells; nodes inside [`BUTTON_ROLES`]
-/// contribute buttons and never rows. Rows are deduplicated by name keeping
-/// the first occurrence.
+/// contribute buttons and never rows. Distinct rows that share a Subject
+/// display name are preserved so callers can still distinguish them by index.
 fn collect(tree: &AxNode) -> (Vec<CertRow>, Vec<ButtonInfo>) {
     let mut rows = Vec::new();
     let mut buttons = Vec::new();
     walk(tree, &mut rows, &mut buttons);
-    let mut seen = std::collections::HashSet::new();
-    rows.retain(|r| seen.insert(r.name.clone()));
     (rows, buttons)
 }
 
@@ -351,15 +350,50 @@ pub fn extract_buttons(tree: &AxNode) -> Vec<ButtonInfo> {
 }
 
 /// Resolve a `dialog cert select` target to a row index: a plain index
-/// ("0") into the rows, or a certificate name matched case-insensitively
-/// against the row names. `None` when nothing matches; the caller refuses
-/// with the available rows rather than guessing.
-pub fn find_row(rows: &[CertRow], target: &str) -> Option<usize> {
+/// ("0") into the rows, or a unique certificate name matched
+/// case-insensitively against the row names. Refuses with a clear error when
+/// nothing matches or when a name matches multiple distinct rows.
+pub fn find_row(rows: &[CertRow], target: &str) -> Result<usize, String> {
+    let format_rows = || {
+        rows.iter()
+            .enumerate()
+            .map(|(i, r)| format!("{i}: {}", r.name))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
     if let Ok(index) = target.trim().parse::<usize>() {
-        return rows.get(index).map(|_| index);
+        return rows.get(index).map(|_| index).ok_or_else(|| {
+            format!(
+                "Certificate row index {index} out of range. Rows: {}",
+                format_rows()
+            )
+        });
     }
     let lower = target.trim().to_lowercase();
-    rows.iter().position(|r| r.name.to_lowercase() == lower)
+    let matches: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.name.to_lowercase() == lower)
+        .map(|(i, _)| i)
+        .collect();
+    match matches.as_slice() {
+        [only] => Ok(*only),
+        [] => Err(format!(
+            "No certificate row matches \"{target}\". Rows: {}",
+            format_rows()
+        )),
+        many => {
+            let indices = many
+                .iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            Err(format!(
+                "Multiple certificate rows match \"{target}\" (indices: {indices}). Select by index instead. Rows: {}",
+                format_rows()
+            ))
+        }
+    }
 }
 
 /// The first button whose label is a confirm label ("OK" / "Select").
@@ -694,13 +728,14 @@ mod platform {
     }
 
     /// Every window of the session as [`WindowInfo`], for `pid` only.
+    /// Returns `None` when the CG window list call failed or could not load.
     /// SAFETY: fixed C signatures and CF ownership rules (copy + release).
-    fn list_windows(pid: u32) -> Vec<WindowInfo> {
-        let Some(a) = api() else { return Vec::new() };
+    fn list_windows(pid: u32) -> Option<Vec<WindowInfo>> {
+        let a = api()?;
         unsafe {
             let list = (a.cg_window_list_copy_window_info)(CG_ALL_WINDOWS, CG_NULL_WINDOW);
             if list.is_null() {
-                return Vec::new();
+                return None;
             }
             let count = (a.cf_array_get_count)(list);
             let string_id = (a.cf_string_get_type_id)();
@@ -763,22 +798,39 @@ mod platform {
                 });
             }
             (a.cf_release)(list);
-            windows
+            Some(windows)
         }
     }
 
-    /// The picker window of `pid`, if one is open. Detection only; no
-    /// Accessibility permission involved.
-    pub fn picker_window(pid: u32) -> Option<NativeDialog> {
-        let windows = list_windows(pid);
-        let found = find_dialog_in(&windows, pid)?;
-        Some(NativeDialog {
-            owner_pid: pid,
-            title: found.name,
-            window_id: found.window_id,
-            bounds: found.bounds,
-            on_screen: found.on_screen,
-        })
+    /// All picker windows of `pid`, plus whether Chrome's window titles
+    /// appear redacted (macOS 10.15+ omits `kCGWindowName` for other apps
+    /// without Screen Recording approval).
+    pub fn picker_windows(pid: u32) -> (Vec<NativeDialog>, bool) {
+        let Some(windows) = list_windows(pid) else {
+            return (Vec::new(), false);
+        };
+        let has_windows = !windows.is_empty();
+        let any_named = windows.iter().any(|w| !w.name.trim().is_empty());
+        let titles_redacted = has_windows && !any_named;
+        let dialogs = find_dialogs_in(&windows, pid)
+            .into_iter()
+            .map(|found| NativeDialog {
+                owner_pid: pid,
+                title: found.name,
+                window_id: found.window_id,
+                bounds: found.bounds,
+                on_screen: found.on_screen,
+            })
+            .collect();
+        (dialogs, titles_redacted)
+    }
+
+    /// Whether a specific `(pid, window_id)` is still present in the CG
+    /// window list. Returns `None` if the snapshot itself could not be read
+    /// so callers never treat an unavailable snapshot as proof of closure.
+    pub fn window_exists(pid: u32, window_id: u32) -> Option<bool> {
+        let windows = list_windows(pid)?;
+        Some(windows.iter().any(|w| w.window_id == window_id))
     }
 
     /// Whether this process holds Accessibility trust (TCC). Same query
@@ -897,10 +949,10 @@ mod platform {
     }
 
     /// The picker window's Accessibility subtree, located among the app's
-    /// `AXWindows` (preferring an exact title match against `expected_title`,
-    /// then any picker title match), with a fallback scan of `AXSheets` on
-    /// each window. Every retained `AXUIElementRef` in the returned tree is
-    /// owned by its [`AxHandle`] and released on drop.
+    /// `AXWindows` (with a fallback scan of `AXSheets`). Refuses (`None`) if
+    /// more than one matching `AXWindow` or sheet is open so we never act on
+    /// the wrong picker. Every retained `AXUIElementRef` in the returned tree
+    /// is owned by its [`AxHandle`] and released on drop.
     pub fn picker_tree(pid: u32, expected_title: &str) -> Option<AxNode> {
         let a = api()?;
         unsafe {
@@ -910,9 +962,9 @@ mod platform {
             }
             let windows_value = ax_attr(a, app, c"AXWindows");
             let array_id = (a.cf_array_get_type_id)();
-            let mut exact: Option<AxHandle> = None;
-            let mut fallback: Option<AxHandle> = None;
-            let mut sheet_candidate: Option<AxHandle> = None;
+            let mut exact: Vec<AxHandle> = Vec::new();
+            let mut fallback: Vec<AxHandle> = Vec::new();
+            let mut sheets_found: Vec<AxHandle> = Vec::new();
             if !windows_value.is_null() && (a.cf_get_type_id)(windows_value) == array_id {
                 let count = (a.cf_array_get_count)(windows_value);
                 for i in 0..count {
@@ -922,34 +974,32 @@ mod platform {
                     }
                     let title = ax_string(a, window, c"AXTitle").unwrap_or_default();
                     if !expected_title.is_empty() && title.eq_ignore_ascii_case(expected_title) {
-                        exact = Some(retain_borrowed(a, window));
-                        break;
+                        exact.push(retain_borrowed(a, window));
+                        continue;
                     }
-                    if fallback.is_none() && matches_picker_title(&title) {
-                        fallback = Some(retain_borrowed(a, window));
+                    if matches_picker_title(&title) {
+                        fallback.push(retain_borrowed(a, window));
+                        continue;
                     }
-                    if sheet_candidate.is_none() {
-                        let sheets = ax_attr(a, window, c"AXSheets");
-                        if !sheets.is_null() && (a.cf_get_type_id)(sheets) == array_id {
-                            let scount = (a.cf_array_get_count)(sheets);
-                            for j in 0..scount {
-                                let sheet = (a.cf_array_get_value_at_index)(sheets, j);
-                                if sheet.is_null() {
-                                    continue;
-                                }
-                                let stitle = ax_string(a, sheet, c"AXTitle").unwrap_or_default();
-                                if stitle.is_empty()
-                                    || stitle.eq_ignore_ascii_case(expected_title)
-                                    || matches_picker_title(&stitle)
-                                {
-                                    sheet_candidate = Some(retain_borrowed(a, sheet));
-                                    break;
-                                }
+                    let sheets = ax_attr(a, window, c"AXSheets");
+                    if !sheets.is_null() && (a.cf_get_type_id)(sheets) == array_id {
+                        let scount = (a.cf_array_get_count)(sheets);
+                        for j in 0..scount {
+                            let sheet = (a.cf_array_get_value_at_index)(sheets, j);
+                            if sheet.is_null() {
+                                continue;
+                            }
+                            let stitle = ax_string(a, sheet, c"AXTitle").unwrap_or_default();
+                            if (!expected_title.is_empty()
+                                && stitle.eq_ignore_ascii_case(expected_title))
+                                || matches_picker_title(&stitle)
+                            {
+                                sheets_found.push(retain_borrowed(a, sheet));
                             }
                         }
-                        if !sheets.is_null() {
-                            (a.cf_release)(sheets);
-                        }
+                    }
+                    if !sheets.is_null() {
+                        (a.cf_release)(sheets);
                     }
                 }
             }
@@ -957,7 +1007,19 @@ mod platform {
                 (a.cf_release)(windows_value);
             }
             (a.cf_release)(app);
-            let target = exact.or(fallback).or(sheet_candidate)?;
+            let target = if exact.len() == 1 {
+                exact.pop()
+            } else if exact.len() > 1 {
+                None
+            } else if fallback.len() == 1 {
+                fallback.pop()
+            } else if fallback.len() > 1 {
+                None
+            } else if sheets_found.len() == 1 {
+                sheets_found.pop()
+            } else {
+                None
+            }?;
             Some(build_tree(a, target, 0))
         }
     }
@@ -1032,7 +1094,11 @@ mod platform {
 
     pub fn release(_handle: usize) {}
 
-    pub fn picker_window(_pid: u32) -> Option<NativeDialog> {
+    pub fn picker_windows(_pid: u32) -> (Vec<NativeDialog>, bool) {
+        (Vec::new(), false)
+    }
+
+    pub fn window_exists(_pid: u32, _window_id: u32) -> Option<bool> {
         None
     }
 
@@ -1096,46 +1162,184 @@ pub fn pgrep_browser_pids() -> Vec<u32> {
 // Public entry points
 // ---------------------------------------------------------------------------
 
-/// Detect the native dialog among the window lists of `pids`. No
-/// permissions, works on a locked screen, reports `onScreen` rather than
-/// filtering on it. `None` when no picker window is open (or the platform
-/// has no support yet).
-pub fn detect(pids: &[u32]) -> Option<NativeDialog> {
-    pids.iter().find_map(|pid| platform::picker_window(*pid))
+type CachedListing = Option<(u32, Vec<String>)>;
+
+/// Last certificate rows returned by `dialog cert` for a given `window_id`,
+/// used to detect if the picker's row order changed before a subsequent
+/// `dialog cert select <index>`.
+fn last_listed() -> &'static std::sync::Mutex<CachedListing> {
+    static LAST: std::sync::OnceLock<std::sync::Mutex<CachedListing>> = std::sync::OnceLock::new();
+    LAST.get_or_init(|| std::sync::Mutex::new(None))
 }
 
-/// What [`inspect`] found: the dialog, the trust state, and the rows and
-/// buttons read through Accessibility (empty when untrusted or when the
-/// AX tree could not be read).
+/// Record the rows presented by `dialog cert` so a subsequent index-based
+/// `dialog cert select <index>` can refuse if the picker was re-sorted.
+pub fn record_listing(window_id: u32, rows: &[CertRow]) {
+    if let Ok(mut guard) = last_listed().lock() {
+        *guard = Some((window_id, rows.iter().map(|r| r.name.clone()).collect()));
+    }
+}
+
+/// Verify that `index` still refers to the same certificate name that
+/// `dialog cert` last listed for `window_id`.
+fn verify_index_fresh(
+    window_id: u32,
+    index: usize,
+    current_rows: &[CertRow],
+) -> Result<(), String> {
+    let Ok(guard) = last_listed().lock() else {
+        return Ok(());
+    };
+    if let Some((cached_wid, cached_names)) = guard.as_ref() {
+        if *cached_wid == window_id {
+            if let (Some(expected), Some(actual)) =
+                (cached_names.get(index), current_rows.get(index))
+            {
+                if expected != &actual.name {
+                    return Err(format!(
+                        "Certificate row order changed since `dialog cert` (index {index} was \"{expected}\", now \"{}\"). Re-run `dialog cert` or select by certificate name.",
+                        actual.name
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Result of scanning candidate browser PIDs for open native pickers.
+pub struct DetectOutcome {
+    pub dialogs: Vec<NativeDialog>,
+    pub titles_redacted: bool,
+}
+
+/// Detect all open native certificate pickers across `pids`.
+pub fn detect_all(pids: &[u32]) -> DetectOutcome {
+    let mut dialogs = Vec::new();
+    let mut titles_redacted = false;
+    for pid in pids {
+        let (found, redacted) = platform::picker_windows(*pid);
+        dialogs.extend(found);
+        titles_redacted |= redacted;
+    }
+    DetectOutcome {
+        dialogs,
+        titles_redacted,
+    }
+}
+
+/// Detect a single native dialog among the window lists of `pids` (used by
+/// `dialog status` and relay-timeout diagnostics).
+pub fn detect(pids: &[u32]) -> Option<NativeDialog> {
+    detect_all(pids).dialogs.into_iter().next()
+}
+
+/// What [`inspect`] found: the dialog, ambiguity/redaction flags, the trust
+/// state, and the rows and buttons read through Accessibility.
 pub struct Inspect {
     pub dialog: Option<NativeDialog>,
+    pub multiple_dialogs: Vec<u32>,
+    pub titles_redacted: bool,
     pub ax_trusted: bool,
     pub rows: Vec<CertRow>,
     pub buttons: Vec<ButtonInfo>,
 }
 
 /// Detect the dialog and, when Accessibility trust is granted, read its
-/// rows and buttons. Untrusted AX yields the dialog with empty rows and
-/// no tree: the caller says so in the payload instead of reporting an
-/// empty picker (never a silent success).
+/// rows and buttons. When `CGWindowListCopyWindowInfo` titles are redacted
+/// (no Screen Recording approval) but Accessibility IS trusted, falls back
+/// to scanning `AXWindows` directly.
 pub fn inspect(pids: &[u32]) -> Inspect {
-    let dialog = detect(pids);
+    let outcome = detect_all(pids);
     let ax_trusted = platform::ax_trusted();
-    let (rows, buttons) = match &dialog {
-        Some(dialog) if ax_trusted => {
+    if outcome.dialogs.len() > 1 {
+        let multiple_dialogs = outcome.dialogs.iter().map(|d| d.window_id).collect();
+        return Inspect {
+            dialog: outcome.dialogs.into_iter().next(),
+            multiple_dialogs,
+            titles_redacted: outcome.titles_redacted,
+            ax_trusted,
+            rows: Vec::new(),
+            buttons: Vec::new(),
+        };
+    }
+    if let Some(dialog) = outcome.dialogs.into_iter().next() {
+        let (rows, buttons) = if ax_trusted {
             match platform::picker_tree(dialog.owner_pid, &dialog.title) {
                 Some(tree) => (extract_rows(&tree), extract_buttons(&tree)),
                 None => (Vec::new(), Vec::new()),
             }
-        }
-        _ => (Vec::new(), Vec::new()),
-    };
-    Inspect {
-        dialog,
-        ax_trusted,
-        rows,
-        buttons,
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        return Inspect {
+            dialog: Some(dialog),
+            multiple_dialogs: Vec::new(),
+            titles_redacted: outcome.titles_redacted,
+            ax_trusted,
+            rows,
+            buttons,
+        };
     }
+    // CGWindowList found no picker. If window titles were redacted (missing
+    // Screen Recording permission) and Accessibility is trusted, fall back
+    // to scanning AXWindows directly.
+    if outcome.titles_redacted && ax_trusted {
+        let mut ax_matches = Vec::new();
+        for &pid in pids {
+            if let Some(tree) = platform::picker_tree(pid, "") {
+                ax_matches.push((pid, tree));
+            }
+        }
+        if ax_matches.len() == 1 {
+            let (pid, tree) = ax_matches.pop().unwrap();
+            let rows = extract_rows(&tree);
+            let buttons = extract_buttons(&tree);
+            let dialog = NativeDialog {
+                owner_pid: pid,
+                title: tree.label,
+                window_id: 0,
+                bounds: DialogBounds {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 0.0,
+                    height: 0.0,
+                },
+                on_screen: true,
+            };
+            return Inspect {
+                dialog: Some(dialog),
+                multiple_dialogs: Vec::new(),
+                titles_redacted: true,
+                ax_trusted,
+                rows,
+                buttons,
+            };
+        }
+    }
+    Inspect {
+        dialog: None,
+        multiple_dialogs: Vec::new(),
+        titles_redacted: outcome.titles_redacted,
+        ax_trusted,
+        rows: Vec::new(),
+        buttons: Vec::new(),
+    }
+}
+
+/// Warning text when macOS omitted Chrome's window titles because Screen
+/// Recording permission is not granted.
+pub fn screen_recording_warning() -> &'static str {
+    "macOS omitted Chrome window titles (Screen Recording permission is \
+     required for CGWindowList title-based detection). Grant Screen Recording \
+     (System Settings > Privacy & Security > Screen Recording) or grant \
+     Accessibility access so chrome-use can inspect the picker via AXWindows."
+}
+
+/// Warning text when no local browser PID could be resolved for the session.
+pub fn no_browser_pid_warning() -> &'static str {
+    "Could not resolve a local browser PID for this session, so native \
+     dialogs could not be inspected."
 }
 
 /// The warning text used when the picker was detected and Accessibility
@@ -1146,8 +1350,8 @@ pub fn empty_ax_warning() -> &'static str {
     "The picker is open but Accessibility exposed no certificate rows or \
      buttons (this happens when the screen is locked, the picker is on an \
      inactive Space, or Chrome exposes no AXWindow). Unlock the screen or \
-     activate the owning window and retry, or drive the window via bounds / \
-     Return / Escape / an external accessibility client."
+     bring the window into view and retry, or use an external accessibility \
+     client."
 }
 
 /// The warning text used when the picker was detected but the rows could
@@ -1162,103 +1366,107 @@ pub fn untrusted_warning() -> &'static str {
 }
 
 /// `dialog cert select <index|name>`: select the row, then press the
-/// confirm button ("OK" or "Select"), then verify the window actually
-/// closed by re-reading the window list. Refuses (Err) when no dialog is
-/// open or no row matches; aborts before confirming if row selection fails
-/// so the wrong certificate is never submitted.
+/// confirm button ("OK" or "Select"), then verify the specific window
+/// closed by re-reading the window list. Returns `Err` whenever the action
+/// cannot be performed so callers (and `batch --bail`) observe failure.
 pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
+    if pids.is_empty() {
+        return Err(no_browser_pid_warning().to_string());
+    }
     let inspect = inspect(pids);
-    let dialog = inspect.dialog.ok_or("No native dialog is open")?;
-    if !inspect.ax_trusted {
-        return Ok(press_payload(
-            "select",
-            &dialog,
-            None,
-            None,
-            false,
-            Some(untrusted_warning()),
+    if inspect.multiple_dialogs.len() > 1 {
+        let ids = inspect
+            .multiple_dialogs
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
         ));
     }
-    let index = find_row(&inspect.rows, target).ok_or_else(|| {
-        if inspect.rows.is_empty() {
-            return empty_ax_warning().to_string();
-        }
-        let rows = inspect
-            .rows
-            .iter()
-            .enumerate()
-            .map(|(i, r)| format!("{i}: {}", r.name))
-            .collect::<Vec<_>>()
-            .join("; ");
-        format!("No certificate row matches \"{target}\". Rows: {rows}")
-    })?;
+    let dialog = match inspect.dialog {
+        Some(d) => d,
+        None if inspect.titles_redacted => return Err(screen_recording_warning().to_string()),
+        None => return Err("No native dialog is open".to_string()),
+    };
+    if !inspect.ax_trusted {
+        return Err(untrusted_warning().to_string());
+    }
+    if inspect.rows.is_empty() {
+        return Err(empty_ax_warning().to_string());
+    }
+    let is_index = target.trim().parse::<usize>().is_ok();
+    let index = find_row(&inspect.rows, target)?;
+    if is_index {
+        verify_index_fresh(dialog.window_id, index, &inspect.rows)?;
+    }
     let row = &inspect.rows[index];
     let row_selected = platform::select_row(row.handle.as_raw(), &row.role);
     if !row_selected {
-        let warning = format!(
+        return Err(format!(
             "The row \"{}\" refused selection (AXSelected/AXPress); confirm button was NOT pressed to avoid submitting the wrong certificate.",
             row.name
-        );
-        return Ok(press_payload(
-            "select",
-            &dialog,
-            Some(&row.name),
-            None,
-            false,
-            Some(&warning),
         ));
     }
-    let confirm = find_confirm_button(&inspect.buttons);
-    let mut warning = None;
-    let button = match confirm {
-        Some(index) => {
-            let button = &inspect.buttons[index];
-            let pressed = platform::press(button.handle.as_raw());
-            if !pressed {
-                warning = Some(format!("The \"{}\" button refused AXPress.", button.label));
-            }
-            Some(button.label.clone())
-        }
-        None => {
-            warning = Some(
-                "No confirm button (OK/Select) was found; the row was selected but nothing confirmed it."
-                    .to_string(),
-            );
-            None
-        }
-    };
-    let closed = wait_closed(pids).await;
-    if !closed && warning.is_none() {
-        warning = Some(
-            "The picker window is still open after the press; the choice may not have taken \
-             effect. Check `dialog cert` before retrying."
-                .to_string(),
-        );
+    let confirm_idx = find_confirm_button(&inspect.buttons).ok_or_else(|| {
+        format!(
+            "Selected row \"{}\", but no confirm button (OK/Select) was found; nothing confirmed it.",
+            row.name
+        )
+    })?;
+    let button = &inspect.buttons[confirm_idx];
+    let pressed = platform::press(button.handle.as_raw());
+    if !pressed {
+        return Err(format!(
+            "Selected row \"{}\", but the \"{}\" button refused AXPress.",
+            row.name, button.label
+        ));
     }
+    let closed = wait_closed(dialog.owner_pid, dialog.window_id).await;
+    let warning = if !closed {
+        Some(
+            "The picker window is still open after the press; the choice may not have taken \
+             effect. Check `dialog cert` before retrying.",
+        )
+    } else {
+        None
+    };
     Ok(press_payload(
         "select",
         &dialog,
         Some(&row.name),
-        button.as_deref(),
+        Some(&button.label),
         closed,
-        warning.as_deref(),
+        warning,
     ))
 }
 
-/// `dialog cert dismiss`: press the Cancel button and verify the window
-/// closed. Refuses when no dialog is open or no Cancel button exists.
+/// `dialog cert dismiss`: press the Cancel button and verify the specific
+/// window closed. Returns `Err` whenever the action cannot be performed.
 pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
+    if pids.is_empty() {
+        return Err(no_browser_pid_warning().to_string());
+    }
     let inspect = inspect(pids);
-    let dialog = inspect.dialog.ok_or("No native dialog is open")?;
-    if !inspect.ax_trusted {
-        return Ok(press_payload(
-            "dismiss",
-            &dialog,
-            None,
-            None,
-            false,
-            Some(untrusted_warning()),
+    if inspect.multiple_dialogs.len() > 1 {
+        let ids = inspect
+            .multiple_dialogs
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
         ));
+    }
+    let dialog = match inspect.dialog {
+        Some(d) => d,
+        None if inspect.titles_redacted => return Err(screen_recording_warning().to_string()),
+        None => return Err("No native dialog is open".to_string()),
+    };
+    if !inspect.ax_trusted {
+        return Err(untrusted_warning().to_string());
     }
     let cancel = find_cancel_button(&inspect.buttons).ok_or_else(|| {
         if inspect.buttons.is_empty() {
@@ -1274,35 +1482,40 @@ pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
     })?;
     let button = &inspect.buttons[cancel];
     let pressed = platform::press(button.handle.as_raw());
-    let mut warning = None;
     if !pressed {
-        warning = Some(format!("The \"{}\" button refused AXPress.", button.label));
+        return Err(format!("The \"{}\" button refused AXPress.", button.label));
     }
-    let closed = wait_closed(pids).await;
-    if !closed && warning.is_none() {
-        warning = Some(
+    let closed = wait_closed(dialog.owner_pid, dialog.window_id).await;
+    let warning = if !closed {
+        Some(
             "The picker window is still open after the press; the dismissal may not have taken \
-             effect. Check `dialog cert` before retrying."
-                .to_string(),
-        );
-    }
+             effect. Check `dialog cert` before retrying.",
+        )
+    } else {
+        None
+    };
     Ok(press_payload(
         "dismiss",
         &dialog,
         None,
         Some(&button.label),
         closed,
-        warning.as_deref(),
+        warning,
     ))
 }
 
-/// Poll the window list until the picker is gone (or ~1s passes). The
-/// press dispatching is not the press performing; this is the observed
-/// effect behind `dialogClosed`.
-async fn wait_closed(pids: &[u32]) -> bool {
+/// Poll the window list until the specific `(owner_pid, window_id)` is gone
+/// (or ~1s passes). An unavailable snapshot (`None`) is never treated as
+/// proof of closure.
+async fn wait_closed(owner_pid: u32, window_id: u32) -> bool {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1000);
     loop {
-        if detect(pids).is_none() {
+        let gone = if window_id != 0 {
+            matches!(platform::window_exists(owner_pid, window_id), Some(false))
+        } else {
+            platform::picker_tree(owner_pid, "").is_none()
+        };
+        if gone {
             return true;
         }
         if std::time::Instant::now() >= deadline {
@@ -1343,13 +1556,18 @@ mod tests {
     fn title_matches_localized_picker_titles() {
         assert!(matches_picker_title("Select a certificate"));
         assert!(matches_picker_title("SELECT A CERTIFICATE"));
+        assert!(matches_picker_title("  Select a certificate  "));
         assert!(matches_picker_title("Zertifikat auswählen"));
         assert!(matches_picker_title("Seleccionar certificado"));
         assert!(matches_picker_title("Seleccionar un certificado"));
         assert!(matches_picker_title("Sélectionner un certificat"));
         assert!(matches_picker_title("Seleziona un certificato"));
-        // Normal browser tab windows are not the picker, even when the page
-        // mentions certificates.
+        // Normal browser tab windows are not the picker, even at small sizes
+        // or when the page title embeds the picker phrase.
+        assert!(!matches_picker_title("Select a certificate - Docs"));
+        assert!(!matches_picker_title(
+            "Select a certificate - Google Chrome"
+        ));
         assert!(!matches_picker_title("Google Chrome"));
         assert!(!matches_picker_title("Agencia Tributaria"));
         assert!(!matches_picker_title("Certificado digital - Site"));
@@ -1361,9 +1579,11 @@ mod tests {
     #[test]
     fn find_dialog_pins_owner_and_rejects_oversized_browser_windows() {
         let windows = vec![
-            // A full browser window whose page title literally matches the
-            // picker phrase: oversized, must not match.
-            window(42, "Select a certificate - Docs", 1920.0, 1080.0, true),
+            // An oversized window with an exact picker title must not match.
+            window(42, "Select a certificate", 1920.0, 1080.0, true),
+            // A small normal browser window whose page title embeds the phrase
+            // must not match either.
+            window(42, "Select a certificate - Docs", 800.0, 600.0, true),
             // The real picker, observed off-screen on another Space.
             window(42, "Select a certificate", 544.0, 310.0, false),
             // Another browser profile's picker: right title, wrong pid.
@@ -1375,8 +1595,8 @@ mod tests {
         // Reported, never filtered on.
         assert!(!found.on_screen);
         assert_eq!(found.bounds.width, 544.0);
-        // An oversized browser window alone must not trigger a false positive.
-        assert!(find_dialog_in(&windows[..1], 42).is_none());
+        // Oversized or non-exact windows alone must not trigger a false positive.
+        assert!(find_dialog_in(&windows[..2], 42).is_none());
         // A pid without a picker finds nothing.
         assert!(find_dialog_in(&windows, 7).is_none());
     }
@@ -1485,7 +1705,7 @@ mod tests {
     }
 
     #[test]
-    fn row_targets_resolve_by_index_or_name() {
+    fn row_targets_resolve_by_index_or_unique_name() {
         let rows = vec![
             CertRow {
                 name: "ADA LOVELACE - 12345678A".into(),
@@ -1500,12 +1720,38 @@ mod tests {
                 handle: AxHandle::null(),
             },
         ];
-        assert_eq!(find_row(&rows, "0"), Some(0));
-        assert_eq!(find_row(&rows, "1"), Some(1));
-        assert_eq!(find_row(&rows, "9"), None);
-        assert_eq!(find_row(&rows, "other cert"), Some(1));
-        assert_eq!(find_row(&rows, " OTHER CERT "), Some(1));
-        assert_eq!(find_row(&rows, "nope"), None);
+        assert_eq!(find_row(&rows, "0").unwrap(), 0);
+        assert_eq!(find_row(&rows, "1").unwrap(), 1);
+        assert!(find_row(&rows, "9").is_err());
+        assert_eq!(find_row(&rows, "other cert").unwrap(), 1);
+        assert_eq!(find_row(&rows, " OTHER CERT ").unwrap(), 1);
+        assert!(find_row(&rows, "nope").is_err());
+
+        // Duplicate subject names are preserved and rejected by name,
+        // while remaining selectable by index.
+        let dup_tree = node(
+            "AXWindow",
+            "Select a certificate",
+            vec![node(
+                "AXTable",
+                "",
+                vec![
+                    node("AXRow", "SAME SUBJECT", vec![]),
+                    node("AXRow", "SAME SUBJECT", vec![]),
+                ],
+            )],
+        );
+        let dup_rows = extract_rows(&dup_tree);
+        assert_eq!(dup_rows.len(), 2);
+        assert_eq!(find_row(&dup_rows, "0").unwrap(), 0);
+        assert_eq!(find_row(&dup_rows, "1").unwrap(), 1);
+        assert!(find_row(&dup_rows, "same subject").is_err());
+
+        // Stale index check catches a re-sorted picker.
+        record_listing(777, &rows);
+        assert!(verify_index_fresh(777, 0, &rows).is_ok());
+        let swapped = vec![rows[1].clone(), rows[0].clone()];
+        assert!(verify_index_fresh(777, 0, &swapped).is_err());
     }
 
     #[test]

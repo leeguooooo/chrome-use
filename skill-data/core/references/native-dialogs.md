@@ -28,7 +28,10 @@ while the picker blocks the handshake.
 - While it is open, the tab reports `status: loading` and `Runtime.evaluate`
   over the relay times out; `dialog status` reports no pending JS dialog.
 - The picker is a regular window in the window list, so it can be found by
-  title and owner pid without any Accessibility permission.
+  exact title and owner pid without Accessibility permission (on macOS 10.15+,
+  reading another app's `kCGWindowName` requires Screen Recording permission on
+  the calling process or its host terminal; when Screen Recording is absent but
+  Accessibility is trusted, `dialog cert` falls back to scanning `AXWindows`).
 - The picker was once observed sitting on a Space the display was not
   showing: the window list still reports it, with its `onScreen` flag false.
   Detection therefore matches every window of the browser pid and reports
@@ -102,11 +105,14 @@ While the macOS screen is locked or the picker sits on an inactive Space,
 `dialog cert` reports the detected dialog with empty rows/buttons and a
 warning, and `dialog cert select` refuses instead of guessing.
 
-Unlock the screen or activate the owning window and retry `dialog cert`. If
-the AX tree still exposes no rows on a given setup, fallbacks in order:
+Unlock the screen or ask the user to bring the picker window into view, then
+retry `dialog cert`. If the AX tree still exposes no rows on a given setup,
+fallbacks in order:
 
-1. Activate the owning window (`chrome-use tab select <tab> --activate`), then
-   click the row and confirm button by coordinates derived from `dialog.bounds`.
+1. Ask the user to unlock the screen or bring Chrome into view, or (only when
+   the user explicitly authorized activating the tab) activate the owning
+   window with `chrome-use tab select <tab> --activate` and click the row and
+   confirm button by coordinates derived from `dialog.bounds`.
 2. Press Return or Escape while Chrome is frontmost (the confirm and cancel
    buttons are the default and cancel keys).
 3. Use an external OS accessibility client such as the `peekaboo` CLI, pinned

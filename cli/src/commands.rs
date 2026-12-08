@@ -3603,6 +3603,15 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     match rest.get(1).copied() {
                         None => Ok(cmd),
                         Some("select") => {
+                            if rest.len() > 3 {
+                                return Err(ParseError::InvalidValue {
+                                    message: format!(
+                                        "Unexpected extra argument \"{}\": quote multi-word certificate names",
+                                        rest[3]
+                                    ),
+                                    usage: "dialog cert select <index|name>",
+                                });
+                            }
                             cmd["response"] = json!("cert-select");
                             cmd["certTarget"] = json!(rest.get(2).copied().ok_or(
                                 ParseError::MissingArguments {
@@ -3613,6 +3622,12 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                             Ok(cmd)
                         }
                         Some("dismiss") => {
+                            if rest.len() > 2 {
+                                return Err(ParseError::InvalidValue {
+                                    message: format!("Unexpected argument \"{}\"", rest[2]),
+                                    usage: "dialog cert dismiss",
+                                });
+                            }
                             cmd["response"] = json!("cert-dismiss");
                             Ok(cmd)
                         }
@@ -6418,8 +6433,10 @@ mod tests {
         let dismiss = parse(&["dialog", "cert", "dismiss"]).unwrap();
         assert_eq!(dismiss["response"], "cert-dismiss");
 
-        // Refused, not guessed: select without a target, unknown verb.
+        // Refused, not guessed: select without a target, extra args, unknown verb.
         assert!(parse(&["dialog", "cert", "select"]).is_err());
+        assert!(parse(&["dialog", "cert", "select", "Work", "2026"]).is_err());
+        assert!(parse(&["dialog", "cert", "dismiss", "extra"]).is_err());
         assert!(parse(&["dialog", "cert", "press"]).is_err());
     }
 
