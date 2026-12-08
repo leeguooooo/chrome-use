@@ -7455,6 +7455,9 @@ Environment:
   AGENT_BROWSER_CLEAR_EXTENSION_FRAMES  1: remove other extensions' frames from a blocked agent tab
   AGENT_BROWSER_OPEN_PROFILE_WINDOW  1: a windowless relay profile gets a background window
                                  (same as --open-profile-window, for that command)
+  AGENT_BROWSER_KEEP_HIDDEN      1: background agent tabs stay hidden and unfocused (no focus
+                                 emulation; frames are drawn without showing the page).
+                                 Read by the daemon: `chrome-use daemon restart` after a change
   AGENT_BROWSER_EXECUTABLE_PATH  Custom browser executable path
   AGENT_BROWSER_EXTENSIONS       Comma-separated browser extension paths
   AGENT_BROWSER_INIT_SCRIPTS     Comma-separated paths to page init scripts

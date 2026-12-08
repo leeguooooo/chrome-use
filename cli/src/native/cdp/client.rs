@@ -480,6 +480,19 @@ impl CdpClient {
             "Runtime.evaluate" | "DOM.resolveNode" => {
                 self.send_quietly(method, params, session_id).await
             }
+            // Kept hidden (`AGENT_BROWSER_KEEP_HIDDEN=1`), the page draws
+            // frames while a mouse event waits for its answer.
+            "Input.dispatchMouseEvent"
+                if session_id.is_some_and(|s| !s.is_empty())
+                    && crate::native::interaction::keeps_pages_hidden() =>
+            {
+                Box::pin(crate::native::interaction::await_input_drawing_frames(
+                    self,
+                    session_id.unwrap_or_default(),
+                    self.send_command_untimed(method, params, session_id),
+                ))
+                .await
+            }
             _ => {
                 // The main-world marker means nothing to other methods.
                 let mut params = params;

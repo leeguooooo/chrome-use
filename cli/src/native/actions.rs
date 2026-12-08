@@ -3115,6 +3115,15 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     } else {
         None
     };
+    // Kept hidden (`AGENT_BROWSER_KEEP_HIDDEN=1`), a background page draws no
+    // frames of its own, so draw one before a command reads what it shows.
+    if super::interaction::keeps_pages_hidden() && reads_rendered_page(action) {
+        if let Some(mgr) = state.browser.as_ref() {
+            if let Ok(session_id) = mgr.active_session_id() {
+                super::interaction::draw_frame_if_hidden(&mgr.client, session_id).await;
+            }
+        }
+    }
     let result = loop {
         let attempt_result = match action {
             "launch" => handle_launch(cmd, state).await,
@@ -10764,14 +10773,23 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
     // insertText puts text in with no keydown at all. Pages that are not
     // http(s) (VS Code / Electron webviews reject repeated printable key
     // events) and AGENT_BROWSER_HUMANIZE=off keep the bulk insert.
+    //
+    // Kept hidden (`AGENT_BROWSER_KEEP_HIDDEN=1`), a background page without
+    // the input focus (`document.hasFocus()` false) drops the text of key
+    // presses: typing "héllo 😀" left "é😀", the two characters that went in
+    // through an input-method commit. There, without `--key-events`, the text
+    // goes in with `Input.insertText`, as on a page that is not http(s).
     let key_events = cmd
         .get("keyEvents")
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
-        || (!humanize::active_level().is_off() && {
-            let url = mgr.get_url().await.unwrap_or_default();
-            url.starts_with("https://") || url.starts_with("http://")
-        });
+        || (!humanize::active_level().is_off()
+            && {
+                let url = mgr.get_url().await.unwrap_or_default();
+                url.starts_with("https://") || url.starts_with("http://")
+            }
+            && !(interaction::keeps_pages_hidden()
+                && interaction::page_has_focus(&mgr.client, &session_id).await == Some(false)));
 
     // `--enter`: after typing, press Enter to commit the highlighted candidate in
     // an async-autocomplete widget (juejin tag input — issue #50). The parser
@@ -11798,7 +11816,16 @@ async fn handle_scroll(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
     // person does: the wheel, over the element (or the page). A page sees
     // scrollBy as scrolling with no input at all. A wheel that moves nothing
     // falls back to the paths below.
-    if !humanize::active_level().is_off() && cmd.get("at").is_none() && cmd.get("frame").is_none() {
+    //
+    // Kept hidden (`AGENT_BROWSER_KEEP_HIDDEN=1`), scroll with scrollBy as
+    // with humanize off: the wheel's mouse events gave the hidden page input
+    // focus (`document.hasFocus()` turned true). `--at` and `--frame` still
+    // send the wheel they ask for.
+    if !humanize::active_level().is_off()
+        && !interaction::keeps_pages_hidden()
+        && cmd.get("at").is_none()
+        && cmd.get("frame").is_none()
+    {
         if let Some(out) = wheel_scroll(state, selector, dx, dy).await {
             return Ok(out);
         }
@@ -18552,6 +18579,24 @@ fn acts_on_page(action: &str) -> bool {
 /// focused field focused.
 fn acts_at_focus(action: &str) -> bool {
     matches!(action, "press" | "keyboard" | "paste")
+}
+
+/// Commands that read what the page shows: its accessibility tree, its
+/// visible text, the boxes of its elements. Kept hidden, the page draws a
+/// frame first (`execute_command_inner`), so a page that renders on resize or
+/// intersection observers has run them.
+fn reads_rendered_page(action: &str) -> bool {
+    matches!(
+        action,
+        "snapshot"
+            | "read"
+            | "gettext"
+            | "innertext"
+            | "content"
+            | "isvisible"
+            | "boundingbox"
+            | "find"
+    )
 }
 
 /// Commands that leave the page as they found it, or set it to the same end
