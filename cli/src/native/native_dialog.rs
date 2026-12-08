@@ -72,17 +72,30 @@ pub struct NativeDialog {
     /// Reported, never filtered on: a picker on another Space still owns
     /// the blocked handshake.
     pub on_screen: bool,
+    /// False when the dialog was discovered via the AX-only fallback (no
+    /// Screen Recording permission), so `windowId`, `bounds`, and `onScreen`
+    /// were not observed from Core Graphics and serialize as `null`.
+    pub cg_metadata_available: bool,
 }
 
 impl NativeDialog {
     /// The `nativeDialog` JSON object: `{title, windowId, bounds, onScreen}`.
     pub fn to_json(&self) -> Value {
-        json!({
-            "title": self.title,
-            "windowId": self.window_id,
-            "bounds": self.bounds.to_json(),
-            "onScreen": self.on_screen,
-        })
+        if self.cg_metadata_available {
+            json!({
+                "title": self.title,
+                "windowId": self.window_id,
+                "bounds": self.bounds.to_json(),
+                "onScreen": self.on_screen,
+            })
+        } else {
+            json!({
+                "title": self.title,
+                "windowId": Value::Null,
+                "bounds": Value::Null,
+                "onScreen": Value::Null,
+            })
+        }
     }
 }
 
@@ -495,6 +508,15 @@ pub fn press_payload(
 /// The sentence the relay-timeout diagnostics append when a native dialog
 /// explains the hang.
 pub fn blocking_note(dialog: &NativeDialog) -> String {
+    if !dialog.cg_metadata_available {
+        return format!(
+            "A native dialog is blocking the page: \"{}\" (detected via Accessibility; \
+             CG window metadata unavailable). While it is open the tab stays loading and \
+             every CDP command times out. List its rows with `dialog cert`, answer with \
+             `dialog cert select <name>` or `dialog cert dismiss`.",
+            dialog.title
+        );
+    }
     format!(
         "A native dialog is blocking the page: \"{}\" (window {}, {}). \
          While it is open the tab stays loading and every CDP command times \
@@ -508,6 +530,29 @@ pub fn blocking_note(dialog: &NativeDialog) -> String {
             "on another Space"
         },
     )
+}
+
+/// The sentence the relay-timeout diagnostics append when multiple native
+/// pickers are open simultaneously (refusing to guess which one belongs to
+/// the hung tab).
+pub fn ambiguous_blocking_note(window_ids: &[u32]) -> String {
+    let ids = window_ids
+        .iter()
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "Multiple native certificate pickers are open (windowIds: {ids}); \
+         while a picker is open the tab stays loading and CDP commands time out. \
+         Close extra pickers before running `dialog cert select` or `dialog cert dismiss`."
+    )
+}
+
+/// Result of looking up a picker window in a PID's Accessibility tree.
+pub enum AxLookup {
+    Found(AxNode),
+    NotFound,
+    Ambiguous,
 }
 
 // ---------------------------------------------------------------------------
@@ -831,6 +876,7 @@ mod platform {
                 window_id: found.window_id,
                 bounds: found.bounds,
                 on_screen: found.on_screen,
+                cg_metadata_available: true,
             })
             .collect();
         PidScan {
@@ -849,10 +895,11 @@ mod platform {
     }
 
     /// Check via Accessibility whether any picker window is currently open for
-    /// `pid`. Returns `Some(false)` ONLY when `AXWindows` succeeded and
-    /// contained zero matching picker windows/sheets; returns `None` if the
-    /// AX read itself failed so unreadable AX trees are never treated as
-    /// verified closure.
+    /// `pid`. Returns `Some(false)` ONLY when `AXWindows` succeeded, was
+    /// non-empty (an empty `AXWindows` list occurs when the screen locks while
+    /// a picker is still open), every window and sheet title was readable, and
+    /// none matched a picker title. Returns `None` whenever verification is
+    /// inconclusive so unreadable/empty AX trees never report closure.
     pub fn ax_picker_exists(pid: u32) -> Option<bool> {
         let a = api()?;
         unsafe {
@@ -870,16 +917,25 @@ mod platform {
                 return None;
             }
             let count = (a.cf_array_get_count)(windows_value);
+            if count <= 0 {
+                (a.cf_release)(windows_value);
+                (a.cf_release)(app);
+                return None;
+            }
             let mut found = false;
+            let mut unreadable_title = false;
             for i in 0..count {
                 let window = (a.cf_array_get_value_at_index)(windows_value, i);
                 if window.is_null() {
                     continue;
                 }
-                let title = ax_string(a, window, c"AXTitle").unwrap_or_default();
-                if matches_picker_title(&title) {
-                    found = true;
-                    break;
+                match ax_string(a, window, c"AXTitle") {
+                    Some(title) if matches_picker_title(&title) => {
+                        found = true;
+                        break;
+                    }
+                    Some(_) => {}
+                    None => unreadable_title = true,
                 }
                 let sheets = ax_attr(a, window, c"AXSheets");
                 if !sheets.is_null() && (a.cf_get_type_id)(sheets) == array_id {
@@ -889,10 +945,13 @@ mod platform {
                         if sheet.is_null() {
                             continue;
                         }
-                        let stitle = ax_string(a, sheet, c"AXTitle").unwrap_or_default();
-                        if matches_picker_title(&stitle) {
-                            found = true;
-                            break;
+                        match ax_string(a, sheet, c"AXTitle") {
+                            Some(stitle) if matches_picker_title(&stitle) => {
+                                found = true;
+                                break;
+                            }
+                            Some(_) => {}
+                            None => unreadable_title = true,
                         }
                     }
                 }
@@ -905,7 +964,13 @@ mod platform {
             }
             (a.cf_release)(windows_value);
             (a.cf_release)(app);
-            Some(found)
+            if found {
+                Some(true)
+            } else if unreadable_title {
+                None
+            } else {
+                Some(false)
+            }
         }
     }
 
@@ -1024,23 +1089,22 @@ mod platform {
         }
     }
 
-    /// The picker window's Accessibility subtree, located among the app's
-    /// `AXWindows` (with a fallback scan of `AXSheets`). Refuses (`None`) if
-    /// more than one matching `AXWindow` or sheet is open so we never act on
-    /// the wrong picker. Every retained `AXUIElementRef` in the returned tree
-    /// is owned by its [`AxHandle`] and released on drop.
-    pub fn picker_tree(pid: u32, expected_title: &str) -> Option<AxNode> {
-        let a = api()?;
+    /// The picker window's Accessibility subtree, located across all of the
+    /// app's `AXWindows` and their `AXSheets`. Returns [`AxLookup::Ambiguous`]
+    /// whenever more than one matching window or sheet exists (including mixed
+    /// window + sheet matches) so we never act on the wrong picker.
+    pub fn picker_tree(pid: u32, expected_title: &str) -> AxLookup {
+        let Some(a) = api() else {
+            return AxLookup::NotFound;
+        };
         unsafe {
             let app = (a.ax_ui_element_create_application)(pid as i32);
             if app.is_null() {
-                return None;
+                return AxLookup::NotFound;
             }
             let windows_value = ax_attr(a, app, c"AXWindows");
             let array_id = (a.cf_array_get_type_id)();
-            let mut exact: Vec<AxHandle> = Vec::new();
-            let mut fallback: Vec<AxHandle> = Vec::new();
-            let mut sheets_found: Vec<AxHandle> = Vec::new();
+            let mut matches: Vec<AxHandle> = Vec::new();
             if !windows_value.is_null() && (a.cf_get_type_id)(windows_value) == array_id {
                 let count = (a.cf_array_get_count)(windows_value);
                 for i in 0..count {
@@ -1049,13 +1113,11 @@ mod platform {
                         continue;
                     }
                     let title = ax_string(a, window, c"AXTitle").unwrap_or_default();
-                    if !expected_title.is_empty() && title.eq_ignore_ascii_case(expected_title) {
-                        exact.push(retain_borrowed(a, window));
-                        continue;
-                    }
-                    if matches_picker_title(&title) {
-                        fallback.push(retain_borrowed(a, window));
-                        continue;
+                    let window_matches = (!expected_title.is_empty()
+                        && title.eq_ignore_ascii_case(expected_title))
+                        || matches_picker_title(&title);
+                    if window_matches {
+                        matches.push(retain_borrowed(a, window));
                     }
                     let sheets = ax_attr(a, window, c"AXSheets");
                     if !sheets.is_null() && (a.cf_get_type_id)(sheets) == array_id {
@@ -1070,7 +1132,7 @@ mod platform {
                                 && stitle.eq_ignore_ascii_case(expected_title))
                                 || matches_picker_title(&stitle)
                             {
-                                sheets_found.push(retain_borrowed(a, sheet));
+                                matches.push(retain_borrowed(a, sheet));
                             }
                         }
                     }
@@ -1083,20 +1145,11 @@ mod platform {
                 (a.cf_release)(windows_value);
             }
             (a.cf_release)(app);
-            let target = if exact.len() == 1 {
-                exact.pop()
-            } else if exact.len() > 1 {
-                None
-            } else if fallback.len() == 1 {
-                fallback.pop()
-            } else if fallback.len() > 1 {
-                None
-            } else if sheets_found.len() == 1 {
-                sheets_found.pop()
-            } else {
-                None
-            }?;
-            Some(build_tree(a, target, 0))
+            match matches.len() {
+                0 => AxLookup::NotFound,
+                1 => AxLookup::Found(build_tree(a, matches.pop().unwrap(), 0)),
+                _ => AxLookup::Ambiguous,
+            }
         }
     }
 
@@ -1196,8 +1249,8 @@ mod platform {
         false
     }
 
-    pub fn picker_tree(_pid: u32, _expected_title: &str) -> Option<AxNode> {
-        None
+    pub fn picker_tree(_pid: u32, _expected_title: &str) -> AxLookup {
+        AxLookup::NotFound
     }
 
     pub fn select_row(_handle: usize, _role: &str) -> bool {
@@ -1277,14 +1330,20 @@ pub fn record_listing(owner_pid: u32, window_id: u32, rows: &[CertRow]) {
 
 /// Verify that `index` matches a prior `dialog cert` listing for this exact
 /// `(owner_pid, window_id)` and that the row order has not changed. Refuses
-/// when no matching listing exists (for example if a different picker opened
-/// or `dialog cert` was never run on this picker).
+/// when `window_id == 0` (AX-only fallback without a CG window ID) or when no
+/// matching listing exists.
 fn verify_index_fresh(
     owner_pid: u32,
     window_id: u32,
     index: usize,
     current_rows: &[CertRow],
 ) -> Result<(), String> {
+    if window_id == 0 {
+        return Err(
+            "Index selection requires a verified CG windowId (Screen Recording permission); pass the certificate name instead."
+                .to_string(),
+        );
+    }
     let Ok(guard) = last_listed().lock() else {
         return Err(
             "Could not verify cached certificate listing; select by certificate name instead."
@@ -1300,14 +1359,6 @@ fn verify_index_fresh(
     if *cached_pid != owner_pid || *cached_wid != window_id {
         return Err(
             "The open certificate picker differs from the one last listed by `dialog cert`. Re-run `dialog cert` before selecting by index, or pass the certificate name directly."
-                .to_string(),
-        );
-    }
-    let current_names: Vec<&str> = current_rows.iter().map(|r| r.name.as_str()).collect();
-    let cached_refs: Vec<&str> = cached_names.iter().map(String::as_str).collect();
-    if window_id == 0 && current_names != cached_refs {
-        return Err(
-            "Certificate rows changed since `dialog cert`. Re-run `dialog cert` or select by certificate name."
                 .to_string(),
         );
     }
@@ -1349,20 +1400,32 @@ pub fn detect_all(pids: &[u32]) -> DetectOutcome {
     }
 }
 
+enum AxFallback {
+    Found(NativeDialog, Vec<CertRow>, Vec<ButtonInfo>),
+    NotFound,
+    Ambiguous,
+}
+
 /// AX-only fallback when CGWindowList titles are redacted (no Screen
-/// Recording permission) and Accessibility is trusted. Returns `(dialog,
-/// rows, buttons)` only when a single unambiguous picker window is found.
-fn ax_fallback_picker(pids: &[u32]) -> Option<(NativeDialog, Vec<CertRow>, Vec<ButtonInfo>)> {
+/// Recording permission) and Accessibility is trusted. Fails closed
+/// (`Ambiguous`) if any PID has multiple pickers or more than one PID has a
+/// picker.
+fn ax_fallback_picker(pids: &[u32]) -> AxFallback {
     let mut ax_matches = Vec::new();
     for &pid in pids {
-        if let Some(tree) = platform::picker_tree(pid, "") {
-            ax_matches.push((pid, tree));
+        match platform::picker_tree(pid, "") {
+            AxLookup::Found(tree) => ax_matches.push((pid, tree)),
+            AxLookup::Ambiguous => return AxFallback::Ambiguous,
+            AxLookup::NotFound => {}
         }
     }
-    if ax_matches.len() != 1 {
-        return None;
+    if ax_matches.is_empty() {
+        return AxFallback::NotFound;
     }
-    let (pid, tree) = ax_matches.pop()?;
+    if ax_matches.len() > 1 {
+        return AxFallback::Ambiguous;
+    }
+    let (pid, tree) = ax_matches.pop().unwrap();
     let rows = extract_rows(&tree);
     let buttons = extract_buttons(&tree);
     let dialog = NativeDialog {
@@ -1376,22 +1439,39 @@ fn ax_fallback_picker(pids: &[u32]) -> Option<(NativeDialog, Vec<CertRow>, Vec<B
             height: 0.0,
         },
         on_screen: true,
+        cg_metadata_available: false,
     };
-    Some((dialog, rows, buttons))
+    AxFallback::Found(dialog, rows, buttons)
 }
 
-/// Detect a single native dialog among the window lists of `pids` (used by
-/// `dialog status` and relay-timeout diagnostics). Falls back to `AXWindows`
-/// when CG window titles are redacted and Accessibility is trusted.
-pub fn detect(pids: &[u32]) -> Option<NativeDialog> {
+/// Result of read-only detection for `dialog status` and relay-timeout
+/// diagnostics.
+pub enum DetectStatus {
+    Single(NativeDialog),
+    Multiple(Vec<u32>),
+    None,
+}
+
+/// Detect open native dialogs for `dialog status` and relay-timeout
+/// diagnostics, reporting multiple pickers instead of silently choosing the
+/// first one. Falls back to `AXWindows` when CG titles are redacted and
+/// Accessibility is trusted.
+pub fn detect_status(pids: &[u32]) -> DetectStatus {
     let outcome = detect_all(pids);
+    if outcome.dialogs.len() > 1 {
+        return DetectStatus::Multiple(outcome.dialogs.iter().map(|d| d.window_id).collect());
+    }
     if let Some(dialog) = outcome.dialogs.into_iter().next() {
-        return Some(dialog);
+        return DetectStatus::Single(dialog);
     }
     if outcome.titles_redacted && platform::ax_trusted() {
-        return ax_fallback_picker(pids).map(|(d, _, _)| d);
+        return match ax_fallback_picker(pids) {
+            AxFallback::Found(d, _, _) => DetectStatus::Single(d),
+            AxFallback::Ambiguous => DetectStatus::Multiple(Vec::new()),
+            AxFallback::NotFound => DetectStatus::None,
+        };
     }
-    None
+    DetectStatus::None
 }
 
 /// What [`inspect`] found: the dialog, ambiguity/redaction/failure flags,
@@ -1399,6 +1479,7 @@ pub fn detect(pids: &[u32]) -> Option<NativeDialog> {
 pub struct Inspect {
     pub dialog: Option<NativeDialog>,
     pub multiple_dialogs: Vec<u32>,
+    pub ambiguous_ax: bool,
     pub titles_redacted: bool,
     pub scan_failed: bool,
     pub ax_trusted: bool,
@@ -1418,6 +1499,7 @@ pub fn inspect(pids: &[u32]) -> Inspect {
         return Inspect {
             dialog: outcome.dialogs.into_iter().next(),
             multiple_dialogs,
+            ambiguous_ax: false,
             titles_redacted: outcome.titles_redacted,
             scan_failed: outcome.scan_failed,
             ax_trusted,
@@ -1426,10 +1508,15 @@ pub fn inspect(pids: &[u32]) -> Inspect {
         };
     }
     if let Some(dialog) = outcome.dialogs.into_iter().next() {
+        let mut ambiguous_ax = false;
         let (rows, buttons) = if ax_trusted {
             match platform::picker_tree(dialog.owner_pid, &dialog.title) {
-                Some(tree) => (extract_rows(&tree), extract_buttons(&tree)),
-                None => (Vec::new(), Vec::new()),
+                AxLookup::Found(tree) => (extract_rows(&tree), extract_buttons(&tree)),
+                AxLookup::Ambiguous => {
+                    ambiguous_ax = true;
+                    (Vec::new(), Vec::new())
+                }
+                AxLookup::NotFound => (Vec::new(), Vec::new()),
             }
         } else {
             (Vec::new(), Vec::new())
@@ -1437,6 +1524,7 @@ pub fn inspect(pids: &[u32]) -> Inspect {
         return Inspect {
             dialog: Some(dialog),
             multiple_dialogs: Vec::new(),
+            ambiguous_ax,
             titles_redacted: outcome.titles_redacted,
             scan_failed: outcome.scan_failed,
             ax_trusted,
@@ -1448,21 +1536,38 @@ pub fn inspect(pids: &[u32]) -> Inspect {
     // Screen Recording permission) and Accessibility is trusted, fall back
     // to scanning AXWindows directly.
     if outcome.titles_redacted && ax_trusted {
-        if let Some((dialog, rows, buttons)) = ax_fallback_picker(pids) {
-            return Inspect {
-                dialog: Some(dialog),
-                multiple_dialogs: Vec::new(),
-                titles_redacted: true,
-                scan_failed: outcome.scan_failed,
-                ax_trusted,
-                rows,
-                buttons,
-            };
+        match ax_fallback_picker(pids) {
+            AxFallback::Found(dialog, rows, buttons) => {
+                return Inspect {
+                    dialog: Some(dialog),
+                    multiple_dialogs: Vec::new(),
+                    ambiguous_ax: false,
+                    titles_redacted: true,
+                    scan_failed: outcome.scan_failed,
+                    ax_trusted,
+                    rows,
+                    buttons,
+                };
+            }
+            AxFallback::Ambiguous => {
+                return Inspect {
+                    dialog: None,
+                    multiple_dialogs: Vec::new(),
+                    ambiguous_ax: true,
+                    titles_redacted: true,
+                    scan_failed: outcome.scan_failed,
+                    ax_trusted,
+                    rows: Vec::new(),
+                    buttons: Vec::new(),
+                };
+            }
+            AxFallback::NotFound => {}
         }
     }
     Inspect {
         dialog: None,
         multiple_dialogs: Vec::new(),
+        ambiguous_ax: false,
         titles_redacted: outcome.titles_redacted,
         scan_failed: outcome.scan_failed,
         ax_trusted,
@@ -1524,16 +1629,20 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
         return Err(no_browser_pid_warning().to_string());
     }
     let inspect = inspect(pids);
-    if inspect.multiple_dialogs.len() > 1 {
+    if inspect.multiple_dialogs.len() > 1 || inspect.ambiguous_ax {
         let ids = inspect
             .multiple_dialogs
             .iter()
             .map(|id| id.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(format!(
-            "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
-        ));
+        return Err(if ids.is_empty() {
+            "Multiple native certificate pickers are open; refusing to guess which one belongs to this session.".to_string()
+        } else {
+            format!(
+                "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
+            )
+        });
     }
     let dialog = match inspect.dialog {
         Some(d) => d,
@@ -1600,16 +1709,20 @@ pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
         return Err(no_browser_pid_warning().to_string());
     }
     let inspect = inspect(pids);
-    if inspect.multiple_dialogs.len() > 1 {
+    if inspect.multiple_dialogs.len() > 1 || inspect.ambiguous_ax {
         let ids = inspect
             .multiple_dialogs
             .iter()
             .map(|id| id.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(format!(
-            "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
-        ));
+        return Err(if ids.is_empty() {
+            "Multiple native certificate pickers are open; refusing to guess which one belongs to this session.".to_string()
+        } else {
+            format!(
+                "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
+            )
+        });
     }
     let dialog = match inspect.dialog {
         Some(d) => d,
@@ -1899,10 +2012,12 @@ mod tests {
         assert_eq!(find_row(&dup_rows, "1").unwrap(), 1);
         assert!(find_row(&dup_rows, "same subject").is_err());
 
-        // Stale index check catches a re-sorted picker or a different window_id.
+        // Stale index check catches a re-sorted picker, a different window_id,
+        // or AX-only window_id == 0.
         record_listing(42, 777, &rows);
         assert!(verify_index_fresh(42, 777, 0, &rows).is_ok());
         assert!(verify_index_fresh(42, 888, 0, &rows).is_err());
+        assert!(verify_index_fresh(42, 0, 0, &rows).is_err());
         let swapped = vec![rows[1].clone(), rows[0].clone()];
         assert!(verify_index_fresh(42, 777, 0, &swapped).is_err());
     }
@@ -1949,6 +2064,7 @@ mod tests {
             window_id: 7,
             bounds: bounds(544.0, 310.0),
             on_screen: false,
+            cg_metadata_available: true,
         };
         let rows = vec![CertRow {
             name: "CERT".into(),
@@ -2008,6 +2124,7 @@ mod tests {
             window_id: 7,
             bounds: bounds(544.0, 310.0),
             on_screen: true,
+            cg_metadata_available: true,
         };
         let ok = press_payload("select", &dialog, Some("CERT"), Some("OK"), true, None);
         assert_eq!(ok["kind"], "certPress");
@@ -2039,6 +2156,7 @@ mod tests {
             window_id: 7,
             bounds: bounds(544.0, 310.0),
             on_screen: false,
+            cg_metadata_available: true,
         };
         let note = blocking_note(&dialog);
         assert!(note.contains("Select a certificate"));

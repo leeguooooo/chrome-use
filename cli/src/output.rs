@@ -1006,6 +1006,10 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                     println!(
                         "  Native dialogs are not JS dialogs: answer with `dialog cert select <index|name>` or `dialog cert dismiss`"
                     );
+                } else if let Some(warning) =
+                    data.get("nativeDialogWarning").and_then(|v| v.as_str())
+                {
+                    println!("  {} {warning}", color::warning_indicator());
                 }
                 return;
             }

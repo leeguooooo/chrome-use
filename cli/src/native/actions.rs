@@ -3458,12 +3458,16 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                     // the handshake and every CDP command with it, and CDP
                     // has no event for it. Say so instead of letting the
                     // timeout read as a hung page.
-                    match super::native_dialog::detect(&mgr.candidate_browser_pids()) {
-                        Some(dialog) => format!(
+                    match super::native_dialog::detect_status(&mgr.candidate_browser_pids()) {
+                        super::native_dialog::DetectStatus::Single(dialog) => format!(
                             "{diagnosed}\n{}",
                             super::native_dialog::blocking_note(&dialog)
                         ),
-                        None => diagnosed,
+                        super::native_dialog::DetectStatus::Multiple(ids) => format!(
+                            "{diagnosed}\n{}",
+                            super::native_dialog::ambiguous_blocking_note(&ids)
+                        ),
+                        super::native_dialog::DetectStatus::None => diagnosed,
                     }
                 }
                 _ => e,
@@ -18950,8 +18954,15 @@ async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
         // and to `pending_dialog`; report it next to the JS dialog state so
         // `dialog status` explains a page that hangs without a JS dialog.
         if let Some(mgr) = state.browser.as_ref() {
-            if let Some(dialog) = super::native_dialog::detect(&mgr.candidate_browser_pids()) {
-                obj["nativeDialog"] = dialog.to_json();
+            match super::native_dialog::detect_status(&mgr.candidate_browser_pids()) {
+                super::native_dialog::DetectStatus::Single(dialog) => {
+                    obj["nativeDialog"] = dialog.to_json();
+                }
+                super::native_dialog::DetectStatus::Multiple(ids) => {
+                    obj["nativeDialogWarning"] =
+                        json!(super::native_dialog::ambiguous_blocking_note(&ids));
+                }
+                super::native_dialog::DetectStatus::None => {}
             }
         }
         return Ok(obj);
@@ -19004,16 +19015,20 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 ));
             }
             let inspect = nd::inspect(&pids);
-            if inspect.multiple_dialogs.len() > 1 {
+            if inspect.multiple_dialogs.len() > 1 || inspect.ambiguous_ax {
                 let ids = inspect
                     .multiple_dialogs
                     .iter()
                     .map(|id| id.to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
-                let warn = format!(
-                    "Multiple native certificate pickers are open (windowIds: {ids}); close extra pickers before running `dialog cert select` or `dismiss`."
-                );
+                let warn = if ids.is_empty() {
+                    "Multiple native certificate pickers are open; close extra pickers before running `dialog cert select` or `dismiss`.".to_string()
+                } else {
+                    format!(
+                        "Multiple native certificate pickers are open (windowIds: {ids}); close extra pickers before running `dialog cert select` or `dismiss`."
+                    )
+                };
                 return Ok(nd::cert_payload(
                     inspect.dialog.as_ref(),
                     None,
@@ -19023,7 +19038,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 ));
             }
             if let Some(dialog) = &inspect.dialog {
-                if inspect.ax_trusted && !inspect.rows.is_empty() {
+                if inspect.ax_trusted && !inspect.rows.is_empty() && dialog.cg_metadata_available {
                     nd::record_listing(dialog.owner_pid, dialog.window_id, &inspect.rows);
                 }
             }
