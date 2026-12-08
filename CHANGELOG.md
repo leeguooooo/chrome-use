@@ -1,8 +1,22 @@
 # Changelog
 
-## 1.5.299
+## 1.5.300
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute).
+
+### Mute new task tabs
+
+- **ab-connect 0.5.112 mutes the tabs an agent opens.** A video page opened in a background task tab no longer plays through your speakers. Chrome opens the tab at its URL as before and the extension mutes it as soon as Chrome returns it, so the page sees nothing new: one history entry and the same request headers as an unmuted tab, checked on Chrome for Testing 158. The mute covers the whole tab, including cross-origin embedded players, popups an agent tab opens, and native `tab duplicate` results. Your own and adopted tabs keep their audio settings (#928).
+- `keep` and `done --keep` clear the automatic mute when they hand a tab to you; `keep --release` keeps its current audio settings. Turn off **Mute new task tabs** in the extension settings to allow audio in future agent tabs.
+
+### Contributors
+
+- @chunyangai001, @leeguooooo
+<!-- release:end -->
+
+## 1.5.299
+
 Works with extension ab-connect 0.5.111 (0.5.110 for everything but the side-panel changes).
 
 ### Keep agent pages hidden
@@ -15,7 +29,6 @@ Works with extension ab-connect 0.5.111 (0.5.110 for everything but the side-pan
 ### Contributors
 
 - @DeMonkeyCoder, @leeguooooo
-<!-- release:end -->
 
 ## 1.5.298
 
