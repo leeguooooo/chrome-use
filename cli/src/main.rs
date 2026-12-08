@@ -2872,7 +2872,7 @@ fn main() {
                                 json!({ "installed": false, "reason": why })
                             }
                             Some(Ok(opencli::SyncOutcome::Disabled)) => {
-                                json!({ "installed": false, "disabled": true })
+                                json!({ "installed": opencli::installed(), "disabled": true })
                             }
                             Some(Err(e)) => {
                                 json!({ "installed": opencli::installed(), "error": e })
@@ -4172,6 +4172,9 @@ fn main() {
     if let Some(id) = bound_relay_profile.as_deref().filter(|_| heal_relay) {
         recover_pinned_relay(&mut flags, id);
     }
+    // `connect <port|url>` and `-p <provider>` name their own browser: the
+    // relay is not theirs to wait for or to fail on.
+    let explicit_endpoint = cmd.get("cdpPort").is_some() || cmd.get("cdpUrl").is_some();
     let target_browser = flags.browser.as_deref().or(flags.profile.as_deref());
     let relay_target_up = connect::relay_url_for_selector_or_default(target_browser)
         .ok()
@@ -4189,6 +4192,7 @@ fn main() {
         && flags.cdp.is_none()
         && !flags.force_launch
         && flags.provider.is_none()
+        && !explicit_endpoint
         && !relay_target_up
         && !connection::daemon_ready(&flags.session)
     {
@@ -4206,6 +4210,8 @@ fn main() {
         && flags.auto_connect
         && flags.cdp.is_none()
         && !flags.force_launch
+        && flags.provider.is_none()
+        && !explicit_endpoint
         && std::env::var("AGENT_BROWSER_NO_AUTO_RECONNECT").is_err()
         && connect::host_installed()
         && !relay_target_up

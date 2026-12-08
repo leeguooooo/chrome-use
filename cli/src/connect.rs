@@ -382,7 +382,7 @@ fn print_profile_extension_rows(profiles: &[ChromeProfileInfo], zh: bool) {
     for p in profiles {
         match &p.extension {
             Some(ext) if extension_disabled(ext) => println!(
-                "    ✗ {}  —  {} {}{}",
+                "    ✗ {}  —  {} {}{}\n      {} {}",
                 p.label(),
                 ext.version.as_deref().unwrap_or("?"),
                 if zh {
@@ -390,7 +390,9 @@ fn print_profile_extension_rows(profiles: &[ChromeProfileInfo], zh: bool) {
                 } else {
                     "installed but disabled by Chrome: "
                 },
-                describe_disable_reasons(&ext.disable_reasons)
+                describe_disable_reasons(&ext.disable_reasons),
+                if zh { "修复：" } else { "fix:" },
+                disabled_extension_fix(ext)
             ),
             Some(ext) => println!(
                 "    ✓ {}  —  {}",
@@ -3693,7 +3695,6 @@ pub(crate) fn disabled_extension_fix(ext: &ChromeExtensionStatus) -> String {
             *n,
             "blocked_by_policy"
                 | "blocked_by_cloud_policy_check"
-                | "not_allowlisted"
                 | "published_in_store_required_by_policy"
                 | "update_required_by_policy"
         )
@@ -3701,6 +3702,11 @@ pub(crate) fn disabled_extension_fix(ext: &ChromeExtensionStatus) -> String {
         format!(
             "Chrome policy blocks it in that profile ({page}); an administrator has to allow it, \
              or use another profile"
+        )
+    } else if has("not_allowlisted") {
+        format!(
+            "Chrome's Enhanced Safe Browsing turned it off in that profile: open {page} and \
+             choose to keep it on, or reinstall it from {STORE_URL}"
         )
     } else if has("unsupported_developer_extension") {
         format!(

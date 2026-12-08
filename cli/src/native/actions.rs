@@ -4088,10 +4088,9 @@ where
         if left.is_zero() {
             return Err(last_err);
         }
+        // A budget shorter than one step still gets its attempt, at the
+        // deadline: the relay may have come back during the sleep.
         tokio::time::sleep(step.min(left)).await;
-        if std::time::Instant::now() >= deadline {
-            return Err(last_err);
-        }
         match attempt().await {
             Ok(mgr) => return Ok(mgr),
             // The relay is back and answered for good (#486): stop waiting.
@@ -27934,6 +27933,25 @@ mod tests {
             "{elapsed:?}"
         );
         assert!((1..=4).contains(&attempts), "{attempts} attempts");
+    }
+
+    /// A positive budget shorter than one step still makes one attempt.
+    #[tokio::test]
+    async fn relay_revive_wait_attempts_within_a_short_budget() {
+        use std::time::{Duration, Instant};
+        let mut attempts = 0u32;
+        let result = super::retry_until(
+            Instant::now() + Duration::from_millis(30),
+            Duration::from_millis(200),
+            "first".to_string(),
+            || {
+                attempts += 1;
+                async { Err("relay still down".to_string()) }
+            },
+        )
+        .await;
+        assert_eq!(result.err().as_deref(), Some("relay still down"));
+        assert_eq!(attempts, 1);
     }
 
     #[test]
