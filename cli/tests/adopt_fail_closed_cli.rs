@@ -337,6 +337,10 @@ impl Fake {
                     Some(t) if expr.contains("document.title") => {
                         json!({"result": {"type": "string", "value": t.title}})
                     }
+                    // The "has it loaded" probe on a tab opened at its URL.
+                    Some(_) if expr.contains("loadEventEnd") => {
+                        json!({"result": {"type": "boolean", "value": true}})
+                    }
                     Some(_) if expr.contains("readyState") => {
                         json!({"result": {"type": "string", "value": "complete"}})
                     }

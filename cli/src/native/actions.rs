@@ -5654,7 +5654,11 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         }
     }
 
+    // `navigate` opens a tab at the URL only when no setup has to reach the
+    // first document first; a tab made for that setup is navigated in place.
+    let setup_pending = session_setup_pending(state).await;
     let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
+    mgr.setup_pending = setup_pending;
     let reuse_tab = cmd["reuseTab"].as_bool() == Some(true);
     let new_tab_requested = cmd["newTab"].as_bool() == Some(true);
     let relay_tab = if new_tab_requested {
@@ -5667,10 +5671,23 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 
     // A fresh target must exist before headers or refs can affect an unrelated
     // page that appeared while this navigation was awaiting approval.
+    //
+    // With nothing to set up first and no per-origin headers to register, the
+    // fresh tab is created at the URL, as `tab new <url>` does: its first
+    // request is a fresh tab's (`Sec-Fetch-Site: none`, one history entry),
+    // not a blank tab's navigated by the extension (`cross-site`).
+    let at_url = !setup_pending
+        && cmd
+            .get("headers")
+            .and_then(Value::as_object)
+            .is_none_or(|m| m.is_empty());
     let new_tab_info = if relay_tab == RelayOpenTab::Fresh {
         let mut opts = json!({});
         if let Some(label) = cmd.get("label").and_then(Value::as_str) {
             opts["label"] = json!(label);
+        }
+        if at_url {
+            opts["url"] = json!(url);
         }
         Some(handle_tab_new(&opts, state).await?)
     } else {
@@ -5731,13 +5748,61 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         }
     }
 
+    // `--headers` just registered above is setup too: the first document of
+    // a tab `navigate` would open must carry it.
+    let setup_pending = session_setup_pending(state).await;
+    if let Some(mgr) = state.browser.as_mut() {
+        mgr.setup_pending = setup_pending;
+    }
+
     state.ref_map.clear();
     state.iframe_sessions.clear();
     state.active_frame_id = None;
 
     if let Some(new_tab_info) = new_tab_info {
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
-        let mut result = mgr.navigate(url, wait_until).await?;
+        let mut result = if at_url {
+            // `tab new` waits a few seconds for the document; finish the
+            // wait the caller asked for.
+            let session_id = mgr.active_session_id()?.to_string();
+            let waited = mgr
+                .wait_for_lifecycle_external(wait_until, &session_id)
+                .await;
+            if let Err(error) = &waited {
+                if super::browser::is_debugger_access_denied(error) {
+                    return Err(error.clone());
+                }
+            }
+            let new_tab_info = {
+                let mut info = new_tab_info.clone();
+                if let Ok(u) = mgr.get_url().await {
+                    if !u.is_empty() {
+                        info["url"] = json!(u);
+                    }
+                }
+                if let Ok(t) = mgr.get_title().await {
+                    info["title"] = json!(t);
+                }
+                if let Err(error) = waited {
+                    info["warning"] = json!(format!(
+                        "the new tab opened {url} but did not report it loaded ({error}); \
+                         the page may still be loading"
+                    ));
+                }
+                info
+            };
+            let mut opened = json!({
+                "url": new_tab_info.get("url").cloned().unwrap_or(json!(url)),
+                "title": new_tab_info.get("title").cloned().unwrap_or(json!("")),
+                "navigation": "new-tab",
+            });
+            if let Some(w) = new_tab_info.get("warning") {
+                opened["warning"] = w.clone();
+            }
+            opened
+        } else {
+            mgr.navigate(url, wait_until).await?
+        };
         if !new_tab_requested {
             confirm_replacement_document(mgr, &new_tab_info, url, &mut result).await?;
         }
@@ -29072,9 +29137,10 @@ mod tests {
                 .find(|r| r["method"] == "Target.createTarget")
                 .unwrap();
             assert_eq!(created["params"]["background"], true);
-            let nav = log.iter().find(|r| r["method"] == "Page.navigate").unwrap();
-            assert_eq!(nav["sessionId"], "cb-tab-8");
-            assert_eq!(nav["params"]["url"], DEST);
+            // The replacement opens AT the URL (its first request is a fresh
+            // tab's), not blank and then navigated.
+            assert_eq!(created["params"]["url"], DEST);
+            assert!(!log.iter().any(|r| r["method"] == "Page.navigate"));
             assert!(log.iter().any(|r| r["method"] == "Runtime.evaluate"
                 && r["params"]["expression"] == "({ url: location.href, title: document.title })"
                 && r["params"]["contextId"] == 42

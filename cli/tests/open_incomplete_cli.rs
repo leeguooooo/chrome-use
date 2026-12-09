@@ -56,9 +56,12 @@ struct Fake(Arc<Mutex<Page>>);
 
 impl Fake {
     fn start() -> (Self, String) {
+        // The session's tab starts on a page of another site: from a blank
+        // tab the first `open` opens a tab at the URL instead, and these
+        // cases are about `Page.navigate`.
         let fake = Fake(Arc::new(Mutex::new(Page {
             frame_loader: "L1".into(),
-            url: "about:blank".into(),
+            url: "https://start.test/".into(),
             ready_state: "loading".into(),
             ..Default::default()
         })));
