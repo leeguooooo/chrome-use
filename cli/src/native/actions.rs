@@ -18372,7 +18372,7 @@ fn frame_cleanup_options(status: &str, detail: &str) -> String {
              `--clear-extension-frames`: it removes other extensions' frames from this tab only \
              (ab-connect 0.5.108+, with chrome-use's site access)."
             .to_string(),
-        "not_applicable" if detail.contains("site access") => format!(
+        "not_applicable" if detail.contains(super::browser::CLEANUP_NO_SITE_ACCESS) => format!(
             " Frame cleanup needs chrome-use's site access: the user grants it once with the \
              chrome-use icon in Chrome's toolbar → \"Allow on all sites\".{ISOLATED_BROWSER_OPTION}"
         ),
@@ -28432,7 +28432,7 @@ mod tests {
     fn frame_cleanup_options_follow_the_cleanup_outcome() {
         let site = frame_cleanup_options(
             "not_applicable",
-            "the extension lacks site access for this tab",
+            super::super::browser::CLEANUP_NO_SITE_ACCESS,
         );
         assert!(site.contains("Allow on all sites"), "{site}");
         assert!(
