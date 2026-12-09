@@ -86,6 +86,35 @@ fn untracked_registry_absence(v: &Value, target: &str) -> bool {
         && v.get("listed").and_then(Value::as_bool) == Some(false)
 }
 
+/// Whether Chrome's target registry omits `target` on two `ABExt.tabPresence`
+/// reads in a row, asked without a tab id: the proof `close --forget-untracked`
+/// takes to drop a record it cannot confirm by tab id. It does not prove a tab
+/// was closed.
+async fn registry_omits_twice(
+    client: &Arc<CdpClient>,
+    target: &str,
+    deadline: tokio::time::Instant,
+) -> bool {
+    for _ in 0..2 {
+        let reply = within_deadline(
+            deadline,
+            client.send_command_typed::<_, Value>(
+                "ABExt.tabPresence",
+                &json!({"targetId": target, "tabId": null}),
+                None,
+            ),
+        )
+        .await;
+        if !reply.as_ref().is_some_and(|r| {
+            r.as_ref()
+                .is_ok_and(|v| untracked_registry_absence(v, target))
+        }) {
+            return false;
+        }
+    }
+    true
+}
+
 /// First ab-connect build that answers `ABExt.tabPresence`.
 pub const TAB_PRESENCE_MIN_EXTENSION_VERSION: &str = "0.5.33";
 
@@ -138,6 +167,10 @@ pub struct CloseReport {
     /// Which source confirmed it: `extension-tabs`, `cdp-targets`,
     /// `browser-exit`; `None` when there was nothing to close.
     pub verified_by: Option<&'static str>,
+    /// Records taken over from an ended session (#937) that had no Chrome tab
+    /// id and whose target Chrome's registry omitted on two reads: dropped
+    /// from the ownership record, not reported closed.
+    pub ownership_dropped: Vec<Value>,
 }
 
 impl CloseReport {
@@ -167,6 +200,16 @@ impl CloseReport {
         }
         if self.browser_closed {
             out["browserClosed"] = json!(true);
+        }
+        if !self.ownership_dropped.is_empty() {
+            let ids: Vec<Value> = self
+                .ownership_dropped
+                .iter()
+                .filter_map(|t| t.get("targetId").cloned())
+                .collect();
+            out["ownershipDropped"] = json!(ids);
+            out["verifiedAbsent"] = json!(false);
+            out["tabClosureUnverified"] = json!(true);
         }
         out
     }
@@ -215,18 +258,33 @@ impl CloseReport {
                 );
             }
         }
+        if !self.ownership_dropped.is_empty() {
+            parts.push(format!(
+                "{} record(s) taken over from an ended session were dropped, not closed: \
+                 Chrome no longer lists their targets",
+                self.ownership_dropped.len()
+            ));
+        }
         // Retrying cannot confirm a record without a tab id; say so rather than
         // send the agent round the same `close` again.
-        let only_untracked =
-            self.still_open.is_empty() && self.unverified.iter().all(|t| t.get("tabId").is_none());
-        let next = if only_untracked {
-            "The session and its tab ownership were kept: run `chrome-use close \
-             --forget-untracked` as above, which then finishes the close."
-        } else {
-            "The session and its tab ownership were kept: retry `chrome-use close`; run \
+        let only_untracked = self.still_open.is_empty()
+            && !self.unverified.is_empty()
+            && self.unverified.iter().all(|t| t.get("tabId").is_none());
+        if only_untracked {
+            // The one thing to do goes first (#937): agents stopped reading
+            // before the end of the explanation and ran `done` again.
+            return format!(
+                "close incomplete: next, run `chrome-use close --forget-untracked`, which drops \
+                 the (untracked tab) records whose targets Chrome no longer lists and then \
+                 finishes the close. {}. {} closed and verified absent. \
+                 The session and its tab ownership were kept.",
+                parts.join("; "),
+                self.tabs_closed.len()
+            );
+        }
+        let next = "The session and its tab ownership were kept: retry `chrome-use close`; run \
              `chrome-use tab list` to see the tabs, or `chrome-use tab <id>` then \
-             `chrome-use keep` to leave one to the user."
-        };
+             `chrome-use keep` to leave one to the user.";
         format!(
             "close incomplete: {}. {} closed and verified absent. {next}",
             parts.join("; "),
@@ -543,19 +601,28 @@ async fn close_and_verify_targets_tracking(
 
 /// Close the targets of a persisted ownership record over `client` and keep in
 /// the record only those not confirmed gone. Returns the closed ones' ids, or
-/// an error naming how many were left (still open or unverified).
+/// an error naming how many were left (still open or unverified). With
+/// `dropped`, an unverified record this session took over from an ended one
+/// (#937), with no tab id, whose target Chrome's registry omits twice, leaves
+/// the record too and is named there, not among the closed.
 async fn close_recorded_targets(
     session: &str,
     endpoint: &str,
     client: &Arc<CdpClient>,
     targets: &mut HashSet<String>,
     known_tabs: &HashMap<String, i64>,
+    mut dropped: Option<&mut Vec<String>>,
 ) -> Result<Vec<String>, String> {
     let on_relay = crate::connect::is_relay_url(endpoint);
     // The ids the record kept (#899), then the caller's, which are newer.
     let mut chrome_tabs = crate::connection::created_target_chrome_tabs(session, endpoint);
     chrome_tabs.extend(known_tabs.iter().map(|(t, id)| (t.clone(), *id)));
     chrome_tabs.retain(|t, _| targets.contains(t));
+    let inherited = if on_relay && dropped.is_some() {
+        crate::connection::created_target_inherited(session, endpoint)
+    } else {
+        HashSet::new()
+    };
     let (verdicts, chrome_tabs) = close_and_verify_targets_tracking(
         client,
         targets,
@@ -569,6 +636,7 @@ async fn close_recorded_targets(
     let mut closed = Vec::new();
     let mut open = 0usize;
     let mut unverified = 0usize;
+    let mut candidates = Vec::new();
     for (target, verdict) in &verdicts {
         match verdict {
             TabPresence::Absent => {
@@ -576,7 +644,36 @@ async fn close_recorded_targets(
                 closed.push(target.clone());
             }
             TabPresence::Present => open += 1,
+            TabPresence::Unverified(_)
+                if inherited.contains(target) && !chrome_tabs.contains_key(target) =>
+            {
+                candidates.push(target.clone());
+            }
             TabPresence::Unverified(_) | TabPresence::Unsupported(_) => unverified += 1,
+        }
+    }
+    if !candidates.is_empty() {
+        let deadline = tokio::time::Instant::now() + CLOSE_VERIFY_BUDGET;
+        let checks: Vec<(String, bool)> = futures_util::stream::iter(candidates)
+            .map(|target| async move {
+                let gone = registry_omits_twice(client, &target, deadline).await;
+                (target, gone)
+            })
+            .buffer_unordered(CLOSE_VERIFY_CONCURRENCY)
+            .collect()
+            .await;
+        let mut gone_records = Vec::new();
+        for (target, gone) in checks {
+            if gone {
+                targets.remove(&target);
+                gone_records.push(target);
+            } else {
+                unverified += 1;
+            }
+        }
+        gone_records.sort();
+        if let Some(out) = dropped.as_mut() {
+            out.extend(gone_records);
         }
     }
     // What is kept is kept with the tab ids the read-back ended on, so a
@@ -600,6 +697,17 @@ pub async fn close_persisted_session_tabs_at(
     session: &str,
     endpoint: &str,
 ) -> Result<Vec<String>, String> {
+    close_persisted_session_tabs_reporting(session, endpoint, &mut Vec::new()).await
+}
+
+/// [`close_persisted_session_tabs_at`], also dropping the records taken over
+/// from an ended session that Chrome no longer lists (#937), named in
+/// `dropped`; they are not among the closed.
+pub async fn close_persisted_session_tabs_reporting(
+    session: &str,
+    endpoint: &str,
+    dropped: &mut Vec<String>,
+) -> Result<Vec<String>, String> {
     let mut targets = crate::connection::read_created_targets(session, endpoint);
     if targets.is_empty() {
         return Err(
@@ -609,7 +717,15 @@ pub async fn close_persisted_session_tabs_at(
     let client = Arc::new(CdpClient::connect(endpoint).await?);
     // Tab ids a failed first-tab cleanup learned on this endpoint (#486).
     let known = first_tab::tab_ids_for(endpoint);
-    let closed = close_recorded_targets(session, endpoint, &client, &mut targets, &known).await;
+    let closed = close_recorded_targets(
+        session,
+        endpoint,
+        &client,
+        &mut targets,
+        &known,
+        Some(dropped),
+    )
+    .await;
     if let Ok(ids) = &closed {
         first_tab::forget_tab_ids(endpoint, &ids.iter().cloned().collect());
     }
@@ -618,9 +734,14 @@ pub async fn close_persisted_session_tabs_at(
 
 /// Rediscover the original external browser rather than storing its possibly
 /// credential-bearing CDP URL. A mismatch fails closed and keeps deletion rights.
-pub async fn close_persisted_session_tabs(session: &str) -> Result<Vec<String>, String> {
+/// Records taken over from an ended session that Chrome no longer lists
+/// (#937) are dropped and named in `dropped`.
+pub async fn close_persisted_session_tabs(
+    session: &str,
+    dropped: &mut Vec<String>,
+) -> Result<Vec<String>, String> {
     let endpoint = auto_connect_cdp().await?;
-    close_persisted_session_tabs_at(session, &endpoint).await
+    close_persisted_session_tabs_reporting(session, &endpoint, dropped).await
 }
 
 /// Close the tabs this session created, over a new connection to `endpoint`,
@@ -661,7 +782,7 @@ pub async fn close_owned_tabs_at(
         return Ok(Vec::new());
     }
     let client = Arc::new(CdpClient::connect(endpoint).await?);
-    close_recorded_targets(session, endpoint, &client, &mut targets, known_tabs).await
+    close_recorded_targets(session, endpoint, &client, &mut targets, known_tabs, None).await
 }
 
 async fn close_created_targets(
@@ -7352,8 +7473,65 @@ impl BrowserManager {
                 }
             }
         }
+        let dropped = self.vanished_inherited_records(&report.unverified).await;
+        if !dropped.is_empty() {
+            let (out, kept): (Vec<Value>, Vec<Value>) = std::mem::take(&mut report.unverified)
+                .into_iter()
+                .partition(|t| {
+                    t.get("targetId")
+                        .and_then(Value::as_str)
+                        .is_some_and(|id| dropped.contains(id))
+                });
+            report.unverified = kept;
+            report.ownership_dropped = out;
+            gone.extend(dropped);
+        }
         self.forget_closed_targets(&gone);
         Ok(report)
+    }
+
+    /// Of the `unverified` tabs, the records this session took over from an
+    /// ended session of its project (#937) with no page and no Chrome tab id,
+    /// whose target Chrome's registry omits on two reads. Nothing else can
+    /// ever confirm them: the ended session's record had no tab id, and a
+    /// target id never comes back, so `close` would stay incomplete for
+    /// every later session that inherits them. Relay only. The caller drops
+    /// them from the record without reporting them closed.
+    async fn vanished_inherited_records(&self, unverified: &[Value]) -> HashSet<String> {
+        if !self.on_relay() || unverified.is_empty() {
+            return HashSet::new();
+        }
+        let Some(session) = DAEMON_SESSION.get() else {
+            return HashSet::new();
+        };
+        let inherited = crate::connection::created_target_inherited(session, &self.ws_url);
+        let known = self.known_chrome_tabs();
+        let candidates: Vec<String> = unverified
+            .iter()
+            .filter_map(|t| t.get("targetId").and_then(Value::as_str))
+            .filter(|t| {
+                inherited.contains(*t)
+                    && !known.contains_key(*t)
+                    && !self.pages.iter().any(|p| p.target_id == *t)
+            })
+            .map(str::to_string)
+            .collect();
+        if candidates.is_empty() {
+            return HashSet::new();
+        }
+        let deadline = tokio::time::Instant::now() + CLOSE_VERIFY_BUDGET;
+        let client = &self.client;
+        futures_util::stream::iter(candidates)
+            .map(|target| async move {
+                let gone = registry_omits_twice(client, &target, deadline).await;
+                (target, gone)
+            })
+            .buffer_unordered(CLOSE_VERIFY_CONCURRENCY)
+            .collect::<Vec<_>>()
+            .await
+            .into_iter()
+            .filter_map(|(target, gone)| gone.then_some(target))
+            .collect()
     }
 
     /// Which source `close_and_verify` reads tabs back from.
@@ -7440,22 +7618,8 @@ impl BrowserManager {
             .await
             .ok_or("Cannot forget untracked ownership: diagnostic connection timed out")??;
         for target in &candidates {
-            for _ in 0..2 {
-                let reply = within_deadline(
-                    deadline,
-                    observer.client.send_command_typed::<_, Value>(
-                        "ABExt.tabPresence",
-                        &json!({"targetId":target,"tabId":null}),
-                        None,
-                    ),
-                )
-                .await;
-                if !reply.as_ref().is_some_and(|r| {
-                    r.as_ref()
-                        .is_ok_and(|v| untracked_registry_absence(v, target))
-                }) {
-                    return Err(format!("Cannot forget untracked target {target}: two valid target-registry absence reads were not obtained. Ownership was retained; no Chrome tab was closed."));
-                }
+            if !registry_omits_twice(&observer.client, target, deadline).await {
+                return Err(format!("Cannot forget untracked target {target}: two valid target-registry absence reads were not obtained. Ownership was retained; no Chrome tab was closed."));
             }
         }
         let session = DAEMON_SESSION
@@ -12720,11 +12884,28 @@ mod honest_close_tests {
             e.contains("It closes nothing and does not prove the tab is gone"),
             "{e}"
         );
+        // The command to run comes first (#937).
         assert!(
-            e.ends_with("run `chrome-use close --forget-untracked` as above, which then finishes the close."),
+            e.starts_with("close incomplete: next, run `chrome-use close --forget-untracked`"),
             "{e}"
         );
         assert!(!e.contains("retry `chrome-use close`"), "{e}");
+    }
+
+    #[test]
+    fn dropped_inherited_records_are_reported_but_not_as_closed() {
+        let report = CloseReport {
+            tabs_closed: vec![json!({"tabId": "t1", "targetId": "A"})],
+            ownership_dropped: vec![json!({"targetId": "OLD"})],
+            verified_by: Some("extension-tabs"),
+            ..Default::default()
+        };
+        assert!(report.is_complete());
+        let out = report.to_json();
+        assert_eq!(out["tabsClosed"], json!([{"targetId": "A", "tabId": "t1"}]));
+        assert_eq!(out["ownershipDropped"], json!(["OLD"]));
+        assert_eq!(out["verifiedAbsent"], false);
+        assert_eq!(out["tabClosureUnverified"], true);
     }
 
     #[test]

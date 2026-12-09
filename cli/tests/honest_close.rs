@@ -1748,3 +1748,112 @@ fn done_in_a_new_daemon_confirms_a_tab_closed_by_hand() {
 fn a_record_without_tab_ids_still_reads_and_keeps_an_unconfirmable_tab() {
     hand_closed_after_idle_case("hc899-legacy", 2, true, true);
 }
+
+/// Make a file look untouched for an hour.
+fn age(path: &std::path::Path) {
+    if let Ok(f) = std::fs::File::options().write(true).open(path) {
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600))
+            .expect("set mtime");
+    }
+}
+
+/// #937: session A of a project opens two tabs and ends (its daemon idles
+/// out); the user closes one of them by hand; session B of the same project
+/// starts and takes A's tabs over. B's `done` must then finish. When A's
+/// record kept the Chrome tab ids (#899), the hand-closed tab is confirmed
+/// gone by its id. When it did not (`legacy`, records written before #899
+/// and passed from one ended session to the next), nothing can confirm it,
+/// so the record is dropped once Chrome's registry omits the target twice,
+/// and reported as dropped, never as closed. Before, every `done` of every
+/// later session failed with `(untracked tab)` for it.
+fn inherited_tab_closed_by_hand_case(name: &str, legacy: bool, b_idles_out: bool) {
+    let (fake, url) = Fake::start(true);
+    fake.load_pages();
+    let mut cli = Cli::new(&format!("{name}-a"), &url, true);
+    let project = tempfile::tempdir().unwrap();
+    let project_dir = project.path().to_str().unwrap().to_string();
+    let env = [
+        ("AGENT_BROWSER_IDLE_TIMEOUT_MS", "1500"),
+        ("CHROME_USE_PROJECT_DIR", project_dir.as_str()),
+    ];
+    let r = cli.run(&["tab", "list"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    let r = cli.run(&["tab", "new"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    let mut owned = fake.open_targets();
+    owned.sort();
+    assert_eq!(owned.len(), 2, "{owned:?}");
+    assert!(
+        cli.wait_no_daemon(Duration::from_secs(30)),
+        "daemon did not idle out"
+    );
+    let a_record = cli.record_path();
+    if legacy {
+        let saved = std::fs::read_to_string(&a_record).expect("ownership saved");
+        let mut record: Value = serde_json::from_str(&saved).unwrap();
+        record.as_object_mut().unwrap().remove("chrome_tab_ids");
+        std::fs::write(&a_record, record.to_string()).unwrap();
+    }
+    // A's lease has run out: nothing it ran is recent.
+    age(&a_record);
+    age(&cli.sock.path().join(format!("{name}-a.activity")));
+
+    let gone = owned[0].clone();
+    fake.0.lock().unwrap().tabs.retain(|(t, _, _)| *t != gone);
+
+    // Session B of the same project takes A's tabs over.
+    cli.session = format!("{name}-b");
+    let r = cli.run(&["tab", "list"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    assert!(!a_record.exists(), "A's record was not taken over");
+    let saved = std::fs::read_to_string(cli.record_path()).expect("B's record");
+    let record: Value = serde_json::from_str(&saved).unwrap();
+    let inherited: Vec<&str> = record["inherited_target_ids"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no inherited targets: {saved}"))
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(inherited.contains(&gone.as_str()), "{saved}");
+    if b_idles_out {
+        // B's daemon is gone too: `done` starts a new one.
+        assert!(
+            cli.wait_no_daemon(Duration::from_secs(30)),
+            "B's daemon did not idle out"
+        );
+    }
+
+    fake.reset_counts();
+    let r = cli.run(&["done"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    assert_eq!(fake.touched().create_target, 0, "done created a tab");
+    let closed = closed_targets(&r);
+    if legacy {
+        assert_eq!(r["data"]["ownershipDropped"], json!([gone]), "{r}");
+        assert_eq!(r["data"]["tabClosureUnverified"], true, "{r}");
+        assert!(!closed.contains(&gone), "{r}");
+        assert!(closed.contains(&owned[1]), "{r}");
+    } else {
+        assert_eq!(r["data"]["verifiedAbsent"], true, "{r}");
+        assert!(r["data"].get("ownershipDropped").is_none(), "{r}");
+        assert!(closed.contains(&gone) && closed.contains(&owned[1]), "{r}");
+    }
+    assert!(fake.open_targets().is_empty(), "{:?}", fake.open_targets());
+    assert!(!cli.record_path().exists(), "record left after done");
+    assert!(cli.wait_no_daemon(Duration::from_secs(30)));
+}
+
+#[test]
+fn done_confirms_an_inherited_tab_closed_by_hand_by_its_tab_id() {
+    inherited_tab_closed_by_hand_case("ih937", false, false);
+}
+
+#[test]
+fn done_drops_an_inherited_record_chrome_no_longer_lists() {
+    inherited_tab_closed_by_hand_case("ih937-legacy", true, false);
+}
+
+#[test]
+fn done_in_a_new_daemon_drops_an_inherited_record_chrome_no_longer_lists() {
+    inherited_tab_closed_by_hand_case("ih937-later", true, true);
+}

@@ -1376,7 +1376,10 @@ fn run_session_lifecycle(args: &[String], session: &str, json_mode: bool) {
                         .block_on(async {
                             tokio::time::timeout(
                                 std::time::Duration::from_secs(20),
-                                native::browser::close_persisted_session_tabs(target),
+                                native::browser::close_persisted_session_tabs(
+                                    target,
+                                    &mut Vec::new(),
+                                ),
                             )
                             .await
                             .map_err(|_| "timed out reconnecting for tab cleanup".to_string())?

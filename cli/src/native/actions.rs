@@ -8259,7 +8259,12 @@ async fn handle_close(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
     match handle_close_after_recovery(cmd, state).await {
         Ok(mut out) => {
             if !ownership_dropped.is_empty() {
-                out["ownershipDropped"] = json!(ownership_dropped);
+                // Records `close` itself dropped (#937) come after these.
+                let mut all: Vec<Value> = ownership_dropped.iter().map(|t| json!(t)).collect();
+                if let Some(more) = out.get("ownershipDropped").and_then(Value::as_array) {
+                    all.extend(more.iter().cloned());
+                }
+                out["ownershipDropped"] = json!(all);
                 out["verifiedAbsent"] = json!(false);
                 out["tabClosureUnverified"] = json!(true);
             }
@@ -8325,10 +8330,24 @@ async fn handle_close_after_recovery(
         if let Some(session) = super::browser::DAEMON_SESSION.get() {
             if crate::connection::has_created_targets(session) {
                 had_something = true;
-                let closed = close_saved_tabs(session).await.map_err(|error| {
-                    format!("close incomplete: {error}. Reconnect with the original browser options and retry; saved tab ownership was retained.")
+                let mut dropped = Vec::new();
+                let closed = close_saved_tabs(session, &mut dropped).await;
+                let closed = closed.map_err(|error| {
+                    let also = if dropped.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " {} record(s) taken over from an ended session were dropped, not \
+                             closed: Chrome no longer lists their targets.",
+                            dropped.len()
+                        )
+                    };
+                    format!("close incomplete: {error}. Reconnect with the original browser options and retry; saved tab ownership was retained.{also}")
                 })?;
                 report = report.with_closed_ids(closed, "saved-record");
+                report
+                    .ownership_dropped
+                    .extend(dropped.into_iter().map(|t| json!({ "targetId": t })));
             }
         }
     }
@@ -8365,10 +8384,16 @@ async fn handle_close_after_recovery(
             merged.tabs_closed.extend(closed_here.tabs_closed.clone());
             merged.still_open = closed_here.still_open.clone();
             merged.unverified = closed_here.unverified.clone();
+            merged
+                .ownership_dropped
+                .extend(closed_here.ownership_dropped.clone());
             return Err(merged.incomplete_error());
         }
         let earlier = std::mem::replace(&mut report, closed_here);
         report.tabs_closed.splice(0..0, earlier.tabs_closed);
+        report
+            .ownership_dropped
+            .splice(0..0, earlier.ownership_dropped);
         if report.verified_by.is_none() {
             report.verified_by = earlier.verified_by;
         }
@@ -8459,7 +8484,10 @@ async fn handle_close_after_recovery(
 /// else the endpoint auto-connect finds. Only recorded targets are closed;
 /// nothing is created, attached to or discovered, and a browser the record
 /// does not match closes nothing and keeps the record.
-async fn close_saved_tabs(session: &str) -> Result<Vec<String>, String> {
+///
+/// Records taken over from an ended session that Chrome no longer lists
+/// (#937) are dropped and named in `dropped`.
+async fn close_saved_tabs(session: &str, dropped: &mut Vec<String>) -> Result<Vec<String>, String> {
     if let Some(id) = crate::connection::session_relay_profile(session)? {
         let endpoint = crate::connect::relay_endpoint_for_profile(&id).map_err(|e| {
             format!(
@@ -8467,12 +8495,14 @@ async fn close_saved_tabs(session: &str) -> Result<Vec<String>, String> {
                  endpoint can't be determined: {e}"
             )
         })?;
-        return super::browser::close_persisted_session_tabs_at(session, &endpoint).await;
+        return super::browser::close_persisted_session_tabs_reporting(session, &endpoint, dropped)
+            .await;
     }
     if let Some(endpoint) = endpoint_matching_created_record(session, "") {
-        return super::browser::close_persisted_session_tabs_at(session, &endpoint).await;
+        return super::browser::close_persisted_session_tabs_reporting(session, &endpoint, dropped)
+            .await;
     }
-    super::browser::close_persisted_session_tabs(session).await
+    super::browser::close_persisted_session_tabs(session, dropped).await
 }
 
 /// Close the session's tabs after the connection that held them died (#485).
