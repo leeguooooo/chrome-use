@@ -452,6 +452,7 @@ Regular Human pointer clicks now use a seeded 60–200ms settling pause after mo
 | `chrome-use --tab <handle> --force <command>` · `tab close <handle> --force` | Act on (or close) a tab the session does not own, such as the user's own, in place and in the background; only when the user asked. Results carry `forced: true` with the tab's title and url; `close` never closes a forced tab |
 | `chrome-use set device "iPhone 13"` · `set device off` | Emulate a device, or clear metrics, user-agent and touch overrides; `device off` is an alias |
 | `chrome-use dialog status` · `dialog accept\|dismiss` | Handle a native `confirm()` / `prompt()` opened by a click |
+| `chrome-use dialog cert` · `dialog cert select <index\|name>` · `dialog cert dismiss` | Chrome's TLS client-certificate picker is a native window CDP cannot see: the tab stays loading and CDP commands time out. `dialog cert` lists its rows (index, name, selected), `select` presses a row plus OK/Select, `dismiss` presses Cancel; `dialogClosed` is verified against the window list, and index selection needs a verified CG windowId (Screen Recording permission). macOS first; reading and pressing need Accessibility trust, detection does not |
 | `chrome-use download @e2 ./video.mp4` | Download with the same cookies as the logged-in browser, without navigating the current tab |
 | `chrome-use network route "*/api/me" --body '{"vip":true}'` | Mock a response, rewrite an outgoing request, or block one |
 | `chrome-use site github/issues epiral/bb-browser --json` | Run a site adapter and get clean JSON from the site's own API. If the current URL cannot be read, `site_domain_unverified` stops domain navigation and fallback; check `get url` and `snapshot` before retrying |
@@ -775,7 +776,7 @@ On your own Chrome, chrome-use checks every agent action against the site it lan
 - [Silent operation](https://chrome-use.leeguoo.com/en/real-chrome.html): background tabs, never steals your foreground tab
 - [Tuning knobs](https://chrome-use.leeguoo.com/en/commands.html): `AGENT_BROWSER_*` environment variables
 - [Standalone mode (`--launch`)](https://chrome-use.leeguoo.com/en/real-chrome.html): a fresh isolated browser, `--profile auto` to keep your login
-- [Tabs, dialogs, and sessions](https://chrome-use.leeguoo.com/en/commands.html): `tab duplicate|select|adopt|inspect`, `dialog`, `session handoff`
+- [Tabs, dialogs, and sessions](https://chrome-use.leeguoo.com/en/commands.html): `tab duplicate|select|adopt|inspect`, `dialog`, `dialog cert`, `session handoff`
 - [MCP server](https://chrome-use.leeguoo.com/en/mcp.html): `chrome-use mcp`, `--tools all`
 - [Troubleshooting](https://chrome-use.leeguoo.com/en/troubleshooting.html)
 

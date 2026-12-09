@@ -663,6 +663,22 @@
 <span class="du-prompt">$</span> chrome-use dialog dismiss        <span class="du-cmt"># 取消对话框</span>
 <span class="du-prompt">$</span> chrome-use dialog status         <span class="du-cmt"># 检查是否有对话框打开</span></code></pre>
       </div>
+      <p>
+        TLS 客户端证书选择器是 CDP 看不见的<strong>原生窗口</strong>：没有 CDP 事件，标签停在
+        <code>loading</code>，CDP 命令在握手被阻塞期间超时。<code>dialog cert</code> 家族通过窗口列表
+        （基于窗口标题检测，macOS 10.15+ 需要“屏幕录制”权限才能读取其他应用的窗口标题，无需辅助功能权限）与
+        Accessibility API（读取证书行、按按钮，并在缺少屏幕录制权限时作为检测回退）处理它。macOS 优先；
+        读取与按键需要辅助功能权限，未授权或操作被拒绝时会返回错误或明确警告，而不是静默成功。
+      </p>
+      <div class="du-code">
+        <div class="du-code-head">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="du-code-name">dialog cert</span>
+        </div>
+<pre><code><span class="du-prompt">$</span> chrome-use dialog cert                  <span class="du-cmt"># 列出证书行（index、name、selected）与按钮</span>
+<span class="du-prompt">$</span> chrome-use dialog cert select 0         <span class="du-cmt"># 按行（序号或证书名），再按 OK/Select；序号选择需要屏幕录制权限（CG windowId）</span>
+<span class="du-prompt">$</span> chrome-use dialog cert dismiss          <span class="du-cmt"># 按 Cancel</span></code></pre>
+      </div>
 
       <hr class="du-divider" />
 

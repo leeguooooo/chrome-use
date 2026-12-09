@@ -706,6 +706,24 @@
 <span class="du-prompt">$</span> chrome-use dialog dismiss        <span class="du-cmt"># dismiss the dialog</span>
 <span class="du-prompt">$</span> chrome-use dialog status         <span class="du-cmt"># check whether a dialog is open</span></code></pre>
       </div>
+      <p>
+        The TLS client-certificate picker is a <strong>native window</strong> CDP cannot see: no CDP event, the tab
+        stays <code>loading</code>, and CDP commands time out while the picker blocks the handshake. The
+        <code>dialog cert</code> family bridges it through the window list (title-based detection, which on macOS
+        10.15+ requires Screen Recording permission to read other apps' window names, without needing Accessibility)
+        and the Accessibility API (reading rows, pressing buttons, and falling back to AX detection when Screen
+        Recording is denied). macOS first; reading and pressing require Accessibility trust, and refused or untrusted
+        actions report an explicit warning or error instead of succeeding silently.
+      </p>
+      <div class="du-code">
+        <div class="du-code-head">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="du-code-name">dialog cert</span>
+        </div>
+<pre><code><span class="du-prompt">$</span> chrome-use dialog cert                  <span class="du-cmt"># list the certificate rows (index, name, selected) and buttons</span>
+<span class="du-prompt">$</span> chrome-use dialog cert select 0         <span class="du-cmt"># press a row (index or name), then OK/Select; index select needs Screen Recording (CG windowId)</span>
+<span class="du-prompt">$</span> chrome-use dialog cert dismiss          <span class="du-cmt"># press Cancel</span></code></pre>
+      </div>
 
       <hr class="du-divider" />
 

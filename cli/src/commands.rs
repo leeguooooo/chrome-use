@@ -3577,7 +3577,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
 
         // === Dialog ===
         "dialog" => {
-            const VALID: &[&str] = &["accept", "dismiss", "status"];
+            const VALID: &[&str] = &["accept", "dismiss", "status", "cert"];
             match rest.first().copied() {
                 Some("accept") => {
                     let mut cmd = json!({ "id": id, "action": "dialog", "response": "accept" });
@@ -3594,13 +3594,56 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     Ok(cmd)
                 }
                 Some("status") => Ok(json!({ "id": id, "action": "dialog", "response": "status" })),
+                // Native dialog family (the TLS certificate picker):
+                // `dialog cert` lists the rows, `dialog cert select
+                // <index|name>` answers it, `dialog cert dismiss` cancels.
+                Some("cert") => {
+                    const CERT_VALID: &[&str] = &["select", "dismiss"];
+                    let mut cmd = json!({ "id": id, "action": "dialog", "response": "cert" });
+                    match rest.get(1).copied() {
+                        None => Ok(cmd),
+                        Some("select") => {
+                            if rest.len() > 3 {
+                                return Err(ParseError::InvalidValue {
+                                    message: format!(
+                                        "Unexpected extra argument \"{}\": quote multi-word certificate names",
+                                        rest[3]
+                                    ),
+                                    usage: "dialog cert select <index|name>",
+                                });
+                            }
+                            cmd["response"] = json!("cert-select");
+                            cmd["certTarget"] = json!(rest.get(2).copied().ok_or(
+                                ParseError::MissingArguments {
+                                    context: "dialog cert select".to_string(),
+                                    usage: "dialog cert select <index|name>",
+                                }
+                            )?);
+                            Ok(cmd)
+                        }
+                        Some("dismiss") => {
+                            if rest.len() > 2 {
+                                return Err(ParseError::InvalidValue {
+                                    message: format!("Unexpected argument \"{}\"", rest[2]),
+                                    usage: "dialog cert dismiss",
+                                });
+                            }
+                            cmd["response"] = json!("cert-dismiss");
+                            Ok(cmd)
+                        }
+                        Some(other) => Err(ParseError::UnknownSubcommand {
+                            subcommand: other.to_string(),
+                            valid_options: CERT_VALID,
+                        }),
+                    }
+                }
                 Some(sub) => Err(ParseError::UnknownSubcommand {
                     subcommand: sub.to_string(),
                     valid_options: VALID,
                 }),
                 None => Err(ParseError::MissingArguments {
                     context: "dialog".to_string(),
-                    usage: "dialog <accept|dismiss|status> [text]",
+                    usage: "dialog <accept|dismiss|status|cert> [text]",
                 }),
             }
         }
@@ -6367,6 +6410,35 @@ fn parse_teach(rest: &[&str], id: &str) -> Result<Value, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialog_cert_parses_list_select_and_dismiss() {
+        let parse = |a: &[&str]| {
+            let a: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+            parse_command(&a, &default_flags())
+        };
+        let list = parse(&["dialog", "cert"]).unwrap();
+        assert_eq!(list["action"], "dialog");
+        assert_eq!(list["response"], "cert");
+        assert!(list.get("certTarget").is_none());
+
+        let by_index = parse(&["dialog", "cert", "select", "0"]).unwrap();
+        assert_eq!(by_index["response"], "cert-select");
+        assert_eq!(by_index["certTarget"], "0");
+
+        let by_name = parse(&["dialog", "cert", "select", "MY CERT"]).unwrap();
+        assert_eq!(by_name["response"], "cert-select");
+        assert_eq!(by_name["certTarget"], "MY CERT");
+
+        let dismiss = parse(&["dialog", "cert", "dismiss"]).unwrap();
+        assert_eq!(dismiss["response"], "cert-dismiss");
+
+        // Refused, not guessed: select without a target, extra args, unknown verb.
+        assert!(parse(&["dialog", "cert", "select"]).is_err());
+        assert!(parse(&["dialog", "cert", "select", "Work", "2026"]).is_err());
+        assert!(parse(&["dialog", "cert", "dismiss", "extra"]).is_err());
+        assert!(parse(&["dialog", "cert", "press"]).is_err());
+    }
 
     #[test]
     fn pick_accepts_option_flag_and_positional_sugar() {

@@ -391,7 +391,9 @@
         <div class="du-callout-title">ℹ️ 什么时候需要它</div>
         大多数流程不用碰 <code>dialog</code>——原生 <code>alert</code> 已自动放行。只有当页面弹出
         <code>confirm</code>（「确定要删除吗？」）或 <code>prompt</code>（要求输入一段文本）并阻塞后续操作时，
-        才用 <code>dialog accept</code> / <code>dialog dismiss</code> 明确应答。
+        才用 <code>dialog accept</code> / <code>dialog dismiss</code> 明确应答。TLS 客户端证书选择器是
+        CDP 看不见的原生窗口：用 <code>dialog cert</code>、<code>dialog cert select</code>、
+        <code>dialog cert dismiss</code> 处理（macOS 优先，见 <a href="commands.html">命令</a>）。
       </div>
 
       <hr class="du-divider" />
