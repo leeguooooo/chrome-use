@@ -3414,11 +3414,14 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     };
 
     let ok = result.is_ok();
+    // An internal probe (the `session handoff --wait` condition check) fails on
+    // every tick until the user is done; it is not friction (#929).
+    let counts_as_friction = counts_as_friction(cmd);
     // Friction auto-reporting (#65 followup): a genuine command failure is a data
     // point for "what's painful to drive". Record it locally (host only, never the
     // full URL) using the CACHED url so we never block. `--if-present` skips became
     // Ok above, so they're correctly excluded.
-    if let Err(ref e) = result {
+    if let (Err(e), true) = (&result, counts_as_friction) {
         let origin = state
             .browser
             .as_ref()
@@ -3428,7 +3431,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     }
     // The nudge toward `chrome-use report`: the same failure twice, or an
     // `eval` right after a failed action (the agent scripting around us).
-    let report_suggestion = if crate::friction::report_hints_enabled() {
+    let report_suggestion = if counts_as_friction && crate::friction::report_hints_enabled() {
         let now = std::time::Instant::now();
         let mut sugg = match result {
             Err(ref e) => state
@@ -12661,6 +12664,13 @@ async fn handle_uncheck(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
     Ok(json!({ "unchecked": selector }))
 }
 
+/// Whether a failure of `cmd` goes to the friction log and the `report` nudge.
+/// Internal probes (`"internalProbe": true`, sent by `session handoff --wait`)
+/// fail by design until their condition holds (#929).
+fn counts_as_friction(cmd: &Value) -> bool {
+    cmd.get("internalProbe").and_then(Value::as_bool) != Some(true)
+}
+
 async fn handle_wait(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
@@ -13234,6 +13244,17 @@ async fn poll_until_true(
     poll_until_true_in(client, session_id, expression, timeout_ms, false).await
 }
 
+/// The budget of one condition probe: what is left of the wait, at most 2 s,
+/// and for the first probe at least 1 s.
+fn wait_probe_cap(remaining: Duration, first: bool) -> Duration {
+    let cap = remaining.min(Duration::from_secs(2));
+    if first {
+        cap.max(Duration::from_secs(1))
+    } else {
+        cap
+    }
+}
+
 async fn poll_until_true_in(
     client: &super::cdp::client::CdpClient,
     session_id: &str,
@@ -13242,10 +13263,11 @@ async fn poll_until_true_in(
     main_world: bool,
 ) -> Result<(), String> {
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
+    let mut first = true;
 
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
+        if remaining.is_zero() && !first {
             return Err(format!("Wait timed out after {}ms", timeout_ms));
         }
 
@@ -13253,7 +13275,11 @@ async fn poll_until_true_in(
         // navigating can hang (the execution context is being torn down); without
         // a cap the `.await` would block past the deadline forever and wedge the
         // daemon's request loop. Cap at the remaining budget (max 2s per probe).
-        let probe_cap = remaining.min(tokio::time::Duration::from_secs(2));
+        // The first probe always gets a full check, however short the budget:
+        // a relay round trip can outlast a 50 ms `--timeout`, and a wait that
+        // never evaluates its condition can never succeed (#929).
+        let probe_cap = wait_probe_cap(remaining, first);
+        first = false;
         let probe = tokio::time::timeout(
             probe_cap,
             client.send_command_typed::<_, super::cdp::types::EvaluateResult>(
@@ -31651,6 +31677,40 @@ mod pick_tests {
         assert_eq!(pick_available(&s(&["A", "B", "A"])), "\"A\", \"B\"");
         let many: Vec<String> = (0..20).map(|i| format!("o{i}")).collect();
         assert!(pick_available(&many).ends_with("(+5 more)"));
+    }
+}
+
+#[cfg(test)]
+mod wait_probe_tests {
+    use super::{counts_as_friction, wait_probe_cap};
+    use serde_json::json;
+    use std::time::Duration;
+
+    #[test]
+    fn first_probe_gets_a_full_check_however_short_the_budget() {
+        // #929: a 50 ms budget timed out the only probe before the relay
+        // answered, so `session handoff --until-text` could never fire.
+        let ms = Duration::from_millis;
+        assert_eq!(wait_probe_cap(ms(50), true), ms(1000));
+        assert_eq!(wait_probe_cap(ms(0), true), ms(1000));
+        assert_eq!(wait_probe_cap(ms(1500), true), ms(1500));
+        assert_eq!(wait_probe_cap(ms(25_000), true), ms(2000));
+        // Later probes keep to the remaining budget.
+        assert_eq!(wait_probe_cap(ms(50), false), ms(50));
+        assert_eq!(wait_probe_cap(ms(25_000), false), ms(2000));
+    }
+
+    #[test]
+    fn internal_probes_are_not_friction() {
+        assert!(counts_as_friction(
+            &json!({"action": "wait", "timeout": 50})
+        ));
+        assert!(counts_as_friction(
+            &json!({"action": "wait", "internalProbe": false})
+        ));
+        assert!(!counts_as_friction(
+            &json!({"action": "wait", "timeout": 50, "internalProbe": true})
+        ));
     }
 }
 

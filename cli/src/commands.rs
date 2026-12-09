@@ -1814,8 +1814,14 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
             };
 
             // Default: selector or timeout
-            // First non-flag positional is selector or numeric timeout
-            let positional = rest.iter().find(|&&s| !s.starts_with("--"));
+            // First non-flag positional is selector or numeric timeout. The
+            // value of `--timeout` is not a positional: `wait --timeout 5000
+            // "#x"` waits for `#x`, it does not sleep 5 s (#929).
+            let positional = rest
+                .iter()
+                .enumerate()
+                .find(|&(i, &s)| !s.starts_with("--") && (i == 0 || rest[i - 1] != "--timeout"))
+                .map(|(_, s)| s);
             let timeout_ms = rest
                 .iter()
                 .position(|&s| s == "--timeout")
@@ -8692,6 +8698,24 @@ mod tests {
         let cmd = parse_command(&args("wait #element"), &default_flags()).unwrap();
         assert_eq!(cmd["action"], "wait");
         assert_eq!(cmd["selector"], "#element");
+    }
+
+    #[test]
+    fn test_wait_timeout_flag_before_selector() {
+        // #929: the --timeout value was read as the positional, so the
+        // selector was dropped and the wait became a plain 5 s sleep.
+        let cmd = parse_command(&args("wait --timeout 5000 #element"), &default_flags()).unwrap();
+        assert_eq!(cmd["action"], "wait");
+        assert_eq!(cmd["selector"], "#element");
+        assert_eq!(cmd["timeout"], 5000);
+        let cmd =
+            parse_command(&args("wait --gone --timeout 800 .modal"), &default_flags()).unwrap();
+        assert_eq!(cmd["selector"], ".modal");
+        assert_eq!(cmd["state"], "detached");
+        assert_eq!(cmd["timeout"], 800);
+        let cmd = parse_command(&args("wait #element --timeout 5000"), &default_flags()).unwrap();
+        assert_eq!(cmd["selector"], "#element");
+        assert_eq!(cmd["timeout"], 5000);
     }
 
     #[test]
