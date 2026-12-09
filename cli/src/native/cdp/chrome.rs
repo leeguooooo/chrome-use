@@ -885,7 +885,7 @@ pub fn find_chrome() -> Option<PathBuf> {
 
 pub fn read_devtools_active_port(user_data_dir: &Path) -> Option<(u16, String)> {
     let path = user_data_dir.join("DevToolsActivePort");
-    let content = std::fs::read_to_string(&path).ok()?;
+    let content = crate::foreign_file::read_to_string(&path).ok()?;
     let mut lines = content.lines();
     let port: u16 = lines.next()?.trim().parse().ok()?;
     let ws_path = lines
@@ -1175,7 +1175,7 @@ pub struct ChromeProfile {
 /// malformed, or lacks the expected `profile.info_cache` key.
 pub fn list_chrome_profiles(user_data_dir: &Path) -> Vec<ChromeProfile> {
     let local_state_path = user_data_dir.join("Local State");
-    let content = match std::fs::read_to_string(&local_state_path) {
+    let content = match crate::foreign_file::read_to_string(&local_state_path) {
         Ok(c) => c,
         Err(_) => return Vec::new(),
     };
@@ -1217,7 +1217,7 @@ pub fn list_chrome_profiles(user_data_dir: &Path) -> Vec<ChromeProfile> {
 /// most recently) from a user-data dir's `Local State`. Used to resolve
 /// `--profile auto`.
 fn read_last_used_profile(user_data_dir: &Path) -> Option<String> {
-    let content = std::fs::read_to_string(user_data_dir.join("Local State")).ok()?;
+    let content = crate::foreign_file::read_to_string(&user_data_dir.join("Local State")).ok()?;
     let json: serde_json::Value = serde_json::from_str(&content).ok()?;
     json.get("profile")?
         .get("last_used")?
@@ -1333,13 +1333,26 @@ pub fn copy_chrome_profile(
 
     // Copy Local State (non-fatal if missing or unreadable)
     let local_state_src = user_data_dir.join("Local State");
-    if let Err(e) = std::fs::copy(&local_state_src, temp_dir.join("Local State")) {
-        let _ = writeln!(
-            std::io::stderr(),
-            "Warning: could not copy Local State from {}: {}",
-            local_state_src.display(),
-            e
-        );
+    match crate::foreign_file::copy(&local_state_src, &temp_dir.join("Local State")) {
+        Ok(_) => {}
+        // Every file of the profile would be refused the same way, and the
+        // per-file copy below uses std's EINTR-retrying open (#944).
+        Err(e) if e.is_blocked() => {
+            let _ = std::fs::remove_dir_all(&temp_dir);
+            return Err(format!(
+                "Failed to copy Chrome profile from {}: {}",
+                user_data_dir.display(),
+                e
+            ));
+        }
+        Err(e) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "Warning: could not copy Local State from {}: {}",
+                local_state_src.display(),
+                e
+            );
+        }
     }
 
     // Copy profile subdirectory

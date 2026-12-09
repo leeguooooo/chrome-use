@@ -213,6 +213,11 @@ fn relay_id_dir(id: &str, local: &[ChromeProfileInfo]) -> Option<(String, String
                 .join(&p.dir)
                 .join("Local Extension Settings")
                 .join(ext);
+            // A location macOS already refused (locked screen, #944) is
+            // not walked file by file.
+            if crate::foreign_file::is_blocked(&dir) {
+                continue;
+            }
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;
             };
@@ -225,7 +230,7 @@ fn relay_id_dir(id: &str, local: &[ChromeProfileInfo]) -> Option<(String, String
                 if !ext_ok {
                     continue;
                 }
-                if let Ok(bytes) = std::fs::read(&path) {
+                if let Ok(bytes) = crate::foreign_file::read(&path) {
                     if bytes.windows(needle.len()).any(|w| w == needle) {
                         return Some((p.root.clone(), p.dir.clone()));
                     }
@@ -1453,13 +1458,13 @@ fn cookie_names(root: &str, dir: &str, domain: &str) -> Result<Vec<String>, Stri
 
 fn query_cookie_names(db: &Path, tmp_db: &Path, domain: &str) -> Result<Vec<String>, String> {
     {
-        std::fs::copy(db, tmp_db).map_err(|e| format!("copy failed: {e}"))?;
+        crate::foreign_file::copy(db, tmp_db).map_err(|e| format!("copy failed: {e}"))?;
         for suffix in ["-wal", "-shm"] {
             let mut s = db.to_path_buf().into_os_string();
             s.push(suffix);
             let mut d = tmp_db.to_path_buf().into_os_string();
             d.push(suffix);
-            let _ = std::fs::copy(PathBuf::from(s), PathBuf::from(d));
+            let _ = crate::foreign_file::copy(&PathBuf::from(s), &PathBuf::from(d));
         }
         // Chrome stores expiry as microseconds since 1601-01-01.
         let now_unix = std::time::SystemTime::now()

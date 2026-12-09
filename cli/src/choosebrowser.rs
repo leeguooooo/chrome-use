@@ -306,10 +306,19 @@ pub fn profile_rules(rules_json: &str) -> Vec<ProfileRule> {
 /// not consulted even when the first has no rule for a url — the first file
 /// that exists is ChooseBrowser's current state, and a file behind it is a
 /// leftover (`doctor` reports it as shadowed).
+///
+/// A file macOS refuses to open (locked screen, pending privacy prompt, #944)
+/// ends the search with no rules: the file behind it is a leftover, and
+/// routing by a leftover would be worse than routing by none.
 pub fn active_rules() -> Option<(PathBuf, String)> {
-    rules_paths()
-        .into_iter()
-        .find_map(|p| std::fs::read_to_string(&p).ok().map(|body| (p, body)))
+    for path in rules_paths() {
+        match crate::foreign_file::read_to_string(&path) {
+            Ok(body) => return Some((path, body)),
+            Err(e) if e.is_blocked() => return None,
+            Err(_) => continue,
+        }
+    }
+    None
 }
 
 /// The rules of [`active_rules`], as [`profile_rules`] reads them.
@@ -455,6 +464,9 @@ pub struct Diagnosis {
     pub parsed: Option<usize>,
     /// Version found, when the file parsed far enough to carry one.
     pub version: Option<u32>,
+    /// A location macOS refused to open (locked screen or pending privacy
+    /// prompt). Probing stops there, as [`active_rules`] does.
+    pub blocked: Option<PathBuf>,
 }
 
 /// Probe the rules files without consulting any url.
@@ -464,9 +476,18 @@ pub fn diagnose() -> Diagnosis {
         source: None,
         parsed: None,
         version: None,
+        blocked: None,
     };
     for path in rules_paths() {
-        let body = std::fs::read_to_string(&path).ok();
+        let body = match crate::foreign_file::read_to_string(&path) {
+            Ok(body) => Some(body),
+            Err(e) if e.is_blocked() && d.source.is_none() => {
+                d.probed.push((path.clone(), false));
+                d.blocked = Some(path);
+                break;
+            }
+            Err(_) => None,
+        };
         d.probed.push((path.clone(), body.is_some()));
         let Some(body) = body else { continue };
         if d.source.is_some() {
@@ -551,7 +572,7 @@ pub fn lookup_url(url: &str) -> RuleLookup {
 pub fn read_local_state() -> Option<String> {
     chrome_root()
         .map(|r| r.join("Local State"))
-        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|p| crate::foreign_file::read_to_string(&p).ok())
 }
 
 /// The Chrome data root whose `Local State` resolves rule keys. A rule's
