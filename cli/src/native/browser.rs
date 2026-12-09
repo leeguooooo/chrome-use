@@ -6292,14 +6292,15 @@ impl BrowserManager {
     /// tab this session drives. The picker is a native window without its own
     /// Chrome tab, and Chrome's `windowId` space is not the Core Graphics one,
     /// so ownership is established by geometry: the picker sits centred over
-    /// the window that opened it, exactly one window whose rectangle contains
-    /// the picker's centre may hold a tab this session created or adopted, and
-    /// that window must bind to the same Chrome process (`owner_pid`) as the
-    /// picker, so a Beta/Canary picker inside this window is refused. Several
-    /// processes matching the window, an unreadable candidate window list,
-    /// unreadable window rows (optional Chrome API fields), unreadable tab
-    /// lists, an unbound window and several owned candidate windows all fail
-    /// closed, as does no candidate window at all.
+    /// the window that opened it, and exactly one window may contain the
+    /// picker's centre (CG bounds cannot separate profiles inside one browser
+    /// process, so a second containing window fails closed). That window must
+    /// hold a tab this session created or adopted and bind to the same Chrome
+    /// process (`owner_pid`) as the picker, so a Beta/Canary picker inside
+    /// this window is refused. Several processes matching the window, an
+    /// unreadable candidate window list, unreadable window rows (optional
+    /// Chrome API fields) and unreadable tab lists all fail closed, as does
+    /// no candidate window at all.
     pub async fn relay_owns_picker(
         &self,
         picker: &super::native_dialog::DialogBounds,
@@ -6324,7 +6325,11 @@ impl BrowserManager {
         let Some(contained) = point_containing_windows(windows, centre_x, centre_y) else {
             return false;
         };
-        if contained.is_empty() {
+        // Exactly one window may contain the picker's centre: CG bounds and
+        // the window list cannot separate profiles inside one browser
+        // process, so a second containing window means the picker may belong
+        // to another profile's tab and the gate refuses instead of guessing.
+        if contained.len() != 1 {
             return false;
         }
         let mut contained_owned = Vec::new();
