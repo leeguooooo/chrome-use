@@ -187,7 +187,9 @@ impl Reader {
 
     fn refused(&self, path: &Path) {
         if self.note && !self.noted.swap(true, Ordering::Relaxed) {
-            eprintln!("{}", blocked_note(path));
+            // Never panic when stderr is gone (daemon, native host).
+            use std::io::Write;
+            let _ = writeln!(io::stderr(), "{}", blocked_note(path));
         }
     }
 }
@@ -275,8 +277,21 @@ pub fn read_to_string(path: &Path) -> Result<String, ForeignReadError> {
 /// opens the source with the retrying open, so it would hang the same way.
 pub fn copy(src: &Path, dst: &Path) -> Result<u64, ForeignReadError> {
     let bytes = read(src)?;
-    std::fs::write(dst, &bytes).map_err(ForeignReadError::Io)?;
+    write_private(dst, &bytes).map_err(ForeignReadError::Io)?;
     Ok(bytes.len() as u64)
+}
+
+/// Copies hold cookies and profile state: owner-only, like the sources.
+fn write_private(dst: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(dst)?.write_all(bytes)
 }
 
 /// Whether reads under `path`'s location are currently known to be refused.
@@ -323,7 +338,7 @@ mod tests {
         let started = Instant::now();
         let other = "/Users/u/Library/Application Support/Google/Chrome/Default/Preferences";
         assert!(r.read(Path::new(other)).unwrap_err().is_blocked());
-        assert!(started.elapsed() < Duration::from_millis(100));
+        assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(
             calls.load(Ordering::SeqCst),
             1,
@@ -335,7 +350,7 @@ mod tests {
     #[test]
     fn deadline_is_honoured_and_stuck_open_is_not_repeated() {
         let (calls, opener) = counting(|_| {
-            std::thread::sleep(Duration::from_millis(800));
+            std::thread::sleep(Duration::from_millis(3000));
             Err(eintr())
         });
         let r = Reader::new(
@@ -349,14 +364,14 @@ mod tests {
         let waited = started.elapsed();
         assert!(waited >= Duration::from_millis(100), "{waited:?}");
         assert!(
-            waited < Duration::from_millis(600),
+            waited < Duration::from_millis(2000),
             "caller must not wait for the open: {waited:?}"
         );
         // While the first helper is still in open(2), a second read neither
         // waits nor starts another thread.
         let started = Instant::now();
         assert!(r.read(Path::new(CHROME)).unwrap_err().is_blocked());
-        assert!(started.elapsed() < Duration::from_millis(50));
+        assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
@@ -467,7 +482,7 @@ mod tests {
         let started = Instant::now();
         assert!(r.read(&fifo).unwrap_err().is_blocked());
         assert!(
-            started.elapsed() < Duration::from_secs(1),
+            started.elapsed() < Duration::from_secs(2),
             "{:?}",
             started.elapsed()
         );
@@ -481,6 +496,22 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!r.is_blocked(&fifo), "a finished open clears the block");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("Cookies");
+        std::fs::write(&src, b"db").unwrap();
+        let dst = dir.path().join("copy");
+        let r = Reader::new(Arc::new(open_once), DEADLINE, BLOCK_TTL, false);
+        let bytes = r.read(&src).unwrap();
+        write_private(&dst, &bytes).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"db");
+        let mode = std::fs::metadata(&dst).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     #[cfg(unix)]

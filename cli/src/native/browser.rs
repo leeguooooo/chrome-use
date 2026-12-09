@@ -2029,8 +2029,10 @@ fn extension_name_in(ext_dir: &std::path::Path) -> Option<String> {
         .into_iter()
         .rev()
         .find(|p| p.join("manifest.json").is_file())?;
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("manifest.json")).ok()?).ok()?;
+    let manifest: Value = serde_json::from_str(
+        &crate::foreign_file::read_to_string(&dir.join("manifest.json")).ok()?,
+    )
+    .ok()?;
     let name = manifest.get("name")?.as_str()?;
     let Some(key) = name
         .strip_prefix("__MSG_")
@@ -2043,7 +2045,10 @@ fn extension_name_in(ext_dir: &std::path::Path) -> Option<String> {
         .and_then(Value::as_str)
         .unwrap_or("en");
     let messages: Value = serde_json::from_str(
-        &std::fs::read_to_string(dir.join("_locales").join(locale).join("messages.json")).ok()?,
+        &crate::foreign_file::read_to_string(
+            &dir.join("_locales").join(locale).join("messages.json"),
+        )
+        .ok()?,
     )
     .ok()?;
     // Message keys are case-insensitive in Chrome.

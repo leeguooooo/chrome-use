@@ -145,11 +145,11 @@ fn read_cookie_rows(db: &Path, domain: Option<&str>) -> Result<Vec<CookieRow>, S
 }
 
 fn copy_db(src: &Path, dst: &Path) -> Result<(), String> {
-    std::fs::copy(src, dst).map_err(|e| format!("copying cookie store: {}", e))?;
+    crate::foreign_file::copy(src, dst).map_err(|e| format!("copying cookie store: {}", e))?;
     for suffix in ["-wal", "-shm"] {
         let s = path_with_suffix(src, suffix);
         if s.is_file() {
-            let _ = std::fs::copy(&s, path_with_suffix(dst, suffix));
+            let _ = crate::foreign_file::copy(&s, &path_with_suffix(dst, suffix));
         }
     }
     Ok(())

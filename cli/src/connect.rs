@@ -1360,7 +1360,7 @@ fn install_user_data_dirs(args: &[String]) -> Result<InstallUserDataDirs, String
 #[cfg(not(target_os = "windows"))]
 fn verify_host_manifest(path: &Path, host: &str, launcher: &Path) -> Result<(), String> {
     let check = || -> Result<(), String> {
-        let body = std::fs::read(path).map_err(|e| e.to_string())?;
+        let body = crate::foreign_file::read(path).map_err(|e| e.to_string())?;
         let manifest: serde_json::Value =
             serde_json::from_slice(&body).map_err(|e| e.to_string())?;
         let expected_path = launcher.to_str().ok_or("launcher path is not UTF-8")?;
@@ -1948,7 +1948,7 @@ pub fn native_host_report() -> NativeHostReport {
         .manifests
         .iter()
         .find_map(|m| {
-            let body = std::fs::read_to_string(m).ok()?;
+            let body = crate::foreign_file::read_to_string(m).ok()?;
             let v: serde_json::Value = serde_json::from_str(&body).ok()?;
             v.get("path")?.as_str().map(PathBuf::from)
         })

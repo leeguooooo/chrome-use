@@ -67,7 +67,7 @@ pub fn run_find_url(args: &[String], json: bool) {
         }
     };
 
-    let raw = match std::fs::read_to_string(&path) {
+    let raw = match crate::foreign_file::read_to_string(&path) {
         Ok(r) => r,
         Err(e) => {
             emit_error(json, &format!("Failed to read {}: {e}", path.display()));
