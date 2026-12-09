@@ -1,8 +1,32 @@
 # Changelog
 
-## 1.5.303
+## 1.5.304
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-panel changes and the task-tab mute; 0.5.112 for everything but the two side-panel fixes below).
+
+### No more hangs while the Mac is locked
+
+- On macOS, while the screen is locked, reading another app's files (Chrome's `Local State`, ChooseBrowser's `rules.json`, profile preferences) is interrupted by the system after about 5 s. chrome-use retried that read forever, so every command hung until the Mac was unlocked. Such reads are now tried once and given up after 1.5 s; chrome-use goes on without the file and prints one note saying macOS refused it. Checked on a locked Mac: `browsers`, `tab list` and `open` answer in 2–4 s instead of never (#944, #945).
+
+### Fixes
+
+- **Inherited tabs no longer block `done`.** A session that takes over an ended session's tabs no longer reports the same "could not be confirmed closed" tabs on every `close`/`done`: inherited records Chrome no longer lists are dropped (reported under `ownershipDropped`, not as closed), and the error for untracked tabs now starts with the command to run (#937, #942).
+- **`eval --background`** is documented for long async loops that pass the relay's ~8 s limit (#937).
+- **`auth login --bwu` handles identifier-first sign-in pages** such as Google's (an account field named `identifier` with `autocomplete="username webauthn"`): it fills the account, submits, and waits for the password page (#923).
+- **A tab blocked by another extension's frame** (a password manager) now says what is left: `--clear-extension-frames` for a tab this session opened, the "Allow on all sites" grant when the cleanup lacks site access, and `--session <name> --launch` for a step that does not need the profile's sign-in (#924, #934).
+- **`wait`:** the checks `session handoff --wait --until-text/--until-gone` runs each tick are no longer logged as failures or counted toward the `report` suggestion; the first check of a short wait always gets a full round trip, so `--until-text` can fire; `wait --timeout 5000 "#x"` waits for `#x` instead of sleeping 5 s. A tab that no longer exists gives the recovery steps instead of raw CDP text (#929).
+- **Side panel (ab-connect 0.5.113):** it opens with the agent you chose last time instead of always Codex, and switches to an installed agent when the chosen CLI is missing (#930). `chrome_use_batch` accepts `ref` for `selector` and an `expect` step with only `text`, and its errors show a valid call (#927). A waiting conversation read keeps inside the bridge's timeout on a slow machine, and a bridge timeout names the operation (#926).
+
+### Contributors
+
+- @leeguooooo
+- @Nikkiiw
+- @djbclark
+<!-- release:end -->
+
+## 1.5.303
+
 Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute). No extension update is needed.
 
 ### Chrome's client-certificate picker can be answered (macOS)
@@ -17,7 +41,6 @@ When a site asks for a TLS client certificate and more than one matches, Chrome 
 
 - @dweidenfeld
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.302
 
