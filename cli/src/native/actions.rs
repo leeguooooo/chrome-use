@@ -3467,6 +3467,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                             "{diagnosed}\n{}",
                             super::native_dialog::ambiguous_blocking_note(&ids)
                         ),
+                        super::native_dialog::DetectStatus::Ambiguous => format!(
+                            "{diagnosed}\n{}",
+                            super::native_dialog::ambiguous_blocking_note(&[])
+                        ),
                         super::native_dialog::DetectStatus::None => diagnosed,
                     }
                 }
@@ -18962,6 +18966,10 @@ async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                     obj["nativeDialogWarning"] =
                         json!(super::native_dialog::ambiguous_blocking_note(&ids));
                 }
+                super::native_dialog::DetectStatus::Ambiguous => {
+                    obj["nativeDialogWarning"] =
+                        json!(super::native_dialog::ambiguous_blocking_note(&[]));
+                }
                 super::native_dialog::DetectStatus::None => {}
             }
         }
@@ -18994,6 +19002,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
         if kind.is_empty() {
             return Ok(nd::cert_payload(
                 None,
+                false,
                 None,
                 None,
                 None,
@@ -19008,6 +19017,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
             if pids.is_empty() {
                 return Ok(nd::cert_payload(
                     None,
+                    false,
                     None,
                     None,
                     None,
@@ -19029,8 +19039,12 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                         "Multiple native certificate pickers are open (windowIds: {ids}); close extra pickers before running `dialog cert select` or `dismiss`."
                     )
                 };
+                // Pickers are open even though none could be pinned to a
+                // single `dialog` object: report `open: true` with the
+                // warning instead of contradicting the warning.
                 return Ok(nd::cert_payload(
                     inspect.dialog.as_ref(),
+                    true,
                     None,
                     None,
                     Some(inspect.ax_trusted),
@@ -19064,6 +19078,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
             };
             Ok(nd::cert_payload(
                 inspect.dialog.as_ref(),
+                inspect.dialog.is_some(),
                 rows,
                 buttons,
                 trusted,

@@ -52,12 +52,19 @@ buttons runs through the Accessibility API (`AXUIElementCreateApplication`,
 `AXUIElementPerformAction`), gated on `AXIsProcessTrusted`.
 
 - `chrome-use dialog cert`: list the picker, its rows (`index`, `name`,
-  `selected`, null when the state is not readable), and its buttons.
+  `detail` (secondary column such as Issuer, null when the picker exposes one
+  column only), `selected`, null when the state is not readable), and its
+  buttons.
 - `chrome-use dialog cert select <index|name>`: select the row
   (`AXSelected = true`, falling back to `AXPress`), then press the confirm
   button ("OK" / "Select" / localized equivalent), then re-read the window
   list: `dialogClosed` is the observed effect, not the press's return value.
-  If row selection fails, confirm is NOT pressed.
+  If row selection fails, confirm is NOT pressed. Index selection needs a
+  verified CG windowId (Screen Recording permission) and re-verifies the
+  cached `dialog cert` listing for the exact picker, comparing each row's
+  secondary identifier (`detail`) when Chrome exposes one; duplicate Subjects
+  without a secondary identifier refuse index selection instead of confirming
+  a possibly re-sorted row.
 - `chrome-use dialog cert dismiss`: press "Cancel" (or localized equivalent),
   same verification.
 - `chrome-use dialog status`: additionally reports the native dialog as
@@ -92,7 +99,10 @@ Without Accessibility trust the payload keeps the dialog and sets
 `accessibilityTrusted: false` plus a warning; rows and buttons are omitted
 rather than empty, so an empty list never reads as "no certificates". With no
 picker open: `{ "kind": "cert", "open": false }`. On other platforms:
-`open: false` plus a "macOS-only" warning.
+`open: false` plus a "macOS-only" warning. When several pickers are open but
+none can be pinned to a single `dialog` object (AX-only ambiguity), the
+payload reports `open: true` next to the multiple-pickers warning and omits
+`dialog`, so the JSON never contradicts its own warning.
 
 `dialog accept|dismiss|status` keep handling JS dialogs; CDP stays the
 primary route and the native path adds nothing to CDP flows.
@@ -148,4 +158,6 @@ target's. The untrusted `dialog cert` warning names this fallback.
   commands is the signal to look for a native dialog, not to retry the
   action blindly.
 - A press is only done when the window list says the picker is gone; a press
-  that goes through but leaves the window open reports a warning.
+  that goes through but leaves the window open, or whose closure stays
+  unverifiable because the window list stayed unreadable, reports a warning
+  naming the uncertainty instead of claiming the picker is still open.

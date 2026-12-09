@@ -565,11 +565,18 @@ fn print_native_dialog_text(data: &serde_json::Value) {
             for row in rows {
                 let index = row.get("index").and_then(|v| v.as_u64()).unwrap_or(0);
                 let name = row.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let detail = row.get("detail").and_then(|v| v.as_str());
                 let selected = match row.get("selected").and_then(|v| v.as_bool()) {
                     Some(true) => " (selected)",
                     _ => "",
                 };
-                println!("  {index}: {name}{selected}");
+                // A secondary identifier (Issuer) tells two rows sharing a
+                // Subject apart; show it when the payload carries one.
+                let shown = match detail {
+                    Some(d) => format!("{name} [{d}]"),
+                    None => name.to_string(),
+                };
+                println!("  {index}: {shown}{selected}");
             }
         }
         if let Some(buttons) = data.get("buttons").and_then(|v| v.as_array()) {
@@ -999,7 +1006,20 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                     }
                     println!("  Use `dialog accept [text]` or `dialog dismiss` to resolve it");
                 } else {
-                    println!("{} No dialog is currently open", color::success_indicator());
+                    // A native picker line follows below: name the JavaScript
+                    // dialog so the two statements do not contradict each
+                    // other.
+                    let native_present = data.get("nativeDialog").is_some()
+                        || data.get("nativeDialogWarning").is_some();
+                    println!(
+                        "{} {}",
+                        color::success_indicator(),
+                        if native_present {
+                            "No JavaScript dialog is currently open"
+                        } else {
+                            "No dialog is currently open"
+                        }
+                    );
                 }
                 if let Some(native) = data.get("nativeDialog") {
                     print_native_dialog_line(native, "  ");
@@ -5425,7 +5445,10 @@ Operations:
                        native dialog as `nativeDialog` when one is open)
   cert                 List the TLS certificate picker's rows (index,
                        name, selected) and buttons (macOS only)
-  cert select <target> Select a row (index or certificate name), then OK/Select
+  cert select <target> Select a row (index or certificate name), then OK/Select.
+                       Index selection needs a verified CG windowId (Screen
+                       Recording permission); without it, select by certificate
+                       name or answer in Chrome's native UI.
   cert dismiss         Press Cancel
 
 Native Dialog Prerequisites (macOS):
@@ -5444,7 +5467,8 @@ Examples:
   chrome-use dialog dismiss
   chrome-use dialog status
   chrome-use dialog cert
-  chrome-use dialog cert select 0
+  chrome-use dialog cert select 0        # index select needs Screen Recording (CG windowId)
+  chrome-use dialog cert select "Ada"    # unique certificate name works without it
   chrome-use dialog cert dismiss
 "##
         }

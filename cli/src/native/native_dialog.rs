@@ -158,9 +158,15 @@ pub struct AxNode {
 }
 
 /// One certificate row of the picker.
+///
+/// `detail` holds the row's secondary column text (for example the Issuer
+/// column) when Chrome exposes more than one column, so two identities
+/// sharing a Subject can be told apart. `None` when the picker shows a
+/// single column or the extra column is empty.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CertRow {
     pub name: String,
+    pub detail: Option<String>,
     pub role: String,
     pub selected: Option<bool>,
     pub handle: AxHandle,
@@ -308,12 +314,34 @@ fn first_label(node: &AxNode) -> Option<String> {
 /// label (direct or on a descendant) contributes a row with that node's
 /// handle and does not recurse into its cells; nodes inside [`BUTTON_ROLES`]
 /// contribute buttons and never rows. Distinct rows that share a Subject
-/// display name are preserved so callers can still distinguish them by index.
+/// display name are preserved, with their secondary column text (Issuer) as
+/// [`CertRow::detail`] when Chrome exposes it, so callers can still
+/// distinguish them by index or identifier.
 fn collect(tree: &AxNode) -> (Vec<CertRow>, Vec<ButtonInfo>) {
     let mut rows = Vec::new();
     let mut buttons = Vec::new();
     walk(tree, &mut rows, &mut buttons);
     (rows, buttons)
+}
+
+/// The visible labels of one row, in column order: the direct `AXCell`
+/// children of an `AXRow`, falling back to [`first_label`] when the row has
+/// no cells (for example a bare `AXRadioButton`). Keeping every column label
+/// lets the caller expose a secondary identifier (Issuer) for rows that share
+/// a Subject.
+fn row_labels(node: &AxNode) -> Vec<String> {
+    if node.role.eq_ignore_ascii_case("axrow") {
+        let cells: Vec<String> = node
+            .children
+            .iter()
+            .filter(|c| c.role.eq_ignore_ascii_case("axcell"))
+            .filter_map(first_label)
+            .collect();
+        if !cells.is_empty() {
+            return cells;
+        }
+    }
+    first_label(node).into_iter().collect()
 }
 
 fn walk(node: &AxNode, rows: &mut Vec<CertRow>, buttons: &mut Vec<ButtonInfo>) {
@@ -332,12 +360,26 @@ fn walk(node: &AxNode, rows: &mut Vec<CertRow>, buttons: &mut Vec<ButtonInfo>) {
         return;
     }
     if ROW_ROLES.contains(&role.as_str()) {
-        if let Some(name) = first_label(node) {
-            if ROW_HEADER_LABELS.contains(&name.to_lowercase().as_str()) {
-                return;
-            }
+        // Column headers ("Subject", "Issuer", ...) contribute no row; the
+        // first remaining label is the row name and the rest, joined, is the
+        // secondary identifier.
+        let labels = row_labels(node);
+        let names: Vec<&String> = labels
+            .iter()
+            .filter(|l| !ROW_HEADER_LABELS.contains(&l.to_lowercase().as_str()))
+            .collect();
+        if let Some(name) = names.first() {
             rows.push(CertRow {
-                name,
+                name: name.to_string(),
+                detail: if names.len() > 1 {
+                    Some(names[1..]
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" / "))
+                } else {
+                    None
+                },
                 role: node.role.clone(),
                 selected: node.selected,
                 handle: node.handle.clone(),
@@ -366,7 +408,12 @@ pub fn extract_buttons(tree: &AxNode) -> Vec<ButtonInfo> {
 /// ("0") into the rows, or a unique certificate name matched
 /// case-insensitively against the row names. Refuses with a clear error when
 /// nothing matches or when a name matches multiple distinct rows.
-pub fn find_row(rows: &[CertRow], target: &str) -> Result<usize, String> {
+///
+/// `index_selectable` says whether a verified CG window ID exists for the
+/// picker, so the duplicate-name refusal can point at the selection path
+/// that works: index selection needs the window ID (Screen Recording), while
+/// the name path works without it as long as the name is unique.
+pub fn find_row(rows: &[CertRow], target: &str, index_selectable: bool) -> Result<usize, String> {
     let format_rows = || {
         rows.iter()
             .enumerate()
@@ -401,8 +448,16 @@ pub fn find_row(rows: &[CertRow], target: &str) -> Result<usize, String> {
                 .map(|i| i.to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
+            let guidance = if index_selectable {
+                "Select by index instead.".to_string()
+            } else {
+                "Index selection needs a verified CG windowId: grant Screen Recording \
+                 (System Settings > Privacy & Security > Screen Recording), re-run \
+                 `dialog cert`, then select by index, or answer in Chrome's native UI."
+                    .to_string()
+            };
             Err(format!(
-                "Multiple certificate rows match \"{target}\" (indices: {indices}). Select by index instead. Rows: {}",
+                "Multiple certificate rows match \"{target}\" (indices: {indices}). {guidance} Rows: {}",
                 format_rows()
             ))
         }
@@ -428,13 +483,22 @@ pub fn find_cancel_button(buttons: &[ButtonInfo]) -> Option<usize> {
 // ---------------------------------------------------------------------------
 
 /// The `dialog cert` payload: the detected dialog, the rows with index,
-/// name and selected state (null when not readable), the buttons, and the
+/// name, secondary identifier (`detail`, null when Chrome exposes only one
+/// column) and selected state (null when not readable), the buttons, and the
 /// Accessibility trust state. `rows`/`buttons` are `None` when the picker
 /// was not read (untrusted AX), which the payload then says with
 /// `accessibilityTrusted: false` plus a warning instead of an empty list
 /// that would read as "no certificates".
+///
+/// `open` reports whether a picker is open, which is not the same as one
+/// picker being identified: when Accessibility finds several pickers but no
+/// single one can be pinned, [`handle_cert_dialog`] passes `pickers_open:
+/// true` with `dialog: None`, so the payload says `open: true` next to the
+/// ambiguity warning instead of contradicting itself with `open: false`.
+/// A completed scan that finds no picker keeps `open: false`.
 pub fn cert_payload(
     dialog: Option<&NativeDialog>,
+    pickers_open: bool,
     rows: Option<&[CertRow]>,
     buttons: Option<&[ButtonInfo]>,
     trusted: Option<bool>,
@@ -447,7 +511,7 @@ pub fn cert_payload(
             obj["dialog"] = dialog.to_json();
         }
         None => {
-            obj["open"] = json!(false);
+            obj["open"] = json!(pickers_open);
         }
     }
     if let Some(trusted) = trusted {
@@ -461,6 +525,7 @@ pub fn cert_payload(
                 json!({
                     "index": index,
                     "name": row.name,
+                    "detail": row.detail,
                     "selected": row.selected,
                 })
             })
@@ -534,15 +599,21 @@ pub fn blocking_note(dialog: &NativeDialog) -> String {
 
 /// The sentence the relay-timeout diagnostics append when multiple native
 /// pickers are open simultaneously (refusing to guess which one belongs to
-/// the hung tab).
+/// the hung tab). `window_ids` may be empty when the pickers are only known
+/// through Accessibility, in which case the note omits the id list.
 pub fn ambiguous_blocking_note(window_ids: &[u32]) -> String {
     let ids = window_ids
         .iter()
         .map(|id| id.to_string())
         .collect::<Vec<_>>()
         .join(", ");
+    let ids_clause = if ids.is_empty() {
+        String::new()
+    } else {
+        format!(" (windowIds: {ids})")
+    };
     format!(
-        "Multiple native certificate pickers are open (windowIds: {ids}); \
+        "Multiple native certificate pickers are open{ids_clause}; \
          while a picker is open the tab stays loading and CDP commands time out. \
          Close extra pickers before running `dialog cert select` or `dialog cert dismiss`."
     )
@@ -1305,11 +1376,12 @@ pub fn pgrep_browser_pids() -> Vec<u32> {
 // Public entry points
 // ---------------------------------------------------------------------------
 
-type CachedListing = Option<(u32, u32, Vec<String>)>;
+type CachedListing = Option<(u32, u32, Vec<(String, Option<String>)>)>;
 
 /// Last certificate rows returned by `dialog cert` for a given
-/// `(owner_pid, window_id)`, used to reject stale index selection when the
-/// picker was re-sorted or replaced by a different picker.
+/// `(owner_pid, window_id)`, as `(name, detail)` pairs, used to reject stale
+/// index selection when the picker was re-sorted or replaced by a different
+/// picker.
 fn last_listed() -> &'static std::sync::Mutex<CachedListing> {
     static LAST: std::sync::OnceLock<std::sync::Mutex<CachedListing>> = std::sync::OnceLock::new();
     LAST.get_or_init(|| std::sync::Mutex::new(None))
@@ -1323,15 +1395,21 @@ pub fn record_listing(owner_pid: u32, window_id: u32, rows: &[CertRow]) {
         *guard = Some((
             owner_pid,
             window_id,
-            rows.iter().map(|r| r.name.clone()).collect(),
+            rows.iter()
+                .map(|r| (r.name.clone(), r.detail.clone()))
+                .collect(),
         ));
     }
 }
 
 /// Verify that `index` matches a prior `dialog cert` listing for this exact
-/// `(owner_pid, window_id)` and that the row order has not changed. Refuses
-/// when `window_id == 0` (AX-only fallback without a CG window ID) or when no
-/// matching listing exists.
+/// `(owner_pid, window_id)`, that the row order has not changed, and that
+/// the row at `index` is the certificate identity that was listed: names
+/// AND secondary identifiers (Issuer) must agree. Refuses when `window_id
+/// == 0` (AX-only fallback without a CG window ID), when no matching listing
+/// exists, or when the row name is duplicated and no secondary identifier
+/// distinguishes it, because a re-sorted picker would then confirm a
+/// different certificate than the one listed.
 fn verify_index_fresh(
     owner_pid: u32,
     window_id: u32,
@@ -1350,7 +1428,7 @@ fn verify_index_fresh(
                 .to_string(),
         );
     };
-    let Some((cached_pid, cached_wid, cached_names)) = guard.as_ref() else {
+    let Some((cached_pid, cached_wid, cached_rows)) = guard.as_ref() else {
         return Err(
             "Run `dialog cert` on the current picker before selecting by index, or pass the certificate name directly."
                 .to_string(),
@@ -1362,12 +1440,37 @@ fn verify_index_fresh(
                 .to_string(),
         );
     }
-    match (cached_names.get(index), current_rows.get(index)) {
-        (Some(expected), Some(actual)) if expected == &actual.name => Ok(()),
-        (Some(expected), Some(actual)) => Err(format!(
-            "Certificate row order changed since `dialog cert` (index {index} was \"{expected}\", now \"{}\"). Re-run `dialog cert` or select by certificate name.",
-            actual.name
-        )),
+    match (cached_rows.get(index), current_rows.get(index)) {
+        (
+            Some((expected_name, expected_detail)),
+            Some(actual_row),
+        ) => {
+            if expected_name != &actual_row.name {
+                return Err(format!(
+                    "Certificate row order changed since `dialog cert` (index {index} was \"{expected_name}\", now \"{}\"). Re-run `dialog cert` or select by certificate name.",
+                    actual_row.name
+                ));
+            }
+            if expected_detail != &actual_row.detail {
+                return Err(format!(
+                    "Certificate row order changed since `dialog cert` (index {index} now shows a different certificate than \"{}\" was listed with). Re-run `dialog cert` or select by certificate name.",
+                    expected_name
+                ));
+            }
+            if actual_row.detail.is_none() {
+                let duplicates = cached_rows
+                    .iter()
+                    .filter(|(name, _)| name.eq_ignore_ascii_case(&actual_row.name))
+                    .count();
+                if duplicates > 1 {
+                    return Err(format!(
+                        "Certificate identity at index {index} is ambiguous: {duplicates} rows share the Subject \"{name}\" and the picker exposes no secondary identifier (Issuer column). Select by a unique certificate name, or answer in Chrome's native UI.",
+                        name = actual_row.name
+                    ));
+                }
+            }
+            Ok(())
+        }
         _ => Err(
             "Certificate list changed since `dialog cert`. Re-run `dialog cert` or select by certificate name."
                 .to_string(),
@@ -1449,6 +1552,11 @@ fn ax_fallback_picker(pids: &[u32]) -> AxFallback {
 pub enum DetectStatus {
     Single(NativeDialog),
     Multiple(Vec<u32>),
+    /// Pickers are open but cannot be pinned to one: trusted Accessibility
+    /// sees more than one picker (window or sheet) among the candidate
+    /// processes. The action commands refuse this state, so status and the
+    /// relay note must report it instead of naming a single picker.
+    Ambiguous,
     None,
 }
 
@@ -1456,18 +1564,30 @@ pub enum DetectStatus {
 /// diagnostics, reporting multiple pickers instead of silently choosing the
 /// first one. Falls back to `AXWindows` when CG titles are redacted and
 /// Accessibility is trusted.
+///
+/// Shares [`inspect`]'s picker-ambiguity check: when trusted Accessibility
+/// finds a second picker (sheet or window) alongside a single Core Graphics
+/// window, the result is [`DetectStatus::Ambiguous`], matching what
+/// `dialog cert select` / `dismiss` refuse. `Single` is preserved when
+/// Accessibility confirms exactly one match, and Core Graphics-only reporting
+/// when Accessibility is not trusted.
 pub fn detect_status(pids: &[u32]) -> DetectStatus {
     let outcome = detect_all(pids);
     if outcome.dialogs.len() > 1 {
         return DetectStatus::Multiple(outcome.dialogs.iter().map(|d| d.window_id).collect());
     }
     if let Some(dialog) = outcome.dialogs.into_iter().next() {
+        if platform::ax_trusted() {
+            if let AxLookup::Ambiguous = platform::picker_tree(dialog.owner_pid, &dialog.title) {
+                return DetectStatus::Ambiguous;
+            }
+        }
         return DetectStatus::Single(dialog);
     }
     if outcome.titles_redacted && platform::ax_trusted() {
         return match ax_fallback_picker(pids) {
             AxFallback::Found(d, _, _) => DetectStatus::Single(d),
-            AxFallback::Ambiguous => DetectStatus::Multiple(Vec::new()),
+            AxFallback::Ambiguous => DetectStatus::Ambiguous,
             AxFallback::NotFound => DetectStatus::None,
         };
     }
@@ -1657,7 +1777,7 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
         return Err(empty_ax_warning().to_string());
     }
     let is_index = target.trim().parse::<usize>().is_ok();
-    let index = find_row(&inspect.rows, target)?;
+    let index = find_row(&inspect.rows, target, dialog.window_id != 0)?;
     if is_index {
         verify_index_fresh(dialog.owner_pid, dialog.window_id, index, &inspect.rows)?;
     }
@@ -1683,21 +1803,31 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
             row.name, button.label
         ));
     }
-    let closed = wait_closed(dialog.owner_pid, dialog.window_id).await;
-    let warning = if !closed {
-        Some(
-            "The picker window is still open after the press; the choice may not have taken \
-             effect. Check `dialog cert` before retrying.",
-        )
-    } else {
-        None
+    let closure = wait_closed(dialog.owner_pid, dialog.window_id).await;
+    let (dialog_closed, warning) = match closure {
+        Closure::Closed => (true, None),
+        Closure::Open => (
+            false,
+            Some(
+                "The picker window is still open after the press; the choice may not have taken \
+                 effect. Check `dialog cert` before retrying.",
+            ),
+        ),
+        Closure::Unverified => (
+            false,
+            Some(
+                "The press went through but picker closure could not be verified (the window \
+                 list stayed unreadable); the picker may or may not have closed. Check \
+                 `dialog cert` before retrying.",
+            ),
+        ),
     };
     Ok(press_payload(
         "select",
         &dialog,
         Some(&row.name),
         Some(&button.label),
-        closed,
+        dialog_closed,
         warning,
     ))
 }
@@ -1750,41 +1880,73 @@ pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
     if !pressed {
         return Err(format!("The \"{}\" button refused AXPress.", button.label));
     }
-    let closed = wait_closed(dialog.owner_pid, dialog.window_id).await;
-    let warning = if !closed {
-        Some(
-            "The picker window is still open after the press; the dismissal may not have taken \
-             effect. Check `dialog cert` before retrying.",
-        )
-    } else {
-        None
+    let closure = wait_closed(dialog.owner_pid, dialog.window_id).await;
+    let (dialog_closed, warning) = match closure {
+        Closure::Closed => (true, None),
+        Closure::Open => (
+            false,
+            Some(
+                "The picker window is still open after the press; the dismissal may not have \
+                 taken effect. Check `dialog cert` before retrying.",
+            ),
+        ),
+        Closure::Unverified => (
+            false,
+            Some(
+                "The press went through but picker closure could not be verified (the window \
+                 list stayed unreadable); the picker may or may not have closed. Check \
+                 `dialog cert` before retrying.",
+            ),
+        ),
     };
     Ok(press_payload(
         "dismiss",
         &dialog,
         None,
         Some(&button.label),
-        closed,
+        dialog_closed,
         warning,
     ))
 }
 
+/// What closure verification observed after a press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closure {
+    /// A poll observed the picker gone.
+    Closed,
+    /// A poll observed the picker still open.
+    Open,
+    /// No poll could observe the picker either way (the window list stayed
+    /// unreadable). Conservative: reported like `Open` for `dialogClosed`,
+    /// but the warning names the uncertainty instead of claiming the picker
+    /// is still open.
+    Unverified,
+}
+
 /// Poll the window list until the specific `(owner_pid, window_id)` is gone
 /// (or ~1s passes). An unavailable snapshot (`None`) is never treated as
-/// proof of closure.
-async fn wait_closed(owner_pid: u32, window_id: u32) -> bool {
+/// proof of closure: it only counts toward [`Closure::Unverified`], and a
+/// picker observed open by some poll yields [`Closure::Open`].
+async fn wait_closed(owner_pid: u32, window_id: u32) -> Closure {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1000);
+    let mut saw_open = false;
     loop {
-        let gone = if window_id != 0 {
-            matches!(platform::window_exists(owner_pid, window_id), Some(false))
+        let state = if window_id != 0 {
+            platform::window_exists(owner_pid, window_id)
         } else {
-            matches!(platform::ax_picker_exists(owner_pid), Some(false))
+            platform::ax_picker_exists(owner_pid)
         };
-        if gone {
-            return true;
+        match state {
+            Some(false) => return Closure::Closed,
+            Some(true) => saw_open = true,
+            None => {}
         }
         if std::time::Instant::now() >= deadline {
-            return false;
+            return if saw_open {
+                Closure::Open
+            } else {
+                Closure::Unverified
+            };
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
@@ -1974,23 +2136,25 @@ mod tests {
         let rows = vec![
             CertRow {
                 name: "ADA LOVELACE - 12345678A".into(),
+                detail: None,
                 role: "AXRow".into(),
                 selected: None,
                 handle: AxHandle::null(),
             },
             CertRow {
                 name: "OTHER CERT".into(),
+                detail: None,
                 role: "AXRow".into(),
                 selected: None,
                 handle: AxHandle::null(),
             },
         ];
-        assert_eq!(find_row(&rows, "0").unwrap(), 0);
-        assert_eq!(find_row(&rows, "1").unwrap(), 1);
-        assert!(find_row(&rows, "9").is_err());
-        assert_eq!(find_row(&rows, "other cert").unwrap(), 1);
-        assert_eq!(find_row(&rows, " OTHER CERT ").unwrap(), 1);
-        assert!(find_row(&rows, "nope").is_err());
+        assert_eq!(find_row(&rows, "0", true).unwrap(), 0);
+        assert_eq!(find_row(&rows, "1", true).unwrap(), 1);
+        assert!(find_row(&rows, "9", true).is_err());
+        assert_eq!(find_row(&rows, "other cert", true).unwrap(), 1);
+        assert_eq!(find_row(&rows, " OTHER CERT ", true).unwrap(), 1);
+        assert!(find_row(&rows, "nope", true).is_err());
 
         // Duplicate subject names are preserved and rejected by name,
         // while remaining selectable by index.
@@ -2008,9 +2172,16 @@ mod tests {
         );
         let dup_rows = extract_rows(&dup_tree);
         assert_eq!(dup_rows.len(), 2);
-        assert_eq!(find_row(&dup_rows, "0").unwrap(), 0);
-        assert_eq!(find_row(&dup_rows, "1").unwrap(), 1);
-        assert!(find_row(&dup_rows, "same subject").is_err());
+        assert_eq!(find_row(&dup_rows, "0", true).unwrap(), 0);
+        assert_eq!(find_row(&dup_rows, "1", true).unwrap(), 1);
+        // The duplicate-name refusal points at the index path when a
+        // verified window ID exists, and at Screen Recording plus the
+        // native UI when the picker is AX-only.
+        let with_window = find_row(&dup_rows, "same subject", true).unwrap_err();
+        assert!(with_window.contains("Select by index instead"));
+        let ax_only = find_row(&dup_rows, "same subject", false).unwrap_err();
+        assert!(ax_only.contains("Screen Recording"));
+        assert!(ax_only.contains("native UI"));
 
         // Stale index check catches a re-sorted picker, a different window_id,
         // or AX-only window_id == 0.
@@ -2020,6 +2191,100 @@ mod tests {
         assert!(verify_index_fresh(42, 0, 0, &rows).is_err());
         let swapped = vec![rows[1].clone(), rows[0].clone()];
         assert!(verify_index_fresh(42, 777, 0, &swapped).is_err());
+    }
+
+    #[test]
+    fn duplicate_subjects_refuse_index_selection_without_a_secondary_identifier() {
+        // Two rows sharing a Subject and no Issuer column: a re-sorted
+        // picker would confirm a different certificate, so index selection
+        // refuses instead of guessing.
+        let dup_rows = vec![
+            CertRow {
+                name: "SAME SUBJECT".into(),
+                detail: None,
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+            CertRow {
+                name: "SAME SUBJECT".into(),
+                detail: None,
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+        ];
+        record_listing(42, 777, &dup_rows);
+        let err = verify_index_fresh(42, 777, 0, &dup_rows).unwrap_err();
+        assert!(err.contains("ambiguous"));
+        assert!(err.contains("native UI"));
+
+        // With a secondary identifier (Issuer column) a re-sorted picker is
+        // caught: the cached identity at index 0 no longer matches the row.
+        let detailed = vec![
+            CertRow {
+                name: "SAME SUBJECT".into(),
+                detail: Some("Issuer A".into()),
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+            CertRow {
+                name: "SAME SUBJECT".into(),
+                detail: Some("Issuer B".into()),
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+        ];
+        record_listing(42, 777, &detailed);
+        assert!(verify_index_fresh(42, 777, 0, &detailed).is_ok());
+        let swapped = vec![detailed[1].clone(), detailed[0].clone()];
+        assert!(verify_index_fresh(42, 777, 0, &swapped).is_err());
+    }
+
+    #[test]
+    fn rows_carry_the_secondary_column_as_detail() {
+        // The header row ("Subject" / "Issuer") contributes no row; the
+        // certificate row keeps its Subject as name and its Issuer as detail.
+        let tree = node(
+            "AXWindow",
+            "Select a certificate",
+            vec![node(
+                "AXTable",
+                "",
+                vec![
+                    node(
+                        "AXRow",
+                        "",
+                        vec![
+                            node("AXCell", "", vec![node("AXStaticText", "Subject", vec![])]),
+                            node("AXCell", "", vec![node("AXStaticText", "Issuer", vec![])]),
+                        ],
+                    ),
+                    node(
+                        "AXRow",
+                        "",
+                        vec![
+                            node(
+                                "AXCell",
+                                "",
+                                vec![node("AXStaticText", "ADA LOVELACE", vec![])],
+                            ),
+                            node(
+                                "AXCell",
+                                "",
+                                vec![node("AXStaticText", "CN = Example CA", vec![])],
+                            ),
+                        ],
+                    ),
+                ],
+            )],
+        );
+        let rows = extract_rows(&tree);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "ADA LOVELACE");
+        assert_eq!(rows[0].detail.as_deref(), Some("CN = Example CA"));
     }
 
     #[test]
@@ -2068,6 +2333,7 @@ mod tests {
         };
         let rows = vec![CertRow {
             name: "CERT".into(),
+            detail: None,
             role: "AXRow".into(),
             selected: Some(true),
             handle: AxHandle::null(),
@@ -2076,7 +2342,14 @@ mod tests {
             label: "OK".into(),
             handle: AxHandle::null(),
         }];
-        let open = cert_payload(Some(&dialog), Some(&rows), Some(&buttons), Some(true), None);
+        let open = cert_payload(
+            Some(&dialog),
+            false,
+            Some(&rows),
+            Some(&buttons),
+            Some(true),
+            None,
+        );
         assert_eq!(open["kind"], "cert");
         assert_eq!(open["open"], true);
         assert_eq!(open["dialog"]["title"], "Select a certificate");
@@ -2087,33 +2360,61 @@ mod tests {
         assert!(open["dialog"].get("ownerPid").is_none());
         assert_eq!(open["rows"][0]["index"], 0);
         assert_eq!(open["rows"][0]["name"], "CERT");
+        // No secondary column: detail stays null, not a fabricated value.
+        assert_eq!(open["rows"][0]["detail"], Value::Null);
         assert_eq!(open["rows"][0]["selected"], true);
         assert_eq!(open["buttons"], json!(["OK"]));
         assert_eq!(open["accessibilityTrusted"], true);
 
         // Untrusted: no rows key, the warning says why.
-        let untrusted = cert_payload(Some(&dialog), None, None, Some(false), Some("why"));
+        let untrusted = cert_payload(Some(&dialog), false, None, None, Some(false), Some("why"));
         assert_eq!(untrusted["open"], true);
         assert_eq!(untrusted["accessibilityTrusted"], false);
         assert!(untrusted.get("rows").is_none());
         assert_eq!(untrusted["warning"], "why");
 
         // Closed dialog.
-        let closed = cert_payload(None, None, None, None, None);
+        let closed = cert_payload(None, false, None, None, None, None);
         assert_eq!(closed["open"], false);
         assert!(closed.get("dialog").is_none());
         assert!(closed.get("rows").is_none());
         assert!(closed.get("accessibilityTrusted").is_none());
 
+        // Several pickers open but none pinned: open stays true next to the
+        // ambiguity warning instead of contradicting it with false.
+        let ambiguous = cert_payload(None, true, None, None, Some(true), Some("why"));
+        assert_eq!(ambiguous["open"], true);
+        assert!(ambiguous.get("dialog").is_none());
+        assert_eq!(ambiguous["warning"], "why");
+
         // Unreadable selection state stays null, not false.
         let unknown = vec![CertRow {
             name: "X".into(),
+            detail: None,
             role: "AXRow".into(),
             selected: None,
             handle: AxHandle::null(),
         }];
-        let payload = cert_payload(Some(&dialog), Some(&unknown), None, Some(true), None);
+        let payload = cert_payload(Some(&dialog), false, Some(&unknown), None, Some(true), None);
         assert_eq!(payload["rows"][0]["selected"], Value::Null);
+
+        // A readable secondary column is exposed as detail.
+        let detailed = vec![CertRow {
+            name: "X".into(),
+            detail: Some("CN = Example CA".into()),
+            role: "AXRow".into(),
+            selected: Some(true),
+            handle: AxHandle::null(),
+        }];
+        let with_detail = cert_payload(
+            Some(&dialog),
+            false,
+            Some(&detailed),
+            None,
+            Some(true),
+            None,
+        );
+        assert_eq!(with_detail["rows"][0]["detail"], "CN = Example CA");
     }
 
     #[test]
@@ -2164,5 +2465,18 @@ mod tests {
         assert!(note.contains("another Space"));
         assert!(note.contains("dialog cert select"));
         assert!(note.contains("dialog cert dismiss"));
+    }
+
+    #[test]
+    fn ambiguous_note_names_the_commands_and_omits_empty_id_lists() {
+        let note = ambiguous_blocking_note(&[7, 9]);
+        assert!(note.contains("windowIds: 7, 9"));
+        assert!(note.contains("dialog cert select"));
+        // AX-only ambiguity has no window ids: the note must not print an
+        // empty "(windowIds: )" clause.
+        let bare = ambiguous_blocking_note(&[]);
+        assert!(!bare.contains("windowIds"));
+        assert!(bare.contains("Multiple native certificate pickers are open"));
+        assert!(bare.contains("dialog cert dismiss"));
     }
 }
