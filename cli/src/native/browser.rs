@@ -3385,16 +3385,27 @@ fn rects_close(a: &(f64, f64, f64, f64), b: &(f64, f64, f64, f64)) -> bool {
 }
 
 /// The pid of the Chrome instance whose Core Graphics window list holds
-/// `rect`. `None` when no candidate instance holds it, so the binding from a
-/// `chrome.windows` row to a browser process is unestablished.
+/// `rect`, when exactly one candidate process does. `None` when no candidate
+/// holds it, when several do (ambiguous binding), or when any candidate's
+/// window list is unreadable (it cannot rule out another match), so the
+/// binding from a `chrome.windows` row to a browser process fails closed.
 fn pid_for_rect(
     rect: &(f64, f64, f64, f64),
     pids: &[u32],
-    rects_of: impl Fn(u32) -> Vec<(f64, f64, f64, f64)>,
+    rects_of: impl Fn(u32) -> Option<Vec<(f64, f64, f64, f64)>>,
 ) -> Option<u32> {
-    pids.iter()
-        .copied()
-        .find(|pid| rects_of(*pid).iter().any(|mine| rects_close(mine, rect)))
+    let mut matches = Vec::new();
+    for pid in pids {
+        let rects = rects_of(*pid)?;
+        if rects.iter().any(|mine| rects_close(mine, rect)) {
+            matches.push(*pid);
+        }
+    }
+    if matches.len() == 1 {
+        Some(matches[0])
+    } else {
+        None
+    }
 }
 
 /// The ids and rectangles of the window rows whose rectangle contains
@@ -3494,21 +3505,35 @@ mod picker_ownership_geometry_tests {
     }
 
     #[test]
-    fn pid_for_rect_binds_the_instance_holding_the_window() {
+    fn pid_for_rect_fails_closed_on_ambiguous_and_unreadable_scans() {
         let rects = |pid: u32| match pid {
-            1 => vec![(10.0, 20.0, 30.0, 40.0)],
-            2 => vec![(99.0, 99.0, 5.0, 5.0)],
-            _ => Vec::new(),
+            1 => Some(vec![(10.0, 20.0, 30.0, 40.0)]),
+            2 => Some(vec![(10.0, 20.0, 30.0, 40.0)]),
+            3 => None,
+            _ => Some(Vec::new()),
         };
-        // A rectangle within one point of an instance's window binds to it.
+        // Two processes with matching bounds: ambiguous, fail closed.
         assert_eq!(
-            pid_for_rect(&(10.5, 20.5, 30.5, 40.5), &[1, 2], rects),
-            Some(1)
+            pid_for_rect(&(10.0, 20.0, 30.0, 40.0), &[1, 2], rects),
+            None
         );
-        // A rectangle no instance holds leaves the binding unestablished.
+        // An unreadable scan cannot rule out another match: fail closed.
+        assert_eq!(
+            pid_for_rect(&(10.0, 20.0, 30.0, 40.0), &[1, 3], rects),
+            None
+        );
+        // Exactly one matching process: bound to it.
+        assert_eq!(
+            pid_for_rect(&(10.0, 20.0, 30.0, 40.0), &[2, 4], rects),
+            Some(2)
+        );
+        // A rectangle within one point of the only match still binds.
+        assert_eq!(
+            pid_for_rect(&(10.5, 20.5, 30.5, 40.5), &[2], rects),
+            Some(2)
+        );
+        // No match: unestablished.
         assert_eq!(pid_for_rect(&(0.0, 0.0, 1.0, 1.0), &[1, 2], rects), None);
-        // Tolerance boundary: two points off is a different window.
-        assert_eq!(pid_for_rect(&(12.0, 20.0, 30.0, 40.0), &[1], rects), None);
     }
 
     #[test]
@@ -6270,9 +6295,10 @@ impl BrowserManager {
     /// the window that opened it, exactly one window whose rectangle contains
     /// the picker's centre may hold a tab this session created or adopted, and
     /// that window must bind to the same Chrome process (`owner_pid`) as the
-    /// picker, so a Beta/Canary picker inside this window is refused.
-    /// Unreadable window rows (optional Chrome API fields), unreadable tab
-    /// lists, an unbound window and several owned candidate windows fail
+    /// picker, so a Beta/Canary picker inside this window is refused. Several
+    /// processes matching the window, an unreadable candidate window list,
+    /// unreadable window rows (optional Chrome API fields), unreadable tab
+    /// lists, an unbound window and several owned candidate windows all fail
     /// closed, as does no candidate window at all.
     pub async fn relay_owns_picker(
         &self,
@@ -6332,10 +6358,12 @@ impl BrowserManager {
         let pids = super::native_dialog::pgrep_browser_pids();
         owned_rects.iter().all(|rect| {
             pid_for_rect(rect, &pids, |pid| {
-                super::native_dialog::all_window_rects(pid)
-                    .iter()
-                    .map(|b| (b.x, b.y, b.width, b.height))
-                    .collect()
+                super::native_dialog::all_window_rects(pid).map(|rects| {
+                    rects
+                        .iter()
+                        .map(|b| (b.x, b.y, b.width, b.height))
+                        .collect()
+                })
             }) == Some(owner_pid)
         })
     }

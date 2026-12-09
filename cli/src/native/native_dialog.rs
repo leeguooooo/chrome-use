@@ -977,13 +977,12 @@ mod platform {
         Some(windows.iter().any(|w| w.window_id == window_id))
     }
 
-    /// The Core Graphics window rectangles of `pid`, empty when the window
-    /// list cannot be read. Used to bind a picker to the Chrome instance that
-    /// owns it (Beta/Canary run separate processes).
-    pub fn all_window_rects(pid: u32) -> Vec<DialogBounds> {
-        list_windows(pid)
-            .map(|windows| windows.into_iter().map(|w| w.bounds).collect())
-            .unwrap_or_default()
+    /// The Core Graphics window rectangles of `pid`, or `None` when the
+    /// window list could not be read. Used to bind a picker to the Chrome
+    /// instance that owns it (Beta/Canary run separate processes): an
+    /// unreadable list cannot rule out another match, so it must stay `None`.
+    pub fn all_window_rects(pid: u32) -> Option<Vec<DialogBounds>> {
+        list_windows(pid).map(|windows| windows.into_iter().map(|w| w.bounds).collect())
     }
 
     /// Check via Accessibility whether any picker window is currently open for
@@ -1408,8 +1407,8 @@ mod platform {
         None
     }
 
-    pub fn all_window_rects(_pid: u32) -> Vec<DialogBounds> {
-        Vec::new()
+    pub fn all_window_rects(_pid: u32) -> Option<Vec<DialogBounds>> {
+        None
     }
 
     pub fn ax_picker_exists(_pid: u32) -> Option<bool> {
@@ -1472,10 +1471,10 @@ pub fn pgrep_browser_pids() -> Vec<u32> {
     pids
 }
 
-/// The Core Graphics window rectangles of `pid`, empty off macOS or when the
-/// window list cannot be read. Used to bind a picker to the Chrome instance
-/// that owns it.
-pub fn all_window_rects(pid: u32) -> Vec<DialogBounds> {
+/// The Core Graphics window rectangles of `pid`, or `None` off macOS or when
+/// the window list cannot be read. Used to bind a picker to the Chrome
+/// instance that owns it.
+pub fn all_window_rects(pid: u32) -> Option<Vec<DialogBounds>> {
     platform::all_window_rects(pid)
 }
 
