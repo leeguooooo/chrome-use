@@ -264,6 +264,20 @@ test('slow operations wait longer than the native host does before giving up', (
   assert.deepEqual(Object.values(delays), [35000, 50000, 15000]);
 });
 
+test('a waiting read gets the bridge timeout plus its wait, and a timeout names the operation', async () => {
+  const timers = [];
+  const bridge = new AgentPanelBridge({ send() {}, schedule: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, cancel() {} });
+  const reads = [
+    bridge.request('conversationRead', { conversationId: 'c', after: 1, waitMs: 8000 }),
+    bridge.request('conversationRead', { conversationId: 'c', after: 1 }),
+    bridge.request('conversationRead', { conversationId: 'c', after: 1, waitMs: 600000 }),
+    bridge.request('conversationRead', { conversationId: 'c', after: 1, waitMs: 'soon' }),
+  ];
+  assert.deepEqual(timers.map(t => t.delay), [23000, 15000, 23000, 15000]);
+  for (const timer of timers) timer.callback();
+  for (const read of reads) await assert.rejects(read, /did not answer the agent panel request \(conversationRead\)/);
+});
+
 test('turn evidence operations are allowed with their own budgets; agent-only operations are not', async () => {
   const delays = [];
   const bridge = new AgentPanelBridge({ send() {}, schedule: (fn, delay) => { delays.push(delay); return delays.length; }, cancel() {}, maxPending: 64 });

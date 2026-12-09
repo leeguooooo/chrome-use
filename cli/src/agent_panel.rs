@@ -43,6 +43,7 @@ pub(crate) fn redact_url(url: &str) -> String {
 mod repos;
 mod schedules;
 mod service;
+pub(crate) use service::read_wait_left;
 mod sessions;
 mod skill_library;
 #[cfg(windows)]
