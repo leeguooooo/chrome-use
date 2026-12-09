@@ -61,6 +61,8 @@ async function fixture(overrides = {}, saved = {}) {
   };
   const document = { createElement: tag => new Node(tag), createTextNode: text => Object.assign(new Node('#text'), { textContent: text }), getElementById(id) { if (!nodes.has(id)) nodes.set(id, new Node()); return nodes.get(id); }, listeners: {}, addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); } };
   for (const id of overrides.hiddenNodes || []) document.getElementById(id).hidden = true;
+  // The real select starts on its first option, Codex.
+  if (overrides.agentDefault) document.getElementById('agent').value = overrides.agentDefault;
   const windows = overrides.presence || overrides.mode === 'tab' ? { async getCurrent() { return { id: 7 }; } } : undefined;
   const locations = [];
   const session = overrides.session ? { data: overrides.session, listeners: [],
@@ -1673,4 +1675,39 @@ test('a waiting read does not hold up reads after an action or a conversation sw
   assert.ok(clock.latest(), 'the loop keeps reading the new selection meanwhile');
   held.resolve(); await settle();
   f.panel.close();
+});
+
+test('the saved agent wins over the select default when the panel opens (#930)', async () => {
+  const f=await fixture({agentDefault:'codex',agentInspect:params=>({success:true,result:{inspection:{agentId:params.agentId,models:[],account:{status:'unverified'},complete:true}}})},{ab_panel_agent:'claude'});
+  assert.equal(f.nodes.get('agent').value,'claude');
+  assert.deepEqual(f.calls.filter(call=>call.operation==='agentInspect').map(call=>call.params.agentId),['claude']);
+  f.hostUpdate({connected:true}); await settle();
+  assert.equal(f.nodes.get('agent').value,'claude');f.panel.close();
+});
+
+test('a saved agent whose CLI is missing shows an installed one without starting it or changing the saved choice (#930)', async () => {
+  const agents=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude Code',executable:'/usr/local/bin/claude'}];
+  const f=await fixture({agentDefault:'codex',hiddenNodes:['agentsView'],discover:()=>({success:true,result:{agents}}),agentInspect:()=>{throw new Error('probe started');}},{ab_panel_agent:'codex'});
+  assert.equal(f.nodes.get('agent').value,'claude');
+  assert.equal(f.calls.filter(call=>call.operation==='agentInspect').length,0);
+  assert.equal(f.writes.some(write=>'ab_panel_agent' in write),false);
+  f.hostUpdate({connected:true}); await settle();
+  assert.equal(f.nodes.get('agent').value,'claude');f.panel.close();
+});
+
+test('a pick made in the panel survives a later discovery of a missing CLI (#930)', async () => {
+  const agents=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude Code',executable:'/usr/local/bin/claude'}];
+  const f=await fixture({agentDefault:'codex',hiddenNodes:['agentsView'],discover:()=>({success:true,result:{agents}})});
+  assert.equal(f.nodes.get('agent').value,'claude');
+  f.nodes.get('agent').value='codex';f.nodes.get('agent').fire('change');await settle();
+  // The discover button reads the list again; Codex is still reported missing.
+  f.nodes.get('discover').fire('click');await settle();await settle();
+  assert.equal(f.nodes.get('agent').value,'codex');
+  assert.ok(f.writes.some(write=>write.ab_panel_agent==='codex'));f.panel.close();
+});
+
+test('an empty discovery leaves the agent as it was (#930)', async () => {
+  const f=await fixture({agentDefault:'codex'});
+  assert.ok(f.calls.some(call=>call.operation==='discover'));
+  assert.equal(f.nodes.get('agent').value,'codex');f.panel.close();
 });
