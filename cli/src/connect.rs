@@ -2122,6 +2122,10 @@ pub(crate) struct ChromeProfileInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) last_active: Option<f64>,
     pub(crate) extension: Option<ChromeExtensionStatus>,
+    /// The profile's Preferences could not be read (macOS refuses them while
+    /// the screen is locked, #946): `extension` is unknown, not absent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) extension_unknown: bool,
 }
 
 impl ChromeProfileInfo {
@@ -2181,6 +2185,8 @@ fn chrome_profiles_reading(
         };
         for mut p in parse_local_state_profiles(&root, &value) {
             p.extension = profile_extension_status(&root, &p.dir);
+            p.extension_unknown = p.extension.is_none()
+                && crate::foreign_file::is_blocked(&root.join(&p.dir).join("Preferences"));
             out.push(p);
         }
     }
@@ -2220,6 +2226,7 @@ pub(crate) fn parse_local_state_profiles(
                 .and_then(|v| v.as_f64())
                 .filter(|t| *t > 0.0),
             extension: None,
+            extension_unknown: false,
         })
         .collect();
     out.sort_by_key(|p| p.sort_key());
@@ -6782,6 +6789,7 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
             gaia_name: None,
             last_active: None,
             extension: None,
+            extension_unknown: false,
         };
         let message = super::closed_relay_profile_message(&profile, true);
         assert!(message.starts_with("profile not open: "));
@@ -7344,6 +7352,7 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
                 from_webstore: Some(true),
                 location: None,
             }),
+            extension_unknown: false,
         }
     }
 

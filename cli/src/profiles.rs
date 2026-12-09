@@ -42,6 +42,9 @@ pub struct ProfileRow {
     pub has_extension: bool,
     /// Chrome lists disable reasons for the extension in this profile.
     pub extension_disabled: bool,
+    /// The profile's Preferences could not be read (locked screen, #946), so
+    /// whether it has the extension is unknown.
+    pub extension_unknown: bool,
 }
 
 impl ProfileRow {
@@ -58,6 +61,8 @@ impl ProfileRow {
             "no (browser closed)"
         } else if self.has_extension {
             "no (no relay listener)"
+        } else if self.extension_unknown {
+            "no (extension unknown: screen locked)"
         } else {
             "no (extension not found)"
         }
@@ -149,6 +154,7 @@ pub fn join_rows(
                 .extension
                 .as_ref()
                 .is_some_and(|e| !e.disable_reasons.is_empty()),
+            extension_unknown: p.extension_unknown,
             ..Default::default()
         })
         .collect();
@@ -247,7 +253,43 @@ pub fn load_rows() -> Vec<ProfileRow> {
     // the screen is locked (#944).
     let local = connect::chrome_profiles_for_identity();
     let relays = connect::list_relay_profiles();
-    join_rows(&local, &relays, &|id| relay_id_dir(id, &local))
+    join_rows(&local, &relays, &|id| relay_id_dir_remembered(id, &local))
+}
+
+/// Where relay ids were last found on disk: `{id: [root, dir]}`.
+fn relay_dirs_path() -> PathBuf {
+    crate::connection::config_home().join("relay-profile-dirs.json")
+}
+
+/// [`relay_id_dir`], remembering each answer, and falling back to the last
+/// one while macOS refuses the profile's extension storage (locked screen,
+/// #946). The remembered directory must still be one `local` lists.
+fn relay_id_dir_remembered(id: &str, local: &[ChromeProfileInfo]) -> Option<(String, String)> {
+    let path = relay_dirs_path();
+    let mut known: std::collections::BTreeMap<String, (String, String)> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    if let Some(found) = relay_id_dir(id, local) {
+        if known.get(id) != Some(&found) {
+            known.insert(id.to_string(), found.clone());
+            if let Ok(bytes) = serde_json::to_vec(&known) {
+                let _ = crate::foreign_file::write_atomically(&path, &bytes);
+            }
+        }
+        return Some(found);
+    }
+    let blocked = local.iter().any(|p| {
+        crate::foreign_file::is_blocked(&Path::new(&p.root).join(&p.dir).join("Preferences"))
+    });
+    if !blocked {
+        return None;
+    }
+    let (root, dir) = known.get(id)?.clone();
+    local
+        .iter()
+        .any(|p| p.root == root && p.dir == dir)
+        .then_some((root, dir))
 }
 
 /// Sidecars survive a stopped native host. Inventory and profile selection
@@ -1907,6 +1949,28 @@ mod tests {
         connect::parse_local_state_profiles(Path::new("/root"), &state)
             .pop()
             .unwrap()
+    }
+
+    /// #946: a profile whose Preferences macOS refuses (locked screen) is not
+    /// reported as missing the extension.
+    #[test]
+    fn unreadable_preferences_read_as_unknown_not_missing() {
+        let row = ProfileRow {
+            dir: Some("Default".to_string()),
+            extension_unknown: true,
+            ..Default::default()
+        };
+        let label = row.connection_label(connect::ChromeProcess::Running);
+        assert!(label.contains("unknown"), "{label}");
+        assert!(!label.contains("not found"), "{label}");
+        let row = ProfileRow {
+            dir: Some("Default".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            row.connection_label(connect::ChromeProcess::Running),
+            "no (extension not found)"
+        );
     }
 
     #[test]

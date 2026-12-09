@@ -237,7 +237,15 @@ pub(super) fn check(checks: &mut Vec<Check>) {
                 // footnote: a released build still writes an older
                 // location, so "found, but in the one you thought was
                 // retired" is a real and confusing state.
-                format!("{n} rule(s) loaded from {}", source.display()),
+                match d.saved_at {
+                    None => format!("{n} rule(s) loaded from {}", source.display()),
+                    Some(at) => format!(
+                        "{n} rule(s) loaded from chrome-use's copy of {} saved at {} — macOS \
+                         refuses the file itself while the screen is locked",
+                        source.display(),
+                        crate::foreign_file::saved_time(at)
+                    ),
+                },
             ));
             // Per rule: is the profile it names usable right now? A rule
             // whose profile is not connected makes `open` of its sites fail

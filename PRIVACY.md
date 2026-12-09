@@ -103,9 +103,10 @@ content can be retained in the local panel journal. Under `~/.chrome-use` it sto
 - installed site adapters and, if downloaded, Chrome for Testing;
 - on macOS, the last copy it read of Chrome's `Local State` (profile names,
   directories and signed-in account emails) and of ChooseBrowser's
-  `rules.json`, in `foreign-copies/` (readable only by your user account), so
-  profiles and rules still resolve while the screen is locked and macOS
-  refuses to read the originals;
+  `rules.json`, in `foreign-copies/` (readable only by your user account),
+  and which profile directory each connected extension was last found in
+  (`relay-profile-dirs.json`), so profiles and rules still resolve while the
+  screen is locked and macOS refuses to read the originals;
 - logins you choose to save with `auth save`, encrypted (AES-256-GCM) with a key
   kept on your computer;
 - browser state you choose to export with `state save`, and screenshots,

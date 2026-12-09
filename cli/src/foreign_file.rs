@@ -93,6 +93,10 @@ type Opener = dyn Fn(&Path) -> io::Result<Vec<u8>> + Send + Sync;
 /// Whether the console is locked right now.
 type LockProbe = dyn Fn() -> bool + Send + Sync;
 
+/// Whether a path exists, without opening it (`lstat` is answered while
+/// the console is locked).
+type ExistsProbe = dyn Fn(&Path) -> bool + Send + Sync;
+
 #[derive(Default)]
 struct KeyState {
     /// Known-blocked until then.
@@ -104,6 +108,7 @@ struct KeyState {
 struct Reader {
     opener: Arc<Opener>,
     locked: Arc<LockProbe>,
+    exists: Arc<ExistsProbe>,
     deadline: Duration,
     ttl: Duration,
     state: Arc<Mutex<HashMap<PathBuf, KeyState>>>,
@@ -123,6 +128,7 @@ impl Reader {
         Reader {
             opener,
             locked: Arc::new(|| false),
+            exists: Arc::new(|_| true),
             deadline,
             ttl,
             state: Arc::new(Mutex::new(HashMap::new())),
@@ -136,6 +142,11 @@ impl Reader {
 
     fn with_lock_probe(mut self, locked: Arc<LockProbe>) -> Self {
         self.locked = locked;
+        self
+    }
+
+    fn with_exists_probe(mut self, exists: Arc<ExistsProbe>) -> Self {
+        self.exists = exists;
         self
     }
 
@@ -166,7 +177,7 @@ impl Reader {
     }
 
     fn is_blocked(&self, path: &Path) -> bool {
-        if guarded(path) && self.console_locked() {
+        if guarded(path) && self.console_locked() && (self.exists)(path) {
             return true;
         }
         let key = block_key(path);
@@ -182,7 +193,7 @@ impl Reader {
         match &result {
             Ok(bytes) => self.save_copy(path, bytes),
             Err(e) if e.is_blocked() => self.refused(path, None),
-            Err(_) => {}
+            Err(e) => self.forget_copy_if_gone(path, e),
         }
         result
     }
@@ -190,28 +201,54 @@ impl Reader {
     /// [`Reader::read`], falling back to the last good copy when (and only
     /// when) macOS refused the live read.
     fn read_or_saved(&self, path: &Path) -> Result<Vec<u8>, ForeignReadError> {
+        self.read_or_saved_at(path).map(|(bytes, _)| bytes)
+    }
+
+    /// [`Reader::read_or_saved`], with when the copy was saved if one was used.
+    fn read_or_saved_at(
+        &self,
+        path: &Path,
+    ) -> Result<(Vec<u8>, Option<SystemTime>), ForeignReadError> {
         let result = self.read_live(path);
         match result {
             Ok(bytes) => {
                 self.save_copy(path, &bytes);
-                Ok(bytes)
+                Ok((bytes, None))
             }
             Err(e) if e.is_blocked() => match self.load_copy(path) {
                 Some((bytes, saved_at)) => {
                     self.refused(path, Some(saved_at));
-                    Ok(bytes)
+                    Ok((bytes, Some(saved_at)))
                 }
                 None => {
                     self.refused(path, None);
                     Err(e)
                 }
             },
-            Err(e) => Err(e),
+            Err(e) => {
+                self.forget_copy_if_gone(path, &e);
+                Err(e)
+            }
+        }
+    }
+
+    /// A file that is gone is gone: its copy must not answer for it later.
+    fn forget_copy_if_gone(&self, path: &Path, error: &ForeignReadError) {
+        if matches!(error, ForeignReadError::Io(e) if e.kind() == io::ErrorKind::NotFound) {
+            if let Some(copy) = self.copy_path(path) {
+                let _ = std::fs::remove_file(copy);
+            }
         }
     }
 
     fn read_live(&self, path: &Path) -> Result<Vec<u8>, ForeignReadError> {
         let key = block_key(path);
+        if guarded(path) && self.console_locked() && !(self.exists)(path) {
+            // Missing is an answer even while locked: not a refusal, no note.
+            return Err(ForeignReadError::Io(io::Error::from(
+                io::ErrorKind::NotFound,
+            )));
+        }
         if self.is_blocked(path) {
             return Err(ForeignReadError::Blocked);
         }
@@ -345,14 +382,11 @@ pub fn blocked_note(path: &Path, saved_at: Option<SystemTime>) -> String {
         path.display()
     );
     match saved_at {
-        Some(at) => {
-            let at: chrono::DateTime<chrono::Local> = at.into();
-            format!(
-                "{why} Using the copy chrome-use saved at {}; unlock the Mac (or allow \
-                 chrome-use access when asked) to read the current file.",
-                at.format("%Y-%m-%d %H:%M:%S")
-            )
-        }
+        Some(at) => format!(
+            "{why} Using the copy chrome-use saved at {}; unlock the Mac (or allow \
+             chrome-use access when asked) to read the current file.",
+            saved_time(at)
+        ),
         None => format!(
             "{why} Unlock the Mac, or allow chrome-use access when asked, then rerun; until \
              then chrome-use continues without that file."
@@ -564,6 +598,7 @@ fn process_reader() -> &'static Reader {
     READER.get_or_init(|| {
         Reader::new(Arc::new(open_once), DEADLINE, BLOCK_TTL, true)
             .with_lock_probe(Arc::new(console_locked))
+            .with_exists_probe(Arc::new(|p: &Path| std::fs::symlink_metadata(p).is_ok()))
             .with_saved_dir(Some(
                 crate::connection::config_home().join("foreign-copies"),
             ))
@@ -586,6 +621,21 @@ pub fn read_to_string(path: &Path) -> Result<String, ForeignReadError> {
 /// installed or enabled.
 pub fn read_to_string_or_saved(path: &Path) -> Result<String, ForeignReadError> {
     utf8(process_reader().read_or_saved(path)?)
+}
+
+/// [`read_to_string_or_saved`], also saying when the copy was saved if the
+/// text came from one (`None`: the live file).
+pub fn read_to_string_or_saved_at(
+    path: &Path,
+) -> Result<(String, Option<SystemTime>), ForeignReadError> {
+    let (bytes, saved_at) = process_reader().read_or_saved_at(path)?;
+    Ok((utf8(bytes)?, saved_at))
+}
+
+/// `2026-12-09 23:17:01`, local time.
+pub fn saved_time(at: SystemTime) -> String {
+    let at: chrono::DateTime<chrono::Local> = at.into();
+    at.format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<String, ForeignReadError> {
@@ -616,7 +666,7 @@ fn write_private(dst: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Write owner-only to a temp file beside `dst`, then rename it over `dst`, so
 /// a reader never sees half a copy. The directory is created owner-only.
-fn write_atomically(dst: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(dst: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = dst
         .parent()
         .ok_or_else(|| io::Error::other("no parent directory"))?;
@@ -909,6 +959,36 @@ mod tests {
         assert_eq!(r.read(Path::new("/tmp/x/Local State")).unwrap(), b"ok");
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert!(!r.is_blocked(Path::new(HOSTS)));
+    }
+
+    #[test]
+    fn missing_file_while_locked_is_not_found_and_drops_its_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let present = Arc::new(AtomicBool::new(true));
+        let p = Arc::clone(&present);
+        let (calls, opener) = counting(|_| Ok(b"v1".to_vec()));
+        let (flag, probe) = locked_flag();
+        let r = Reader::new(opener, DEADLINE, BLOCK_TTL, false)
+            .with_lock_probe(probe)
+            .with_exists_probe(Arc::new(move |_: &Path| p.load(Ordering::SeqCst)))
+            .with_saved_dir(Some(dir.path().to_path_buf()));
+        assert_eq!(r.read_or_saved(Path::new(CHROME)).unwrap(), b"v1");
+        let copy = r.copy_path(Path::new(CHROME)).unwrap();
+        assert!(copy.exists());
+        flag.store(true, Ordering::SeqCst);
+        present.store(false, Ordering::SeqCst);
+        let err = r.read_or_saved(Path::new(CHROME)).unwrap_err();
+        assert!(
+            matches!(err, ForeignReadError::Io(ref e) if e.kind() == io::ErrorKind::NotFound),
+            "{err:?}"
+        );
+        assert!(!r.is_blocked(Path::new(CHROME)));
+        assert!(
+            !copy.exists(),
+            "a copy never answers for a file that is gone"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(!r.noted.load(Ordering::SeqCst));
     }
 
     #[test]
