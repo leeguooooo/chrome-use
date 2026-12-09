@@ -72,6 +72,12 @@ const AUTH_USER_SELECTORS: &[&str] = &[
     "input[id=email]",
     "input[autocomplete=email]",
     "input[autocomplete=username]",
+    // Google's identifier page: `<input type=text name=identifier
+    // autocomplete="username webauthn">`, a token list the exact match misses
+    // (#923).
+    "input[autocomplete~=username i]",
+    "input[autocomplete~=email i]",
+    "input[name=identifier]",
     "input[name=username]",
     "input[name*=email i]",
     "input[name*=user i]",
@@ -28366,6 +28372,19 @@ mod tests {
         assert!(js.contains("cuAuth(\"user-x\")"));
         // The chosen button is handed back, never marked in the page.
         assert!(!js.contains("setAttribute") && !js.contains(concat!("data-", "cu-")));
+    }
+
+    /// #923: Google's identifier-first page names its account field
+    /// `identifier` with `autocomplete="username webauthn"`; "Next" is in the
+    /// page's language.
+    #[test]
+    fn login_selectors_cover_googles_identifier_page() {
+        assert!(AUTH_USER_SELECTORS.contains(&"input[autocomplete~=username i]"));
+        assert!(AUTH_USER_SELECTORS.contains(&"input[name=identifier]"));
+        let yes = regex_lite::Regex::new(&format!("(?i){AUTH_SUBMIT_WORDS}")).unwrap();
+        for words in ["next", "下一步"] {
+            assert!(yes.is_match(words), "{words}");
+        }
     }
 
     /// #373: a blocked command that could not be recovered must not steer the
