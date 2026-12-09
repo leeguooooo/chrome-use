@@ -1,8 +1,22 @@
 # Changelog
 
-## 1.5.304
+## 1.5.305
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-panel changes and the task-tab mute; 0.5.112 for everything but the two side-panel fixes of 1.5.304). No extension update is needed.
+
+### Profiles and rules keep working while the Mac is locked
+
+- While the screen is locked, macOS refuses reads of Chrome's `Local State`, `Preferences` and `Bookmarks` and of ChooseBrowser's `rules.json` (after about 5 s each; Full Disk Access does not help). chrome-use now checks for a locked console first and does not try those files at all, so the 1.5 s per refused read of 1.5.304 is gone. On a locked Mac: `browsers` 1.67 s → 0.44 s, `tab list` 4.08 s → 0.98 s, `open` 3.64 s → 0.51 s. Files other programs put in Chrome's folder (native-messaging manifests) are still read.
+- chrome-use keeps the last copy it read of `Local State` and `rules.json` (in `~/.chrome-use/foreign-copies/`, readable only by you) and which profile each connected extension lives in, and uses them only when macOS refuses the live read, so ChooseBrowser rules and profile names still resolve while locked. The note says which copy was used and when it was saved. A copy never decides whether a profile is open or the extension installed, and is never used when the live read works. A profile whose Preferences are refused shows "extension unknown: screen locked" instead of "not found" (#946).
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.304
+
 Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-panel changes and the task-tab mute; 0.5.112 for everything but the two side-panel fixes below).
 
 ### No more hangs while the Mac is locked
@@ -23,7 +37,6 @@ Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-pan
 - @leeguooooo
 - @Nikkiiw
 - @djbclark
-<!-- release:end -->
 
 ## 1.5.303
 
