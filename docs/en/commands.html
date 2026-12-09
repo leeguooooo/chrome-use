@@ -710,8 +710,10 @@
         The TLS client-certificate picker is a <strong>native window</strong> CDP cannot see: no CDP event, the tab
         stays <code>loading</code>, and CDP commands time out while the picker blocks the handshake. The
         <code>dialog cert</code> family bridges it through the window list (title-based detection, which on macOS
-        10.15+ requires Screen Recording permission to read other apps' window names, without needing Accessibility)
-        and the Accessibility API (reading rows, pressing buttons, and falling back to AX detection when Screen
+        10.15+ requires Screen Recording permission to read other apps' window names, without needing Accessibility;
+        <code>CGWindowListCopyWindowInfo</code> never prompts for that approval, so the user grants it in System
+        Settings &gt; Privacy &amp; Security &gt; Screen Recording) and the Accessibility API (reading rows, pressing
+        buttons, and falling back to AX detection when Screen
         Recording is denied). macOS first; reading and pressing require Accessibility trust, and refused or untrusted
         actions report an explicit warning or error instead of succeeding silently.
       </p>

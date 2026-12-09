@@ -494,13 +494,15 @@ pub fn find_cancel_button(buttons: &[ButtonInfo]) -> Option<usize> {
 ///
 /// `open` reports whether a picker is open, which is not the same as one
 /// picker being identified: when Accessibility finds several pickers but no
-/// single one can be pinned, [`handle_cert_dialog`] passes `pickers_open:
-/// true` with `dialog: None`, so the payload says `open: true` next to the
-/// ambiguity warning instead of contradicting itself with `open: false`.
-/// A completed scan that finds no picker keeps `open: false`.
+/// single one can be pinned, [`handle_cert_dialog`] passes `Some(true)` with
+/// `dialog: None`, so the payload says `open: true` next to the ambiguity
+/// warning instead of contradicting itself with `open: false`. A completed
+/// scan that finds no picker passes `Some(false)`; a state that could not be
+/// verified (failed window scan or unreadable Accessibility tree) passes
+/// `None`, which the payload emits as JSON null.
 pub fn cert_payload(
     dialog: Option<&NativeDialog>,
-    pickers_open: bool,
+    open: Option<bool>,
     rows: Option<&[CertRow]>,
     buttons: Option<&[ButtonInfo]>,
     trusted: Option<bool>,
@@ -513,7 +515,7 @@ pub fn cert_payload(
             obj["dialog"] = dialog.to_json();
         }
         None => {
-            obj["open"] = json!(pickers_open);
+            obj["open"] = json!(open);
         }
     }
     if let Some(trusted) = trusted {
@@ -624,8 +626,12 @@ pub fn ambiguous_blocking_note(window_ids: &[u32]) -> String {
 /// Result of looking up a picker window in a PID's Accessibility tree.
 pub enum AxLookup {
     Found(AxNode),
+    /// The tree was read and no window matched: a confirmed no-match.
     NotFound,
     Ambiguous,
+    /// The tree could not be read at all (bridge missing, `AXWindows`
+    /// unreadable or empty, e.g. locked screen): never proof of absence.
+    Unavailable,
 }
 
 // ---------------------------------------------------------------------------
@@ -679,6 +685,7 @@ mod platform {
         ax_ui_element_copy_attribute_value: unsafe extern "C" fn(CfRef, CfRef, *mut CfRef) -> i32,
         ax_ui_element_set_attribute_value: unsafe extern "C" fn(CfRef, CfRef, CfRef) -> i32,
         ax_ui_element_perform_action: unsafe extern "C" fn(CfRef, CfRef) -> i32,
+        ax_ui_element_get_window: unsafe extern "C" fn(CfRef, *mut u32) -> i32,
     }
 
     fn api() -> Option<&'static Api> {
@@ -768,6 +775,10 @@ mod platform {
             ax_ui_element_perform_action: f!(
                 c"AXUIElementPerformAction",
                 unsafe extern "C" fn(CfRef, CfRef) -> i32
+            ),
+            ax_ui_element_get_window: f!(
+                c"AXUIElementGetWindow",
+                unsafe extern "C" fn(CfRef, *mut u32) -> i32
             ),
         })
     }
@@ -1162,24 +1173,54 @@ mod platform {
         }
     }
 
+    /// Keep only the candidate indices whose CG window id matches
+    /// `window_id`; `window_id` zero keeps every candidate (the AX-only
+    /// fallback has no CG window to correlate against). Extracted so the
+    /// replacement-between-scans case is testable without Accessibility.
+    pub(super) fn correlate_window_ids(candidates: &[(usize, u32)], window_id: u32) -> Vec<usize> {
+        if window_id == 0 {
+            return candidates.iter().map(|(i, _)| *i).collect();
+        }
+        candidates
+            .iter()
+            .filter(|(_, id)| *id == window_id)
+            .map(|(i, _)| *i)
+            .collect()
+    }
+
     /// The picker window's Accessibility subtree, located across all of the
     /// app's `AXWindows` and their `AXSheets`. Returns [`AxLookup::Ambiguous`]
     /// whenever more than one matching window or sheet exists (including mixed
     /// window + sheet matches) so we never act on the wrong picker.
-    pub fn picker_tree(pid: u32, expected_title: &str) -> AxLookup {
+    ///
+    /// `window_id` correlates the AX target with the detected Core Graphics
+    /// window through `AXUIElementGetWindow`: when it is non-zero, a same-titled
+    /// picker that replaced the detected window between the CG and AX scans is
+    /// not accepted, and a match whose window id cannot be read is dropped
+    /// instead of guessed. Zero (the AX-only fallback) keeps every candidate.
+    /// [`AxLookup::Unavailable`] reports a tree that could not be read or was
+    /// empty (locked screen, inactive Space), which never proves absence.
+    pub fn picker_tree(pid: u32, expected_title: &str, window_id: u32) -> AxLookup {
         let Some(a) = api() else {
-            return AxLookup::NotFound;
+            return AxLookup::Unavailable;
         };
         unsafe {
             let app = (a.ax_ui_element_create_application)(pid as i32);
             if app.is_null() {
-                return AxLookup::NotFound;
+                return AxLookup::Unavailable;
             }
             let windows_value = ax_attr(a, app, c"AXWindows");
             let array_id = (a.cf_array_get_type_id)();
-            let mut matches: Vec<AxHandle> = Vec::new();
+            let mut candidates: Vec<(AxHandle, u32)> = Vec::new();
             if !windows_value.is_null() && (a.cf_get_type_id)(windows_value) == array_id {
                 let count = (a.cf_array_get_count)(windows_value);
+                if count <= 0 {
+                    // Readable but empty (locked screen, inactive Space): no
+                    // evidence either way, never a confirmed no-match.
+                    (a.cf_release)(windows_value);
+                    (a.cf_release)(app);
+                    return AxLookup::Unavailable;
+                }
                 for i in 0..count {
                     let window = (a.cf_array_get_value_at_index)(windows_value, i);
                     if window.is_null() {
@@ -1190,7 +1231,7 @@ mod platform {
                         && title.eq_ignore_ascii_case(expected_title))
                         || matches_picker_title(&title);
                     if window_matches {
-                        matches.push(retain_borrowed(a, window));
+                        candidates.push((retain_borrowed(a, window), cg_window_id(a, window)));
                     }
                     let sheets = ax_attr(a, window, c"AXSheets");
                     if !sheets.is_null() && (a.cf_get_type_id)(sheets) == array_id {
@@ -1205,7 +1246,8 @@ mod platform {
                                 && stitle.eq_ignore_ascii_case(expected_title))
                                 || matches_picker_title(&stitle)
                             {
-                                matches.push(retain_borrowed(a, sheet));
+                                candidates
+                                    .push((retain_borrowed(a, sheet), cg_window_id(a, sheet)));
                             }
                         }
                     }
@@ -1213,16 +1255,43 @@ mod platform {
                         (a.cf_release)(sheets);
                     }
                 }
+            } else {
+                // The tree could not be read: not a confirmed no-match.
+                if !windows_value.is_null() {
+                    (a.cf_release)(windows_value);
+                }
+                (a.cf_release)(app);
+                return AxLookup::Unavailable;
             }
             if !windows_value.is_null() {
                 (a.cf_release)(windows_value);
             }
             (a.cf_release)(app);
-            match matches.len() {
+            // Correlate with the detected CG window when one is known.
+            let ids: Vec<(usize, u32)> = candidates
+                .iter()
+                .enumerate()
+                .map(|(i, (_, wid))| (i, *wid))
+                .collect();
+            let kept = correlate_window_ids(&ids, window_id);
+            match kept.len() {
                 0 => AxLookup::NotFound,
-                1 => AxLookup::Found(build_tree(a, matches.pop().unwrap(), 0)),
+                1 => AxLookup::Found(build_tree(a, candidates.remove(kept[0]).0, 0)),
                 _ => AxLookup::Ambiguous,
             }
+        }
+    }
+
+    /// The CG window id of an AX element via `AXUIElementGetWindow`, or
+    /// `u32::MAX` when the read fails (an unreadable id never correlates).
+    /// SAFETY: `el` a live AXUIElementRef.
+    unsafe fn cg_window_id(a: &Api, el: CfRef) -> u32 {
+        let mut wid: u32 = u32::MAX;
+        let err = (a.ax_ui_element_get_window)(el, &mut wid);
+        if err == AX_SUCCESS {
+            wid
+        } else {
+            u32::MAX
         }
     }
 
@@ -1322,8 +1391,8 @@ mod platform {
         false
     }
 
-    pub fn picker_tree(_pid: u32, _expected_title: &str) -> AxLookup {
-        AxLookup::NotFound
+    pub fn picker_tree(_pid: u32, _expected_title: &str, _window_id: u32) -> AxLookup {
+        AxLookup::Unavailable
     }
 
     pub fn select_row(_handle: usize, _role: &str) -> bool {
@@ -1407,11 +1476,12 @@ pub fn record_listing(owner_pid: u32, window_id: u32, rows: &[CertRow]) {
 /// Verify that `index` matches a prior `dialog cert` listing for this exact
 /// `(owner_pid, window_id)`, that the row order has not changed, and that
 /// the row at `index` is the certificate identity that was listed: names
-/// AND secondary identifiers (Issuer) must agree. Refuses when `window_id
-/// == 0` (AX-only fallback without a CG window ID), when no matching listing
-/// exists, or when the row name is duplicated and no secondary identifier
-/// distinguishes it, because a re-sorted picker would then confirm a
-/// different certificate than the one listed.
+/// AND secondary identifiers (Issuer) must agree, and the `(name, detail)`
+/// pair must be unique across the cached and current rows. Refuses when
+/// `window_id == 0` (AX-only fallback without a CG window ID), when no
+/// matching listing exists, or when the pair is duplicated, because a
+/// re-sorted picker would then confirm a different certificate than the one
+/// listed.
 fn verify_index_fresh(
     owner_pid: u32,
     window_id: u32,
@@ -1459,17 +1529,35 @@ fn verify_index_fresh(
                     expected_name
                 ));
             }
-            if actual_row.detail.is_none() {
-                let duplicates = cached_rows
-                    .iter()
-                    .filter(|(name, _)| name.eq_ignore_ascii_case(&actual_row.name))
-                    .count();
-                if duplicates > 1 {
-                    return Err(format!(
-                        "Certificate identity at index {index} is ambiguous: {duplicates} rows share the Subject \"{name}\" and the picker exposes no secondary identifier (Issuer column). Select by a unique certificate name, or answer in Chrome's native UI.",
-                        name = actual_row.name
-                    ));
-                }
+            // The (name, detail) pair must be unique across the cached and
+            // current rows: two rows sharing both columns are indistinguishable,
+            // so a re-sorted picker would confirm a different certificate.
+            let duplicates = cached_rows
+                .iter()
+                .filter(|(name, detail)| {
+                    name.eq_ignore_ascii_case(&actual_row.name)
+                        && detail.as_deref() == actual_row.detail.as_deref()
+                })
+                .count()
+                .max(
+                    current_rows
+                        .iter()
+                        .filter(|row| {
+                            row.name.eq_ignore_ascii_case(&actual_row.name)
+                                && row.detail.as_deref() == actual_row.detail.as_deref()
+                        })
+                        .count(),
+                );
+            if duplicates > 1 {
+                let detail_note = if actual_row.detail.is_some() {
+                    " and the same secondary identifier, so nothing tells them apart"
+                } else {
+                    " and the picker exposes no secondary identifier (Issuer column)"
+                };
+                return Err(format!(
+                    "Certificate identity at index {index} is ambiguous: {duplicates} rows share the Subject \"{name}\"{detail_note}. Select by a unique certificate name, or answer in Chrome's native UI.",
+                    name = actual_row.name
+                ));
             }
             Ok(())
         }
@@ -1509,20 +1597,36 @@ enum AxFallback {
     Found(NativeDialog, Vec<CertRow>, Vec<ButtonInfo>),
     NotFound,
     Ambiguous,
+    /// At least one candidate's Accessibility tree could not be read, so
+    /// absence (and uniqueness) could not be confirmed.
+    Unavailable,
 }
 
 /// AX-only fallback when CGWindowList titles are redacted (no Screen
 /// Recording permission) and Accessibility is trusted. Fails closed
 /// (`Ambiguous`) if any PID has multiple pickers or more than one PID has a
-/// picker.
+/// picker, and (`Unavailable`) if any candidate's tree could not be read: a
+/// scan we could not read never proves absence, so another PID's picker is
+/// not acted on while one pid remains unverified.
 fn ax_fallback_picker(pids: &[u32]) -> AxFallback {
+    ax_fallback_picker_with(pids, |pid| platform::picker_tree(pid, "", 0))
+}
+
+/// [`ax_fallback_picker`] with the lookup injected, so the unavailable-scan
+/// versus confirmed-no-match distinction is testable without Accessibility.
+fn ax_fallback_picker_with(pids: &[u32], lookup: impl Fn(u32) -> AxLookup) -> AxFallback {
     let mut ax_matches = Vec::new();
+    let mut unavailable = false;
     for &pid in pids {
-        match platform::picker_tree(pid, "") {
+        match lookup(pid) {
             AxLookup::Found(tree) => ax_matches.push((pid, tree)),
             AxLookup::Ambiguous => return AxFallback::Ambiguous,
+            AxLookup::Unavailable => unavailable = true,
             AxLookup::NotFound => {}
         }
+    }
+    if unavailable {
+        return AxFallback::Unavailable;
     }
     if ax_matches.is_empty() {
         return AxFallback::NotFound;
@@ -1559,6 +1663,9 @@ pub enum DetectStatus {
     /// processes. The action commands refuse this state, so status and the
     /// relay note must report it instead of naming a single picker.
     Ambiguous,
+    /// A candidate's Accessibility tree could not be read in the AX-only
+    /// fallback, so picker presence could not be verified either way.
+    Unverified,
     None,
 }
 
@@ -1580,8 +1687,15 @@ pub fn detect_status(pids: &[u32]) -> DetectStatus {
     }
     if let Some(dialog) = outcome.dialogs.into_iter().next() {
         if platform::ax_trusted() {
-            if let AxLookup::Ambiguous = platform::picker_tree(dialog.owner_pid, &dialog.title) {
-                return DetectStatus::Ambiguous;
+            match platform::picker_tree(dialog.owner_pid, &dialog.title, dialog.window_id) {
+                AxLookup::Ambiguous => return DetectStatus::Ambiguous,
+                // A readable, non-empty AX tree with no picker match is a
+                // confirmed no-match: a normal window whose title happens to
+                // be the picker title is not reported as a picker.
+                AxLookup::NotFound => return DetectStatus::None,
+                // Found, Unavailable (locked screen or unreadable tree): the
+                // Core Graphics window list is the only witness.
+                _ => {}
             }
         }
         return DetectStatus::Single(dialog);
@@ -1590,6 +1704,7 @@ pub fn detect_status(pids: &[u32]) -> DetectStatus {
         return match ax_fallback_picker(pids) {
             AxFallback::Found(d, _, _) => DetectStatus::Single(d),
             AxFallback::Ambiguous => DetectStatus::Ambiguous,
+            AxFallback::Unavailable => DetectStatus::Unverified,
             AxFallback::NotFound => DetectStatus::None,
         };
     }
@@ -1598,10 +1713,13 @@ pub fn detect_status(pids: &[u32]) -> DetectStatus {
 
 /// What [`inspect`] found: the dialog, ambiguity/redaction/failure flags,
 /// the trust state, and the rows and buttons read through Accessibility.
+/// `ax_unavailable` says an Accessibility tree could not be read, so rows,
+/// buttons and identity could not be verified even when a dialog exists.
 pub struct Inspect {
     pub dialog: Option<NativeDialog>,
     pub multiple_dialogs: Vec<u32>,
     pub ambiguous_ax: bool,
+    pub ax_unavailable: bool,
     pub titles_redacted: bool,
     pub scan_failed: bool,
     pub ax_trusted: bool,
@@ -1622,6 +1740,7 @@ pub fn inspect(pids: &[u32]) -> Inspect {
             dialog: outcome.dialogs.into_iter().next(),
             multiple_dialogs,
             ambiguous_ax: false,
+            ax_unavailable: false,
             titles_redacted: outcome.titles_redacted,
             scan_failed: outcome.scan_failed,
             ax_trusted,
@@ -1631,11 +1750,16 @@ pub fn inspect(pids: &[u32]) -> Inspect {
     }
     if let Some(dialog) = outcome.dialogs.into_iter().next() {
         let mut ambiguous_ax = false;
+        let mut ax_unavailable = false;
         let (rows, buttons) = if ax_trusted {
-            match platform::picker_tree(dialog.owner_pid, &dialog.title) {
+            match platform::picker_tree(dialog.owner_pid, &dialog.title, dialog.window_id) {
                 AxLookup::Found(tree) => (extract_rows(&tree), extract_buttons(&tree)),
                 AxLookup::Ambiguous => {
                     ambiguous_ax = true;
+                    (Vec::new(), Vec::new())
+                }
+                AxLookup::Unavailable => {
+                    ax_unavailable = true;
                     (Vec::new(), Vec::new())
                 }
                 AxLookup::NotFound => (Vec::new(), Vec::new()),
@@ -1647,6 +1771,7 @@ pub fn inspect(pids: &[u32]) -> Inspect {
             dialog: Some(dialog),
             multiple_dialogs: Vec::new(),
             ambiguous_ax,
+            ax_unavailable,
             titles_redacted: outcome.titles_redacted,
             scan_failed: outcome.scan_failed,
             ax_trusted,
@@ -1664,6 +1789,7 @@ pub fn inspect(pids: &[u32]) -> Inspect {
                     dialog: Some(dialog),
                     multiple_dialogs: Vec::new(),
                     ambiguous_ax: false,
+                    ax_unavailable: false,
                     titles_redacted: true,
                     scan_failed: outcome.scan_failed,
                     ax_trusted,
@@ -1676,6 +1802,20 @@ pub fn inspect(pids: &[u32]) -> Inspect {
                     dialog: None,
                     multiple_dialogs: Vec::new(),
                     ambiguous_ax: true,
+                    ax_unavailable: false,
+                    titles_redacted: true,
+                    scan_failed: outcome.scan_failed,
+                    ax_trusted,
+                    rows: Vec::new(),
+                    buttons: Vec::new(),
+                };
+            }
+            AxFallback::Unavailable => {
+                return Inspect {
+                    dialog: None,
+                    multiple_dialogs: Vec::new(),
+                    ambiguous_ax: false,
+                    ax_unavailable: true,
                     titles_redacted: true,
                     scan_failed: outcome.scan_failed,
                     ax_trusted,
@@ -1690,6 +1830,7 @@ pub fn inspect(pids: &[u32]) -> Inspect {
         dialog: None,
         multiple_dialogs: Vec::new(),
         ambiguous_ax: false,
+        ax_unavailable: false,
         titles_redacted: outcome.titles_redacted,
         scan_failed: outcome.scan_failed,
         ax_trusted,
@@ -1717,6 +1858,65 @@ pub fn screen_recording_warning() -> &'static str {
 pub fn no_browser_pid_warning() -> &'static str {
     "Could not resolve a local browser PID for this session, so native \
      dialogs could not be inspected."
+}
+
+/// Warning text when an Accessibility tree could not be read for a candidate
+/// process, so picker rows, buttons and identity could not be verified.
+pub fn ax_unavailable_warning() -> &'static str {
+    "Accessibility could not be read for the candidate browser processes, so \
+     the picker rows, buttons and identity could not be verified. Grant \
+     Accessibility access (System Settings > Privacy & Security > \
+     Accessibility) or retry; drive the window from an external OS \
+     accessibility client meanwhile."
+}
+
+/// Warning text when the shared relay Chrome's open picker could not be tied
+/// to a tab this session drives, so listing and answering refuse.
+pub fn unowned_picker_warning() -> &'static str {
+    "The open certificate picker belongs to a window whose tabs this session \
+     does not drive over the shared relay Chrome, so listing and answering it \
+     refuse until ownership can be verified."
+}
+
+/// The sentence the relay-timeout diagnostics and `dialog status` use when an
+/// Accessibility tree could not be read, so a native dialog may or may not be
+/// blocking the page.
+pub fn unverified_blocking_note() -> &'static str {
+    "Native dialog state could not be verified: Accessibility could not be \
+     read for the candidate browser processes. If the tab stays loading and \
+     CDP commands time out, look for the TLS certificate picker and answer it \
+     with `dialog cert select` or `dialog cert dismiss`."
+}
+
+/// On the shared relay Chrome the picker window belongs to whichever tab
+/// opened it, and [`inspect`] only sees process ids. When the single open
+/// picker's window holds none of this session's relay tabs (or its tabs
+/// cannot be read), ownership cannot be verified and listing plus actions
+/// refuse. `None` when the daemon launched the browser, when not on the
+/// relay, when no single picker was detected, or when ownership is verified.
+///
+/// A picker known only through Accessibility (no verified CG windowId) cannot
+/// be correlated with a window either, so it reports the Screen Recording
+/// warning: the prerequisite for ownership is the same permission.
+pub async fn relay_ownership_warning(
+    mgr: &super::browser::BrowserManager,
+    pids: &[u32],
+) -> Option<String> {
+    if !mgr.shares_relay_browser() {
+        return None;
+    }
+    let inspect = inspect(pids);
+    match inspect.dialog {
+        None => None,
+        Some(dialog) if dialog.window_id == 0 => Some(screen_recording_warning().to_string()),
+        Some(dialog) => {
+            if mgr.relay_owns_window(dialog.window_id).await {
+                None
+            } else {
+                Some(unowned_picker_warning().to_string())
+            }
+        }
+    }
 }
 
 /// The warning text used when the picker was detected and Accessibility
@@ -1765,6 +1965,9 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
                 "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
             )
         });
+    }
+    if inspect.ax_unavailable {
+        return Err(ax_unavailable_warning().to_string());
     }
     let dialog = match inspect.dialog {
         Some(d) => d,
@@ -1855,6 +2058,9 @@ pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
                 "Multiple native certificate pickers are open (windowIds: {ids}); refusing to guess which one belongs to this session."
             )
         });
+    }
+    if inspect.ax_unavailable {
+        return Err(ax_unavailable_warning().to_string());
     }
     let dialog = match inspect.dialog {
         Some(d) => d,
@@ -2133,8 +2339,17 @@ mod tests {
         assert!(!rows.iter().any(|r| r.name == "Cancel" || r.name == "OK"));
     }
 
+    /// Serializes tests that replace the process-wide `last_listed` cache:
+    /// the mutex protects individual calls, not a record-then-verify
+    /// sequence, so two tests interleaving would each read the other's rows.
+    fn listing_lock() -> &'static std::sync::Mutex<()> {
+        static LOCK: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| std::sync::Mutex::new(()))
+    }
+
     #[test]
     fn row_targets_resolve_by_index_or_unique_name() {
+        let _guard = listing_lock().lock().unwrap();
         let rows = vec![
             CertRow {
                 name: "ADA LOVELACE - 12345678A".into(),
@@ -2197,6 +2412,7 @@ mod tests {
 
     #[test]
     fn duplicate_subjects_refuse_index_selection_without_a_secondary_identifier() {
+        let _guard = listing_lock().lock().unwrap();
         // Two rows sharing a Subject and no Issuer column: a re-sorted
         // picker would confirm a different certificate, so index selection
         // refuses instead of guessing.
@@ -2243,6 +2459,29 @@ mod tests {
         assert!(verify_index_fresh(42, 777, 0, &detailed).is_ok());
         let swapped = vec![detailed[1].clone(), detailed[0].clone()];
         assert!(verify_index_fresh(42, 777, 0, &swapped).is_err());
+
+        // Two rows sharing Subject AND secondary identifier: a re-sorted
+        // picker still swaps them undetected, so index selection refuses.
+        let identical = vec![
+            CertRow {
+                name: "SAME SUBJECT".into(),
+                detail: Some("SAME ISSUER".into()),
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+            CertRow {
+                name: "SAME SUBJECT".into(),
+                detail: Some("SAME ISSUER".into()),
+                role: "AXRow".into(),
+                selected: None,
+                handle: AxHandle::null(),
+            },
+        ];
+        record_listing(42, 777, &identical);
+        let err = verify_index_fresh(42, 777, 0, &identical).unwrap_err();
+        assert!(err.contains("ambiguous"));
+        assert!(err.contains("native UI"));
     }
 
     #[test]
@@ -2346,7 +2585,7 @@ mod tests {
         }];
         let open = cert_payload(
             Some(&dialog),
-            false,
+            Some(true),
             Some(&rows),
             Some(&buttons),
             Some(true),
@@ -2369,14 +2608,21 @@ mod tests {
         assert_eq!(open["accessibilityTrusted"], true);
 
         // Untrusted: no rows key, the warning says why.
-        let untrusted = cert_payload(Some(&dialog), false, None, None, Some(false), Some("why"));
+        let untrusted = cert_payload(
+            Some(&dialog),
+            Some(true),
+            None,
+            None,
+            Some(false),
+            Some("why"),
+        );
         assert_eq!(untrusted["open"], true);
         assert_eq!(untrusted["accessibilityTrusted"], false);
         assert!(untrusted.get("rows").is_none());
         assert_eq!(untrusted["warning"], "why");
 
         // Closed dialog.
-        let closed = cert_payload(None, false, None, None, None, None);
+        let closed = cert_payload(None, Some(false), None, None, None, None);
         assert_eq!(closed["open"], false);
         assert!(closed.get("dialog").is_none());
         assert!(closed.get("rows").is_none());
@@ -2384,10 +2630,16 @@ mod tests {
 
         // Several pickers open but none pinned: open stays true next to the
         // ambiguity warning instead of contradicting it with false.
-        let ambiguous = cert_payload(None, true, None, None, Some(true), Some("why"));
+        let ambiguous = cert_payload(None, Some(true), None, None, Some(true), Some("why"));
         assert_eq!(ambiguous["open"], true);
         assert!(ambiguous.get("dialog").is_none());
         assert_eq!(ambiguous["warning"], "why");
+
+        // Unverified state (failed scan or unreadable AX tree): null, not false.
+        let unverified = cert_payload(None, None, None, None, None, Some("why"));
+        assert!(unverified["open"].is_null());
+        assert!(unverified.get("dialog").is_none());
+        assert_eq!(unverified["warning"], "why");
 
         // Unreadable selection state stays null, not false.
         let unknown = vec![CertRow {
@@ -2397,7 +2649,14 @@ mod tests {
             selected: None,
             handle: AxHandle::null(),
         }];
-        let payload = cert_payload(Some(&dialog), false, Some(&unknown), None, Some(true), None);
+        let payload = cert_payload(
+            Some(&dialog),
+            Some(true),
+            Some(&unknown),
+            None,
+            Some(true),
+            None,
+        );
         assert_eq!(payload["rows"][0]["selected"], Value::Null);
 
         // A readable secondary column is exposed as detail.
@@ -2410,7 +2669,7 @@ mod tests {
         }];
         let with_detail = cert_payload(
             Some(&dialog),
-            false,
+            Some(true),
             Some(&detailed),
             None,
             Some(true),
@@ -2480,5 +2739,64 @@ mod tests {
         assert!(!bare.contains("windowIds"));
         assert!(bare.contains("Multiple native certificate pickers are open"));
         assert!(bare.contains("dialog cert dismiss"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn window_correlation_keeps_only_the_detected_window() {
+        let candidates = [(0, 7u32), (1, 9u32)];
+        // A detected CG window keeps only its own AX target, so a same-titled
+        // picker that replaced it between the scans is not accepted.
+        assert_eq!(platform::correlate_window_ids(&candidates, 7), vec![0]);
+        // A replacement window with another id correlates to nothing.
+        assert_eq!(
+            platform::correlate_window_ids(&candidates, 11),
+            Vec::<usize>::new()
+        );
+        // The AX-only fallback (no CG window) keeps every candidate.
+        assert_eq!(platform::correlate_window_ids(&candidates, 0), vec![0, 1]);
+    }
+
+    #[test]
+    fn fallback_refuses_when_one_scan_is_unavailable() {
+        let tree = node("AXWindow", "Select a certificate", vec![]);
+        // A confirmed no-match on pid 1 plus a picker on pid 2: the fallback
+        // acts on pid 2's picker.
+        let found = |pid: u32| {
+            if pid == 2 {
+                AxLookup::Found(tree.clone())
+            } else {
+                AxLookup::NotFound
+            }
+        };
+        assert!(matches!(
+            ax_fallback_picker_with(&[1, 2], found),
+            AxFallback::Found(_, _, _)
+        ));
+        // An unreadable scan on pid 1 never proves absence: refuse even
+        // though pid 2 has a picker.
+        let unavailable = |pid: u32| {
+            if pid == 2 {
+                AxLookup::Found(tree.clone())
+            } else {
+                AxLookup::Unavailable
+            }
+        };
+        assert!(matches!(
+            ax_fallback_picker_with(&[1, 2], unavailable),
+            AxFallback::Unavailable
+        ));
+        // An unreadable scan with no confirmed picker anywhere also refuses.
+        let all_unavailable = |_: u32| AxLookup::Unavailable;
+        assert!(matches!(
+            ax_fallback_picker_with(&[1, 2], all_unavailable),
+            AxFallback::Unavailable
+        ));
+        // Two pickers stay ambiguous.
+        let both = |_: u32| AxLookup::Found(tree.clone());
+        assert!(matches!(
+            ax_fallback_picker_with(&[1, 2], both),
+            AxFallback::Ambiguous
+        ));
     }
 }

@@ -6084,6 +6084,43 @@ impl BrowserManager {
         }
     }
 
+    /// Whether this session drives the shared relay Chrome that the daemon
+    /// did not launch: there a native dialog window can belong to another
+    /// session's tab, so picker actions need an ownership check
+    /// ([`relay_owns_window`]).
+    pub fn shares_relay_browser(&self) -> bool {
+        self.browser_process.is_none() && self.on_relay()
+    }
+
+    /// Whether the relay Chrome window `window_id` holds a tab this session
+    /// drives. Fails closed: false when the window's tabs cannot be read or
+    /// none of them belongs to this session's relay tabs, so a shared relay
+    /// path never acts on another session's picker.
+    pub async fn relay_owns_window(&self, window_id: u32) -> bool {
+        let owned = self.relay_own_chrome_tabs();
+        if owned.is_empty() {
+            return false;
+        }
+        let Ok(tabs) = self
+            .chrome_call(
+                "tabs",
+                "query",
+                json!([{ "windowId": i64::from(window_id) }]),
+            )
+            .await
+        else {
+            return false;
+        };
+        let Some(tabs) = tabs.as_array() else {
+            return false;
+        };
+        tabs.iter().any(|tab| {
+            tab.get("id")
+                .and_then(Value::as_i64)
+                .is_some_and(|id| owned.contains(&id))
+        })
+    }
+
     /// Whether a click here may take over a `target=_blank` link and open it
     /// in a background tab of this session (#468, opt-in with
     /// AGENT_BROWSER_BACKGROUND_LINKS): only on the relay (the

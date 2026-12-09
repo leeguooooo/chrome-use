@@ -3479,6 +3479,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                             "{diagnosed}\n{}",
                             super::native_dialog::ambiguous_blocking_note(&[])
                         ),
+                        super::native_dialog::DetectStatus::Unverified => format!(
+                            "{diagnosed}\n{}",
+                            super::native_dialog::unverified_blocking_note()
+                        ),
                         super::native_dialog::DetectStatus::None => diagnosed,
                     }
                 }
@@ -19018,6 +19022,10 @@ async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                     obj["nativeDialogWarning"] =
                         json!(super::native_dialog::ambiguous_blocking_note(&[]));
                 }
+                super::native_dialog::DetectStatus::Unverified => {
+                    obj["nativeDialogWarning"] =
+                        json!(super::native_dialog::unverified_blocking_note());
+                }
                 super::native_dialog::DetectStatus::None => {}
             }
         }
@@ -19050,7 +19058,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
         if kind.is_empty() {
             return Ok(nd::cert_payload(
                 None,
-                false,
+                Some(false),
                 None,
                 None,
                 None,
@@ -19060,12 +19068,29 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
         return Err("Native dialog support is macOS-only for now.".to_string());
     }
 
+    // Shared relay Chrome: the picker window belongs to whichever tab opened
+    // it, and only the extension can say whose tab that is. Refuse listing
+    // and actions until ownership is verified.
+    if let Some(warn) = nd::relay_ownership_warning(mgr, &pids).await {
+        if kind.is_empty() {
+            return Ok(nd::cert_payload(
+                None,
+                Some(true),
+                None,
+                None,
+                None,
+                Some(&warn),
+            ));
+        }
+        return Err(warn);
+    }
+
     match kind {
         "" => {
             if pids.is_empty() {
                 return Ok(nd::cert_payload(
                     None,
-                    false,
+                    None,
                     None,
                     None,
                     None,
@@ -19092,11 +19117,28 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 // warning instead of contradicting the warning.
                 return Ok(nd::cert_payload(
                     inspect.dialog.as_ref(),
-                    true,
+                    Some(true),
                     None,
                     None,
                     Some(inspect.ax_trusted),
                     Some(&warn),
+                ));
+            }
+            // A picker may exist whose tree could not be read: report the
+            // dialog when Core Graphics saw one, else an unverified state.
+            if inspect.ax_unavailable {
+                let open = if inspect.dialog.is_some() {
+                    Some(true)
+                } else {
+                    None
+                };
+                return Ok(nd::cert_payload(
+                    inspect.dialog.as_ref(),
+                    open,
+                    None,
+                    None,
+                    Some(inspect.ax_trusted),
+                    Some(nd::ax_unavailable_warning()),
                 ));
             }
             if let Some(dialog) = &inspect.dialog {
@@ -19124,9 +19166,19 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 (None, _) if inspect.titles_redacted => Some(nd::screen_recording_warning()),
                 _ => None,
             };
+            // `open` distinguishes a verified absence from an unverified one:
+            // a failed window scan leaves the picker state unknown (null),
+            // not absent.
+            let open = if inspect.dialog.is_some() {
+                Some(true)
+            } else if inspect.scan_failed {
+                None
+            } else {
+                Some(false)
+            };
             Ok(nd::cert_payload(
                 inspect.dialog.as_ref(),
-                inspect.dialog.is_some(),
+                open,
                 rows,
                 buttons,
                 trusted,
