@@ -977,6 +977,15 @@ mod platform {
         Some(windows.iter().any(|w| w.window_id == window_id))
     }
 
+    /// The Core Graphics window rectangles of `pid`, empty when the window
+    /// list cannot be read. Used to bind a picker to the Chrome instance that
+    /// owns it (Beta/Canary run separate processes).
+    pub fn all_window_rects(pid: u32) -> Vec<DialogBounds> {
+        list_windows(pid)
+            .map(|windows| windows.into_iter().map(|w| w.bounds).collect())
+            .unwrap_or_default()
+    }
+
     /// Check via Accessibility whether any picker window is currently open for
     /// `pid`. Returns `Some(false)` ONLY when `AXWindows` succeeded, was
     /// non-empty (an empty `AXWindows` list occurs when the screen locks while
@@ -1198,7 +1207,11 @@ mod platform {
     /// not accepted, and a match whose window id cannot be read is dropped
     /// instead of guessed. Zero (the AX-only fallback) keeps every candidate.
     /// [`AxLookup::Unavailable`] reports a tree that could not be read or was
-    /// empty (locked screen, inactive Space), which never proves absence.
+    /// empty (locked screen, inactive Space), which never proves absence. It
+    /// also covers a readable scan whose only matches are replacements of the
+    /// detected window: those prove a picker exists but not which one.
+    /// [`AxLookup::NotFound`] stays a verified nonmatch (readable scan, no
+    /// title matches).
     pub fn picker_tree(pid: u32, expected_title: &str, window_id: u32) -> AxLookup {
         let Some(a) = api() else {
             return AxLookup::Unavailable;
@@ -1282,9 +1295,11 @@ mod platform {
                 .map(|(i, (_, wid))| (i, *wid))
                 .collect();
             let kept = correlate_window_ids(&ids, window_id);
-            let ids_failed = window_id != 0 && candidates.iter().any(|(_, wid)| *wid == u32::MAX);
             match kept.len() {
-                0 if unreadable_title || ids_failed => AxLookup::Unavailable,
+                0 if unreadable_title => AxLookup::Unavailable,
+                // Title matches exist but none correlates with the detected
+                // window: a same-titled replacement, not a confirmed absence.
+                0 if !candidates.is_empty() => AxLookup::Unavailable,
                 0 => AxLookup::NotFound,
                 1 => AxLookup::Found(build_tree(a, candidates.remove(kept[0]).0, 0)),
                 _ => AxLookup::Ambiguous,
@@ -1393,6 +1408,10 @@ mod platform {
         None
     }
 
+    pub fn all_window_rects(_pid: u32) -> Vec<DialogBounds> {
+        Vec::new()
+    }
+
     pub fn ax_picker_exists(_pid: u32) -> Option<bool> {
         None
     }
@@ -1451,6 +1470,13 @@ pub fn pgrep_browser_pids() -> Vec<u32> {
     pids.sort_unstable();
     pids.dedup();
     pids
+}
+
+/// The Core Graphics window rectangles of `pid`, empty off macOS or when the
+/// window list cannot be read. Used to bind a picker to the Chrome instance
+/// that owns it.
+pub fn all_window_rects(pid: u32) -> Vec<DialogBounds> {
+    platform::all_window_rects(pid)
 }
 
 // ---------------------------------------------------------------------------
@@ -1919,7 +1945,10 @@ pub async fn relay_picker_ownership_error(
     if dialog.window_id == 0 || !dialog.cg_metadata_available {
         return Some(screen_recording_warning().to_string());
     }
-    if mgr.relay_owns_picker(&dialog.bounds).await {
+    if mgr
+        .relay_owns_picker(&dialog.bounds, dialog.owner_pid)
+        .await
+    {
         None
     } else {
         Some(unowned_picker_warning().to_string())

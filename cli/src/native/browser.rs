@@ -3364,6 +3364,9 @@ fn window_bounds(window: &Value) -> Option<(f64, f64, f64, f64)> {
     Some((left, top, width, height))
 }
 
+/// A `chrome.windows` row as its Chrome window id plus its rectangle.
+type WindowRow = (i64, (f64, f64, f64, f64));
+
 /// Whether the point (`x`, `y`) lies inside the rectangle at (`left`, `top`)
 /// with the given size, edges inclusive. The picker sits centred over the
 /// window that opened it, so this point test is the parent-window signal;
@@ -3372,17 +3375,39 @@ fn window_contains_point(left: f64, top: f64, width: f64, height: f64, x: f64, y
     x >= left && x <= left + width && y >= top && y <= top + height
 }
 
-/// The ids of the window rows whose rectangle contains (`x`, `y`), or `None`
-/// when any row is unreadable (missing id or bounds, which the Chrome API
-/// marks optional): a skipped row could hide the parent window, so the
-/// mapping fails closed instead.
-fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<i64>> {
+/// Whether two window rectangles agree within a one-point tolerance: Chrome's
+/// `windows` bounds and Core Graphics bounds round differently.
+fn rects_close(a: &(f64, f64, f64, f64), b: &(f64, f64, f64, f64)) -> bool {
+    (a.0 - b.0).abs() <= 1.0
+        && (a.1 - b.1).abs() <= 1.0
+        && (a.2 - b.2).abs() <= 1.0
+        && (a.3 - b.3).abs() <= 1.0
+}
+
+/// The pid of the Chrome instance whose Core Graphics window list holds
+/// `rect`. `None` when no candidate instance holds it, so the binding from a
+/// `chrome.windows` row to a browser process is unestablished.
+fn pid_for_rect(
+    rect: &(f64, f64, f64, f64),
+    pids: &[u32],
+    rects_of: impl Fn(u32) -> Vec<(f64, f64, f64, f64)>,
+) -> Option<u32> {
+    pids.iter()
+        .copied()
+        .find(|pid| rects_of(*pid).iter().any(|mine| rects_close(mine, rect)))
+}
+
+/// The ids and rectangles of the window rows whose rectangle contains
+/// (`x`, `y`), or `None` when any row is unreadable (missing id or bounds,
+/// which the Chrome API marks optional): a skipped row could hide the parent
+/// window, so the mapping fails closed instead.
+fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<WindowRow>> {
     let mut ids = Vec::new();
     for window in windows {
         let id = window.get("id").and_then(Value::as_i64)?;
-        let (left, top, width, height) = window_bounds(window)?;
-        if window_contains_point(left, top, width, height, x, y) {
-            ids.push(id);
+        let rect = window_bounds(window)?;
+        if window_contains_point(rect.0, rect.1, rect.2, rect.3, x, y) {
+            ids.push((id, rect));
         }
     }
     Some(ids)
@@ -3444,10 +3469,10 @@ mod picker_ownership_geometry_tests {
         let good = serde_json::json!({
             "id": 1, "left": 0.0, "top": 0.0, "width": 10.0, "height": 20.0
         });
-        // A partially containing parent is reported.
+        // A partially containing parent is reported with its rectangle.
         assert_eq!(
             point_containing_windows(&[good.clone()], 5.0, 10.0),
-            Some(vec![1])
+            Some(vec![(1, (0.0, 0.0, 10.0, 20.0))])
         );
         // A row without bounds (optional Chrome API field) makes the whole
         // mapping unreadable: fail closed instead of skipping the row.
@@ -3466,6 +3491,24 @@ mod picker_ownership_geometry_tests {
             point_containing_windows(&[elsewhere], 5.0, 10.0),
             Some(vec![])
         );
+    }
+
+    #[test]
+    fn pid_for_rect_binds_the_instance_holding_the_window() {
+        let rects = |pid: u32| match pid {
+            1 => vec![(10.0, 20.0, 30.0, 40.0)],
+            2 => vec![(99.0, 99.0, 5.0, 5.0)],
+            _ => Vec::new(),
+        };
+        // A rectangle within one point of an instance's window binds to it.
+        assert_eq!(
+            pid_for_rect(&(10.5, 20.5, 30.5, 40.5), &[1, 2], rects),
+            Some(1)
+        );
+        // A rectangle no instance holds leaves the binding unestablished.
+        assert_eq!(pid_for_rect(&(0.0, 0.0, 1.0, 1.0), &[1, 2], rects), None);
+        // Tolerance boundary: two points off is a different window.
+        assert_eq!(pid_for_rect(&(12.0, 20.0, 30.0, 40.0), &[1], rects), None);
     }
 
     #[test]
@@ -6224,12 +6267,18 @@ impl BrowserManager {
     /// tab this session drives. The picker is a native window without its own
     /// Chrome tab, and Chrome's `windowId` space is not the Core Graphics one,
     /// so ownership is established by geometry: the picker sits centred over
-    /// the window that opened it, and exactly one window whose rectangle
-    /// contains the picker's centre may hold a tab this session created or
-    /// adopted. Unreadable window rows (optional Chrome API fields), unreadable
-    /// tab lists and several owned candidate windows fail closed, as does no
-    /// candidate window at all.
-    pub async fn relay_owns_picker(&self, picker: &super::native_dialog::DialogBounds) -> bool {
+    /// the window that opened it, exactly one window whose rectangle contains
+    /// the picker's centre may hold a tab this session created or adopted, and
+    /// that window must bind to the same Chrome process (`owner_pid`) as the
+    /// picker, so a Beta/Canary picker inside this window is refused.
+    /// Unreadable window rows (optional Chrome API fields), unreadable tab
+    /// lists, an unbound window and several owned candidate windows fail
+    /// closed, as does no candidate window at all.
+    pub async fn relay_owns_picker(
+        &self,
+        picker: &super::native_dialog::DialogBounds,
+        owner_pid: u32,
+    ) -> bool {
         let owned = relay_created_chrome_tabs(&self.pages, &self.owned_targets());
         if owned.is_empty() {
             return false;
@@ -6253,25 +6302,42 @@ impl BrowserManager {
             return false;
         }
         let mut contained_owned = Vec::new();
-        for window_id in &contained {
-            contained_owned.push(
-                match self
-                    .chrome_call("tabs", "query", json!([{ "windowId": *window_id }]))
-                    .await
-                {
-                    Ok(tabs) => tabs.as_array().is_some_and(|tabs| {
-                        tabs.iter().any(|tab| {
-                            tab.get("id")
-                                .and_then(Value::as_i64)
-                                .is_some_and(|id| owned.contains(&id))
-                        })
-                    }),
-                    // An unreadable window claims nothing: fail closed.
-                    Err(_) => false,
-                },
-            );
+        let mut owned_rects: Vec<(f64, f64, f64, f64)> = Vec::new();
+        for (window_id, rect) in &contained {
+            let owned_flag = match self
+                .chrome_call("tabs", "query", json!([{ "windowId": *window_id }]))
+                .await
+            {
+                Ok(tabs) => tabs.as_array().is_some_and(|tabs| {
+                    tabs.iter().any(|tab| {
+                        tab.get("id")
+                            .and_then(Value::as_i64)
+                            .is_some_and(|id| owned.contains(&id))
+                    })
+                }),
+                // An unreadable window claims nothing: fail closed.
+                Err(_) => false,
+            };
+            if owned_flag {
+                owned_rects.push(*rect);
+            }
+            contained_owned.push(owned_flag);
         }
-        matches!(picker_owner_verdict(&contained_owned), PickerOwner::Owned)
+        if !matches!(picker_owner_verdict(&contained_owned), PickerOwner::Owned) {
+            return false;
+        }
+        // Bind the owned parent window to a browser instance: the picker must
+        // belong to the same Chrome process, so a picker from another instance
+        // (Beta, Canary) that happens to lie inside this window is refused.
+        let pids = super::native_dialog::pgrep_browser_pids();
+        owned_rects.iter().all(|rect| {
+            pid_for_rect(rect, &pids, |pid| {
+                super::native_dialog::all_window_rects(pid)
+                    .iter()
+                    .map(|b| (b.x, b.y, b.width, b.height))
+                    .collect()
+            }) == Some(owner_pid)
+        })
     }
 
     /// Whether a click here may take over a `target=_blank` link and open it
