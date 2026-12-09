@@ -3919,6 +3919,10 @@ pub fn is_valid_label(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+/// The cleanup detail when the extension may not script the tab's page; the
+/// error's next steps key on it (#924).
+pub(crate) const CLEANUP_NO_SITE_ACCESS: &str = "the extension lacks site access for this tab";
+
 /// Whether a blocked agent tab may have other extensions' frames removed
 /// (`--clear-extension-frames` / `AGENT_BROWSER_CLEAR_EXTENSION_FRAMES`).
 /// Off by default: that extension's widget is gone from the page until it
@@ -8678,7 +8682,7 @@ impl BrowserManager {
                 if extension_method_unsupported(&error, "ABExt.clearExtensionFrames") {
                     not_applicable("the installed extension does not support frame cleanup")
                 } else if error.contains("clearExtensionFrames: no site access") {
-                    not_applicable("the extension lacks site access for this tab")
+                    not_applicable(CLEANUP_NO_SITE_ACCESS)
                 } else if error.contains("clearExtensionFrames: only a tab chrome-use created") {
                     not_applicable("the extension does not own this tab")
                 } else if error.contains("clearExtensionFrames: the tab has no web frame") {
@@ -17476,14 +17480,23 @@ mod protected_url_tests {
                     _ => json!({}),
                 };
                 let inspect_error = records.0.get("inspectError").and_then(Value::as_str);
-                let failed = (matches!(query, Query::Snapshot { .. }) && method == "DOM.enable")
+                let cleanup_error = (method == "ABExt.clearExtensionFrames")
+                    .then(|| records.1["error"].as_str())
+                    .flatten();
+                let failed = cleanup_error.is_some()
+                    || (matches!(query, Query::Snapshot { .. }) && method == "DOM.enable")
                     || (method == "ABExt.inspectTab" && inspect_error.is_some())
                     || (method == "Runtime.evaluate" && !error.is_empty())
                     || (!matches!(query, Query::Url)
                         && !error.is_empty()
                         && method == "Page.getFrameTree");
                 let mut reply = if failed {
-                    json!({"id":r["id"],"error":{"code":-32000,"message":if method == "ABExt.inspectTab" { inspect_error.unwrap_or(&error) } else { &error }}})
+                    let message = if method == "ABExt.inspectTab" {
+                        inspect_error.unwrap_or(&error)
+                    } else {
+                        cleanup_error.unwrap_or(&error)
+                    };
+                    json!({"id":r["id"],"error":{"code":-32000,"message":message}})
                 } else {
                     json!({"id":r["id"],"result":result})
                 };
@@ -17545,12 +17558,21 @@ mod protected_url_tests {
     }
 
     #[tokio::test]
-    async fn blocked_snapshot_reports_frame_cleanup_without_recommending_it_again() {
+    async fn blocked_snapshot_reports_frame_cleanup_and_what_is_left() {
         let denied = "debugger_access_denied: Chrome denied access; Frames of other extensions open in this browser: aeblfdkhhhdcdjpifhhbdiojplfjncoa (chrome://extensions/?id=aeblfdkhhhdcdjpifhhbdiojplfjncoa)";
         for (requested, adopted, reply, status, calls) in [
             (false, false, json!({}), "not_requested", 0),
             (true, true, json!({}), "not_applicable", 0),
             (true, false, json!({"removed":[]}), "none_removed", 1),
+            // The extension may not script the page (#924): the error names
+            // the grant and an isolated browser.
+            (
+                true,
+                false,
+                json!({"error":"clearExtensionFrames: no site access (Cannot access contents of the page. Extension manifest must request permission to access the respective host.); the user grants it once: the chrome-use icon in Chrome's toolbar → \"Allow on all sites\" (or Settings → Site access)"}),
+                "not_applicable",
+                1,
+            ),
             (true, false, json!({}), "unconfirmed", 1),
             (
                 true,
@@ -17582,8 +17604,25 @@ mod protected_url_tests {
                 error.contains("DOM.enable") && error.contains("same session"),
                 "{error}"
             );
-            assert!(
-                !error.contains("run it again with --clear-extension-frames"),
+            // The opt-in is named only when it was not requested (#934); an
+            // isolated browser only once cleanup was tried and could not help
+            // (#924), never in place of this tab.
+            let recommends_cleanup =
+                error.contains("run the next command with `--clear-extension-frames`");
+            assert_eq!(recommends_cleanup, !requested, "{error}");
+            let no_site_access = out["data"]["extensionFrameCleanup"]["detail"]
+                .as_str()
+                .is_some_and(|d| d.contains(CLEANUP_NO_SITE_ACCESS));
+            assert_eq!(no_site_access, calls == 1 && status == "not_applicable");
+            assert_eq!(
+                error.contains("Allow on all sites"),
+                no_site_access,
+                "{error}"
+            );
+            let offers_launch = error.contains("--launch open <url>");
+            assert_eq!(
+                offers_launch,
+                no_site_access || matches!(status, "none_removed" | "still_blocked"),
                 "{error}"
             );
             assert_eq!(

@@ -7493,6 +7493,9 @@ Options:
                              (or AGENT_BROWSER_CLEAR_EXTENSION_FRAMES=1; ab-connect 0.5.108+)
                              Still denied? See data.extensionFrameCleanup for the outcome.
                              Keep the tab open, close the extension menu, then resume with snapshot -i.
+                             No site access, or still blocked: a step that does not need this
+                             profile's sign-in can run in an isolated browser
+                             (--session <new-name> --launch open <url>; the tab stays open).
   --open-profile-window      When the session's Chrome profile has no window (profile_not_open),
                              open one in the background in that same profile and go on
                              (or AGENT_BROWSER_OPEN_PROFILE_WINDOW=1). Default off. JSON reports
