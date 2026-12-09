@@ -243,7 +243,9 @@ fn relay_id_dir(id: &str, local: &[ChromeProfileInfo]) -> Option<(String, String
 
 /// Every profile on this machine plus every live relay, joined.
 pub fn load_rows() -> Vec<ProfileRow> {
-    let local = connect::chrome_profiles();
+    // Names and directories only: a saved Local State may stand in while
+    // the screen is locked (#944).
+    let local = connect::chrome_profiles_for_identity();
     let relays = connect::list_relay_profiles();
     join_rows(&local, &relays, &|id| relay_id_dir(id, &local))
 }

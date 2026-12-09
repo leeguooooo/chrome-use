@@ -2157,9 +2157,23 @@ impl ChromeProfileInfo {
 /// deleting Profile 3 leaves a numbering gap, and this user-visible bug shipped
 /// once as a hardcoded `Profile 1..3` scan that missed Profile 4-14).
 pub(crate) fn chrome_profiles() -> Vec<ChromeProfileInfo> {
+    chrome_profiles_reading(crate::foreign_file::read_to_string)
+}
+
+/// [`chrome_profiles`] for naming and selecting profiles only: when macOS
+/// refuses `Local State` (locked screen, #944) the last good copy stands in.
+/// A copy says who is who, not what is open or installed, so callers that
+/// act on liveness or extension state use [`chrome_profiles`] instead.
+pub(crate) fn chrome_profiles_for_identity() -> Vec<ChromeProfileInfo> {
+    chrome_profiles_reading(crate::foreign_file::read_to_string_or_saved)
+}
+
+fn chrome_profiles_reading(
+    read: fn(&Path) -> Result<String, crate::foreign_file::ForeignReadError>,
+) -> Vec<ChromeProfileInfo> {
     let mut out = Vec::new();
     for root in chrome_profile_roots() {
-        let Ok(text) = crate::foreign_file::read_to_string(&root.join("Local State")) else {
+        let Ok(text) = read(&root.join("Local State")) else {
             continue;
         };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {

@@ -1,24 +1,38 @@
 //! Reading files that belong to other apps without hanging.
 //!
-//! On macOS a file in another app's data (Chrome's user-data dir, ChooseBrowser's
-//! rules in its group container) can be guarded by a privacy check. While the
-//! console is locked, or while a consent prompt is waiting, the kernel makes
-//! `open(2)` of such a file fail with `EINTR` after about five seconds, again
-//! on every attempt. `std::fs` retries `EINTR` forever, so one such read froze every
-//! chrome-use command for as long as the screen stayed locked (#944).
+//! On macOS a file another app wrote (Chrome's user-data dir, ChooseBrowser's
+//! rules in its group container) is guarded while the console is locked, or
+//! while a consent prompt is waiting: the kernel makes `open(2)` of it fail
+//! with `EINTR` after about five seconds, again on every attempt. `std::fs`
+//! retries `EINTR` forever, so one such read froze every chrome-use command for as
+//! long as the screen stayed locked (#944).
 //!
 //! These files are optional inputs, so a refusal is treated like "file
-//! unavailable": one non-retrying open on a helper thread, a short deadline for
-//! the caller, and a per-process memory that the location is blocked so the
-//! next read fails at once instead of paying the deadline again. The memory
-//! expires after [`BLOCK_TTL`] (the daemon lives across unlocks) and is
-//! cleared by the first read that succeeds. While one helper thread is still
-//! stuck in `open` for a location no second one is started there, and a
-//! stuck one ends by itself when the kernel returns `EINTR`, so threads never pile
-//! up in a long-running daemon.
+//! unavailable":
+//!
+//! - While the console is locked (`IOConsoleLocked`), a guarded file is not
+//!   opened at all: the answer is known, so no time is spent on it. Guarded
+//!   means inside another app's data (`~/Library/Application Support/<app>`,
+//!   `Group Containers`, `Containers`); files other programs put there,
+//!   such as `NativeMessagingHosts` manifests, stay readable and are read.
+//! - Otherwise one non-retrying open runs on a helper thread with a short
+//!   deadline for the caller, and a per-process memory that the location is
+//!   blocked makes the next read fail at once. The memory expires after
+//!   [`BLOCK_TTL`], is cleared by the first read that succeeds, and is dropped
+//!   when the console unlocks. While one helper thread is still stuck in
+//!   `open` for a location no second one is started there, and a stuck one ends
+//!   by itself when the kernel returns `EINTR`, so threads never pile up in a
+//!   long-running daemon.
+//! - A few small files that only say who is who (Chrome's `Local State`,
+//!   ChooseBrowser's `rules.json`) are copied to `~/.chrome-use/foreign-copies`
+//!   whenever a live read succeeds, and [`read_to_string_or_saved`] serves that
+//!   copy when the live read is refused. Only identity lookups use it: a copy
+//!   never decides whether something is open, installed or enabled, and it is
+//!   never served when the live read works.
 //!
 //! The first refusal in a process prints one note on stderr (never stdout, so
-//! JSON output stays clean) saying why and what to do.
+//! JSON output stays clean) saying why, what to do, and when a saved copy was
+//! used, from when.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -26,7 +40,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long a caller waits for one read before treating the file as blocked.
 /// An unguarded open of a local file takes microseconds; a guarded one on a
@@ -37,11 +51,19 @@ pub const DEADLINE: Duration = Duration::from_millis(1500);
 /// again.
 pub const BLOCK_TTL: Duration = Duration::from_secs(30);
 
+/// Files whose last good copy is kept: small, and they only name profiles
+/// and rules. Preferences are left out on purpose: they decide extension
+/// state, change constantly and exist once per profile.
+const SAVED_NAMES: &[&str] = &["Local State", "rules.json"];
+
+/// Larger files are not copied.
+const SAVED_MAX_BYTES: usize = 4 * 1024 * 1024;
+
 /// Why a foreign file could not be read.
 #[derive(Debug)]
 pub enum ForeignReadError {
-    /// macOS refused the open (`EINTR`) or it did not finish within the
-    /// deadline: the screen is locked or a privacy prompt is pending.
+    /// macOS refused the open (`EINTR`), it did not finish within the
+    /// deadline, or the console is locked and the file is guarded.
     Blocked,
     /// An ordinary failure (missing file, permission denied, invalid UTF-8).
     /// Never remembered.
@@ -68,6 +90,9 @@ impl fmt::Display for ForeignReadError {
 /// Reads one file in a single attempt: no `EINTR` retry anywhere.
 type Opener = dyn Fn(&Path) -> io::Result<Vec<u8>> + Send + Sync;
 
+/// Whether the console is locked right now.
+type LockProbe = dyn Fn() -> bool + Send + Sync;
+
 #[derive(Default)]
 struct KeyState {
     /// Known-blocked until then.
@@ -78,9 +103,16 @@ struct KeyState {
 
 struct Reader {
     opener: Arc<Opener>,
+    locked: Arc<LockProbe>,
     deadline: Duration,
     ttl: Duration,
     state: Arc<Mutex<HashMap<PathBuf, KeyState>>>,
+    /// The console was locked at the last look; an unlock drops every block.
+    was_locked: AtomicBool,
+    /// Where last good copies live; `None` keeps none.
+    saved_dir: Option<PathBuf>,
+    /// Copies this process already brought up to date.
+    saved_fresh: Mutex<HashMap<PathBuf, u64>>,
     /// Print the one stderr note on the first refusal (the process reader only).
     note: bool,
     noted: AtomicBool,
@@ -90,12 +122,26 @@ impl Reader {
     fn new(opener: Arc<Opener>, deadline: Duration, ttl: Duration, note: bool) -> Self {
         Reader {
             opener,
+            locked: Arc::new(|| false),
             deadline,
             ttl,
             state: Arc::new(Mutex::new(HashMap::new())),
+            was_locked: AtomicBool::new(false),
+            saved_dir: None,
+            saved_fresh: Mutex::new(HashMap::new()),
             note,
             noted: AtomicBool::new(false),
         }
+    }
+
+    fn with_lock_probe(mut self, locked: Arc<LockProbe>) -> Self {
+        self.locked = locked;
+        self
+    }
+
+    fn with_saved_dir(mut self, dir: Option<PathBuf>) -> Self {
+        self.saved_dir = dir;
+        self
     }
 
     fn lock(
@@ -104,7 +150,25 @@ impl Reader {
         state.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Whether the console is locked; on the way from locked to unlocked
+    /// every remembered refusal is dropped, so the first read after an
+    /// unlock goes to the file instead of waiting out the TTL.
+    fn console_locked(&self) -> bool {
+        let locked = (self.locked)();
+        if !locked && self.was_locked.swap(false, Ordering::Relaxed) {
+            for entry in Self::lock(&self.state).values_mut() {
+                entry.blocked_until = None;
+            }
+        } else if locked {
+            self.was_locked.store(true, Ordering::Relaxed);
+        }
+        locked
+    }
+
     fn is_blocked(&self, path: &Path) -> bool {
+        if guarded(path) && self.console_locked() {
+            return true;
+        }
         let key = block_key(path);
         let state = Self::lock(&self.state);
         state
@@ -112,7 +176,41 @@ impl Reader {
             .is_some_and(|s| s.stuck || s.blocked_until.is_some_and(|until| Instant::now() < until))
     }
 
+    /// The live file, or why not. Never a saved copy.
     fn read(&self, path: &Path) -> Result<Vec<u8>, ForeignReadError> {
+        let result = self.read_live(path);
+        match &result {
+            Ok(bytes) => self.save_copy(path, bytes),
+            Err(e) if e.is_blocked() => self.refused(path, None),
+            Err(_) => {}
+        }
+        result
+    }
+
+    /// [`Reader::read`], falling back to the last good copy when (and only
+    /// when) macOS refused the live read.
+    fn read_or_saved(&self, path: &Path) -> Result<Vec<u8>, ForeignReadError> {
+        let result = self.read_live(path);
+        match result {
+            Ok(bytes) => {
+                self.save_copy(path, &bytes);
+                Ok(bytes)
+            }
+            Err(e) if e.is_blocked() => match self.load_copy(path) {
+                Some((bytes, saved_at)) => {
+                    self.refused(path, Some(saved_at));
+                    Ok(bytes)
+                }
+                None => {
+                    self.refused(path, None);
+                    Err(e)
+                }
+            },
+            Err(e) => Err(e),
+        }
+    }
+
+    fn read_live(&self, path: &Path) -> Result<Vec<u8>, ForeignReadError> {
         let key = block_key(path);
         if self.is_blocked(path) {
             return Err(ForeignReadError::Blocked);
@@ -148,20 +246,18 @@ impl Reader {
             return Err(ForeignReadError::Io(e));
         }
         match rx.recv_timeout(self.deadline) {
-            Ok(result) => self.finish(path, result),
+            Ok(result) => finish(result),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 let mut state = Self::lock(&self.state);
                 // The helper may have finished between the timeout and this
                 // lock; then its result counts and nothing is stuck.
                 if let Ok(result) = rx.try_recv() {
                     drop(state);
-                    return self.finish(path, result);
+                    return finish(result);
                 }
                 let entry = state.entry(key).or_default();
                 entry.stuck = true;
                 entry.blocked_until = Some(Instant::now() + self.ttl);
-                drop(state);
-                self.refused(path);
                 Err(ForeignReadError::Blocked)
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => Err(ForeignReadError::Io(
@@ -170,47 +266,116 @@ impl Reader {
         }
     }
 
-    fn finish(
-        &self,
-        path: &Path,
-        result: io::Result<Vec<u8>>,
-    ) -> Result<Vec<u8>, ForeignReadError> {
-        match result {
-            Ok(bytes) => Ok(bytes),
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {
-                self.refused(path);
-                Err(ForeignReadError::Blocked)
-            }
-            Err(e) => Err(ForeignReadError::Io(e)),
+    fn copy_path(&self, path: &Path) -> Option<PathBuf> {
+        let dir = self.saved_dir.as_ref()?;
+        let name = path.file_name()?.to_str()?;
+        if !SAVED_NAMES.contains(&name) || !guarded(path) {
+            return None;
+        }
+        use sha2::{Digest, Sha256};
+        let digest = Sha256::digest(path.as_os_str().as_encoded_bytes());
+        Some(dir.join(format!("{}.copy", hex::encode(&digest[..16]))))
+    }
+
+    /// Keep `bytes` as the last good copy of `path`. Written owner-only and
+    /// atomically (temp file, then rename), and only when the content changed;
+    /// an unchanged copy just has its time moved to now, so the note can say
+    /// when the copy was last known to be current. Best effort: a failure
+    /// only means no copy next time.
+    fn save_copy(&self, path: &Path, bytes: &[u8]) {
+        if bytes.len() > SAVED_MAX_BYTES {
+            return;
+        }
+        let Some(copy) = self.copy_path(path) else {
+            return;
+        };
+        let fingerprint = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            bytes.hash(&mut h);
+            h.finish()
+        };
+        let mut fresh = self.saved_fresh.lock().unwrap_or_else(|p| p.into_inner());
+        if fresh.get(&copy) == Some(&fingerprint) {
+            return;
+        }
+        let unchanged = std::fs::read(&copy).is_ok_and(|old| old == bytes);
+        let ok = if unchanged {
+            std::fs::File::options()
+                .write(true)
+                .open(&copy)
+                .and_then(|f| f.set_modified(SystemTime::now()))
+                .is_ok()
+        } else {
+            write_atomically(&copy, bytes).is_ok()
+        };
+        if ok {
+            fresh.insert(copy, fingerprint);
         }
     }
 
-    fn refused(&self, path: &Path) {
+    fn load_copy(&self, path: &Path) -> Option<(Vec<u8>, SystemTime)> {
+        let copy = self.copy_path(path)?;
+        let saved_at = std::fs::metadata(&copy).and_then(|m| m.modified()).ok()?;
+        let bytes = std::fs::read(&copy).ok()?;
+        Some((bytes, saved_at))
+    }
+
+    fn refused(&self, path: &Path, saved_at: Option<SystemTime>) {
         if self.note && !self.noted.swap(true, Ordering::Relaxed) {
             // Never panic when stderr is gone (daemon, native host).
             use std::io::Write;
-            let _ = writeln!(io::stderr(), "{}", blocked_note(path));
+            let _ = writeln!(io::stderr(), "{}", blocked_note(path, saved_at));
         }
+    }
+}
+
+fn finish(result: io::Result<Vec<u8>>) -> Result<Vec<u8>, ForeignReadError> {
+    match result {
+        Ok(bytes) => Ok(bytes),
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => Err(ForeignReadError::Blocked),
+        Err(e) => Err(ForeignReadError::Io(e)),
     }
 }
 
 /// The one line printed the first time macOS refuses a read in this process.
-pub fn blocked_note(path: &Path) -> String {
-    format!(
-        "note: macOS refused to read {} (the screen is locked, or a privacy prompt is waiting). \
-         Unlock the Mac, or allow chrome-use access when asked, then rerun; until then \
-         chrome-use continues without that file.",
+pub fn blocked_note(path: &Path, saved_at: Option<SystemTime>) -> String {
+    let why = format!(
+        "note: macOS refused to read {} (the screen is locked, or a privacy prompt is waiting).",
         path.display()
-    )
+    );
+    match saved_at {
+        Some(at) => {
+            let at: chrono::DateTime<chrono::Local> = at.into();
+            format!(
+                "{why} Using the copy chrome-use saved at {}; unlock the Mac (or allow \
+                 chrome-use access when asked) to read the current file.",
+                at.format("%Y-%m-%d %H:%M:%S")
+            )
+        }
+        None => format!(
+            "{why} Unlock the Mac, or allow chrome-use access when asked, then rerun; until \
+             then chrome-use continues without that file."
+        ),
+    }
 }
 
-/// The location a refusal is remembered for. macOS guards other apps' data
-/// per app, so every file under `~/Library/Application Support/<app>`,
-/// `~/Library/Group Containers/<group>` or `~/Library/Containers/<app>` shares
-/// one entry: a locked Mac costs the deadline once per app, not once per
-/// profile file. Anything else (chrome-use's own temp profiles, Linux paths)
-/// is keyed by its own directory, so it never inherits another app's block.
-fn block_key(path: &Path) -> PathBuf {
+/// Inside another app's data, where macOS refuses opens while the console
+/// is locked. `NativeMessagingHosts` manifests sit in Chrome's directory but are
+/// written by the programs that install them, and stay readable.
+fn guarded(path: &Path) -> bool {
+    if path
+        .components()
+        .any(|c| c.as_os_str() == "NativeMessagingHosts")
+    {
+        return false;
+    }
+    app_area(path).is_some()
+}
+
+/// `~/Library/{Application Support,Group Containers,Containers}/<app>` for a path
+/// inside one.
+fn app_area(path: &Path) -> Option<PathBuf> {
     let parts: Vec<Component<'_>> = path.components().collect();
     for i in 0..parts.len() {
         if parts[i].as_os_str() != "Library" || i + 2 >= parts.len() {
@@ -218,10 +383,148 @@ fn block_key(path: &Path) -> PathBuf {
         }
         let area = parts[i + 1].as_os_str();
         if area == "Application Support" || area == "Group Containers" || area == "Containers" {
-            return parts[..=i + 2].iter().collect();
+            return Some(parts[..=i + 2].iter().collect());
+        }
+    }
+    None
+}
+
+/// The location a refusal is remembered for. Every guarded file of one app
+/// shares an entry: a refusal costs the deadline once per app, not once per
+/// profile file. Anything else (chrome-use's own temp profiles, Linux paths,
+/// `NativeMessagingHosts`) is keyed by its own directory, so it never inherits
+/// another app's block.
+fn block_key(path: &Path) -> PathBuf {
+    if guarded(path) {
+        if let Some(area) = app_area(path) {
+            return area;
         }
     }
     path.parent().unwrap_or(path).to_path_buf()
+}
+
+#[cfg(target_os = "macos")]
+mod console {
+    //! `IOConsoleLocked` on the IORegistry root: true while the login window
+    //! covers the session. Works from any process (GUI session, ssh, launchd
+    //! agent). IOKit and CoreFoundation are loaded with `dlopen` the first time,
+    //! as elsewhere in chrome-use. Any failure reads as "not locked", which
+    //! falls back to the deadline path.
+    use std::ffi::{c_char, c_void};
+    use std::sync::OnceLock;
+
+    type RootEntry = unsafe extern "C" fn(u32) -> u32;
+    type CreateProperty =
+        unsafe extern "C" fn(u32, *const c_void, *const c_void, u32) -> *const c_void;
+    type ObjectRelease = unsafe extern "C" fn(u32) -> i32;
+    type StringCreate = unsafe extern "C" fn(*const c_void, *const c_char, u32) -> *const c_void;
+    type TypeOf = unsafe extern "C" fn(*const c_void) -> usize;
+    type BooleanType = unsafe extern "C" fn() -> usize;
+    type BooleanValue = unsafe extern "C" fn(*const c_void) -> u8;
+    type Release = unsafe extern "C" fn(*const c_void);
+
+    struct Api {
+        root: RootEntry,
+        create: CreateProperty,
+        object_release: ObjectRelease,
+        type_of: TypeOf,
+        boolean_type: BooleanType,
+        boolean_value: BooleanValue,
+        release: Release,
+        /// `CFSTR("IOConsoleLocked")`, kept for the process lifetime.
+        key: usize,
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+
+    fn api() -> Option<&'static Api> {
+        static API: OnceLock<Option<Api>> = OnceLock::new();
+        API.get_or_init(|| {
+            // SAFETY: fixed system framework paths and public symbol names
+            // with the C signatures declared above. The libraries stay
+            // loaded for the process lifetime because the pointers do.
+            unsafe {
+                let flags = libc::RTLD_LAZY | libc::RTLD_LOCAL;
+                let iokit = libc::dlopen(
+                    c"/System/Library/Frameworks/IOKit.framework/IOKit".as_ptr(),
+                    flags,
+                );
+                let cf = libc::dlopen(
+                    c"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation".as_ptr(),
+                    flags,
+                );
+                if iokit.is_null() || cf.is_null() {
+                    return None;
+                }
+                let sym = |lib: *mut c_void, name: &std::ffi::CStr| {
+                    let p = libc::dlsym(lib, name.as_ptr());
+                    (!p.is_null()).then_some(p)
+                };
+                let root = sym(iokit, c"IORegistryGetRootEntry")?;
+                let create = sym(iokit, c"IORegistryEntryCreateCFProperty")?;
+                let object_release = sym(iokit, c"IOObjectRelease")?;
+                let string_create = sym(cf, c"CFStringCreateWithCString")?;
+                let type_of = sym(cf, c"CFGetTypeID")?;
+                let boolean_type = sym(cf, c"CFBooleanGetTypeID")?;
+                let boolean_value = sym(cf, c"CFBooleanGetValue")?;
+                let release = sym(cf, c"CFRelease")?;
+                let string_create: StringCreate = std::mem::transmute(string_create);
+                let key = string_create(std::ptr::null(), c"IOConsoleLocked".as_ptr(), UTF8);
+                if key.is_null() {
+                    return None;
+                }
+                Some(Api {
+                    root: std::mem::transmute::<*mut c_void, RootEntry>(root),
+                    create: std::mem::transmute::<*mut c_void, CreateProperty>(create),
+                    object_release: std::mem::transmute::<*mut c_void, ObjectRelease>(
+                        object_release,
+                    ),
+                    type_of: std::mem::transmute::<*mut c_void, TypeOf>(type_of),
+                    boolean_type: std::mem::transmute::<*mut c_void, BooleanType>(boolean_type),
+                    boolean_value: std::mem::transmute::<*mut c_void, BooleanValue>(boolean_value),
+                    release: std::mem::transmute::<*mut c_void, Release>(release),
+                    key: key as usize,
+                })
+            }
+        })
+        .as_ref()
+    }
+
+    pub(super) fn locked() -> bool {
+        let Some(api) = api() else {
+            return false;
+        };
+        // SAFETY: the pointers have the public signatures above; the root
+        // entry and the copied property are released on every path.
+        unsafe {
+            // kIOMainPortDefault is 0.
+            let root = (api.root)(0);
+            if root == 0 {
+                return false;
+            }
+            let value = (api.create)(root, api.key as *const c_void, std::ptr::null(), 0);
+            (api.object_release)(root);
+            if value.is_null() {
+                return false;
+            }
+            let locked =
+                (api.type_of)(value) == (api.boolean_type)() && (api.boolean_value)(value) != 0;
+            (api.release)(value);
+            locked
+        }
+    }
+}
+
+/// Whether the console is locked right now. Always false off macOS.
+pub fn console_locked() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        console::locked()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 #[cfg(unix)]
@@ -258,17 +561,34 @@ fn open_once(path: &Path) -> io::Result<Vec<u8>> {
 
 fn process_reader() -> &'static Reader {
     static READER: OnceLock<Reader> = OnceLock::new();
-    READER.get_or_init(|| Reader::new(Arc::new(open_once), DEADLINE, BLOCK_TTL, true))
+    READER.get_or_init(|| {
+        Reader::new(Arc::new(open_once), DEADLINE, BLOCK_TTL, true)
+            .with_lock_probe(Arc::new(console_locked))
+            .with_saved_dir(Some(
+                crate::connection::config_home().join("foreign-copies"),
+            ))
+    })
 }
 
-/// Read a file owned by another app, giving up after [`DEADLINE`].
+/// Read a file owned by another app, giving up after [`DEADLINE`]. Live only.
 pub fn read(path: &Path) -> Result<Vec<u8>, ForeignReadError> {
     process_reader().read(path)
 }
 
 /// [`read`], as UTF-8 text.
 pub fn read_to_string(path: &Path) -> Result<String, ForeignReadError> {
-    let bytes = read(path)?;
+    utf8(read(path)?)
+}
+
+/// [`read_to_string`], or the last good copy when macOS refuses the live read
+/// (locked screen). For identity lookups only (which profile is which, which
+/// rule applies): never use it to decide whether something is open,
+/// installed or enabled.
+pub fn read_to_string_or_saved(path: &Path) -> Result<String, ForeignReadError> {
+    utf8(process_reader().read_or_saved(path)?)
+}
+
+fn utf8(bytes: Vec<u8>) -> Result<String, ForeignReadError> {
     String::from_utf8(bytes)
         .map_err(|e| ForeignReadError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))
 }
@@ -294,7 +614,32 @@ fn write_private(dst: &Path, bytes: &[u8]) -> io::Result<()> {
     options.open(dst)?.write_all(bytes)
 }
 
-/// Whether reads under `path`'s location are currently known to be refused.
+/// Write owner-only to a temp file beside `dst`, then rename it over `dst`, so
+/// a reader never sees half a copy. The directory is created owner-only.
+fn write_atomically(dst: &Path, bytes: &[u8]) -> io::Result<()> {
+    let dir = dst
+        .parent()
+        .ok_or_else(|| io::Error::other("no parent directory"))?;
+    if !dir.is_dir() {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(dir)?;
+    }
+    let tmp = dst.with_extension(format!("tmp.{}", std::process::id()));
+    let written = write_private(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, dst));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Whether reads under `path`'s location are refused right now: the console is
+/// locked and the file is guarded, or a refusal is remembered.
 pub fn is_blocked(path: &Path) -> bool {
     process_reader().is_blocked(path)
 }
@@ -526,5 +871,172 @@ mod tests {
             open_once(&dir.path().join("missing")).unwrap_err().kind(),
             io::ErrorKind::NotFound
         );
+    }
+
+    fn locked_flag() -> (Arc<AtomicBool>, Arc<LockProbe>) {
+        let flag = Arc::new(AtomicBool::new(false));
+        let seen = Arc::clone(&flag);
+        (flag, Arc::new(move || seen.load(Ordering::SeqCst)))
+    }
+
+    const HOSTS: &str =
+        "/Users/u/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.x.json";
+
+    #[test]
+    fn locked_console_skips_guarded_files_without_opening() {
+        let (calls, opener) = counting(|_| Ok(b"ok".to_vec()));
+        let (flag, probe) = locked_flag();
+        flag.store(true, Ordering::SeqCst);
+        let r = Reader::new(
+            opener,
+            Duration::from_secs(5),
+            Duration::from_secs(60),
+            false,
+        )
+        .with_lock_probe(probe);
+        let started = Instant::now();
+        assert!(r.read(Path::new(CHROME)).unwrap_err().is_blocked());
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            0,
+            "a guarded file is not opened while locked"
+        );
+        assert!(r.is_blocked(Path::new(CHROME)));
+        // Files other programs put in Chrome's directory, and anything outside
+        // another app's data, are still read.
+        assert_eq!(r.read(Path::new(HOSTS)).unwrap(), b"ok");
+        assert_eq!(r.read(Path::new("/tmp/x/Local State")).unwrap(), b"ok");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(!r.is_blocked(Path::new(HOSTS)));
+    }
+
+    #[test]
+    fn unlock_drops_remembered_refusals() {
+        let fail = Arc::new(AtomicBool::new(true));
+        let f = Arc::clone(&fail);
+        let (calls, opener) = counting(move |_| {
+            if f.load(Ordering::SeqCst) {
+                Err(eintr())
+            } else {
+                Ok(b"{}".to_vec())
+            }
+        });
+        let (flag, probe) = locked_flag();
+        let r = Reader::new(
+            opener,
+            Duration::from_secs(5),
+            Duration::from_secs(600),
+            false,
+        )
+        .with_lock_probe(probe);
+        assert!(r.read(Path::new(CHROME)).unwrap_err().is_blocked());
+        flag.store(true, Ordering::SeqCst);
+        assert!(r.is_blocked(Path::new(CHROME)));
+        flag.store(false, Ordering::SeqCst);
+        fail.store(false, Ordering::SeqCst);
+        // Well inside the 600 s TTL, yet the unlock lets the read through.
+        assert_eq!(r.read(Path::new(CHROME)).unwrap(), b"{}");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn saved_copy_is_served_only_when_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let body = Arc::new(Mutex::new(Ok::<&'static [u8], io::ErrorKind>(b"v1")));
+        let b = Arc::clone(&body);
+        let (calls, opener) = counting(move |_| match *b.lock().unwrap() {
+            Ok(v) => Ok(v.to_vec()),
+            Err(kind) => Err(io::Error::from(kind)),
+        });
+        let (flag, probe) = locked_flag();
+        let r = Reader::new(
+            opener,
+            Duration::from_secs(5),
+            Duration::from_secs(60),
+            false,
+        )
+        .with_lock_probe(probe)
+        .with_saved_dir(Some(dir.path().join("copies")));
+
+        // A live read keeps a copy, owner-only.
+        assert_eq!(r.read_or_saved(Path::new(CHROME)).unwrap(), b"v1");
+        let copy = r.copy_path(Path::new(CHROME)).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"v1");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        // A newer live read replaces it.
+        *body.lock().unwrap() = Ok(b"v2");
+        assert_eq!(r.read_or_saved(Path::new(CHROME)).unwrap(), b"v2");
+        assert_eq!(std::fs::read(&copy).unwrap(), b"v2");
+
+        // Locked: the copy stands in, without opening the file; the live-only
+        // read still says refused.
+        flag.store(true, Ordering::SeqCst);
+        let before = calls.load(Ordering::SeqCst);
+        assert_eq!(r.read_or_saved(Path::new(CHROME)).unwrap(), b"v2");
+        assert!(r.read(Path::new(CHROME)).unwrap_err().is_blocked());
+        assert_eq!(calls.load(Ordering::SeqCst), before);
+
+        // Unlocked and the file is gone: that is the answer, not the copy.
+        flag.store(false, Ordering::SeqCst);
+        *body.lock().unwrap() = Err(io::ErrorKind::NotFound);
+        let err = r.read_or_saved(Path::new(CHROME)).unwrap_err();
+        assert!(!err.is_blocked());
+
+        // Unlocked and readable: always the live bytes, never the copy.
+        *body.lock().unwrap() = Ok(b"v3");
+        assert_eq!(r.read_or_saved(Path::new(CHROME)).unwrap(), b"v3");
+    }
+
+    #[test]
+    fn only_small_identity_files_are_copied() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, opener) = counting(|_| Ok(b"x".to_vec()));
+        let r = Reader::new(opener, DEADLINE, BLOCK_TTL, false)
+            .with_saved_dir(Some(dir.path().to_path_buf()));
+        let prefs = "/Users/u/Library/Application Support/Google/Chrome/Default/Preferences";
+        assert!(r.copy_path(Path::new(prefs)).is_none());
+        assert!(r.copy_path(Path::new("/tmp/x/Local State")).is_none());
+        assert!(r.copy_path(Path::new(CHROME)).is_some());
+        let rules = "/Users/u/Library/Group Containers/6ZPXG4KVVS.com.choosebrowser/rules.json";
+        assert!(r.copy_path(Path::new(rules)).is_some());
+        r.read(Path::new(prefs)).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn note_names_the_saved_copy_time() {
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let note = blocked_note(Path::new(CHROME), Some(at));
+        assert!(note.contains("macOS refused to read"), "{note}");
+        assert!(
+            note.contains("Using the copy chrome-use saved at"),
+            "{note}"
+        );
+        assert!(!blocked_note(Path::new(CHROME), None).contains("Using the copy"));
+    }
+
+    #[test]
+    fn native_messaging_hosts_are_not_guarded() {
+        assert!(!guarded(Path::new(HOSTS)));
+        assert!(guarded(Path::new(CHROME)));
+        assert_eq!(
+            block_key(Path::new(HOSTS)),
+            PathBuf::from(
+                "/Users/u/Library/Application Support/Google/Chrome/NativeMessagingHosts"
+            )
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn console_probe_answers_without_panicking() {
+        let _ = console_locked();
     }
 }
