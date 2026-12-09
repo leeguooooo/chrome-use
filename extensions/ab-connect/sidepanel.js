@@ -691,7 +691,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     const result = await api('conversationList'); conversations = result.conversations; conversationChoices();
     if (preferredAgent) return;
     const latest = conversations.filter(chat => [...nodes.agent.querySelectorAll('option')].some(option => option.value === chat.agentId)).sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
-    if (latest && !selected && nodes.agent.value !== latest.agentId) { nodes.agent.value = latest.agentId; agentPicked = true; clearModels(); }
+    if (latest && !selected && !agentPicked && nodes.agent.value !== latest.agentId) { nodes.agent.value = latest.agentId; clearModels(); }
     if (latest) preferredAgent = latest.agentId;
   }
   function rememberAgent(agentId) { preferredAgent = agentId; storage?.local?.set({ ab_panel_agent: agentId }).catch(() => {}); }

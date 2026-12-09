@@ -1711,3 +1711,19 @@ test('an empty discovery leaves the agent as it was (#930)', async () => {
   assert.ok(f.calls.some(call=>call.operation==='discover'));
   assert.equal(f.nodes.get('agent').value,'codex');f.panel.close();
 });
+
+test('the latest conversation\'s agent gives way to an installed CLI when its own is missing (#930)', async () => {
+  const agents=[{id:'codex',name:'Codex'},{id:'claude',name:'Claude Code',executable:'/usr/local/bin/claude'}];
+  for (const discoverFirst of [false,true]) {
+    const later=()=>new Promise(resolve=>setTimeout(resolve,5));
+    const f=await fixture({agentDefault:'codex',hiddenNodes:['agentsView'],
+      conversationList:async()=>{ if (discoverFirst) await later(); return {success:true,result:{conversations:[{...chat('old'),agentId:'codex',updated:2}]}}; },
+      discover:async()=>{ if (!discoverFirst) await later(); return {success:true,result:{agents}}; },
+      agentInspect:()=>{throw new Error('probe started');}});
+    await later(); await settle();
+    assert.equal(f.nodes.get('agent').value,'claude',`discover first: ${discoverFirst}`);
+    f.hostUpdate({connected:true}); await settle();
+    assert.equal(f.nodes.get('agent').value,'claude');
+    assert.equal(f.calls.filter(call=>call.operation==='agentInspect').length,0);f.panel.close();
+  }
+});
