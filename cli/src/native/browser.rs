@@ -3364,19 +3364,28 @@ fn window_bounds(window: &Value) -> Option<(f64, f64, f64, f64)> {
     Some((left, top, width, height))
 }
 
-/// Whether the rectangle at (`left`, `top`) with the given size fully
-/// contains `picker`, edges inclusive.
-fn window_contains_rect(
-    left: f64,
-    top: f64,
-    width: f64,
-    height: f64,
-    picker: &super::native_dialog::DialogBounds,
-) -> bool {
-    picker.x >= left
-        && picker.y >= top
-        && picker.x + picker.width <= left + width
-        && picker.y + picker.height <= top + height
+/// Whether the point (`x`, `y`) lies inside the rectangle at (`left`, `top`)
+/// with the given size, edges inclusive. The picker sits centred over the
+/// window that opened it, so this point test is the parent-window signal;
+/// full containment alone lets an overlapping window claim the picker.
+fn window_contains_point(left: f64, top: f64, width: f64, height: f64, x: f64, y: f64) -> bool {
+    x >= left && x <= left + width && y >= top && y <= top + height
+}
+
+/// The ids of the window rows whose rectangle contains (`x`, `y`), or `None`
+/// when any row is unreadable (missing id or bounds, which the Chrome API
+/// marks optional): a skipped row could hide the parent window, so the
+/// mapping fails closed instead.
+fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<i64>> {
+    let mut ids = Vec::new();
+    for window in windows {
+        let id = window.get("id").and_then(Value::as_i64)?;
+        let (left, top, width, height) = window_bounds(window)?;
+        if window_contains_point(left, top, width, height, x, y) {
+            ids.push(id);
+        }
+    }
+    Some(ids)
 }
 
 /// What the picker-ownership mapping concludes: exactly one window contains
@@ -3420,19 +3429,43 @@ mod picker_ownership_geometry_tests {
     }
 
     #[test]
-    fn window_contains_rect_requires_full_containment() {
-        let picker = super::super::native_dialog::DialogBounds {
-            x: 2.0,
-            y: 3.0,
-            width: 4.0,
-            height: 5.0,
-        };
-        // The picker rect exactly at the window edge: contained.
-        assert!(window_contains_rect(2.0, 3.0, 4.0, 5.0, &picker));
-        assert!(window_contains_rect(0.0, 0.0, 10.0, 20.0, &picker));
-        // A window that only overlaps the picker rect: not a parent.
-        assert!(!window_contains_rect(0.0, 0.0, 3.0, 4.0, &picker));
-        assert!(!window_contains_rect(3.0, 4.0, 10.0, 20.0, &picker));
+    fn window_contains_point_covers_partial_parents() {
+        // The picker centre inside a window that only partially overlaps the
+        // picker rectangle: still the parent-window signal.
+        assert!(window_contains_point(0.0, 0.0, 10.0, 20.0, 5.0, 10.0));
+        assert!(window_contains_point(2.0, 3.0, 4.0, 5.0, 4.0, 5.0));
+        // A window the picker centre misses: not a parent.
+        assert!(!window_contains_point(0.0, 0.0, 3.0, 4.0, 5.0, 10.0));
+        assert!(!window_contains_point(3.0, 4.0, 10.0, 20.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn point_containing_windows_fails_closed_on_unreadable_rows() {
+        let good = serde_json::json!({
+            "id": 1, "left": 0.0, "top": 0.0, "width": 10.0, "height": 20.0
+        });
+        // A partially containing parent is reported.
+        assert_eq!(
+            point_containing_windows(&[good.clone()], 5.0, 10.0),
+            Some(vec![1])
+        );
+        // A row without bounds (optional Chrome API field) makes the whole
+        // mapping unreadable: fail closed instead of skipping the row.
+        let no_bounds = serde_json::json!({ "id": 2, "left": 0.0, "top": 0.0 });
+        assert_eq!(
+            point_containing_windows(&[good, no_bounds], 5.0, 10.0),
+            None
+        );
+        let no_id = serde_json::json!({ "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 });
+        assert_eq!(point_containing_windows(&[no_id], 0.0, 0.0), None);
+        // A readable row the centre misses: empty list, not unreadable.
+        let elsewhere = serde_json::json!({
+            "id": 3, "left": 50.0, "top": 50.0, "width": 10.0, "height": 10.0
+        });
+        assert_eq!(
+            point_containing_windows(&[elsewhere], 5.0, 10.0),
+            Some(vec![])
+        );
     }
 
     #[test]
@@ -6190,11 +6223,12 @@ impl BrowserManager {
     /// Whether the relay Chrome's open picker at `picker` bounds belongs to a
     /// tab this session drives. The picker is a native window without its own
     /// Chrome tab, and Chrome's `windowId` space is not the Core Graphics one,
-    /// so ownership is established by geometry: the picker's rectangle must sit
-    /// fully inside a normal Chrome window (its parent), and that window must
-    /// hold a tab this session created or adopted. Overlapping windows that
-    /// both contain the picker make the mapping ambiguous and fail closed, as
-    /// does a missing or unreadable window list.
+    /// so ownership is established by geometry: the picker sits centred over
+    /// the window that opened it, and exactly one window whose rectangle
+    /// contains the picker's centre may hold a tab this session created or
+    /// adopted. Unreadable window rows (optional Chrome API fields), unreadable
+    /// tab lists and several owned candidate windows fail closed, as does no
+    /// candidate window at all.
     pub async fn relay_owns_picker(&self, picker: &super::native_dialog::DialogBounds) -> bool {
         let owned = relay_created_chrome_tabs(&self.pages, &self.owned_targets());
         if owned.is_empty() {
@@ -6209,20 +6243,14 @@ impl BrowserManager {
         let Some(windows) = answer.as_array() else {
             return false;
         };
-        // Candidate parent windows: those whose rectangle fully contains the
-        // picker rectangle. A centre test alone lets an overlapping window
-        // claim a picker it did not open.
-        let mut contained: Vec<i64> = Vec::new();
-        for window in windows {
-            let Some(window_id) = window.get("id").and_then(Value::as_i64) else {
-                continue;
-            };
-            let Some((left, top, width, height)) = window_bounds(window) else {
-                continue;
-            };
-            if window_contains_rect(left, top, width, height, picker) {
-                contained.push(window_id);
-            }
+        let centre_x = picker.x + picker.width / 2.0;
+        let centre_y = picker.y + picker.height / 2.0;
+        // Unreadable rows could hide the parent window: fail closed.
+        let Some(contained) = point_containing_windows(windows, centre_x, centre_y) else {
+            return false;
+        };
+        if contained.is_empty() {
+            return false;
         }
         let mut contained_owned = Vec::new();
         for window_id in &contained {

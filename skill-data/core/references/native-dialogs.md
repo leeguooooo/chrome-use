@@ -109,11 +109,14 @@ tree), `open` is JSON null: unknown, not absent.
 On the shared relay Chrome the daemon did not launch, a picker window belongs
 to whichever tab opened it and `inspect` only sees process ids and the
 picker's geometry, so listing and answering refuse until ownership is
-verified: the normal Chrome window whose rectangle contains the picker's
-centre must hold a tab this session created or adopted (`relay_owns_picker`;
-Chrome's `windowId` space is not the Core Graphics one). A picker known only
-through Accessibility (no verified CG windowId, hence no bounds) cannot be
-placed in a window either and reports the Screen Recording warning.
+verified: exactly one normal Chrome window whose rectangle contains the
+picker's centre (the picker sits centred over the window that opened it) may
+hold a tab this session created or adopted (`relay_owns_picker`; Chrome's
+`windowId` space is not the Core Graphics one). Unreadable window rows
+(optional Chrome API fields), unreadable tab lists, no candidate window and
+several owned candidate windows all fail closed. A picker known only through
+Accessibility (no verified CG windowId, hence no bounds) cannot be placed in
+a window either and reports the Screen Recording warning.
 
 `dialog accept|dismiss|status` keep handling JS dialogs; CDP stays the
 primary route and the native path adds nothing to CDP flows.
