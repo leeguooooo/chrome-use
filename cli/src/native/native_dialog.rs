@@ -372,11 +372,13 @@ fn walk(node: &AxNode, rows: &mut Vec<CertRow>, buttons: &mut Vec<ButtonInfo>) {
             rows.push(CertRow {
                 name: name.to_string(),
                 detail: if names.len() > 1 {
-                    Some(names[1..]
-                        .iter()
-                        .map(|s| s.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" / "))
+                    Some(
+                        names[1..]
+                            .iter()
+                            .map(|s| s.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" / "),
+                    )
                 } else {
                     None
                 },
