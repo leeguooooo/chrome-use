@@ -1,8 +1,26 @@
 # Changelog
 
-## 1.5.302
+## 1.5.303
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute). No extension update is needed.
+
+### Chrome's client-certificate picker can be answered (macOS)
+
+When a site asks for a TLS client certificate and more than one matches, Chrome opens its native "Select a certificate" window. CDP has no event for it: the tab stays loading, every command times out, and `dialog status` said nothing. Now:
+
+- `chrome-use dialog cert` reports the open picker with its certificate rows and buttons; `dialog cert select <index|name>` picks a row and confirms, and `dialog cert dismiss` cancels. If the row cannot be selected, nothing is confirmed, and `dialogClosed` is read back from the window list, not assumed.
+- `dialog status` adds `nativeDialog` when a picker is open, and a command that times out on the relay names the picker and these commands.
+- Reading rows and pressing buttons needs Accessibility permission; selecting by index also needs Screen Recording (for the picker's window id). Without them the reply says which permission is missing instead of returning an empty list. Other platforms report that this is macOS-only (#935).
+
+### Contributors
+
+- @dweidenfeld
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.302
+
 Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute). No extension update is needed.
 
 ### `open` reaches pages the way a person does
@@ -19,7 +37,6 @@ In your Chrome, every `open` used to navigate a tab through the extension, which
 
 - @leeguooooo
 - @chunyangai001
-<!-- release:end -->
 
 ## 1.5.301
 
