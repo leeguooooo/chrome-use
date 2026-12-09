@@ -312,7 +312,7 @@ pub fn profile_rules(rules_json: &str) -> Vec<ProfileRule> {
 /// routing by a leftover would be worse than routing by none.
 pub fn active_rules() -> Option<(PathBuf, String)> {
     for path in rules_paths() {
-        match crate::foreign_file::read_to_string(&path) {
+        match crate::foreign_file::read_to_string_or_saved(&path) {
             Ok(body) => return Some((path, body)),
             Err(e) if e.is_blocked() => return None,
             Err(_) => continue,
@@ -467,6 +467,9 @@ pub struct Diagnosis {
     /// A location macOS refused to open (locked screen or pending privacy
     /// prompt). Probing stops there, as [`active_rules`] does.
     pub blocked: Option<PathBuf>,
+    /// The rules came from chrome-use's saved copy of `source` (macOS refused
+    /// the file itself), saved at this time.
+    pub saved_at: Option<std::time::SystemTime>,
 }
 
 /// Probe the rules files without consulting any url.
@@ -477,10 +480,16 @@ pub fn diagnose() -> Diagnosis {
         parsed: None,
         version: None,
         blocked: None,
+        saved_at: None,
     };
     for path in rules_paths() {
-        let body = match crate::foreign_file::read_to_string(&path) {
-            Ok(body) => Some(body),
+        let body = match crate::foreign_file::read_to_string_or_saved_at(&path) {
+            Ok((body, saved_at)) => {
+                if d.source.is_none() {
+                    d.saved_at = saved_at;
+                }
+                Some(body)
+            }
             Err(e) if e.is_blocked() && d.source.is_none() => {
                 d.probed.push((path.clone(), false));
                 d.blocked = Some(path);
@@ -572,7 +581,7 @@ pub fn lookup_url(url: &str) -> RuleLookup {
 pub fn read_local_state() -> Option<String> {
     chrome_root()
         .map(|r| r.join("Local State"))
-        .and_then(|p| crate::foreign_file::read_to_string(&p).ok())
+        .and_then(|p| crate::foreign_file::read_to_string_or_saved(&p).ok())
 }
 
 /// The Chrome data root whose `Local State` resolves rule keys. A rule's
