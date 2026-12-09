@@ -499,7 +499,9 @@ pub fn find_cancel_button(buttons: &[ButtonInfo]) -> Option<usize> {
 /// warning instead of contradicting itself with `open: false`. A completed
 /// scan that finds no picker passes `Some(false)`; a state that could not be
 /// verified (failed window scan or unreadable Accessibility tree) passes
-/// `None`, which the payload emits as JSON null.
+/// `None`, which the payload emits as JSON null. `open` is serialized
+/// independently of the dialog metadata, so a detected dialog with an
+/// unverified open state reports `dialog` next to `open: null`.
 pub fn cert_payload(
     dialog: Option<&NativeDialog>,
     open: Option<bool>,
@@ -509,15 +511,12 @@ pub fn cert_payload(
     warning: Option<&str>,
 ) -> Value {
     let mut obj = json!({ "kind": "cert" });
-    match dialog {
-        Some(dialog) => {
-            obj["open"] = json!(true);
-            obj["dialog"] = dialog.to_json();
-        }
-        None => {
-            obj["open"] = json!(open);
-        }
+    if let Some(dialog) = dialog {
+        obj["dialog"] = dialog.to_json();
     }
+    // `open` is serialized independently of the dialog metadata: a caller can
+    // report a detected dialog with an unverified open state (null).
+    obj["open"] = json!(open);
     if let Some(trusted) = trusted {
         obj["accessibilityTrusted"] = json!(trusted);
     }
@@ -2662,6 +2661,16 @@ mod tests {
         assert!(unverified["open"].is_null());
         assert!(unverified.get("dialog").is_none());
         assert_eq!(unverified["warning"], "why");
+
+        // A detected dialog with an unverified open state keeps both:
+        // open serializes independently of the dialog metadata.
+        let unknown_open_with_dialog =
+            cert_payload(Some(&dialog), None, None, None, Some(true), Some("why"));
+        assert!(unknown_open_with_dialog["open"].is_null());
+        assert_eq!(
+            unknown_open_with_dialog["dialog"]["title"],
+            "Select a certificate"
+        );
 
         // Unreadable selection state stays null, not false.
         let unknown = vec![CertRow {

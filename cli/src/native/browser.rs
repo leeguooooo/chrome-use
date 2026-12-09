@@ -3364,10 +3364,45 @@ fn window_bounds(window: &Value) -> Option<(f64, f64, f64, f64)> {
     Some((left, top, width, height))
 }
 
-/// Whether the point (`x`, `y`) lies inside the rectangle at (`left`, `top`)
-/// with the given size, edges inclusive.
-fn window_contains_point(left: f64, top: f64, width: f64, height: f64, x: f64, y: f64) -> bool {
-    x >= left && x <= left + width && y >= top && y <= top + height
+/// Whether the rectangle at (`left`, `top`) with the given size fully
+/// contains `picker`, edges inclusive.
+fn window_contains_rect(
+    left: f64,
+    top: f64,
+    width: f64,
+    height: f64,
+    picker: &super::native_dialog::DialogBounds,
+) -> bool {
+    picker.x >= left
+        && picker.y >= top
+        && picker.x + picker.width <= left + width
+        && picker.y + picker.height <= top + height
+}
+
+/// What the picker-ownership mapping concludes: exactly one window contains
+/// the picker and holds an owned tab (`Owned`), that window holds no owned
+/// tab (`Unowned`), several windows contain it (`Ambiguous`), or none does
+/// (`None`). The last two fail closed.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum PickerOwner {
+    Owned,
+    Unowned,
+    Ambiguous,
+    None,
+}
+
+fn picker_owner_verdict(contained_owned: &[bool]) -> PickerOwner {
+    match contained_owned {
+        [] => PickerOwner::None,
+        [only] => {
+            if *only {
+                PickerOwner::Owned
+            } else {
+                PickerOwner::Unowned
+            }
+        }
+        _ => PickerOwner::Ambiguous,
+    }
 }
 
 #[cfg(test)]
@@ -3385,11 +3420,32 @@ mod picker_ownership_geometry_tests {
     }
 
     #[test]
-    fn window_contains_point_edges_are_inclusive() {
-        assert!(window_contains_point(0.0, 0.0, 10.0, 20.0, 5.0, 10.0));
-        assert!(window_contains_point(0.0, 0.0, 10.0, 20.0, 0.0, 20.0));
-        assert!(!window_contains_point(0.0, 0.0, 10.0, 20.0, 10.5, 10.0));
-        assert!(!window_contains_point(0.0, 0.0, 10.0, 20.0, 5.0, -1.0));
+    fn window_contains_rect_requires_full_containment() {
+        let picker = super::super::native_dialog::DialogBounds {
+            x: 2.0,
+            y: 3.0,
+            width: 4.0,
+            height: 5.0,
+        };
+        // The picker rect exactly at the window edge: contained.
+        assert!(window_contains_rect(2.0, 3.0, 4.0, 5.0, &picker));
+        assert!(window_contains_rect(0.0, 0.0, 10.0, 20.0, &picker));
+        // A window that only overlaps the picker rect: not a parent.
+        assert!(!window_contains_rect(0.0, 0.0, 3.0, 4.0, &picker));
+        assert!(!window_contains_rect(3.0, 4.0, 10.0, 20.0, &picker));
+    }
+
+    #[test]
+    fn picker_owner_verdict_fails_closed_on_ambiguous_overlap() {
+        // One containing window with an owned tab: owned.
+        assert_eq!(picker_owner_verdict(&[true]), PickerOwner::Owned);
+        // One containing window without an owned tab: unowned.
+        assert_eq!(picker_owner_verdict(&[false]), PickerOwner::Unowned);
+        // Overlapping windows that both contain the picker: ambiguous.
+        assert_eq!(picker_owner_verdict(&[true, false]), PickerOwner::Ambiguous);
+        assert_eq!(picker_owner_verdict(&[true, true]), PickerOwner::Ambiguous);
+        // No containing window: unmapped.
+        assert_eq!(picker_owner_verdict(&[]), PickerOwner::None);
     }
 }
 
@@ -6134,12 +6190,11 @@ impl BrowserManager {
     /// Whether the relay Chrome's open picker at `picker` bounds belongs to a
     /// tab this session drives. The picker is a native window without its own
     /// Chrome tab, and Chrome's `windowId` space is not the Core Graphics one,
-    /// so ownership is established by geometry: the normal Chrome window whose
-    /// rectangle contains the picker's centre is the requesting window, and
-    /// that window must hold a tab this session created or adopted. Fails
-    /// closed: false when no owned tab exists, the window list cannot be
-    /// read, or no readable window contains the picker centre with an owned
-    /// tab.
+    /// so ownership is established by geometry: the picker's rectangle must sit
+    /// fully inside a normal Chrome window (its parent), and that window must
+    /// hold a tab this session created or adopted. Overlapping windows that
+    /// both contain the picker make the mapping ambiguous and fail closed, as
+    /// does a missing or unreadable window list.
     pub async fn relay_owns_picker(&self, picker: &super::native_dialog::DialogBounds) -> bool {
         let owned = relay_created_chrome_tabs(&self.pages, &self.owned_targets());
         if owned.is_empty() {
@@ -6154,8 +6209,10 @@ impl BrowserManager {
         let Some(windows) = answer.as_array() else {
             return false;
         };
-        let centre_x = picker.x + picker.width / 2.0;
-        let centre_y = picker.y + picker.height / 2.0;
+        // Candidate parent windows: those whose rectangle fully contains the
+        // picker rectangle. A centre test alone lets an overlapping window
+        // claim a picker it did not open.
+        let mut contained: Vec<i64> = Vec::new();
         for window in windows {
             let Some(window_id) = window.get("id").and_then(Value::as_i64) else {
                 continue;
@@ -6163,27 +6220,30 @@ impl BrowserManager {
             let Some((left, top, width, height)) = window_bounds(window) else {
                 continue;
             };
-            if !window_contains_point(left, top, width, height, centre_x, centre_y) {
-                continue;
-            }
-            let Ok(tabs) = self
-                .chrome_call("tabs", "query", json!([{ "windowId": window_id }]))
-                .await
-            else {
-                continue;
-            };
-            let Some(tabs) = tabs.as_array() else {
-                continue;
-            };
-            if tabs.iter().any(|tab| {
-                tab.get("id")
-                    .and_then(Value::as_i64)
-                    .is_some_and(|id| owned.contains(&id))
-            }) {
-                return true;
+            if window_contains_rect(left, top, width, height, picker) {
+                contained.push(window_id);
             }
         }
-        false
+        let mut contained_owned = Vec::new();
+        for window_id in &contained {
+            contained_owned.push(
+                match self
+                    .chrome_call("tabs", "query", json!([{ "windowId": *window_id }]))
+                    .await
+                {
+                    Ok(tabs) => tabs.as_array().is_some_and(|tabs| {
+                        tabs.iter().any(|tab| {
+                            tab.get("id")
+                                .and_then(Value::as_i64)
+                                .is_some_and(|id| owned.contains(&id))
+                        })
+                    }),
+                    // An unreadable window claims nothing: fail closed.
+                    Err(_) => false,
+                },
+            );
+        }
+        matches!(picker_owner_verdict(&contained_owned), PickerOwner::Owned)
     }
 
     /// Whether a click here may take over a `target=_blank` link and open it
