@@ -18,6 +18,7 @@ mod doctor;
 mod error_envelope;
 mod findurl;
 mod flags;
+mod foreign_file;
 mod friction;
 mod group_lifecycle;
 mod gui_setup;

@@ -1360,7 +1360,7 @@ fn install_user_data_dirs(args: &[String]) -> Result<InstallUserDataDirs, String
 #[cfg(not(target_os = "windows"))]
 fn verify_host_manifest(path: &Path, host: &str, launcher: &Path) -> Result<(), String> {
     let check = || -> Result<(), String> {
-        let body = std::fs::read(path).map_err(|e| e.to_string())?;
+        let body = crate::foreign_file::read(path).map_err(|e| e.to_string())?;
         let manifest: serde_json::Value =
             serde_json::from_slice(&body).map_err(|e| e.to_string())?;
         let expected_path = launcher.to_str().ok_or("launcher path is not UTF-8")?;
@@ -1948,7 +1948,7 @@ pub fn native_host_report() -> NativeHostReport {
         .manifests
         .iter()
         .find_map(|m| {
-            let body = std::fs::read_to_string(m).ok()?;
+            let body = crate::foreign_file::read_to_string(m).ok()?;
             let v: serde_json::Value = serde_json::from_str(&body).ok()?;
             v.get("path")?.as_str().map(PathBuf::from)
         })
@@ -2159,7 +2159,7 @@ impl ChromeProfileInfo {
 pub(crate) fn chrome_profiles() -> Vec<ChromeProfileInfo> {
     let mut out = Vec::new();
     for root in chrome_profile_roots() {
-        let Ok(text) = std::fs::read_to_string(root.join("Local State")) else {
+        let Ok(text) = crate::foreign_file::read_to_string(&root.join("Local State")) else {
             continue;
         };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -3301,7 +3301,8 @@ pub(crate) fn unlisted_profile_when_running(
     let profiles = chrome_profiles();
     let profile = pick_launch_profile(&profiles, selector)?;
     profile.extension.as_ref()?;
-    let text = std::fs::read_to_string(Path::new(&profile.root).join("Local State")).ok()?;
+    let text =
+        crate::foreign_file::read_to_string(&Path::new(&profile.root).join("Local State")).ok()?;
     let local_state = serde_json::from_str(&text).ok()?;
     (profile_listed_active(&local_state, &profile.dir) == Some(false)).then(|| profile.clone())
 }
@@ -3461,7 +3462,7 @@ fn open_store_and_wait(profile: &ChromeProfileInfo, zh: bool) -> bool {
 }
 
 fn chrome_extension_status_from_file(path: &Path) -> Option<ChromeExtensionStatus> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = crate::foreign_file::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     for id in [STORE_EXTENSION_ID, EXTENSION_ID] {
         if let Some(settings) = value
