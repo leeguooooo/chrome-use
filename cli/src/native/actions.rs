@@ -19068,23 +19068,6 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
         return Err("Native dialog support is macOS-only for now.".to_string());
     }
 
-    // Shared relay Chrome: the picker window belongs to whichever tab opened
-    // it, and only the extension can say whose tab that is. Refuse listing
-    // and actions until ownership is verified.
-    if let Some(warn) = nd::relay_ownership_warning(mgr, &pids).await {
-        if kind.is_empty() {
-            return Ok(nd::cert_payload(
-                None,
-                Some(true),
-                None,
-                None,
-                None,
-                Some(&warn),
-            ));
-        }
-        return Err(warn);
-    }
-
     match kind {
         "" => {
             if pids.is_empty() {
@@ -19124,17 +19107,26 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                     Some(&warn),
                 ));
             }
-            // A picker may exist whose tree could not be read: report the
-            // dialog when Core Graphics saw one, else an unverified state.
+            // Shared relay Chrome: the picker window belongs to whichever tab
+            // opened it, so listing refuses until ownership is verified.
+            if let Some(dialog) = &inspect.dialog {
+                if let Some(warn) = nd::relay_picker_ownership_error(mgr, dialog).await {
+                    return Ok(nd::cert_payload(
+                        inspect.dialog.as_ref(),
+                        Some(true),
+                        None,
+                        None,
+                        Some(inspect.ax_trusted),
+                        Some(&warn),
+                    ));
+                }
+            }
+            // A picker may exist whose tree could not be read: the open state
+            // stays unknown (null) instead of contradicting the warning.
             if inspect.ax_unavailable {
-                let open = if inspect.dialog.is_some() {
-                    Some(true)
-                } else {
-                    None
-                };
                 return Ok(nd::cert_payload(
                     inspect.dialog.as_ref(),
-                    open,
+                    None,
                     None,
                     None,
                     Some(inspect.ax_trusted),
@@ -19190,9 +19182,9 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 .get("certTarget")
                 .and_then(|v| v.as_str())
                 .ok_or("dialog cert select needs a row index or name")?;
-            nd::select(&pids, target).await
+            nd::select(&pids, target, mgr).await
         }
-        "dismiss" => nd::dismiss(&pids).await,
+        "dismiss" => nd::dismiss(&pids, mgr).await,
         other => Err(format!(
             "Unknown cert dialog operation \"{other}\". Use: dialog cert, dialog cert select <index|name>, dialog cert dismiss"
         )),

@@ -107,11 +107,13 @@ not be verified at all (failed window-list scan or unreadable Accessibility
 tree), `open` is JSON null: unknown, not absent.
 
 On the shared relay Chrome the daemon did not launch, a picker window belongs
-to whichever tab opened it and `inspect` only sees process ids, so listing and
-answering refuse until the extension confirms the window holds a tab this
-session drives (`relay_owns_window`). A picker known only through Accessibility
-(no verified CG windowId) cannot be correlated with a window either and reports
-the Screen Recording warning.
+to whichever tab opened it and `inspect` only sees process ids and the
+picker's geometry, so listing and answering refuse until ownership is
+verified: the normal Chrome window whose rectangle contains the picker's
+centre must hold a tab this session created or adopted (`relay_owns_picker`;
+Chrome's `windowId` space is not the Core Graphics one). A picker known only
+through Accessibility (no verified CG windowId, hence no bounds) cannot be
+placed in a window either and reports the Screen Recording warning.
 
 `dialog accept|dismiss|status` keep handling JS dialogs; CDP stays the
 primary route and the native path adds nothing to CDP flows.

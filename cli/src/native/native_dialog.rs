@@ -777,7 +777,7 @@ mod platform {
                 unsafe extern "C" fn(CfRef, CfRef) -> i32
             ),
             ax_ui_element_get_window: f!(
-                c"AXUIElementGetWindow",
+                c"_AXUIElementGetWindow",
                 unsafe extern "C" fn(CfRef, *mut u32) -> i32
             ),
         })
@@ -1212,6 +1212,9 @@ mod platform {
             let windows_value = ax_attr(a, app, c"AXWindows");
             let array_id = (a.cf_array_get_type_id)();
             let mut candidates: Vec<(AxHandle, u32)> = Vec::new();
+            // A title (or window id) that cannot be read is uncertainty, not
+            // absence: it must not turn a match into a confirmed no-match.
+            let mut unreadable_title = false;
             if !windows_value.is_null() && (a.cf_get_type_id)(windows_value) == array_id {
                 let count = (a.cf_array_get_count)(windows_value);
                 if count <= 0 {
@@ -1226,7 +1229,10 @@ mod platform {
                     if window.is_null() {
                         continue;
                     }
-                    let title = ax_string(a, window, c"AXTitle").unwrap_or_default();
+                    let title = ax_string(a, window, c"AXTitle").unwrap_or_else(|| {
+                        unreadable_title = true;
+                        String::new()
+                    });
                     let window_matches = (!expected_title.is_empty()
                         && title.eq_ignore_ascii_case(expected_title))
                         || matches_picker_title(&title);
@@ -1241,7 +1247,10 @@ mod platform {
                             if sheet.is_null() {
                                 continue;
                             }
-                            let stitle = ax_string(a, sheet, c"AXTitle").unwrap_or_default();
+                            let stitle = ax_string(a, sheet, c"AXTitle").unwrap_or_else(|| {
+                                unreadable_title = true;
+                                String::new()
+                            });
                             if (!expected_title.is_empty()
                                 && stitle.eq_ignore_ascii_case(expected_title))
                                 || matches_picker_title(&stitle)
@@ -1274,7 +1283,9 @@ mod platform {
                 .map(|(i, (_, wid))| (i, *wid))
                 .collect();
             let kept = correlate_window_ids(&ids, window_id);
+            let ids_failed = window_id != 0 && candidates.iter().any(|(_, wid)| *wid == u32::MAX);
             match kept.len() {
+                0 if unreadable_title || ids_failed => AxLookup::Unavailable,
                 0 => AxLookup::NotFound,
                 1 => AxLookup::Found(build_tree(a, candidates.remove(kept[0]).0, 0)),
                 _ => AxLookup::Ambiguous,
@@ -1889,33 +1900,30 @@ pub fn unverified_blocking_note() -> &'static str {
 }
 
 /// On the shared relay Chrome the picker window belongs to whichever tab
-/// opened it, and [`inspect`] only sees process ids. When the single open
-/// picker's window holds none of this session's relay tabs (or its tabs
-/// cannot be read), ownership cannot be verified and listing plus actions
-/// refuse. `None` when the daemon launched the browser, when not on the
-/// relay, when no single picker was detected, or when ownership is verified.
+/// opened it, and [`inspect`] only sees process ids and the picker's geometry.
+/// When the picker's window holds none of this session's relay tabs (or the
+/// windows cannot be read), ownership cannot be verified and the command
+/// refuses. `None` when the daemon launched the browser, when not on the
+/// relay, or when ownership is verified.
 ///
-/// A picker known only through Accessibility (no verified CG windowId) cannot
-/// be correlated with a window either, so it reports the Screen Recording
-/// warning: the prerequisite for ownership is the same permission.
-pub async fn relay_ownership_warning(
+/// A picker known only through Accessibility (no verified CG windowId, hence
+/// no bounds to place it) cannot be correlated with a window either, so it
+/// reports the Screen Recording warning: the prerequisite for ownership is
+/// the same permission.
+pub async fn relay_picker_ownership_error(
     mgr: &super::browser::BrowserManager,
-    pids: &[u32],
+    dialog: &NativeDialog,
 ) -> Option<String> {
     if !mgr.shares_relay_browser() {
         return None;
     }
-    let inspect = inspect(pids);
-    match inspect.dialog {
-        None => None,
-        Some(dialog) if dialog.window_id == 0 => Some(screen_recording_warning().to_string()),
-        Some(dialog) => {
-            if mgr.relay_owns_window(dialog.window_id).await {
-                None
-            } else {
-                Some(unowned_picker_warning().to_string())
-            }
-        }
+    if dialog.window_id == 0 || !dialog.cg_metadata_available {
+        return Some(screen_recording_warning().to_string());
+    }
+    if mgr.relay_owns_picker(&dialog.bounds).await {
+        None
+    } else {
+        Some(unowned_picker_warning().to_string())
     }
 }
 
@@ -1946,7 +1954,15 @@ pub fn untrusted_warning() -> &'static str {
 /// confirm button ("OK" or "Select"), then verify the specific window
 /// closed by re-reading the window list. Returns `Err` whenever the action
 /// cannot be performed so callers (and `batch --bail`) observe failure.
-pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
+///
+/// On the shared relay Chrome the picker found by this command's own
+/// inspection is ownership-checked here, so a picker that opened after (or
+/// replaced) any earlier check is verified too.
+pub async fn select(
+    pids: &[u32],
+    target: &str,
+    mgr: &super::browser::BrowserManager,
+) -> Result<Value, String> {
     if pids.is_empty() {
         return Err(no_browser_pid_warning().to_string());
     }
@@ -1975,6 +1991,9 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
         None if inspect.titles_redacted => return Err(screen_recording_warning().to_string()),
         None => return Err("No native dialog is open".to_string()),
     };
+    if let Some(warn) = relay_picker_ownership_error(mgr, &dialog).await {
+        return Err(warn);
+    }
     if !inspect.ax_trusted {
         return Err(untrusted_warning().to_string());
     }
@@ -2039,7 +2058,7 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
 
 /// `dialog cert dismiss`: press the Cancel button and verify the specific
 /// window closed. Returns `Err` whenever the action cannot be performed.
-pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
+pub async fn dismiss(pids: &[u32], mgr: &super::browser::BrowserManager) -> Result<Value, String> {
     if pids.is_empty() {
         return Err(no_browser_pid_warning().to_string());
     }
@@ -2068,6 +2087,9 @@ pub async fn dismiss(pids: &[u32]) -> Result<Value, String> {
         None if inspect.titles_redacted => return Err(screen_recording_warning().to_string()),
         None => return Err("No native dialog is open".to_string()),
     };
+    if let Some(warn) = relay_picker_ownership_error(mgr, &dialog).await {
+        return Err(warn);
+    }
     if !inspect.ax_trusted {
         return Err(untrusted_warning().to_string());
     }
@@ -2755,6 +2777,15 @@ mod tests {
         );
         // The AX-only fallback (no CG window) keeps every candidate.
         assert_eq!(platform::correlate_window_ids(&candidates, 0), vec![0, 1]);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_bridge_symbols_resolve() {
+        // The private `_AXUIElementGetWindow` symbol must resolve through
+        // dlsym: a missing symbol makes `load()` fail and every native call
+        // degrade to "unavailable", including a failed CG window scan.
+        assert!(!platform::picker_windows(0).scan_failed);
     }
 
     #[test]

@@ -3354,6 +3354,45 @@ fn relay_created_chrome_tabs(pages: &[PageInfo], created: &HashSet<String>) -> H
         .collect()
 }
 
+/// The `chrome.windows` rectangle (`left`, `top`, `width`, `height`) of a
+/// window row, or `None` when any field is missing or not a number.
+fn window_bounds(window: &Value) -> Option<(f64, f64, f64, f64)> {
+    let left = window.get("left")?.as_f64()?;
+    let top = window.get("top")?.as_f64()?;
+    let width = window.get("width")?.as_f64()?;
+    let height = window.get("height")?.as_f64()?;
+    Some((left, top, width, height))
+}
+
+/// Whether the point (`x`, `y`) lies inside the rectangle at (`left`, `top`)
+/// with the given size, edges inclusive.
+fn window_contains_point(left: f64, top: f64, width: f64, height: f64, x: f64, y: f64) -> bool {
+    x >= left && x <= left + width && y >= top && y <= top + height
+}
+
+#[cfg(test)]
+mod picker_ownership_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn window_bounds_reads_all_four_fields_or_none() {
+        let ok = serde_json::json!({
+            "id": 1, "left": 0.0, "top": 0.0, "width": 10.0, "height": 20.0
+        });
+        assert_eq!(window_bounds(&ok), Some((0.0, 0.0, 10.0, 20.0)));
+        let partial = serde_json::json!({ "id": 1, "left": 0.0, "top": 0.0, "width": 10.0 });
+        assert_eq!(window_bounds(&partial), None);
+    }
+
+    #[test]
+    fn window_contains_point_edges_are_inclusive() {
+        assert!(window_contains_point(0.0, 0.0, 10.0, 20.0, 5.0, 10.0));
+        assert!(window_contains_point(0.0, 0.0, 10.0, 20.0, 0.0, 20.0));
+        assert!(!window_contains_point(0.0, 0.0, 10.0, 20.0, 10.5, 10.0));
+        assert!(!window_contains_point(0.0, 0.0, 10.0, 20.0, 5.0, -1.0));
+    }
+}
+
 /// The first tab in `tabs` (chrome.tabs.Tab objects) that a click on one of
 /// `ours` opened (#456): absent from `before`, not ours, and
 ///
@@ -6092,33 +6131,59 @@ impl BrowserManager {
         self.browser_process.is_none() && self.on_relay()
     }
 
-    /// Whether the relay Chrome window `window_id` holds a tab this session
-    /// drives. Fails closed: false when the window's tabs cannot be read or
-    /// none of them belongs to this session's relay tabs, so a shared relay
-    /// path never acts on another session's picker.
-    pub async fn relay_owns_window(&self, window_id: u32) -> bool {
-        let owned = self.relay_own_chrome_tabs();
+    /// Whether the relay Chrome's open picker at `picker` bounds belongs to a
+    /// tab this session drives. The picker is a native window without its own
+    /// Chrome tab, and Chrome's `windowId` space is not the Core Graphics one,
+    /// so ownership is established by geometry: the normal Chrome window whose
+    /// rectangle contains the picker's centre is the requesting window, and
+    /// that window must hold a tab this session created or adopted. Fails
+    /// closed: false when no owned tab exists, the window list cannot be
+    /// read, or no readable window contains the picker centre with an owned
+    /// tab.
+    pub async fn relay_owns_picker(&self, picker: &super::native_dialog::DialogBounds) -> bool {
+        let owned = relay_created_chrome_tabs(&self.pages, &self.owned_targets());
         if owned.is_empty() {
             return false;
         }
-        let Ok(tabs) = self
-            .chrome_call(
-                "tabs",
-                "query",
-                json!([{ "windowId": i64::from(window_id) }]),
-            )
+        let Ok(answer) = self
+            .chrome_call("windows", "getAll", json!([{ "windowTypes": ["normal"] }]))
             .await
         else {
             return false;
         };
-        let Some(tabs) = tabs.as_array() else {
+        let Some(windows) = answer.as_array() else {
             return false;
         };
-        tabs.iter().any(|tab| {
-            tab.get("id")
-                .and_then(Value::as_i64)
-                .is_some_and(|id| owned.contains(&id))
-        })
+        let centre_x = picker.x + picker.width / 2.0;
+        let centre_y = picker.y + picker.height / 2.0;
+        for window in windows {
+            let Some(window_id) = window.get("id").and_then(Value::as_i64) else {
+                continue;
+            };
+            let Some((left, top, width, height)) = window_bounds(window) else {
+                continue;
+            };
+            if !window_contains_point(left, top, width, height, centre_x, centre_y) {
+                continue;
+            }
+            let Ok(tabs) = self
+                .chrome_call("tabs", "query", json!([{ "windowId": window_id }]))
+                .await
+            else {
+                continue;
+            };
+            let Some(tabs) = tabs.as_array() else {
+                continue;
+            };
+            if tabs.iter().any(|tab| {
+                tab.get("id")
+                    .and_then(Value::as_i64)
+                    .is_some_and(|id| owned.contains(&id))
+            }) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a click here may take over a `target=_blank` link and open it
