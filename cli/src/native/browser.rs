@@ -2525,6 +2525,28 @@ fn main_frame_commit_seen(
     }
 }
 
+/// The main frame's address in a `Page.getFrameTree` reply when it holds a
+/// committed web document: http(s), not Chrome's error page for an address.
+fn committed_web_document(tree: &Value) -> Option<String> {
+    let frame = tree.pointer("/frameTree/frame")?;
+    if frame
+        .get("unreachableUrl")
+        .and_then(Value::as_str)
+        .is_some_and(|u| !u.is_empty())
+    {
+        return None;
+    }
+    let url = frame.get("url").and_then(Value::as_str)?;
+    let scheme = url::Url::parse(url).ok()?.scheme().to_string();
+    (scheme == "http" || scheme == "https").then(|| {
+        let fragment = frame
+            .get("urlFragment")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        format!("{url}{fragment}")
+    })
+}
+
 /// Whether `navigate` from `current` to `target` can be started by the page
 /// itself (see `try_in_page_jump`): both http(s), the same origin, and a
 /// different document (not only another `#fragment`).
@@ -3923,6 +3945,9 @@ pub struct BrowserManager {
     /// `navigate` keeps a blank tab first instead of opening one at the URL.
     /// Set by the daemon before it navigates.
     pub setup_pending: bool,
+    /// The blank tab `open_first_tab` created on connect, while nothing has
+    /// navigated it: the first `open` replaces it with a tab at the URL.
+    connect_scratch: Option<String>,
     /// Origins visited during this session, used by save_state to collect cross-origin localStorage.
     visited_origins: HashSet<String>,
     /// Target IDs of tabs THIS session created via `Target.createTarget`. When
@@ -4196,7 +4221,8 @@ impl BrowserManager {
         } else {
             let client = Arc::new(CdpClient::connect(&ws_url).await?);
             let mut manager = Self {
-                setup_pending: false,
+                setup_pending: true,
+                connect_scratch: None,
                 client,
                 browser_process: Some(process),
                 ws_url,
@@ -4336,7 +4362,8 @@ impl BrowserManager {
             .filter(|(target, _)| created_targets.contains(target))
             .collect();
         let mut manager = Self {
-            setup_pending: false,
+            setup_pending: true,
+            connect_scratch: None,
             client,
             browser_process: None,
             ws_url: ws_url.clone(),
@@ -6179,6 +6206,8 @@ impl BrowserManager {
         {
             return self.open_own_tab_at(url, wait_until).await;
         }
+        // Navigated in place from here on: no longer the connect-time blank.
+        self.connect_scratch = None;
         if self.navigate_opens_own_tab() {
             self.tab_new(None, None).await?;
         }
@@ -6504,6 +6533,20 @@ impl BrowserManager {
     async fn open_own_tab_at(&mut self, url: &str, wait_until: WaitUntil) -> Result<Value, String> {
         let started = std::time::Instant::now();
         let created = self.tab_new(Some(url), None).await?;
+        self.finish_tab_opened_at(url, wait_until, started, &created)
+            .await
+    }
+
+    /// The rest of an `open` whose tab was just created at `url` (by
+    /// `tab new`, which waits only a few seconds for the document): wait for
+    /// `wait_until` and answer with `navigate`'s shape.
+    pub async fn finish_tab_opened_at(
+        &mut self,
+        url: &str,
+        wait_until: WaitUntil,
+        started: std::time::Instant,
+        created: &Value,
+    ) -> Result<Value, String> {
         let session_id = self.active_session_id()?.to_string();
         let mut fallback = created
             .get("url")
@@ -6516,7 +6559,7 @@ impl BrowserManager {
             .await
         {
             let continued = self
-                .unfinished_open(url, wait_until, started, &error, &session_id)
+                .unfinished_open(url, wait_until, started, &error, &session_id, true)
                 .await?;
             fallback = continued.observed_url.clone();
             unfinished = Some(continued);
@@ -6531,6 +6574,11 @@ impl BrowserManager {
     /// over the relay is (nothing ties the document to this request). A
     /// clearly usable page is success with `commit: "unverified"`, anything
     /// else `navigation_incomplete:`, never repeated.
+    ///
+    /// `own_tab`: the tab was created at `url` and had no document before,
+    /// so a web document it has committed is this navigation's (or where it
+    /// redirected): that is commit evidence. An in-page jump's tab still
+    /// held a page of the same origin, so it has none.
     async fn unfinished_open(
         &self,
         url: &str,
@@ -6538,10 +6586,23 @@ impl BrowserManager {
         started: std::time::Instant,
         error: &str,
         session_id: &str,
+        own_tab: bool,
     ) -> Result<NavigationContinued, String> {
         if is_debugger_access_denied(error) {
             return Err(error.to_string());
         }
+        let tree = tokio::time::timeout(
+            Duration::from_millis(LOAD_PROGRESS_PROBE_MS),
+            self.client
+                .send_command("Page.getFrameTree", None, Some(session_id)),
+        )
+        .await
+        .unwrap_or_else(|_| Err("Page.getFrameTree did not answer".to_string()));
+        let commit_event = tree
+            .as_ref()
+            .ok()
+            .filter(|_| own_tab)
+            .and_then(committed_web_document);
         resolve_incomplete_navigation(
             url,
             wait_until,
@@ -6549,10 +6610,9 @@ impl BrowserManager {
             started.elapsed().as_millis() as u64,
             error,
             None,
-            None,
+            commit_event,
             self.evaluate_simple(LOAD_PROGRESS_JS),
-            self.client
-                .send_command("Page.getFrameTree", None, Some(session_id)),
+            std::future::ready(tree),
         )
         .await
     }
@@ -6603,13 +6663,19 @@ impl BrowserManager {
         out
     }
 
-    /// Whether the active tab is one this session created that still shows
-    /// a blank page: the scratch tab the daemon opens on connect.
+    /// Whether the active tab is the blank tab the daemon opened on connect
+    /// (not one opened by `tab new` or `window new`), still blank and
+    /// unlabelled.
     fn active_is_blank_scratch(&self) -> bool {
+        let Some(scratch) = self.connect_scratch.as_deref() else {
+            return false;
+        };
         self.pages
             .get(self.resolved_active_index())
             .is_some_and(|p| {
-                self.created_targets.contains(&p.target_id)
+                p.target_id == scratch
+                    && p.label.is_none()
+                    && self.created_targets.contains(&p.target_id)
                     && crate::group_lifecycle::is_blank_url(&p.url)
             })
     }
@@ -6779,7 +6845,7 @@ impl BrowserManager {
             };
             if let Err(error) = waited {
                 let continued = self
-                    .unfinished_open(url, wait_until, jump_started, &error, &session_id)
+                    .unfinished_open(url, wait_until, jump_started, &error, &session_id, false)
                     .await?;
                 fallback = continued.observed_url.clone();
                 unfinished = Some(continued);
@@ -7782,6 +7848,11 @@ impl BrowserManager {
             Ok(Ok(session_id)) => {
                 let tab_id = self.next_tab_id;
                 self.next_tab_id += 1;
+                // A window opened for this tab (the profile had none) is the
+                // tab's own: it is not swapped for a tab at the URL.
+                if !opens_window {
+                    self.connect_scratch = Some(target_id.clone());
+                }
                 self.pages.push(PageInfo {
                     tab_id,
                     label: None,
@@ -9232,7 +9303,8 @@ impl BrowserManager {
     #[cfg(test)]
     pub(crate) async fn for_test(url: &str, pages: Vec<PageInfo>) -> Self {
         Self {
-            setup_pending: false,
+            setup_pending: true,
+            connect_scratch: None,
             client: Arc::new(CdpClient::connect(url).await.unwrap()),
             browser_process: None,
             ws_url: url.to_string(),
@@ -12342,7 +12414,8 @@ async fn initialize_lightpanda_manager(
 
         let mut manager = BrowserManager {
             client: Arc::new(client),
-            setup_pending: false,
+            setup_pending: true,
+            connect_scratch: None,
             browser_process: None,
             ws_url: ws_url.clone(),
             pages: Vec::new(),
@@ -14334,6 +14407,32 @@ mod tests {
 
     /// A tab the new connection has that the session did not is numbered
     /// above every id handed out before, so no old ref can land on it.
+    #[test]
+    fn only_a_web_document_counts_as_committed_in_a_new_tab() {
+        let tree = |frame: Value| json!({ "frameTree": { "frame": frame } });
+        assert_eq!(
+            committed_web_document(&tree(
+                json!({"url": "https://a.test/x", "urlFragment": "#top"})
+            )),
+            Some("https://a.test/x#top".to_string())
+        );
+        assert_eq!(
+            committed_web_document(&tree(json!({"url": "about:blank"}))),
+            None
+        );
+        assert_eq!(
+            committed_web_document(&tree(json!({"url": "chrome-error://chromewebdata/",
+                "unreachableUrl": "https://a.test/"}))),
+            None
+        );
+        assert_eq!(
+            committed_web_document(&tree(json!({"url": "https://a.test/",
+                "unreachableUrl": "https://a.test/"}))),
+            None
+        );
+        assert_eq!(committed_web_document(&json!({})), None);
+    }
+
     #[test]
     fn in_page_jump_only_for_another_document_of_the_same_origin() {
         assert!(in_page_jump_eligible(
@@ -16422,7 +16521,8 @@ mod relay_upload_tests {
     async fn manager(url: &str) -> BrowserManager {
         BrowserManager {
             client: Arc::new(CdpClient::connect(url).await.unwrap()),
-            setup_pending: false,
+            setup_pending: true,
+            connect_scratch: None,
             browser_process: None,
             ws_url: url.to_string(),
             pages: Vec::new(),

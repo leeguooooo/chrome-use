@@ -26,7 +26,8 @@ const base = 'http://127.0.0.1:' + port;
 const cross = 'http://localhost:' + port;
 await waitFor(async () => (await fetch(base + '/ping')).ok, { label: 'headers server' });
 const rig = await startRig({ dir, work, hostBin: process.env.HOST_BIN, chrome: process.env.CHROME, extDir: process.env.EXT_DIR, sitePort: 8962, cdpPort: 9422 });
-function cu(args) {
+function cu(args, session) {
+  if (session) args = ['--session', session, ...args];
   const env = { ...process.env, HOME: rig.home, CHROME_USE_NO_UPDATE_CHECK: '1', CLAUDE_PID: '4242', TMUX_PANE: '%81' };
   for (const k of ['AGENT_BROWSER_SESSION', 'CMUX_SURFACE_ID', 'TERM_SESSION_ID', 'ITERM_SESSION_ID', 'CODEX_THREAD_ID']) delete env[k];
   const started = Date.now();
@@ -70,8 +71,53 @@ try {
   await step('router page', ['open', base + '/spa/home'], '/spa/home', {});
   await step('router-handled open', ['open', base + '/spa/next'], null, { msBelow: 8000 });
   expect('router-handled open sent no request', !hit('/spa/next'), hits().slice(-3));
+  // A start event reaches the CLI before a slow server answers: one request.
+  await step('slow same-origin open', ['open', base + '/slow'], '/slow', { site: 'same-origin', navigation: 'in-page' });
+  expect('slow page requested once', hits().filter(h => h.path === '/slow').length === 1, hits().filter(h => h.path === '/slow'));
+  await step('same-origin redirect to another site', ['open', base + '/redir'], '/landed', {});
+  expect('redirect requested once', hits().filter(h => h.path === '/redir').length === 1, hits().filter(h => h.path === '/redir'));
   cu(['done']);
   await step('headers first open', ['open', '--headers', JSON.stringify({ 'X-OD': '1' }), base + '/hdr'], '/hdr', { custom: '1' });
+  cu(['done']);
+  // A tab the agent opened and named keeps its id and label.
+  {
+    const s = 'od-label';
+    cu(['tab', 'new', '--label', 'work'], s);
+    const before = cu(['tab', 'list'], s);
+    await step('open in a labelled tab', ['--session', s, 'open', base + '/labelled'], '/labelled', {});
+    const after = cu(['tab', 'list'], s);
+    const row = d => JSON.stringify(d.data ?? d.out);
+    expect('labelled tab kept', /work/.test(row(after)) && (row(after).match(/labelled/g) || []).length >= 1, { before: row(before), after: row(after) });
+    cu(['done'], s);
+  }
+  // window new: the page lands in that window's tab.
+  {
+    const s = 'od-window';
+    const w = cu(['window', 'new'], s);
+    const pagesBefore = (await pageTargets()).length;
+    await step('open in a new window', ['--session', s, 'open', base + '/windowed'], '/windowed', {});
+    expect('window tab navigated, none added', (await pageTargets()).length === pagesBefore, { w: w.data ?? w.out, pages: (await pageTargets()).map(t => t.url) });
+    cu(['done'], s);
+  }
+  // First open to a redirecting URL.
+  {
+    const s = 'od-redir';
+    await step('first open to a redirect', ['--session', s, 'open', base + '/redir'], '/landed', {});
+    cu(['done'], s);
+  }
+  // What the first document sees of automation while it parses.
+  {
+    const s = 'od-probe';
+    await step('first open probe', ['--session', s, 'open', base + '/probe1'], '/probe1', {});
+    await step('same-origin probe', ['--session', s, 'open', base + '/probe2'], '/probe2', {});
+    await sleep(500);
+    const beacons = hits().filter(h => h.path.startsWith('/beacon'));
+    console.log('BEACONS ' + JSON.stringify(beacons.map(b => b.path)));
+    const ev = cu(['eval', 'JSON.stringify({wd: navigator.webdriver, vis: document.visibilityState, focus: document.hasFocus()})'], s);
+    console.log('EVAL ' + JSON.stringify(ev.data ?? ev.out));
+    expect('no webdriver at parse time', beacons.length >= 2 && beacons.every(b => b.path.includes('wd=false')), beacons.map(b => b.path));
+    cu(['done'], s);
+  }
 } finally {
   const result = { bin: process.env.HOST_BIN, failures, steps };
   fs.writeFileSync(path.join(work, 'result.json'), JSON.stringify(result, null, 1));

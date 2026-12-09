@@ -5628,6 +5628,16 @@ async fn launch_safari(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
 }
 
 async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let result = navigate_command(cmd, state).await;
+    // Other callers of `navigate` do not say whether setup is pending:
+    // leave the conservative answer (a new tab starts blank) for them.
+    if let Some(mgr) = state.browser.as_mut() {
+        mgr.setup_pending = true;
+    }
+    result
+}
+
+async fn navigate_command(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let url = cmd
         .get("url")
         .and_then(|v| v.as_str())
@@ -5681,6 +5691,7 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             .get("headers")
             .and_then(Value::as_object)
             .is_none_or(|m| m.is_empty());
+    let open_started = std::time::Instant::now();
     let new_tab_info = if relay_tab == RelayOpenTab::Fresh {
         let mut opts = json!({});
         if let Some(label) = cmd.get("label").and_then(Value::as_str) {
@@ -5762,44 +5773,8 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     if let Some(new_tab_info) = new_tab_info {
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
         let mut result = if at_url {
-            // `tab new` waits a few seconds for the document; finish the
-            // wait the caller asked for.
-            let session_id = mgr.active_session_id()?.to_string();
-            let waited = mgr
-                .wait_for_lifecycle_external(wait_until, &session_id)
-                .await;
-            if let Err(error) = &waited {
-                if super::browser::is_debugger_access_denied(error) {
-                    return Err(error.clone());
-                }
-            }
-            let new_tab_info = {
-                let mut info = new_tab_info.clone();
-                if let Ok(u) = mgr.get_url().await {
-                    if !u.is_empty() {
-                        info["url"] = json!(u);
-                    }
-                }
-                if let Ok(t) = mgr.get_title().await {
-                    info["title"] = json!(t);
-                }
-                if let Err(error) = waited {
-                    info["warning"] = json!(format!(
-                        "the new tab opened {url} but did not report it loaded ({error}); \
-                         the page may still be loading"
-                    ));
-                }
-                info
-            };
-            let mut opened = json!({
-                "url": new_tab_info.get("url").cloned().unwrap_or(json!(url)),
-                "title": new_tab_info.get("title").cloned().unwrap_or(json!("")),
-                "navigation": "new-tab",
-            });
-            if let Some(w) = new_tab_info.get("warning") {
-                opened["warning"] = w.clone();
-            }
-            opened
+            mgr.finish_tab_opened_at(url, wait_until, open_started, &new_tab_info)
+                .await?
         } else {
             mgr.navigate(url, wait_until).await?
         };
@@ -29109,6 +29084,10 @@ mod tests {
                     "Page.navigate" => json!({"frameId":"main"}),
                     "Runtime.evaluate" if req["params"]["expression"] == "({ url: location.href, title: document.title })" =>
                         json!({"result":{"type":"object","value":{"url":final_url,"title":" Final title "}}}),
+                    // The replacement tab, opened at the URL, sends no load
+                    // event here; asked how far it got, it is loaded.
+                    "Runtime.evaluate" if req["params"]["expression"].as_str().is_some_and(|e| e.contains("getEntriesByType('resource')")) =>
+                        json!({"result":{"type":"object","value":{"readyState":"complete","url":DEST,"hasBody":true,"textChars":120,"visibleElements":6,"pending":[],"pendingTotal":0}}}),
                     "Runtime.evaluate" => json!({"result":{"type":"string","value": if req["params"]["expression"] == "location.href" {DEST} else {"First title"}}}),
                     _ => json!({}),
                 }
