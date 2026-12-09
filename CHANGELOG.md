@@ -1,8 +1,28 @@
 # Changelog
 
-## 1.5.301
+## 1.5.302
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute). No extension update is needed.
+
+### `open` reaches pages the way a person does
+
+In your Chrome, every `open` used to navigate a tab through the extension, which Chrome sends with `Sec-Fetch-Site: cross-site` and no referrer, even to the same site, and a first `open` went through a blank tab, so the page had two history entries. A site could tell. Now (checked on Chrome for Testing 158 with the real extension):
+
+- **The session's first `open`, and `open --new-tab`, open a tab at the URL**, as `tab new <url>` does: `Sec-Fetch-Site: none` and one history entry. When a UA, init scripts, routes, `--headers` or proxy credentials must reach the first request, or another command has already used the session's blank tab (`set viewport`, ...), the tab is navigated in place as before. A tab from `tab new` or `window new` keeps its id, label and window.
+- **An `open` to another page of the same site starts from the page**, as a link click does: `same-origin`, `Sec-Fetch-User: ?1` and the page as referrer, keeping the tab's history and `sessionStorage`. A client-side router that takes the navigation over answers at once. A navigation is never sent twice.
+- **An `open` to another site still navigates the tab in place** (`cross-site`).
+- The reply's `navigation` says which way it went (`new-tab`, `in-page`). A tab opened at its URL whose server answers within a few milliseconds starts as a background tab does (`hidden` until chrome-use attaches, then `visible`), as `tab new <url>` already did. botcheck on a first `open`: one check better than 1.5.301.
+- A slow page in a tab opened at its URL is decided like a slow navigation: usable gives success, otherwise `navigation_incomplete` (#936, reported in #928).
+
+### Contributors
+
+- @leeguooooo
+- @chunyangai001
+<!-- release:end -->
+
+## 1.5.301
+
 Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute).
 
 ### A disabled extension is reported, not waited on
@@ -15,7 +35,6 @@ Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-pan
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.300
 
