@@ -29,6 +29,24 @@ command reports a warning and preserves the session instead of requiring a
 restart. On macOS, `--launch` also disables `MacAppCodeSignClone` so a killed
 automation browser does not leave an APFS code-sign clone behind.
 
+In your Chrome (the extension relay), `open <url>` reaches the page the way a
+person would, because a tab the extension navigates sends
+`Sec-Fetch-Site: cross-site` even to the same site:
+- the session's first `open`, when it is the first command of the session,
+  and `open --new-tab` open a tab **at** the URL, as `tab new <url>` does
+  (`Sec-Fetch-Site: none`, one history entry); a tab from `tab new` or
+  `window new`, or one an earlier command (`set viewport`, ...) has used,
+  is navigated in place;
+- an `open` to another page of the **same origin** is started from the page
+  itself, like a link click (`same-origin`, `Sec-Fetch-User: ?1`, the page as
+  referrer), keeping the tab's history and `sessionStorage`; a client-side
+  router that handles it returns at once;
+- an `open` to another site navigates the tab in place, as before
+  (`cross-site`).
+The reply's `navigation` says which (`new-tab`, `in-page`; absent when the
+tab was navigated in place). With UA, init scripts, routes or `--headers` set,
+a new tab still starts blank so that setup reaches its first request.
+
 Semantic `find role/text/label/placeholder/alt/title/testid` requires exactly one visible match, including locate-only queries. Ambiguity returns up to eight candidates with visible state and selector/context hints; no action is dispatched and input values are omitted. Narrow `--name`/`--exact`, or use `--within <CSS|@ref>` to restrict the query to exactly one container. A scope must belong to the active tab's main document; cross-frame refs and an explicitly selected iframe are refused; use direct frame refs or `frame main`. `find first/last/nth` explicitly selects an order and keeps its existing behavior. A plain CSS selector or XPath given to an action (`click`, `fill`, `type`, `hover`, `check`, `select`, `drag` …) must match exactly one element too: one that matches several is refused with code `selector_ambiguous`, listing the first five matches with their text and position, and nothing is done. Narrow it, use a `@ref`, or choose by index with `find nth <index> <selector> <action>`; `AGENT_BROWSER_STRICT_SELECTORS=0` (read when the session's daemon starts) restores first-match for old scripts. Roles and label names use Chrome accessibility data, including `aria-labelledby`; a semantic query re-resolves on each call. A detached target before dispatch fails safely; uncertain actions are never replayed.
 
 The existing `chrome_use_find` tool in `mcp --tools all` accepts `within` with the same unique-scope rules; tool count is unchanged. `text` for fill/type is passed literally, including `--name --observe`, rather than parsed as CLI options.

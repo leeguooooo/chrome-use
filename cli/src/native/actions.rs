@@ -2223,6 +2223,14 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
     let outer_note = take_forced_note();
     let outer_recovery = super::first_tab::take_recovery();
     let mut response = Box::pin(execute_command_noted(cmd, state)).await;
+    // Only an `open` that is the first thing to use the connect-time blank
+    // tab replaces it with a tab at the URL; after any other command (one
+    // may have set a viewport or other per-tab state on it) it is kept.
+    if !matches!(cmd["action"].as_str(), Some("navigate" | "launch")) {
+        if let Some(mgr) = state.browser.as_mut() {
+            mgr.keep_connect_scratch();
+        }
+    }
     // Keep the Chrome tab ids of the session's tabs in its ownership record,
     // so a daemon that starts after this one idles out can still confirm a
     // tab closed by hand meanwhile (#899).
@@ -5628,6 +5636,16 @@ async fn launch_safari(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
 }
 
 async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let result = navigate_command(cmd, state).await;
+    // Other callers of `navigate` do not say whether setup is pending:
+    // leave the conservative answer (a new tab starts blank) for them.
+    if let Some(mgr) = state.browser.as_mut() {
+        mgr.setup_pending = true;
+    }
+    result
+}
+
+async fn navigate_command(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let url = cmd
         .get("url")
         .and_then(|v| v.as_str())
@@ -5654,7 +5672,11 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         }
     }
 
+    // `navigate` opens a tab at the URL only when no setup has to reach the
+    // first document first; a tab made for that setup is navigated in place.
+    let setup_pending = session_setup_pending(state).await;
     let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
+    mgr.setup_pending = setup_pending;
     let reuse_tab = cmd["reuseTab"].as_bool() == Some(true);
     let new_tab_requested = cmd["newTab"].as_bool() == Some(true);
     let relay_tab = if new_tab_requested {
@@ -5667,10 +5689,24 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 
     // A fresh target must exist before headers or refs can affect an unrelated
     // page that appeared while this navigation was awaiting approval.
+    //
+    // With nothing to set up first and no per-origin headers to register, the
+    // fresh tab is created at the URL, as `tab new <url>` does: its first
+    // request is a fresh tab's (`Sec-Fetch-Site: none`, one history entry),
+    // not a blank tab's navigated by the extension (`cross-site`).
+    let at_url = !setup_pending
+        && cmd
+            .get("headers")
+            .and_then(Value::as_object)
+            .is_none_or(|m| m.is_empty());
+    let open_started = std::time::Instant::now();
     let new_tab_info = if relay_tab == RelayOpenTab::Fresh {
         let mut opts = json!({});
         if let Some(label) = cmd.get("label").and_then(Value::as_str) {
             opts["label"] = json!(label);
+        }
+        if at_url {
+            opts["url"] = json!(url);
         }
         Some(handle_tab_new(&opts, state).await?)
     } else {
@@ -5731,13 +5767,25 @@ async fn handle_navigate(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         }
     }
 
+    // `--headers` just registered above is setup too: the first document of
+    // a tab `navigate` would open must carry it.
+    let setup_pending = session_setup_pending(state).await;
+    if let Some(mgr) = state.browser.as_mut() {
+        mgr.setup_pending = setup_pending;
+    }
+
     state.ref_map.clear();
     state.iframe_sessions.clear();
     state.active_frame_id = None;
 
     if let Some(new_tab_info) = new_tab_info {
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;
-        let mut result = mgr.navigate(url, wait_until).await?;
+        let mut result = if at_url {
+            mgr.finish_tab_opened_at(url, wait_until, open_started, &new_tab_info)
+                .await?
+        } else {
+            mgr.navigate(url, wait_until).await?
+        };
         if !new_tab_requested {
             confirm_replacement_document(mgr, &new_tab_info, url, &mut result).await?;
         }
@@ -29044,6 +29092,10 @@ mod tests {
                     "Page.navigate" => json!({"frameId":"main"}),
                     "Runtime.evaluate" if req["params"]["expression"] == "({ url: location.href, title: document.title })" =>
                         json!({"result":{"type":"object","value":{"url":final_url,"title":" Final title "}}}),
+                    // The replacement tab, opened at the URL, sends no load
+                    // event here; asked how far it got, it is loaded.
+                    "Runtime.evaluate" if req["params"]["expression"].as_str().is_some_and(|e| e.contains("getEntriesByType('resource')")) =>
+                        json!({"result":{"type":"object","value":{"readyState":"complete","url":DEST,"hasBody":true,"textChars":120,"visibleElements":6,"pending":[],"pendingTotal":0}}}),
                     "Runtime.evaluate" => json!({"result":{"type":"string","value": if req["params"]["expression"] == "location.href" {DEST} else {"First title"}}}),
                     _ => json!({}),
                 }
@@ -29072,9 +29124,10 @@ mod tests {
                 .find(|r| r["method"] == "Target.createTarget")
                 .unwrap();
             assert_eq!(created["params"]["background"], true);
-            let nav = log.iter().find(|r| r["method"] == "Page.navigate").unwrap();
-            assert_eq!(nav["sessionId"], "cb-tab-8");
-            assert_eq!(nav["params"]["url"], DEST);
+            // The replacement opens AT the URL (its first request is a fresh
+            // tab's), not blank and then navigated.
+            assert_eq!(created["params"]["url"], DEST);
+            assert!(!log.iter().any(|r| r["method"] == "Page.navigate"));
             assert!(log.iter().any(|r| r["method"] == "Runtime.evaluate"
                 && r["params"]["expression"] == "({ url: location.href, title: document.title })"
                 && r["params"]["contextId"] == 42

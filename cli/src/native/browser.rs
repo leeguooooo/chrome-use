@@ -2525,6 +2525,75 @@ fn main_frame_commit_seen(
     }
 }
 
+/// The main frame's address in a `Page.getFrameTree` reply when it holds a
+/// committed web document: http(s), not Chrome's error page for an address.
+fn committed_web_document(tree: &Value) -> Option<String> {
+    let frame = tree.pointer("/frameTree/frame")?;
+    if frame
+        .get("unreachableUrl")
+        .and_then(Value::as_str)
+        .is_some_and(|u| !u.is_empty())
+    {
+        return None;
+    }
+    let url = frame.get("url").and_then(Value::as_str)?;
+    let scheme = url::Url::parse(url).ok()?.scheme().to_string();
+    (scheme == "http" || scheme == "https").then(|| {
+        let fragment = frame
+            .get("urlFragment")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        format!("{url}{fragment}")
+    })
+}
+
+/// Whether `navigate` from `current` to `target` can be started by the page
+/// itself (see `try_in_page_jump`): both http(s), the same origin, and a
+/// different document (not only another `#fragment`).
+fn in_page_jump_eligible(current: &str, target: &str) -> bool {
+    let (Ok(from), Ok(to)) = (url::Url::parse(current), url::Url::parse(target)) else {
+        return false;
+    };
+    let web = |u: &url::Url| matches!(u.scheme(), "http" | "https");
+    if !web(&from) || !web(&to) || from.origin() != to.origin() {
+        return false;
+    }
+    let mut a = from.clone();
+    let mut b = to.clone();
+    a.set_fragment(None);
+    b.set_fragment(None);
+    a != b
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JumpEvent {
+    /// The main frame started loading another document.
+    Started,
+    /// The page handled it inside the same document (a client-side router).
+    SameDocument,
+}
+
+/// What `ev` says about a navigation of the main frame `frame_id` on
+/// `session_id`, if anything.
+fn in_page_jump_event(ev: &CdpEvent, session_id: &str, frame_id: &str) -> Option<JumpEvent> {
+    if ev.session_id.as_deref() != Some(session_id) {
+        return None;
+    }
+    let frame = |p: &str| ev.params.pointer(p).and_then(Value::as_str) == Some(frame_id);
+    match ev.method.as_str() {
+        "Page.navigatedWithinDocument" if frame("/frameId") => Some(JumpEvent::SameDocument),
+        "Page.frameStartedLoading"
+        | "Page.frameRequestedNavigation"
+        | "Page.frameStartedNavigating"
+            if frame("/frameId") =>
+        {
+            Some(JumpEvent::Started)
+        }
+        "Page.frameNavigated" if frame("/frame/id") => Some(JumpEvent::Started),
+        _ => None,
+    }
+}
+
 /// A tab address that is no page: none, an `about:` document (blank,
 /// srcdoc) or Chrome's error page (`chrome-error://chromewebdata/`).
 fn is_blank_or_error_url(url: &str) -> bool {
@@ -3871,6 +3940,14 @@ pub struct BrowserManager {
     pub download_path: Option<String>,
     /// Whether to ignore HTTPS certificate errors, re-applied to new contexts (e.g., recording)
     pub ignore_https_errors: bool,
+    /// The daemon has session setup (UA, init scripts, headers, routes, proxy
+    /// credentials) that a new tab must get before its first document, so
+    /// `navigate` keeps a blank tab first instead of opening one at the URL.
+    /// Set by the daemon before it navigates.
+    pub setup_pending: bool,
+    /// The blank tab `open_first_tab` created on connect, while nothing has
+    /// navigated it: the first `open` replaces it with a tab at the URL.
+    connect_scratch: Option<String>,
     /// Origins visited during this session, used by save_state to collect cross-origin localStorage.
     visited_origins: HashSet<String>,
     /// Target IDs of tabs THIS session created via `Target.createTarget`. When
@@ -4144,6 +4221,8 @@ impl BrowserManager {
         } else {
             let client = Arc::new(CdpClient::connect(&ws_url).await?);
             let mut manager = Self {
+                setup_pending: true,
+                connect_scratch: None,
                 client,
                 browser_process: Some(process),
                 ws_url,
@@ -4283,6 +4362,8 @@ impl BrowserManager {
             .filter(|(target, _)| created_targets.contains(target))
             .collect();
         let mut manager = Self {
+            setup_pending: true,
+            connect_scratch: None,
             client,
             browser_process: None,
             ws_url: ws_url.clone(),
@@ -6102,8 +6183,38 @@ impl BrowserManager {
         // created, open our own tab in this session's group and navigate THAT, so
         // the user's (and other sessions') tabs are never hijacked. This applies
         // to raw CDP too; only a browser process we launched is unrestricted.
+        //
+        // Over the relay, navigating an existing tab goes through the
+        // extension (`chrome.tabs.update`, or `chrome.debugger`'s
+        // `Page.navigate`), and Chrome sends that document request with
+        // `Sec-Fetch-Site: cross-site` and no referrer, even to the same
+        // origin: no person's navigation looks like that. Typing in the
+        // address bar sends `none`, a link click `same-origin` (or
+        // `cross-site` with a referrer). So, without a referrer to send:
+        //   - a session with no tab of its own, or only the blank tab the
+        //     daemon opened on connect, opens a tab AT the URL (`none`, one
+        //     history entry), unless session setup must reach the first
+        //     document first;
+        //   - a same-origin destination is reached from the page itself,
+        //     like a link click (`same-origin`, `?1`, referrer), keeping the
+        //     tab's history and sessionStorage.
+        // Anything else navigates the tab in place as before.
+        let relay = self.agent_group().is_some();
+        if referrer.is_none()
+            && !self.setup_pending
+            && (self.navigate_opens_own_tab() || (relay && self.active_is_blank_scratch()))
+        {
+            return self.open_own_tab_at(url, wait_until).await;
+        }
+        // Navigated in place from here on: no longer the connect-time blank.
+        self.connect_scratch = None;
         if self.navigate_opens_own_tab() {
             self.tab_new(None, None).await?;
+        }
+        if relay && referrer.is_none() {
+            if let Some(done) = self.try_in_page_jump(url, wait_until).await? {
+                return Ok(done);
+            }
         }
         let mut session_id = self.active_session_id()?.to_string();
         let mut lifecycle_rx = self.client.subscribe();
@@ -6414,6 +6525,342 @@ impl BrowserManager {
             out["commit"] = json!("unverified");
         }
         Ok(out)
+    }
+
+    /// [`navigate_from`](Self::navigate_from) when the session has no tab of
+    /// its own to navigate: create one with the URL as its first document,
+    /// then wait for `wait_until` on it. The answer has `navigate`'s shape.
+    async fn open_own_tab_at(&mut self, url: &str, wait_until: WaitUntil) -> Result<Value, String> {
+        let started = std::time::Instant::now();
+        let created = self.tab_new(Some(url), None).await?;
+        self.finish_tab_opened_at(url, wait_until, started, &created)
+            .await
+    }
+
+    /// The rest of an `open` whose tab was just created at `url` (by
+    /// `tab new`, which waits only a few seconds for the document): wait for
+    /// `wait_until` and answer with `navigate`'s shape.
+    pub async fn finish_tab_opened_at(
+        &mut self,
+        url: &str,
+        wait_until: WaitUntil,
+        started: std::time::Instant,
+        created: &Value,
+    ) -> Result<Value, String> {
+        let session_id = self.active_session_id()?.to_string();
+        let mut fallback = created
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or(url)
+            .to_string();
+        let mut unfinished = None;
+        if let Err(error) = self
+            .wait_for_lifecycle_external(wait_until, &session_id)
+            .await
+        {
+            let continued = self
+                .unfinished_open(url, wait_until, started, &error, &session_id, true)
+                .await?;
+            fallback = continued.observed_url.clone();
+            unfinished = Some(continued);
+        }
+        let mut out = self.settle_opened_page(&fallback, unfinished).await;
+        out["navigation"] = json!("new-tab");
+        Ok(out)
+    }
+
+    /// An `open` that opened its tab, or started its navigation from the
+    /// page, but whose wait ran out: decided as an unfinished `Page.navigate`
+    /// over the relay is (nothing ties the document to this request). A
+    /// clearly usable page is success with `commit: "unverified"`, anything
+    /// else `navigation_incomplete:`, never repeated.
+    ///
+    /// `own_tab`: the tab was created at `url` and had no document before,
+    /// so a web document it has committed is this navigation's (or where it
+    /// redirected): that is commit evidence. An in-page jump's tab still
+    /// held a page of the same origin, so it has none.
+    async fn unfinished_open(
+        &self,
+        url: &str,
+        wait_until: WaitUntil,
+        started: std::time::Instant,
+        error: &str,
+        session_id: &str,
+        own_tab: bool,
+    ) -> Result<NavigationContinued, String> {
+        if is_debugger_access_denied(error) {
+            return Err(error.to_string());
+        }
+        let tree = tokio::time::timeout(
+            Duration::from_millis(LOAD_PROGRESS_PROBE_MS),
+            self.client
+                .send_command("Page.getFrameTree", None, Some(session_id)),
+        )
+        .await
+        .unwrap_or_else(|_| Err("Page.getFrameTree did not answer".to_string()));
+        let commit_event = tree
+            .as_ref()
+            .ok()
+            .filter(|_| own_tab)
+            .and_then(committed_web_document);
+        resolve_incomplete_navigation(
+            url,
+            wait_until,
+            self.default_timeout_ms,
+            started.elapsed().as_millis() as u64,
+            error,
+            None,
+            commit_event,
+            self.evaluate_simple(LOAD_PROGRESS_JS),
+            std::future::ready(tree),
+        )
+        .await
+    }
+
+    /// The tab `navigate` just loaded: read its address and title, record
+    /// them, pin the tab and sweep the daemon's blank scratch tab. The answer
+    /// has `navigate`'s shape.
+    async fn settle_opened_page(
+        &mut self,
+        fallback_url: &str,
+        unfinished: Option<NavigationContinued>,
+    ) -> Value {
+        let page_url = self
+            .get_url()
+            .await
+            .ok()
+            .filter(|u| !u.is_empty())
+            .unwrap_or_else(|| fallback_url.to_string());
+        let title = self.get_title().await.unwrap_or_default();
+        if let Ok(parsed) = url::Url::parse(&page_url) {
+            let origin = parsed.origin().ascii_serialization();
+            if origin != "null" {
+                self.visited_origins.insert(origin);
+            }
+        }
+        self.active_page_index = self.resolved_active_index();
+        if let Some(page) = self.pages.get_mut(self.active_page_index) {
+            page.url = page_url.clone();
+            page.title = sanitize_title(&title);
+        }
+        self.pin_active_target();
+        if !crate::group_lifecycle::is_blank_url(&page_url) {
+            if let Some(keep) = self
+                .pages
+                .get(self.active_page_index)
+                .map(|p| p.target_id.clone())
+            {
+                self.close_leftover_blank_scratch(&keep).await;
+            }
+        }
+        let mut out = json!({ "url": page_url, "title": title });
+        if let Some(continued) = unfinished {
+            out["warning"] = json!(continued.warning);
+            if !continued.commit_verified {
+                out["commit"] = json!("unverified");
+            }
+        }
+        out
+    }
+
+    /// Something other than `open` has run in this session: the connect-time
+    /// blank may now carry per-tab state (a viewport, emulation, a script),
+    /// so it is navigated in place from now on rather than replaced.
+    pub fn keep_connect_scratch(&mut self) {
+        self.connect_scratch = None;
+    }
+
+    /// Whether the active tab is the blank tab the daemon opened on connect
+    /// (not one opened by `tab new` or `window new`), still blank and
+    /// unlabelled.
+    fn active_is_blank_scratch(&self) -> bool {
+        let Some(scratch) = self.connect_scratch.as_deref() else {
+            return false;
+        };
+        self.pages
+            .get(self.resolved_active_index())
+            .is_some_and(|p| {
+                p.target_id == scratch
+                    && p.label.is_none()
+                    && self.created_targets.contains(&p.target_id)
+                    && crate::group_lifecycle::is_blank_url(&p.url)
+            })
+    }
+
+    /// A same-origin `navigate` on the relay, started by the page itself:
+    /// `location.href` assigned from an isolated world with a user gesture,
+    /// so Chrome sends what a link click sends (`Sec-Fetch-Site:
+    /// same-origin`, `Sec-Fetch-User: ?1`, the page as referrer). The
+    /// page's own scripts see nothing of it beyond the navigation.
+    ///
+    /// `Ok(None)` when it does not apply (another origin, the same document,
+    /// a blank or error page) or when no navigation started within a few
+    /// seconds (a `beforeunload` prompt, an unreachable renderer): the
+    /// caller then navigates as before. Once a navigation started it is never
+    /// repeated.
+    async fn try_in_page_jump(
+        &mut self,
+        url: &str,
+        wait_until: WaitUntil,
+    ) -> Result<Option<Value>, String> {
+        let current = match self.get_address_bar_url().await {
+            Ok(u) => u,
+            Err(e) if is_debugger_access_denied(&e) => return Err(e),
+            Err(_) => return Ok(None),
+        };
+        if !in_page_jump_eligible(&current, url) {
+            return Ok(None);
+        }
+        let session_id = self.active_session_id()?.to_string();
+        let short = Duration::from_secs(3);
+        let tree = match tokio::time::timeout(
+            short,
+            self.client
+                .send_command("Page.getFrameTree", None, Some(&session_id)),
+        )
+        .await
+        {
+            Ok(Ok(tree)) => tree,
+            Ok(Err(e)) if is_debugger_access_denied(&e) => return Err(e),
+            _ => return Ok(None),
+        };
+        let Some(frame_id) = tree
+            .pointer("/frameTree/frame/id")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+        else {
+            return Ok(None);
+        };
+        let context = match tokio::time::timeout(
+            short,
+            self.client.send_command(
+                "Page.createIsolatedWorld",
+                Some(json!({ "frameId": frame_id, "worldName": "chrome_use_nav" })),
+                Some(&session_id),
+            ),
+        )
+        .await
+        {
+            Ok(Ok(ctx)) => ctx.get("executionContextId").and_then(Value::as_i64),
+            Ok(Err(e)) if is_debugger_access_denied(&e) => return Err(e),
+            _ => None,
+        };
+        let Some(context) = context else {
+            return Ok(None);
+        };
+        let mut rx = self.client.subscribe();
+        let expression = format!(
+            "location.href = {};",
+            serde_json::to_string(url).map_err(|e| e.to_string())?
+        );
+        // The answer may be lost to the navigation it starts; whether one
+        // started is read from the page's events below, never from it.
+        if let Ok(Err(e)) = tokio::time::timeout(
+            short,
+            self.client.send_command(
+                "Runtime.evaluate",
+                Some(json!({
+                    "expression": expression,
+                    "contextId": context,
+                    "userGesture": true,
+                    "returnByValue": true,
+                })),
+                Some(&session_id),
+            ),
+        )
+        .await
+        {
+            if is_debugger_access_denied(&e) {
+                return Err(e);
+            }
+        }
+        let started = tokio::time::timeout(short, async {
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => {
+                        if let Some(kind) = in_page_jump_event(&ev, &session_id, &frame_id) {
+                            return Some(kind);
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                }
+            }
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(kind) = started else {
+            return Ok(None);
+        };
+        let jump_started = std::time::Instant::now();
+        let mut unfinished = None;
+        let mut fallback = url.to_string();
+        if kind == JumpEvent::Started && wait_until != WaitUntil::None {
+            let waited = match wait_until {
+                WaitUntil::NetworkIdle => {
+                    self.wait_for_lifecycle(wait_until, &session_id, &mut rx)
+                        .await
+                }
+                _ => {
+                    let event_name = if wait_until == WaitUntil::Load {
+                        "Page.loadEventFired"
+                    } else {
+                        "Page.domContentEventFired"
+                    };
+                    let timeout = Duration::from_millis(self.default_timeout_ms);
+                    let wait = async {
+                        loop {
+                            match rx.recv().await {
+                                Ok(ev) => {
+                                    if ev.session_id.as_deref() != Some(session_id.as_str()) {
+                                        continue;
+                                    }
+                                    // A router that took the navigation over
+                                    // finishes inside the same document.
+                                    if ev.method == event_name
+                                        || in_page_jump_event(&ev, &session_id, &frame_id)
+                                            == Some(JumpEvent::SameDocument)
+                                    {
+                                        return Ok(());
+                                    }
+                                }
+                                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                                Err(broadcast::error::RecvError::Closed) => {
+                                    return Err("Event stream closed".to_string())
+                                }
+                            }
+                        }
+                    };
+                    let wait = async {
+                        tokio::time::timeout(timeout, wait)
+                            .await
+                            .map_err(|_| format!("Timeout waiting for {event_name}"))?
+                    };
+                    wait_with_access_checks(
+                        wait,
+                        || async {
+                            self.client
+                                .send_command_no_params("DOM.enable", Some(&session_id))
+                                .await
+                                .map(|_| ())
+                        },
+                        Duration::from_millis(400),
+                    )
+                    .await
+                }
+            };
+            if let Err(error) = waited {
+                let continued = self
+                    .unfinished_open(url, wait_until, jump_started, &error, &session_id, false)
+                    .await?;
+                fallback = continued.observed_url.clone();
+                unfinished = Some(continued);
+            }
+        }
+        let mut out = self.settle_opened_page(&fallback, unfinished).await;
+        out["navigation"] = json!("in-page");
+        Ok(Some(out))
     }
 
     async fn wait_for_lifecycle(
@@ -7408,6 +7855,11 @@ impl BrowserManager {
             Ok(Ok(session_id)) => {
                 let tab_id = self.next_tab_id;
                 self.next_tab_id += 1;
+                // A window opened for this tab (the profile had none) is the
+                // tab's own: it is not swapped for a tab at the URL.
+                if !opens_window {
+                    self.connect_scratch = Some(target_id.clone());
+                }
                 self.pages.push(PageInfo {
                     tab_id,
                     label: None,
@@ -8858,6 +9310,8 @@ impl BrowserManager {
     #[cfg(test)]
     pub(crate) async fn for_test(url: &str, pages: Vec<PageInfo>) -> Self {
         Self {
+            setup_pending: true,
+            connect_scratch: None,
             client: Arc::new(CdpClient::connect(url).await.unwrap()),
             browser_process: None,
             ws_url: url.to_string(),
@@ -11967,6 +12421,8 @@ async fn initialize_lightpanda_manager(
 
         let mut manager = BrowserManager {
             client: Arc::new(client),
+            setup_pending: true,
+            connect_scratch: None,
             browser_process: None,
             ws_url: ws_url.clone(),
             pages: Vec::new(),
@@ -13959,6 +14415,132 @@ mod tests {
     /// A tab the new connection has that the session did not is numbered
     /// above every id handed out before, so no old ref can land on it.
     #[test]
+    fn only_a_web_document_counts_as_committed_in_a_new_tab() {
+        let tree = |frame: Value| json!({ "frameTree": { "frame": frame } });
+        assert_eq!(
+            committed_web_document(&tree(
+                json!({"url": "https://a.test/x", "urlFragment": "#top"})
+            )),
+            Some("https://a.test/x#top".to_string())
+        );
+        assert_eq!(
+            committed_web_document(&tree(json!({"url": "about:blank"}))),
+            None
+        );
+        assert_eq!(
+            committed_web_document(&tree(json!({"url": "chrome-error://chromewebdata/",
+                "unreachableUrl": "https://a.test/"}))),
+            None
+        );
+        assert_eq!(
+            committed_web_document(&tree(json!({"url": "https://a.test/",
+                "unreachableUrl": "https://a.test/"}))),
+            None
+        );
+        assert_eq!(committed_web_document(&json!({})), None);
+    }
+
+    #[test]
+    fn in_page_jump_only_for_another_document_of_the_same_origin() {
+        assert!(in_page_jump_eligible(
+            "https://a.example/x",
+            "https://a.example/y?q=1"
+        ));
+        assert!(in_page_jump_eligible(
+            "http://127.0.0.1:8/a",
+            "http://127.0.0.1:8/b"
+        ));
+        // Another origin, or only another fragment: not this path.
+        assert!(!in_page_jump_eligible(
+            "https://a.example/x",
+            "https://b.example/x"
+        ));
+        assert!(!in_page_jump_eligible(
+            "https://a.example/x",
+            "http://a.example/y"
+        ));
+        assert!(!in_page_jump_eligible(
+            "http://127.0.0.1:8/a",
+            "http://127.0.0.1:9/a"
+        ));
+        assert!(!in_page_jump_eligible(
+            "https://a.example/x#1",
+            "https://a.example/x#2"
+        ));
+        assert!(!in_page_jump_eligible(
+            "https://a.example/x",
+            "https://a.example/x"
+        ));
+        // No page to start it from.
+        assert!(!in_page_jump_eligible("about:blank", "https://a.example/x"));
+        assert!(!in_page_jump_eligible(
+            "chrome-error://chromewebdata/",
+            "https://a.example/x"
+        ));
+        assert!(!in_page_jump_eligible(
+            "data:text/html,x",
+            "https://a.example/x"
+        ));
+    }
+
+    #[test]
+    fn in_page_jump_reads_only_its_own_main_frame() {
+        let ev = |method: &str, params: Value, session: &str| CdpEvent {
+            method: method.to_string(),
+            params,
+            session_id: Some(session.to_string()),
+            received_at: std::time::Instant::now(),
+        };
+        let s = "S";
+        let f = "F";
+        assert_eq!(
+            in_page_jump_event(
+                &ev("Page.frameStartedLoading", json!({"frameId": "F"}), s),
+                s,
+                f
+            ),
+            Some(JumpEvent::Started)
+        );
+        assert_eq!(
+            in_page_jump_event(
+                &ev("Page.frameNavigated", json!({"frame": {"id": "F"}}), s),
+                s,
+                f
+            ),
+            Some(JumpEvent::Started)
+        );
+        assert_eq!(
+            in_page_jump_event(
+                &ev("Page.navigatedWithinDocument", json!({"frameId": "F"}), s),
+                s,
+                f
+            ),
+            Some(JumpEvent::SameDocument)
+        );
+        // A child frame, another tab's session, an unrelated event.
+        assert_eq!(
+            in_page_jump_event(
+                &ev("Page.frameStartedLoading", json!({"frameId": "C"}), s),
+                s,
+                f
+            ),
+            None
+        );
+        assert_eq!(
+            in_page_jump_event(
+                &ev("Page.frameStartedLoading", json!({"frameId": "F"}), "T"),
+                s,
+                f
+            ),
+            None
+        );
+        assert_eq!(
+            in_page_jump_event(&ev("Page.loadEventFired", json!({}), s), s, f),
+            None
+        );
+    }
+
+    #[test]
     fn a_new_tab_after_a_reconnect_never_reuses_an_old_id() {
         let mut pages = vec![page("T-C"), page("T-A")];
         let (next, rebind) = rebind_tab_refs(&mut pages, &snapshot_ab());
@@ -15946,6 +16528,8 @@ mod relay_upload_tests {
     async fn manager(url: &str) -> BrowserManager {
         BrowserManager {
             client: Arc::new(CdpClient::connect(url).await.unwrap()),
+            setup_pending: true,
+            connect_scratch: None,
             browser_process: None,
             ws_url: url.to_string(),
             pages: Vec::new(),
