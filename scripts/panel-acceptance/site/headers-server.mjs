@@ -1,7 +1,8 @@
 // Header-logging fixture for open-direct-live.mjs: logs each request's
 // fetch metadata to <log> (one JSON line each).
 //   node headers-server.mjs <port> <log>
-// /slow*  answers after 6 s; /redir 302s to localhost (another site);
+// /slow*  answers after 6 s; any ?delay=<ms> holds the answer that long;
+// /imgpage has an image that never loads; /redir 302s to localhost (another site);
 // /probe* reports, while the document parses, what the page sees of
 // automation (navigator.webdriver, visibility, focus) via /beacon;
 // /spa/*  has a router that takes /spa/ navigations over.
@@ -46,5 +47,7 @@ http.createServer(async (q, r) => {
     return r.end();
   }
   r.setHeader('content-type', 'text/html');
+  // A page whose image never finishes: the document commits, `load` never fires.
+  if (path.startsWith('/imgpage')) return r.end('<!doctype html><title>img</title><p>text before the image</p><img src="/hangimg?delay=600000">');
   r.end('<!doctype html><title>od ' + path + '</title><p>ok</p>' + (path.startsWith('/spa') ? spa : '') + (path.startsWith('/probe') ? probe : ''));
 }).listen(Number(port), '127.0.0.1');

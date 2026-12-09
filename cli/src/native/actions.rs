@@ -2223,6 +2223,14 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
     let outer_note = take_forced_note();
     let outer_recovery = super::first_tab::take_recovery();
     let mut response = Box::pin(execute_command_noted(cmd, state)).await;
+    // Only an `open` that is the first thing to use the connect-time blank
+    // tab replaces it with a tab at the URL; after any other command (one
+    // may have set a viewport or other per-tab state on it) it is kept.
+    if !matches!(cmd["action"].as_str(), Some("navigate" | "launch")) {
+        if let Some(mgr) = state.browser.as_mut() {
+            mgr.keep_connect_scratch();
+        }
+    }
     // Keep the Chrome tab ids of the session's tabs in its ownership record,
     // so a daemon that starts after this one idles out can still confirm a
     // tab closed by hand meanwhile (#899).

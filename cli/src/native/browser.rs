@@ -6663,6 +6663,13 @@ impl BrowserManager {
         out
     }
 
+    /// Something other than `open` has run in this session: the connect-time
+    /// blank may now carry per-tab state (a viewport, emulation, a script),
+    /// so it is navigated in place from now on rather than replaced.
+    pub fn keep_connect_scratch(&mut self) {
+        self.connect_scratch = None;
+    }
+
     /// Whether the active tab is the blank tab the daemon opened on connect
     /// (not one opened by `tab new` or `window new`), still blank and
     /// unlabelled.

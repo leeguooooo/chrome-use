@@ -105,6 +105,15 @@ try {
     await step('first open to a redirect', ['--session', s, 'open', base + '/redir'], '/landed', {});
     cu(['done'], s);
   }
+  // A per-tab setting made before the first open stays with the page.
+  {
+    const s = 'od-vp';
+    cu(['set', 'viewport', '800', '600'], s);
+    await step('open after set viewport', ['--session', s, 'open', base + '/vp'], '/vp', {});
+    const w = cu(['eval', 'innerWidth + "x" + innerHeight'], s);
+    expect('viewport kept', w.data?.result === '800x600', w.data?.result ?? w.error);
+    cu(['done'], s);
+  }
   // What the first document sees of automation while it parses.
   {
     const s = 'od-probe';
@@ -115,7 +124,12 @@ try {
     console.log('BEACONS ' + JSON.stringify(beacons.map(b => b.path)));
     const ev = cu(['eval', 'JSON.stringify({wd: navigator.webdriver, vis: document.visibilityState, focus: document.hasFocus()})'], s);
     console.log('EVAL ' + JSON.stringify(ev.data ?? ev.out));
-    expect('no webdriver at parse time', beacons.length >= 2 && beacons.every(b => b.path.includes('wd=false')), beacons.map(b => b.path));
+    const parse = beacons.filter(b => b.path.includes('k=parse'));
+    expect('no webdriver at parse time', parse.length >= 2 && parse.every(b => b.path.includes('wd=false')), beacons.map(b => b.path));
+    await sleep(1500);
+    const later = hits().filter(h => h.path.startsWith('/beacon') && h.path.includes('k=later'));
+    console.log('LATER ' + JSON.stringify(later.map(b => decodeURIComponent(b.path))));
+    expect('visible and focused 1.5 s after loading', later.length >= 1 && later.every(b => b.path.includes('vis=visible') && b.path.includes('focus=true')), later.map(b => b.path));
     cu(['done'], s);
   }
 } finally {

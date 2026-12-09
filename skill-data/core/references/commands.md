@@ -32,8 +32,11 @@ automation browser does not leave an APFS code-sign clone behind.
 In your Chrome (the extension relay), `open <url>` reaches the page the way a
 person would, because a tab the extension navigates sends
 `Sec-Fetch-Site: cross-site` even to the same site:
-- the session's first `open` (and `open --new-tab`) opens a tab **at** the
-  URL, as `tab new <url>` does (`Sec-Fetch-Site: none`, one history entry);
+- the session's first `open`, when it is the first command of the session,
+  and `open --new-tab` open a tab **at** the URL, as `tab new <url>` does
+  (`Sec-Fetch-Site: none`, one history entry); a tab from `tab new` or
+  `window new`, or one an earlier command (`set viewport`, ...) has used,
+  is navigated in place;
 - an `open` to another page of the **same origin** is started from the page
   itself, like a link click (`same-origin`, `Sec-Fetch-User: ?1`, the page as
   referrer), keeping the tab's history and `sessionStorage`; a client-side
