@@ -255,6 +255,13 @@ a frame-tree read after removal; a later snapshot can still be denied.
 Keep the form in its current tab. Ask the user to close the visible menu or
 hide the extension's autofill prompt on that site, then resume with
 `snapshot -i` in the same session.
+On the extension relay the error also names what is left to try: with
+`not_requested`, the `--clear-extension-frames` opt-in for a tab this session
+opened; when cleanup lacks site access, the "Allow on all sites" grant; and when
+cleanup lacks site access or ran without unblocking the tab (`none_removed`,
+`still_blocked`), a separate isolated browser for a step that does not need
+the profile's sign-in: `chrome-use --session <new-name> --launch open <url>`
+(no extensions, no cookies; the blocked tab stays open).
 
 Relay navigation makes up to three bounded access checks while waiting for a
 lifecycle event. A confirmed debugger access denial ends the wait early; a

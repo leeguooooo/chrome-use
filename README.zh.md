@@ -748,7 +748,7 @@ Apache-2.0
 
 `debugger_access_denied` 会尽可能列出浏览器范围内的候选扩展名称和 ID。先确认哪个扩展向被阻挡的标签页注入了框架，再禁用它；候选列表不能证明原因。
 
-快照仍被阻挡时，`data.extensionFrameCleanup` 会说明本次是否清理、结果如何。保留当前表单，请用户关闭可见的扩展菜单，或只在这个网站隐藏填充提示，再在原会话执行 `snapshot -i`。
+快照仍被阻挡时，`data.extensionFrameCleanup` 会说明本次是否清理、结果如何。保留当前表单，请用户关闭可见的扩展菜单，或只在这个网站隐藏填充提示，再在原会话执行 `snapshot -i`。报错还会写出还能怎么办：没加 `--clear-extension-frames` 时提示这个选项；清理缺少站点访问权限或清理后仍被阻挡时，提示不需要这个 profile 登录状态的步骤可以放到单独的隔离浏览器里做（`chrome-use --session <新会话名> --launch open <url>`，没有扩展也没有 cookie）。
 
 动态表单的 ref 身份核验被拒绝时，返回 `code: "stale_ref"`、`retryable: false`，不会发送输入。重新执行 `snapshot -i`，使用当前弹窗中的 ref，或唯一且稳定的 CSS／语义定位器。保留身份核验，不要改用 DOM 点击绕过真实输入。遇到 `debugger_access_denied` 时，先关闭可见的自动填充菜单或保存登录信息提示条；隐藏标签页不一定能关闭提示条。候选扩展查询失败时仍保留原始访问拒绝错误。
 

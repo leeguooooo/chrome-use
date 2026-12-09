@@ -18318,7 +18318,12 @@ pub async fn execute_command_recovering(cmd: &Value, state: &mut DaemonState) ->
 
 /// Report only the cleanup this command actually performed. A browser-wide
 /// extension candidate does not prove which frame blocked the current tab.
-fn append_frame_cleanup_status(out: &mut Value, requested: bool, receipt: Option<(&str, String)>) {
+fn append_frame_cleanup_status(
+    out: &mut Value,
+    requested: bool,
+    relay: bool,
+    receipt: Option<(&str, String)>,
+) {
     let (status, detail) = receipt.unwrap_or_else(|| {
         if requested {
             (
@@ -18339,7 +18344,40 @@ fn append_frame_cleanup_status(out: &mut Value, requested: bool, receipt: Option
         );
     }
     if let Some(Value::String(error)) = out.get_mut("error") {
-        error.push_str(&format!("\nFrame cleanup [{status}]: {detail}. The command still reports debugger access denied. Keep this tab open. After the user closes the extension menu or hides its prompt for this site, resume with `snapshot -i` in the same session."));
+        let options = if relay {
+            frame_cleanup_options(status, &detail)
+        } else {
+            String::new()
+        };
+        error.push_str(&format!("\nFrame cleanup [{status}]: {detail}. The command still reports debugger access denied. Keep this tab open. After the user closes the extension menu or hides its prompt for this site, resume with `snapshot -i` in the same session.{options}"));
+    }
+}
+
+/// An isolated browser for a step that does not need the user's profile: no
+/// extension can put a frame there. Offered only once frame cleanup was tried
+/// or cannot run, never in place of the user's tab (#373).
+const ISOLATED_BROWSER_OPTION: &str = " If the step does not need this Chrome profile's \
+     sign-in, it can run in a separate isolated browser instead: \
+     `chrome-use --session <new-name> --launch open <url>` (a fresh profile with no extensions \
+     and no cookies; this tab and its form stay as they are).";
+
+/// What else the agent can do about a denied command on the extension relay,
+/// by the outcome of frame cleanup (#924, #934). Without a request, a hidden
+/// frame (1Password's) has no menu to close, so the opt-in is named; after a
+/// cleanup that could not help, the isolated browser is.
+fn frame_cleanup_options(status: &str, detail: &str) -> String {
+    match status {
+        "not_requested" => " If nothing is visible to close (1Password can keep a hidden frame \
+             in sign-in pages) and this session opened the tab, run the next command with \
+             `--clear-extension-frames`: it removes other extensions' frames from this tab only \
+             (ab-connect 0.5.108+, with chrome-use's site access)."
+            .to_string(),
+        "not_applicable" if detail.contains("site access") => format!(
+            " Frame cleanup needs chrome-use's site access: the user grants it once with the \
+             chrome-use icon in Chrome's toolbar → \"Allow on all sites\".{ISOLATED_BROWSER_OPTION}"
+        ),
+        "none_removed" | "still_blocked" => ISOLATED_BROWSER_OPTION.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -18370,7 +18408,8 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
                     },
                 )
             });
-            append_frame_cleanup_status(&mut out, requested, receipt);
+            let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay);
+            append_frame_cleanup_status(&mut out, requested, relay, receipt);
         }
         out
     };
@@ -28384,6 +28423,36 @@ mod tests {
         let yes = regex_lite::Regex::new(&format!("(?i){AUTH_SUBMIT_WORDS}")).unwrap();
         for words in ["next", "下一步"] {
             assert!(yes.is_match(words), "{words}");
+        }
+    }
+
+    /// #924: cleanup refused for lack of site access names the grant and an
+    /// isolated `--launch` browser; #934: without the opt-in, the opt-in.
+    #[test]
+    fn frame_cleanup_options_follow_the_cleanup_outcome() {
+        let site = frame_cleanup_options(
+            "not_applicable",
+            "the extension lacks site access for this tab",
+        );
+        assert!(site.contains("Allow on all sites"), "{site}");
+        assert!(
+            site.contains("--session <new-name> --launch open <url>"),
+            "{site}"
+        );
+        assert!(site.contains("this tab and its form stay"), "{site}");
+        let not_ours = frame_cleanup_options(
+            "not_applicable",
+            "the pinned tab was not created by this session",
+        );
+        assert!(not_ours.is_empty(), "{not_ours}");
+        let none = frame_cleanup_options("not_requested", "frame cleanup was not requested");
+        assert!(none.contains("--clear-extension-frames"), "{none}");
+        assert!(!none.contains("--launch"), "{none}");
+        for status in ["still_blocked", "none_removed"] {
+            assert!(frame_cleanup_options(status, "x").contains("--launch open"));
+        }
+        for status in ["removed", "not_attempted", "unconfirmed"] {
+            assert!(frame_cleanup_options(status, "x").is_empty(), "{status}");
         }
     }
 

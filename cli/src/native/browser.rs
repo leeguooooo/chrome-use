@@ -17300,7 +17300,7 @@ mod protected_url_tests {
     }
 
     #[tokio::test]
-    async fn blocked_snapshot_reports_frame_cleanup_without_recommending_it_again() {
+    async fn blocked_snapshot_reports_frame_cleanup_and_what_is_left() {
         let denied = "debugger_access_denied: Chrome denied access; Frames of other extensions open in this browser: aeblfdkhhhdcdjpifhhbdiojplfjncoa (chrome://extensions/?id=aeblfdkhhhdcdjpifhhbdiojplfjncoa)";
         for (requested, adopted, reply, status, calls) in [
             (false, false, json!({}), "not_requested", 0),
@@ -17337,8 +17337,16 @@ mod protected_url_tests {
                 error.contains("DOM.enable") && error.contains("same session"),
                 "{error}"
             );
-            assert!(
-                !error.contains("run it again with --clear-extension-frames"),
+            // The opt-in is named only when it was not requested (#934); an
+            // isolated browser only once cleanup was tried and could not help
+            // (#924), never in place of this tab.
+            let recommends_cleanup =
+                error.contains("run the next command with `--clear-extension-frames`");
+            assert_eq!(recommends_cleanup, !requested, "{error}");
+            let offers_launch = error.contains("--launch open <url>");
+            assert_eq!(
+                offers_launch,
+                matches!(status, "none_removed" | "still_blocked"),
                 "{error}"
             );
             assert_eq!(
