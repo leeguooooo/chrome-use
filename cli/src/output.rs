@@ -4572,6 +4572,10 @@ Options:
                        frames run in their own MAIN world; same-process in-page
                        frames run in an isolated world (DOM visible, page globals
                        not).
+  --background         Must come first. Start the expression in the page and poll
+                       for its value, up to 120s, past the relay's ~8s limit on
+                       one evaluation (async loops of fetches). Main frame only;
+                       wrap statements in an async IIFE.
 
 Global Options:
   --json               Output as JSON

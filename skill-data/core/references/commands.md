@@ -867,6 +867,24 @@ chrome-use eval --background "<expr>"     # Start a slow expression in the page 
 
 Use `-b`/`--base64` or `--stdin` for reliable execution. Shell escaping with nested quotes and special characters is error-prone.
 
+Long-running scripts: one plain `eval` must finish within the relay's ~8s per command, so an
+async loop (say, fetching 70 same-origin URLs) times out. Use `eval --background` instead: it
+starts the expression, polls it, and prints its value, for up to 120s. There is no timeout flag.
+`--background` comes first (`eval --background --stdin`), runs in the main frame only (no
+`--frame`), and takes an expression, so wrap statements in an async IIFE. Past 120s, split the
+work into batches over several calls. Do not park results on `window` and poll them: the page
+can see its globals, and `--background` leaves nothing on the page.
+
+```bash
+cat <<'EOF' | chrome-use eval --background --stdin
+(async () => {
+  const urls = ['/a', '/b'], out = [];
+  for (const u of urls) out.push((await fetch(u)).status);
+  return out;
+})()
+EOF
+```
+
 ```bash
 # Base64 encode your script, then:
 chrome-use eval -b "ZG9jdW1lbnQucXVlcnlTZWxlY3RvcignW3NyYyo9Il9uZXh0Il0nKQ=="
