@@ -1815,6 +1815,19 @@ pub(crate) fn is_stale_target_error(error: &str) -> bool {
         || lower.contains("can no longer be resolved")
 }
 
+/// The relay or Chrome no longer knows the tab a command named: inspectTab's
+/// "Chrome tab N no longer exists" or Chrome's "No such target" from
+/// `Target.attachToTarget`. Takes the lowercased error.
+fn is_missing_tab_error(lower: &str) -> bool {
+    // A diagnosed relay timeout quotes the probe's answer; it keeps its own
+    // diagnosis.
+    if lower.contains("still lists the target") || lower.contains("relay timeout") {
+        return false;
+    }
+    (lower.contains("inspecttab: chrome tab") && lower.contains("no longer exists"))
+        || (lower.contains("target.attachtotarget") && lower.contains("no such target"))
+}
+
 /// The relay's reason when the session's tab is still open but could not be
 /// re-attached (#847), e.g. `it shows a chrome: page,
 /// which extensions may not debug`. `None` for every other error, including a
@@ -3111,6 +3124,20 @@ pub fn to_ai_friendly_error(error: &str) -> String {
                 Only if it is absent, re-open it with `open <url>` / `navigate <url>`, then \
                 re-`snapshot`."
             .to_string();
+    }
+    // The relay could not find the tab (`url` reads it through ABExt.inspectTab)
+    // or Chrome no longer lists the target (`tab select` attaches to it). The
+    // raw CDP text named no recovery (#929). inspectTab also says "no longer
+    // exists" when `tabs.get` was refused, so this asserts nothing about why.
+    if is_missing_tab_error(&lower) {
+        return format!(
+            "the tab this command was aimed at is no longer available to the relay: it was \
+             closed, replaced by another tab, or navigated across processes. The session did \
+             NOT silently retarget. Run `tab list` to see the current tabs, then \
+             `tab select <ref>` one listed as `created` or `adopted`, or \
+             `tab adopt <url-substring|targetId>` one you are authorized to use; if the page \
+             is not listed, re-open it with `open <url>`. Original error: {error}"
+        );
     }
     if lower.contains("strict mode violation") {
         return "Element matched multiple results. Use a more specific selector.".to_string();
@@ -15286,6 +15313,38 @@ mod tests {
         assert!(m.contains("open <url>") && m.contains("adopt"));
         assert!(m.contains("did NOT") || m.contains("not silently"));
         assert_ne!(m, raw, "should rewrite the cryptic CDP text");
+    }
+
+    #[test]
+    fn missing_tab_errors_name_the_recovery() {
+        // #929: `url` and `tab select` on a tab that was closed or replaced
+        // surfaced the raw CDP text with no next step.
+        for raw in [
+            "CDP error (ABExt.inspectTab): inspectTab: Chrome tab 1143386422 no longer exists",
+            "CDP error (Target.attachToTarget): No such target 7F3A",
+        ] {
+            let m = to_ai_friendly_error(raw);
+            assert!(m.contains("`tab list`") && m.contains("tab select"), "{m}");
+            assert!(m.contains("tab adopt") && m.contains("open <url>"), "{m}");
+            assert!(
+                m.contains("did") && m.contains("NOT silently retarget"),
+                "{m}"
+            );
+            assert!(m.ends_with(raw), "keeps the original error: {m}");
+            // Not a stale session: the reattach-and-retry loop stays as it was.
+            assert!(!is_stale_target_error(raw));
+        }
+        for other in [
+            "inspectTab: no tab matches the requested session or target",
+            "CDP error (Runtime.evaluate): No such target",
+            "CDP error (ABExt.inspectTab): inspectTab: Chrome tab 5 no longer exists; Chrome \
+             still lists the target",
+        ] {
+            assert!(
+                !to_ai_friendly_error(other).contains("no longer available"),
+                "{other}"
+            );
+        }
     }
 
     #[test]
