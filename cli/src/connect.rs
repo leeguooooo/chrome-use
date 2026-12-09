@@ -5885,8 +5885,13 @@ async fn nm_host_main() {
             let panel_profile = bound_profile_id.clone();
             let tx = to_ext.clone();
             let jobs = panel_jobs.clone();
+            let received = std::time::Instant::now();
             tokio::spawn(async move {
                 let result = run_panel_job(jobs, PANEL_QUEUE_WAIT, move || {
+                    // Time queued here comes out of a waiting read's wait, so
+                    // it still answers well inside the bridge's 15 s (#926).
+                    let params =
+                        crate::agent_panel::read_wait_left(&operation, &params, received.elapsed());
                     crate::agent_panel::handle_for_profile(
                         &operation,
                         &params,

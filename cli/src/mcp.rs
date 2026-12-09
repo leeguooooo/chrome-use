@@ -852,7 +852,7 @@ fn extended_tools() -> Vec<Value> {
         }),
         json!({
             "name": TOOL_BATCH,
-            "description": "Run browser steps you can predict in one call, in order: fill two fields and click Submit, or open a page and snapshot it. Each action is {tool, args} with exactly the arguments that tool takes alone, and runs as its own call with its own action id and recorded check. The batch stops at the first step that fails and lists the rest as not run; a step held for the user's confirmation stops it as well, so answer that one on its own. At most 16 actions and about 90 seconds in all; a batch cannot contain a batch.",
+            "description": "Run browser steps you can predict in one call, in order: fill two fields and click Submit, or open a page and snapshot it. Each action is {tool, args} with exactly the arguments that tool takes alone, and runs as its own call with its own action id and recorded check. Common steps: {\"tool\":\"chrome_use_click\",\"args\":{\"selector\":\"@e1\"}} (a snapshot ref goes in selector with its @), {\"tool\":\"chrome_use_fill\",\"args\":{\"selector\":\"@e2\",\"value\":\"hello\"}}, {\"tool\":\"chrome_use_press\",\"args\":{\"key\":\"Enter\"}}, {\"tool\":\"chrome_use_expect\",\"args\":{\"kind\":\"text\",\"selector\":\"body\",\"predicate\":\"contains\",\"expected\":\"Welcome\"}}, {\"tool\":\"chrome_use_read\"}. The batch stops at the first step that fails and lists the rest as not run; a step held for the user's confirmation stops it as well, so answer that one on its own. At most 16 actions and about 90 seconds in all; a batch cannot contain a batch.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1098,10 +1098,11 @@ fn batch_steps(arguments: &Value, profile: Profile) -> Result<Vec<(String, Value
                 BATCH_TOOLS.join(", ")
             )));
         }
-        let args = object.get("args").cloned().unwrap_or_else(|| json!({}));
+        let mut args = object.get("args").cloned().unwrap_or_else(|| json!({}));
         if !args.is_object() {
             return Err(invalid(format!("action {n}: args must be an object")));
         }
+        normalize_step_args(tool, &mut args);
         let timeout = step_timeout_ms(&args);
         if timeout + BATCH_STEP_OVERHEAD_MS > BATCH_BUDGET_MS {
             return Err(invalid(format!(
@@ -1112,6 +1113,42 @@ fn batch_steps(arguments: &Value, profile: Profile) -> Result<Vec<(String, Value
         steps.push((tool.to_string(), args));
     }
     Ok(steps)
+}
+
+/// Tools whose `selector` also takes a snapshot ref (`@e1`).
+const REF_SELECTOR_TOOLS: &[&str] = &[TOOL_CLICK, TOOL_HOVER, TOOL_FILL, TOOL_TYPE, TOOL_SELECT];
+
+/// Rewrite the step argument shapes agents most often send in a batch into
+/// the form the tool takes, so the step runs instead of costing a round trip
+/// (#927): `ref: "e1"` or `ref: "@e1"` is `selector: "@e1"` (an explicit
+/// selector wins), and an expect with `text` and no `kind` is a text check
+/// that the page (or the given selector) contains that text.
+fn normalize_step_args(tool: &str, args: &mut Value) {
+    let Some(map) = args.as_object_mut() else {
+        return;
+    };
+    if REF_SELECTOR_TOOLS.contains(&tool) || tool == TOOL_EXPECT {
+        if let Some(Value::String(reference)) = map.get("ref").cloned() {
+            map.remove("ref");
+            if !map.contains_key("selector") {
+                let reference = reference.trim_start_matches('@');
+                map.insert("selector".into(), json!(format!("@{reference}")));
+            }
+        }
+    }
+    if tool == TOOL_EXPECT {
+        let textual = matches!(map.get("kind"), None | Some(Value::Null))
+            || map.get("kind") == Some(&json!("text"));
+        if textual && !map.contains_key("expected") {
+            if let Some(Value::String(text)) = map.get("text").cloned() {
+                map.remove("text");
+                map.insert("kind".into(), json!("text"));
+                map.insert("expected".into(), json!(text));
+                map.entry("selector").or_insert_with(|| json!("body"));
+                map.entry("predicate").or_insert_with(|| json!("contains"));
+            }
+        }
+    }
 }
 
 /// `chrome_use_batch`: run each step through `run` exactly as the same call
@@ -1632,7 +1669,7 @@ fn call_click(arguments: &Value) -> Result<Value, ProtocolError> {
         }
         _ => {
             return Err(ProtocolError::invalid_params(
-                "chrome_use_click requires either `selector` or both `x` and `y`",
+                "chrome_use_click requires either `selector` or both `x` and `y`, e.g. {\"selector\":\"@e1\"} for ref e1 from a snapshot, or {\"x\":120,\"y\":340}",
             ))
         }
     }
@@ -1657,7 +1694,11 @@ fn call_click(arguments: &Value) -> Result<Value, ProtocolError> {
 }
 
 fn call_fill(arguments: &Value) -> Result<Value, ProtocolError> {
-    let selector = required_string(arguments, "selector")?;
+    let selector = required_string(arguments, "selector").map_err(|_| {
+        ProtocolError::invalid_params(
+            "chrome_use_fill requires `selector` (a CSS selector or snapshot ref) and `value`, e.g. {\"selector\":\"@e2\",\"value\":\"hello\"}",
+        )
+    })?;
     let value = required_string(arguments, "value")?;
     let mut args = vec!["fill".to_string(), selector, value];
     if let Some(tab_id) = optional_string(arguments, "tabId")? {
@@ -1807,7 +1848,7 @@ fn call_hover(arguments: &Value) -> Result<Value, ProtocolError> {
         }
         _ => {
             return Err(ProtocolError::invalid_params(
-                "chrome_use_hover requires either `selector` or both `x` and `y`",
+                "chrome_use_hover requires either `selector` or both `x` and `y`, e.g. {\"selector\":\"@e1\"} for ref e1 from a snapshot, or {\"x\":120,\"y\":340}",
             ))
         }
     }
@@ -2179,8 +2220,15 @@ fn call_extract(arguments: &Value) -> Result<Value, ProtocolError> {
 /// `expect <condition> [--timeout <ms>] [--no-wait] [--not] [--regex]`. See
 /// output.rs's `expect` help text for the full grammar; `kind` here selects
 /// which of those condition shapes to build.
+/// What `chrome_use_expect` says when `kind` is missing or unknown.
+const EXPECT_KINDS_HINT: &str = "kind is one of element, count, text, value, attr, url, request, no-errors; e.g. {\"kind\":\"text\",\"selector\":\"body\",\"predicate\":\"contains\",\"expected\":\"Welcome\"} or {\"kind\":\"element\",\"selector\":\"@e1\",\"state\":\"visible\"}";
+
 fn call_expect(arguments: &Value) -> Result<Value, ProtocolError> {
-    let kind = required_string(arguments, "kind")?;
+    let kind = required_string(arguments, "kind").map_err(|_| {
+        ProtocolError::invalid_params(format!(
+            "chrome_use_expect requires `kind`: {EXPECT_KINDS_HINT}"
+        ))
+    })?;
     let mut args = vec!["expect".to_string()];
 
     // Flags that `expect` recognizes anywhere in its args.
@@ -2272,8 +2320,7 @@ fn call_expect(arguments: &Value) -> Result<Value, ProtocolError> {
         }
         other => {
             return Err(ProtocolError::invalid_params(format!(
-                "chrome_use_expect: unknown kind '{}' (use element, count, text, value, attr, url, request, or no-errors)",
-                other
+                "chrome_use_expect: unknown kind '{other}'; {EXPECT_KINDS_HINT}"
             )))
         }
     }
@@ -3912,6 +3959,67 @@ mod batch_and_cap_tests {
         assert!(result["content"]
             .to_string()
             .contains("Provide either selector"));
+    }
+
+    #[test]
+    fn a_batch_takes_a_ref_and_an_expect_without_kind_in_the_form_the_tools_take() {
+        // The shapes two backends sent live (#927): a click by `ref` and an
+        // expect with `text` and no `kind`.
+        let actions = json!({"actions":[
+            {"tool":"chrome_use_click","args":{"ref":"e1"}},
+            {"tool":"chrome_use_fill","args":{"ref":"@e2","value":"hi"}},
+            {"tool":"chrome_use_hover","args":{"ref":"e3","selector":"#menu"}},
+            {"tool":"chrome_use_expect","args":{"text":"Example Domain"}},
+            {"tool":"chrome_use_expect","args":{"kind":"text","selector":"h1","text":"Example"}},
+            {"tool":"chrome_use_type","args":{"text":"typed"}},
+        ]});
+        let (result, calls, _) = run_batch(actions, |_, _| {
+            ok_result("88888888-8888-4888-8888-888888888888")
+        });
+        assert_eq!(result.ok().unwrap()["isError"], false);
+        let args: Vec<Value> = calls.into_iter().map(|(_, args)| args).collect();
+        assert_eq!(
+            args,
+            [
+                json!({"selector":"@e1"}),
+                json!({"selector":"@e2","value":"hi"}),
+                json!({"selector":"#menu"}),
+                json!({"kind":"text","selector":"body","predicate":"contains","expected":"Example Domain"}),
+                json!({"kind":"text","selector":"h1","predicate":"contains","expected":"Example"}),
+                // `text` is type's own argument, never an expect alias.
+                json!({"text":"typed"}),
+            ]
+        );
+        // The rewritten expect is one the CLI parses.
+        let _guard = crate::test_utils::EnvGuard::new(&[]);
+        let line = ["expect", "text", "body", "contains", "Example Domain"].map(String::from);
+        let flags = crate::flags::parse_flags(&line);
+        let command =
+            crate::commands::parse_command(&crate::flags::clean_args(&line), &flags).unwrap();
+        assert_eq!(command["selector"], "body", "{command}");
+    }
+
+    #[test]
+    fn step_argument_errors_name_the_valid_form() {
+        for (error, says) in [
+            (call_click(&json!({"ref":"e1"})), "{\"selector\":\"@e1\"}"),
+            (call_hover(&json!({})), "{\"selector\":\"@e1\"}"),
+            (
+                call_fill(&json!({"value":"x"})),
+                "{\"selector\":\"@e2\",\"value\":\"hello\"}",
+            ),
+            (
+                call_expect(&json!({"text":"x"})),
+                "element, count, text, value, attr, url, request, no-errors",
+            ),
+            (
+                call_expect(&json!({"kind":"visible"})),
+                "\"kind\":\"text\",\"selector\":\"body\"",
+            ),
+        ] {
+            let error = error.err().expect(says);
+            assert!(error.message.contains(says), "{} / {says}", error.message);
+        }
     }
 
     #[test]

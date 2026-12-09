@@ -5,6 +5,17 @@
 // so the host's answer arrives before this page gives up.
 const operationTimeouts = { agentInspect: 35000, tabOperator: 46000, imageConvert: 30000, conversationDelete: 50000, skillImport: 45000, inspectDeliver: 35000, inspectStatus: 20000, inspectResolve: 20000, conversationArtifactRead: 12000, conversationRecoveryReview: 17000, conversationRecoveryTerminate: 17000, conversationRecoveryFork: 12000, conversationSessionList: 35000, conversationResume: 50000, conversationProjectList: 25000, conversationProjectChoose: 305000, conversationTabGrant: 30000 };
 // Reads that change nothing; a timeout there never leaves an outcome to confirm.
+// A long-poll read may wait up to this long at the host before answering;
+// the bridge adds what it asked for to its own timeout (#926).
+const READ_WAIT_MAX_MS = 8000;
+/** How long this page waits for the host's answer to one request. */
+function requestTimeoutMs(operation, params, fallback) {
+  if (operation === 'conversationRead') {
+    const wait = Number(params?.waitMs);
+    return fallback + (Number.isFinite(wait) ? Math.min(Math.max(wait, 0), READ_WAIT_MAX_MS) : 0);
+  }
+  return operationTimeouts[operation] ?? fallback;
+}
 const readOperations = ['conversationRead', 'conversationList', 'conversationArtifactRead', 'conversationRecoveryReview', 'conversationSessionList', 'conversationProjectList'];
 
 // Inspect & Ask host operations. inspectDeliver is never replayed: a timeout
@@ -49,8 +60,8 @@ export class AgentPanelBridge {
           ? 'The delivery outcome is unconfirmed; it was not resent. Check its status.'
           : ['configApply', 'configRestore'].includes(operation)
           ? 'The configuration outcome could not be confirmed. Read its current values before retrying; the request was not replayed.'
-          : 'The native host did not answer the agent panel request. Check the host version and connection; the request was not replayed.'));
-      }, operationTimeouts[operation] ?? this.timeoutMs);
+          : `The native host did not answer the agent panel request (${operation}). Check the host version and connection; the request was not replayed.`));
+      }, requestTimeoutMs(operation, params, this.timeoutMs));
       this.pending.set(requestId, { resolve, reject, timeout, operation, agentId: params?.agentId, planId: params?.planId, conversationId: params?.conversationId, messageId: params?.messageId, replacementId: params?.replacementId, id: params?.id, skillId: params?.skillId, attachmentId: params?.attachment?.id, artifactId: params?.artifactId, offset: params?.offset, requestedOptions: params?.options, sessionId: params?.sessionId, project: params?.project });
       try { this.send({ method: 'agentPanel', requestId, operation, params }); }
       catch (error) {
