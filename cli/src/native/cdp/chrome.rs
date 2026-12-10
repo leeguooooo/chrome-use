@@ -476,7 +476,7 @@ impl ProfileLaunchLock {
 pub fn launch_chrome(options: &LaunchOptions) -> Result<ChromeProcess, String> {
     let chrome_path = match &options.executable_path {
         Some(p) => PathBuf::from(p),
-        None => find_chrome().ok_or_else(|| {
+        None => find_chrome_for(launch_loads_unpacked_extension(options)).ok_or_else(|| {
             let cache_dir = crate::install::get_browsers_dir();
             format!(
                 "Chrome not found. Checked:\n  \
@@ -791,7 +791,42 @@ fn chrome_launch_error(message: &str, stderr_lines: &[String]) -> String {
 }
 
 pub fn find_chrome() -> Option<PathBuf> {
-    // 1. Check Chrome downloaded by `chrome-use install`
+    find_chrome_for(false)
+}
+
+/// Whether this launch loads an unpacked extension (`--extension` or a raw
+/// `--load-extension=` in `--args`). Branded Google Chrome 137+ ignores
+/// `--load-extension`, so only Chrome for Testing can do it.
+fn launch_loads_unpacked_extension(options: &LaunchOptions) -> bool {
+    options.extensions.as_ref().is_some_and(|e| !e.is_empty())
+        || options
+            .args
+            .iter()
+            .any(|a| a.starts_with("--load-extension="))
+}
+
+/// The browser to launch when no `--executable-path` is given.
+///
+/// Stealth: the system's branded Google Chrome comes first. Chrome for
+/// Testing (what `chrome-use install` downloads) is classified as an
+/// anti-detect browser by commercial fingerprinting: Fingerprint Pro flags
+/// CfT 152 and 160 `tampering=true, anti_detect_browser=true`, while the
+/// branded Chrome 158 on the same machine, IP and flags is clean
+/// (2026-12-10, demo.fingerprint.com/playground). CfT is used first only
+/// when the launch must load an unpacked extension, which branded Chrome
+/// refuses, and otherwise only when no system Chrome is installed.
+pub fn find_chrome_for(needs_unpacked_extension: bool) -> Option<PathBuf> {
+    if needs_unpacked_extension {
+        if let Some(p) = crate::install::find_installed_chrome() {
+            return Some(p);
+        }
+    }
+
+    if let Some(p) = find_system_chrome() {
+        return Some(p);
+    }
+
+    // Chrome downloaded by `chrome-use install`.
     if let Some(p) = crate::install::find_installed_chrome() {
         return Some(p);
     }
@@ -803,12 +838,24 @@ pub fn find_chrome() -> Option<PathBuf> {
         let _ = writeln!(
             std::io::stderr(),
             "Warning: Chrome cache directory exists ({}) but no Chrome binary found inside. \
-             Falling back to system Chrome. Run `chrome-use install` to re-download.",
+             Run `chrome-use install` to re-download.",
             cache_dir.display()
         );
     }
 
-    // 2. Check system-installed Chrome
+    // Last: Puppeteer / Playwright browser caches.
+    if let Some(p) = find_puppeteer_chrome() {
+        return Some(p);
+    }
+    if let Some(p) = find_playwright_chromium() {
+        return Some(p);
+    }
+
+    None
+}
+
+/// A system-installed Chrome-family browser, branded Google Chrome first.
+fn find_system_chrome() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
         let candidates = [
@@ -870,14 +917,6 @@ pub fn find_chrome() -> Option<PathBuf> {
                 return Some(p);
             }
         }
-    }
-
-    // 3. Fallback: check Puppeteer / Playwright browser caches
-    if let Some(p) = find_puppeteer_chrome() {
-        return Some(p);
-    }
-    if let Some(p) = find_playwright_chromium() {
-        return Some(p);
     }
 
     None
@@ -1760,6 +1799,23 @@ mod tests {
                 assert!(path.exists());
             }
         }
+    }
+
+    #[test]
+    fn test_launch_loads_unpacked_extension() {
+        assert!(!launch_loads_unpacked_extension(&LaunchOptions::default()));
+        assert!(!launch_loads_unpacked_extension(&LaunchOptions {
+            extensions: Some(vec![]),
+            ..Default::default()
+        }));
+        assert!(launch_loads_unpacked_extension(&LaunchOptions {
+            extensions: Some(vec!["/tmp/ext".to_string()]),
+            ..Default::default()
+        }));
+        assert!(launch_loads_unpacked_extension(&LaunchOptions {
+            args: vec!["--load-extension=/tmp/ext".to_string()],
+            ..Default::default()
+        }));
     }
 
     #[test]
