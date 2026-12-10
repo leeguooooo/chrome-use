@@ -4419,14 +4419,7 @@ impl BrowserManager {
         }
 
         if let Some(ref ua) = user_agent {
-            let _ = manager
-                .client
-                .send_command(
-                    "Emulation.setUserAgentOverride",
-                    Some(json!({ "userAgent": ua })),
-                    Some(&session_id),
-                )
-                .await;
+            let _ = super::stealth::set_user_agent_override(&manager.client, &session_id, ua).await;
         }
 
         if let Some(ref scheme) = color_scheme {
@@ -11306,13 +11299,7 @@ impl BrowserManager {
 
     pub async fn set_user_agent(&self, user_agent: &str) -> Result<(), String> {
         let session_id = self.active_session_id()?;
-        self.client
-            .send_command(
-                "Emulation.setUserAgentOverride",
-                Some(json!({ "userAgent": user_agent })),
-                Some(session_id),
-            )
-            .await?;
+        super::stealth::set_user_agent_override(&self.client, session_id, user_agent).await?;
         Ok(())
     }
 

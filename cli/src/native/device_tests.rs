@@ -136,11 +136,20 @@ async fn iphone_13_uses_its_css_geometry_and_user_agent() {
     assert_eq!(result["height"], 844);
     assert_eq!(result["deviceScaleFactor"], 3.0);
     let requests = log.lock().unwrap();
-    assert_eq!(requests[0]["method"], "Emulation.setDeviceMetricsOverride");
+    let by_method = |m: &str| {
+        requests
+            .iter()
+            .find(|r| r["method"] == m)
+            .unwrap_or_else(|| panic!("no {m}"))
+    };
     assert_eq!(
-        requests[0]["params"],
+        by_method("Emulation.setDeviceMetricsOverride")["params"],
         json!({"width":390,"height":844,"deviceScaleFactor":3.0,"mobile":true})
     );
+    // Safari UA: navigator.platform follows it, and no client hints are sent.
+    let ua = &by_method("Emulation.setUserAgentOverride")["params"];
+    assert_eq!(ua["platform"], "iPhone");
+    assert!(ua.get("userAgentMetadata").is_none());
     assert!(state
         .session_setup
         .user_agent
@@ -168,9 +177,14 @@ async fn headless_compatibility_uses_the_supplied_browser_ua_and_propagates_fail
             .unwrap(),
         "NativeBrowser/1.0"
     );
-    let requests = log.lock().unwrap().clone();
+    let requests: Vec<Value> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r["method"] == "Emulation.setUserAgentOverride")
+        .cloned()
+        .collect();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0]["method"], "Emulation.setUserAgentOverride");
     assert_eq!(requests[0]["params"]["userAgent"], expected);
     assert!(requests[0]["params"].get("acceptLanguage").is_none());
     server.abort();
