@@ -117,11 +117,15 @@ adopted (`relay_owns_picker`; Chrome's `windowId` space is not the Core
 Graphics one). The owned window must bind to the same Chrome process as the
 picker (Core Graphics window rectangles), so a Beta/Canary picker lying
 inside this window is refused; several matching processes or an unreadable
-candidate window list fail closed too. Unreadable window rows (optional
-Chrome API fields), unreadable tab lists, an unbound window and no candidate
-window all fail closed. A picker known only through Accessibility (no
-verified CG windowId, hence no bounds) cannot be placed in a window either
-and reports the Screen Recording warning.
+candidate window list fail closed too. Because `chrome.windows.getAll` is
+profile-filtered, the Core Graphics window list (not profile-filtered) must
+show exactly one window other than the picker containing the picker's
+centre, and it must be the owned window: another profile's overlapping
+window fails closed. Unreadable window rows (optional Chrome API fields),
+unreadable tab lists, an unbound window and no candidate window all fail
+closed. A picker known only through Accessibility (no verified CG windowId,
+hence no bounds) cannot be placed in a window either and reports the Screen
+Recording warning.
 
 `dialog accept|dismiss|status` keep handling JS dialogs; CDP stays the
 primary route and the native path adds nothing to CDP flows.

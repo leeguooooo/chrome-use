@@ -3424,6 +3424,28 @@ fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<Win
     Some(ids)
 }
 
+/// Whether the picker's parent window is unambiguous across profiles: the
+/// Core Graphics window list is not profile-filtered (unlike
+/// `chrome.windows.getAll`), so exactly one CG window of the picker's process,
+/// other than the picker window itself, must contain the picker's centre, and
+/// it must be the owned window. Any other containing window (another profile's
+/// window overlapping the owned one) makes the parent ambiguous and the gate
+/// refuses.
+fn single_cross_profile_parent(
+    rects: &[(f64, f64, f64, f64)],
+    picker: &(f64, f64, f64, f64),
+    owned: &(f64, f64, f64, f64),
+) -> bool {
+    let centre_x = picker.0 + picker.2 / 2.0;
+    let centre_y = picker.1 + picker.3 / 2.0;
+    let containing: Vec<&(f64, f64, f64, f64)> = rects
+        .iter()
+        .filter(|r| !rects_close(r, picker))
+        .filter(|r| window_contains_point(r.0, r.1, r.2, r.3, centre_x, centre_y))
+        .collect();
+    containing.len() == 1 && rects_close(containing[0], owned)
+}
+
 /// What the picker-ownership mapping concludes: exactly one window contains
 /// the picker and holds an owned tab (`Owned`), that window holds no owned
 /// tab (`Unowned`), several windows contain it (`Ambiguous`), or none does
@@ -3502,6 +3524,33 @@ mod picker_ownership_geometry_tests {
             point_containing_windows(&[elsewhere], 5.0, 10.0),
             Some(vec![])
         );
+    }
+
+    #[test]
+    fn single_cross_profile_parent_rules_out_other_profiles() {
+        let picker = (10.0, 10.0, 4.0, 3.0);
+        let owned = (0.0, 0.0, 100.0, 100.0);
+        // Only the owned window contains the picker centre: unambiguous.
+        assert!(single_cross_profile_parent(
+            &[picker, owned],
+            &picker,
+            &owned
+        ));
+        // Another profile's window also contains the centre: ambiguous.
+        let other = (5.0, 5.0, 100.0, 100.0);
+        assert!(!single_cross_profile_parent(
+            &[picker, owned, other],
+            &picker,
+            &owned
+        ));
+        // The owned window missing from the CG list: refuse.
+        assert!(!single_cross_profile_parent(&[picker], &picker, &owned));
+        // Only the picker window and a far window: no parent: refuse.
+        assert!(!single_cross_profile_parent(
+            &[picker, (200.0, 200.0, 10.0, 10.0)],
+            &picker,
+            &owned
+        ));
     }
 
     #[test]
@@ -6297,8 +6346,12 @@ impl BrowserManager {
     /// process, so a second containing window fails closed). That window must
     /// hold a tab this session created or adopted and bind to the same Chrome
     /// process (`owner_pid`) as the picker, so a Beta/Canary picker inside
-    /// this window is refused. Several processes matching the window, an
-    /// unreadable candidate window list, unreadable window rows (optional
+    /// this window is refused. Because `chrome.windows.getAll` is
+    /// profile-filtered, the Core Graphics window list (not profile-filtered)
+    /// must show exactly one window other than the picker containing the
+    /// picker's centre, and it must be the owned window: another profile's
+    /// overlapping window fails closed. Several processes matching the window,
+    /// an unreadable candidate window list, unreadable window rows (optional
     /// Chrome API fields) and unreadable tab lists all fail closed, as does
     /// no candidate window at all.
     pub async fn relay_owns_picker(
@@ -6361,7 +6414,7 @@ impl BrowserManager {
         // belong to the same Chrome process, so a picker from another instance
         // (Beta, Canary) that happens to lie inside this window is refused.
         let pids = super::native_dialog::pgrep_browser_pids();
-        owned_rects.iter().all(|rect| {
+        let bound = owned_rects.iter().all(|rect| {
             pid_for_rect(rect, &pids, |pid| {
                 super::native_dialog::all_window_rects(pid).map(|rects| {
                     rects
@@ -6370,7 +6423,27 @@ impl BrowserManager {
                         .collect()
                 })
             }) == Some(owner_pid)
-        })
+        });
+        if !bound {
+            return false;
+        }
+        // Rule out a parent window from another profile: `chrome.windows.getAll`
+        // is profile-filtered, but the Core Graphics window list is not, so
+        // exactly one CG window other than the picker itself must contain the
+        // picker's centre, and it must be the owned window.
+        let owned = owned_rects[0];
+        let Some(rects) = super::native_dialog::all_window_rects(owner_pid) else {
+            return false;
+        };
+        let cg_rects: Vec<(f64, f64, f64, f64)> = rects
+            .iter()
+            .map(|b| (b.x, b.y, b.width, b.height))
+            .collect();
+        single_cross_profile_parent(
+            &cg_rects,
+            &(picker.x, picker.y, picker.width, picker.height),
+            &owned,
+        )
     }
 
     /// Whether a click here may take over a `target=_blank` link and open it
