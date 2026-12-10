@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -740,7 +740,14 @@ pub(crate) fn merge_created_targets(from: &str, to: &str) -> Result<(), String> 
         if destination.exists() {
             return Err(format!("session {to}'s tab record is unreadable"));
         }
-        return fs::rename(&source, &destination).map_err(|e| e.to_string());
+        // Every target is now an inherited one (#937).
+        let mut theirs = theirs;
+        theirs.inherited_target_ids = theirs.target_ids.iter().cloned().collect();
+        let encoded = serde_json::to_vec(&theirs).map_err(|e| e.to_string())?;
+        let temporary = destination.with_extension(format!("json.{}.tmp", std::process::id()));
+        fs::write(&temporary, encoded).map_err(|e| e.to_string())?;
+        fs::rename(&temporary, &destination).map_err(|e| e.to_string())?;
+        return fs::remove_file(&source).map_err(|e| e.to_string());
     };
     let same_browser = ours.endpoint_sha256 == theirs.endpoint_sha256
         || (ours.browser_sha256.is_some() && ours.browser_sha256 == theirs.browser_sha256);
@@ -751,6 +758,7 @@ pub(crate) fn merge_created_targets(from: &str, to: &str) -> Result<(), String> 
     }
     for target in theirs.target_ids {
         if !ours.target_ids.contains(&target) {
+            ours.inherited_target_ids.insert(target.clone());
             ours.target_ids.push(target);
         }
     }
@@ -932,6 +940,14 @@ struct CreatedTargetRegistry {
     /// written) exactly as before.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     chrome_tab_ids: BTreeMap<String, i64>,
+    /// The targets in `target_ids` this session took over from an ended
+    /// session of its project (#937), a subset of `target_ids`. It never
+    /// had a page for them, so when the record it took over had no tab id for
+    /// one and Chrome no longer lists the target, `close` drops the record
+    /// instead of reporting it unverified forever. Grants nothing; omitted
+    /// when empty.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    inherited_target_ids: BTreeSet<String>,
 }
 
 fn endpoint_sha256(endpoint: &str) -> String {
@@ -1213,6 +1229,24 @@ fn created_target_chrome_tabs_in(
     }
 }
 
+/// The targets of the session's record that it took over from an ended
+/// session of its project (#937), when the record belongs to the browser
+/// behind `endpoint`. Anything else, or no record: none.
+pub fn created_target_inherited(session: &str, endpoint: &str) -> HashSet<String> {
+    match read_created_target_registry(session) {
+        Some(registry)
+            if same_recorded_browser(&registry, endpoint, browser_sha256(endpoint).as_deref()) =>
+        {
+            registry
+                .inherited_target_ids
+                .into_iter()
+                .filter(|target| registry.target_ids.contains(target))
+                .collect()
+        }
+        _ => HashSet::new(),
+    }
+}
+
 /// Whether `registry` was recorded on the browser behind `endpoint`: the same
 /// endpoint, or the same relay profile (#461).
 fn same_recorded_browser(
@@ -1261,11 +1295,18 @@ fn write_created_targets_with_tabs_in(
         .unwrap_or_default();
     chrome_tab_ids.extend(tabs.iter().map(|(target, tab)| (target.clone(), *tab)));
     chrome_tab_ids.retain(|target, _| targets.contains(target));
+    // Which of them were taken over from an ended session (#937), likewise.
+    let mut inherited_target_ids: BTreeSet<String> = read_created_target_registry(session)
+        .filter(|previous| same_recorded_browser(previous, endpoint, browser))
+        .map(|previous| previous.inherited_target_ids)
+        .unwrap_or_default();
+    inherited_target_ids.retain(|target| targets.contains(target));
     let encoded = serde_json::to_vec(&CreatedTargetRegistry {
         endpoint_sha256: endpoint_sha256(endpoint),
         browser_sha256: browser.map(str::to_string),
         target_ids,
         chrome_tab_ids,
+        inherited_target_ids,
     })
     .map_err(|error| error.to_string())?;
     let temporary_path = path.with_extension(format!("json.{}.tmp", std::process::id()));
@@ -3775,6 +3816,7 @@ mod tests {
             browser_sha256: browser.map(str::to_string),
             target_ids: ids.iter().map(|id| id.to_string()).collect(),
             chrome_tab_ids: BTreeMap::new(),
+            inherited_target_ids: BTreeSet::new(),
         }
     }
 
@@ -4096,6 +4138,38 @@ mod tests {
             created_target_chrome_tabs_in("to", "ws://relay/first", profile),
             tabs(&[("t1", 11), ("t2", 12)])
         );
+    }
+
+    /// #937: the targets a session takes over are marked inherited, whether
+    /// they join its record or become it, and the mark survives a rewrite
+    /// only for targets the record still holds.
+    #[test]
+    fn taken_over_targets_are_marked_inherited() {
+        let (_guard, _dir) = socket_dir_for_test();
+        let profile = Some("profile-a");
+        let endpoint = "ws://relay/first";
+        write_created_targets_in("ended", endpoint, profile, &ids(&["t1"])).expect("ended");
+        merge_created_targets("ended", "first").expect("merge into nothing");
+        let inherited = |s: &str| match read_created_target_registry(s) {
+            Some(r) => r.inherited_target_ids.into_iter().collect::<HashSet<_>>(),
+            None => HashSet::new(),
+        };
+        assert_eq!(inherited("first"), ids(&["t1"]));
+
+        write_created_targets_in("ended2", endpoint, profile, &ids(&["t2", "t3"])).expect("ended2");
+        write_created_targets_in("mine", endpoint, profile, &ids(&["t9"])).expect("mine");
+        merge_created_targets("ended2", "mine").expect("merge");
+        assert_eq!(created_target_ids("mine"), ids(&["t2", "t3", "t9"]));
+        assert_eq!(inherited("mine"), ids(&["t2", "t3"]));
+
+        // A rewrite keeps the mark for targets still held, and only those.
+        write_created_targets_in("mine", endpoint, profile, &ids(&["t3", "t9", "t10"]))
+            .expect("rewrite");
+        assert_eq!(inherited("mine"), ids(&["t3"]));
+        // A session's own record never written by a merge has none.
+        write_created_targets_in("own", endpoint, profile, &ids(&["t4"])).expect("own");
+        let raw = fs::read_to_string(get_created_targets_path("own")).unwrap();
+        assert!(!raw.contains("inherited_target_ids"), "{raw}");
     }
 
     #[test]

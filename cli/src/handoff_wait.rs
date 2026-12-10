@@ -306,13 +306,8 @@ pub fn record_plain(session: &str) -> bool {
 /// One quick isolated-world check of a text / selector condition. `Ok(false)`
 /// is "not yet"; `Err` is a real failure.
 fn check_page_condition(session: &str, until: &Until) -> Result<bool, String> {
-    let cmd = match until {
-        Until::Text(t) => json!({"id": "hw-cond", "action": "wait", "text": t, "timeout": 50}),
-        Until::Gone(sel) => json!({
-            "id": "hw-cond", "action": "wait", "selector": sel,
-            "state": "detached", "timeout": 50,
-        }),
-        _ => return Ok(false),
+    let Some(cmd) = condition_command(until) else {
+        return Ok(false);
     };
     let resp = send_command(cmd, session)?;
     if resp.success {
@@ -324,6 +319,23 @@ fn check_page_condition(session: &str, until: &Until) -> Result<bool, String> {
     } else {
         Err(err)
     }
+}
+
+/// The daemon command for one check of a text / selector condition. It is
+/// marked `internalProbe`: it fails on every tick until the user is done, and
+/// those failures are not friction to log or to suggest reporting (#929).
+fn condition_command(until: &Until) -> Option<Value> {
+    Some(match until {
+        Until::Text(t) => json!({
+            "id": "hw-cond", "action": "wait", "text": t, "timeout": 50,
+            "internalProbe": true,
+        }),
+        Until::Gone(sel) => json!({
+            "id": "hw-cond", "action": "wait", "selector": sel,
+            "state": "detached", "timeout": 50, "internalProbe": true,
+        }),
+        Until::Url(_) | Until::Change => return None,
+    })
 }
 
 /// How a wait ended.
@@ -652,6 +664,28 @@ mod tests {
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn condition_checks_are_internal_probes() {
+        // Each tick's check fails until the user is done; the daemon must not
+        // log those as friction (#929: ten "Wait timed out after 50ms" rows).
+        for until in [Until::Text("Done".into()), Until::Gone("#modal".into())] {
+            let cmd = condition_command(&until).unwrap();
+            assert_eq!(cmd["action"], "wait");
+            assert_eq!(cmd["internalProbe"], true, "{cmd}");
+        }
+        assert_eq!(
+            condition_command(&Until::Text("Done".into())).unwrap()["text"],
+            "Done"
+        );
+        let gone = condition_command(&Until::Gone("#modal".into())).unwrap();
+        assert_eq!(
+            (gone["selector"].as_str(), gone["state"].as_str()),
+            (Some("#modal"), Some("detached"))
+        );
+        assert!(condition_command(&Until::Url("x".into())).is_none());
+        assert!(condition_command(&Until::Change).is_none());
     }
 
     #[test]

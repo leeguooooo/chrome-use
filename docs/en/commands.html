@@ -744,6 +744,7 @@
 <pre><code><span class="du-prompt">$</span> chrome-use eval <span class="du-str">"document.title"</span>          <span class="du-cmt"># simple expressions only</span>
 <span class="du-prompt">$</span> chrome-use eval <span class="du-flag">-b</span> <span class="du-str">"&lt;base64&gt;"</span>             <span class="du-cmt"># arbitrary JS (base64-encoded)</span>
 <span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--stdin</span>                   <span class="du-cmt"># read the script from stdin</span>
+<span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--background --stdin</span>      <span class="du-cmt"># past the relay's ~8s limit, up to 120s (async loops)</span>
 
 <span class="du-cmt"># multi-line scripts via stdin + heredoc:</span>
 <span class="du-prompt">$</span> cat &lt;&lt;<span class="du-str">'EOF'</span> | chrome-use eval <span class="du-flag">--stdin</span>

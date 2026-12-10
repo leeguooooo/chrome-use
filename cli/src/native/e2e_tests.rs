@@ -8134,6 +8134,44 @@ document.getElementById('go').addEventListener('click', done);
 document.getElementById('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') done(); });
 </script></body></html>"#
                         .to_string(),
+                    // Google-like identifier-first sign-in (#923): the account
+                    // field is `name=identifier` with a token-list autocomplete
+                    // and a label in the page's language (no "email" to match),
+                    // next to a hidden password decoy and a 0x0 text input; Enter
+                    // or "Next" (outside the form) goes to a separate password
+                    // document, which signs in.
+                    "/identifier" => r#"<!doctype html><html><body>
+<form id="f" novalidate><input type="text" name="identifier" id="identifierId" autocomplete="username webauthn" aria-label="邮箱或电话号码">
+<input type="password" name="hiddenPassword" tabindex="-1" aria-hidden="true" style="display:none">
+<input type="text" name="ca" id="ca" autocomplete="off" style="width:0;height:0;border:0;padding:0"></form>
+<div><button type="button" id="next"><span>Next</span></button></div>
+<p id="err" role="alert"></p><script>
+const id = document.getElementById('identifierId');
+const next = () => {
+  if (!id.value) { document.getElementById('err').textContent = 'Enter an email or phone number'; return; }
+  sessionStorage.setItem('u', id.value);
+  setTimeout(() => { location.href = '/challenge'; }, 200);
+};
+id.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } });
+document.getElementById('next').addEventListener('click', next);
+</script></body></html>"#
+                        .to_string(),
+                    "/challenge" => r#"<!doctype html><html><body>
+<form id="f" novalidate><input type="password" name="Passwd" autocomplete="current-password" aria-label="Enter your password"></form>
+<div><button type="button" id="next"><span>Next</span></button></div>
+<p id="err" role="alert"></p><script>
+const pw = document.querySelector('[name=Passwd]');
+const next = () => {
+  if (sessionStorage.getItem('u') !== 'user@example.com' || pw.value !== 'super-secret') {
+    document.getElementById('err').textContent = 'Wrong password';
+    return;
+  }
+  setTimeout(() => { location.href = '/home'; }, 200);
+};
+pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } });
+document.getElementById('next').addEventListener('click', next);
+</script></body></html>"#
+                        .to_string(),
                     _ => "<!doctype html><html><body><h1>Home</h1></body></html>".to_string(),
                 };
                 let response = format!(
@@ -9087,6 +9125,31 @@ async fn e2e_auth_login_bwu_confirms_a_submit_that_navigates() {
             .contains("left the sign-in page"),
         "{data}"
     );
+    assert!(
+        data["url"].as_str().unwrap_or_default().ends_with("/home"),
+        "{data}"
+    );
+}
+
+/// #923: an identifier-first sign-in in the top document (Google): the
+/// account field alone, then a separate password page after Enter.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_identifier_first_top_document() {
+    let (base_url, _server) = start_bwu_confirm_server().await;
+    let mut state = DaemonState::new();
+    let launch = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&launch);
+
+    let login = bwu_login_on(&mut state, &base_url, "/identifier").await;
+    assert_success(&login);
+    let data = get_data(&login);
+    assert_eq!(data["filled"], json!(["username", "password"]), "{data}");
+    assert_eq!(data["signedIn"], true, "{data}");
     assert!(
         data["url"].as_str().unwrap_or_default().ends_with("/home"),
         "{data}"

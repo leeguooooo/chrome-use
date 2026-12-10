@@ -1360,7 +1360,7 @@ fn install_user_data_dirs(args: &[String]) -> Result<InstallUserDataDirs, String
 #[cfg(not(target_os = "windows"))]
 fn verify_host_manifest(path: &Path, host: &str, launcher: &Path) -> Result<(), String> {
     let check = || -> Result<(), String> {
-        let body = std::fs::read(path).map_err(|e| e.to_string())?;
+        let body = crate::foreign_file::read(path).map_err(|e| e.to_string())?;
         let manifest: serde_json::Value =
             serde_json::from_slice(&body).map_err(|e| e.to_string())?;
         let expected_path = launcher.to_str().ok_or("launcher path is not UTF-8")?;
@@ -1948,7 +1948,7 @@ pub fn native_host_report() -> NativeHostReport {
         .manifests
         .iter()
         .find_map(|m| {
-            let body = std::fs::read_to_string(m).ok()?;
+            let body = crate::foreign_file::read_to_string(m).ok()?;
             let v: serde_json::Value = serde_json::from_str(&body).ok()?;
             v.get("path")?.as_str().map(PathBuf::from)
         })
@@ -2122,6 +2122,10 @@ pub(crate) struct ChromeProfileInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) last_active: Option<f64>,
     pub(crate) extension: Option<ChromeExtensionStatus>,
+    /// The profile's Preferences could not be read (macOS refuses them while
+    /// the screen is locked, #946): `extension` is unknown, not absent.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) extension_unknown: bool,
 }
 
 impl ChromeProfileInfo {
@@ -2157,9 +2161,23 @@ impl ChromeProfileInfo {
 /// deleting Profile 3 leaves a numbering gap, and this user-visible bug shipped
 /// once as a hardcoded `Profile 1..3` scan that missed Profile 4-14).
 pub(crate) fn chrome_profiles() -> Vec<ChromeProfileInfo> {
+    chrome_profiles_reading(crate::foreign_file::read_to_string)
+}
+
+/// [`chrome_profiles`] for naming and selecting profiles only: when macOS
+/// refuses `Local State` (locked screen, #944) the last good copy stands in.
+/// A copy says who is who, not what is open or installed, so callers that
+/// act on liveness or extension state use [`chrome_profiles`] instead.
+pub(crate) fn chrome_profiles_for_identity() -> Vec<ChromeProfileInfo> {
+    chrome_profiles_reading(crate::foreign_file::read_to_string_or_saved)
+}
+
+fn chrome_profiles_reading(
+    read: fn(&Path) -> Result<String, crate::foreign_file::ForeignReadError>,
+) -> Vec<ChromeProfileInfo> {
     let mut out = Vec::new();
     for root in chrome_profile_roots() {
-        let Ok(text) = std::fs::read_to_string(root.join("Local State")) else {
+        let Ok(text) = read(&root.join("Local State")) else {
             continue;
         };
         let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
@@ -2167,6 +2185,8 @@ pub(crate) fn chrome_profiles() -> Vec<ChromeProfileInfo> {
         };
         for mut p in parse_local_state_profiles(&root, &value) {
             p.extension = profile_extension_status(&root, &p.dir);
+            p.extension_unknown = p.extension.is_none()
+                && crate::foreign_file::is_blocked(&root.join(&p.dir).join("Preferences"));
             out.push(p);
         }
     }
@@ -2206,6 +2226,7 @@ pub(crate) fn parse_local_state_profiles(
                 .and_then(|v| v.as_f64())
                 .filter(|t| *t > 0.0),
             extension: None,
+            extension_unknown: false,
         })
         .collect();
     out.sort_by_key(|p| p.sort_key());
@@ -3301,7 +3322,8 @@ pub(crate) fn unlisted_profile_when_running(
     let profiles = chrome_profiles();
     let profile = pick_launch_profile(&profiles, selector)?;
     profile.extension.as_ref()?;
-    let text = std::fs::read_to_string(Path::new(&profile.root).join("Local State")).ok()?;
+    let text =
+        crate::foreign_file::read_to_string(&Path::new(&profile.root).join("Local State")).ok()?;
     let local_state = serde_json::from_str(&text).ok()?;
     (profile_listed_active(&local_state, &profile.dir) == Some(false)).then(|| profile.clone())
 }
@@ -3461,7 +3483,7 @@ fn open_store_and_wait(profile: &ChromeProfileInfo, zh: bool) -> bool {
 }
 
 fn chrome_extension_status_from_file(path: &Path) -> Option<ChromeExtensionStatus> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = crate::foreign_file::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     for id in [STORE_EXTENSION_ID, EXTENSION_ID] {
         if let Some(settings) = value
@@ -5884,8 +5906,13 @@ async fn nm_host_main() {
             let panel_profile = bound_profile_id.clone();
             let tx = to_ext.clone();
             let jobs = panel_jobs.clone();
+            let received = std::time::Instant::now();
             tokio::spawn(async move {
                 let result = run_panel_job(jobs, PANEL_QUEUE_WAIT, move || {
+                    // Time queued here comes out of a waiting read's wait, so
+                    // it still answers well inside the bridge's 15 s (#926).
+                    let params =
+                        crate::agent_panel::read_wait_left(&operation, &params, received.elapsed());
                     crate::agent_panel::handle_for_profile(
                         &operation,
                         &params,
@@ -6762,6 +6789,7 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
             gaia_name: None,
             last_active: None,
             extension: None,
+            extension_unknown: false,
         };
         let message = super::closed_relay_profile_message(&profile, true);
         assert!(message.starts_with("profile not open: "));
@@ -7324,6 +7352,7 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
                 from_webstore: Some(true),
                 location: None,
             }),
+            extension_unknown: false,
         }
     }
 

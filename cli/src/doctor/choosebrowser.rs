@@ -27,6 +27,7 @@ const RULE_CATEGORY: &str = "ChooseBrowser rules";
 fn rule_target_checks(
     rules: &[choosebrowser::ProfileRule],
     local_state: Option<&str>,
+    local_state_blocked: bool,
     rows: &[ProfileRow],
     chrome_root: Option<&str>,
     probe: &dyn Fn(&str) -> Option<bool>,
@@ -44,6 +45,20 @@ fn rule_target_checks(
             // the runtime lookup treats the url as having no rule. Say that,
             // not "no such profile".
             let Some(local_state) = local_state else {
+                if local_state_blocked {
+                    return Check::new(
+                        id,
+                        RULE_CATEGORY,
+                        Status::Warn,
+                        format!(
+                            "{name} → profile key {}: unknown — macOS refused to read Chrome's \
+                             Local State (the screen is locked or a privacy prompt is waiting), \
+                             so this rule is not applied",
+                            rule.key
+                        ),
+                    )
+                    .with_fix("unlock the Mac, or allow chrome-use access when asked, then rerun");
+                }
                 return Check::new(
                     id,
                     RULE_CATEGORY,
@@ -170,6 +185,23 @@ pub(super) fn check(checks: &mut Vec<Check>) {
     let category = "ChooseBrowser rules";
     let d = choosebrowser::diagnose();
 
+    if let (None, Some(blocked)) = (d.source.as_ref(), d.blocked.as_ref()) {
+        checks.push(
+            Check::new(
+                "choosebrowser.rules",
+                category,
+                Status::Warn,
+                format!(
+                    "macOS refused to read {} (the screen is locked or a privacy prompt is \
+                     waiting) — no rule is applied until it can be read",
+                    blocked.display()
+                ),
+            )
+            .with_fix("unlock the Mac, or allow chrome-use access when asked, then rerun"),
+        );
+        return;
+    }
+
     let Some(source) = d.source.as_ref() else {
         // Say where we looked. "Not installed" and "installed somewhere we do
         // not read" are different, and only the paths distinguish them.
@@ -205,7 +237,15 @@ pub(super) fn check(checks: &mut Vec<Check>) {
                 // footnote: a released build still writes an older
                 // location, so "found, but in the one you thought was
                 // retired" is a real and confusing state.
-                format!("{n} rule(s) loaded from {}", source.display()),
+                match d.saved_at {
+                    None => format!("{n} rule(s) loaded from {}", source.display()),
+                    Some(at) => format!(
+                        "{n} rule(s) loaded from chrome-use's copy of {} saved at {} — macOS \
+                         refuses the file itself while the screen is locked",
+                        source.display(),
+                        crate::foreign_file::saved_time(at)
+                    ),
+                },
             ));
             // Per rule: is the profile it names usable right now? A rule
             // whose profile is not connected makes `open` of its sites fail
@@ -224,9 +264,14 @@ pub(super) fn check(checks: &mut Vec<Check>) {
                         .or_insert_with(|| crate::connect::relay_endpoint_accepts(ws)),
                 )
             };
+            let local_state = choosebrowser::read_local_state();
+            let local_state_blocked = local_state.is_none()
+                && choosebrowser::chrome_root()
+                    .is_some_and(|r| crate::foreign_file::is_blocked(&r.join("Local State")));
             checks.extend(rule_target_checks(
                 &choosebrowser::load_profile_rules(),
-                choosebrowser::read_local_state().as_deref(),
+                local_state.as_deref(),
+                local_state_blocked,
                 &profiles::load_rows(),
                 choosebrowser::chrome_root()
                     .map(|p| p.display().to_string())
@@ -434,8 +479,14 @@ mod tests {
             row("Profile 14", "Davian", None),
         ];
         let accepts = |_: &str| Some(true);
-        let checks =
-            rule_target_checks(&rules, Some(local_state), &rows, Some("/chrome"), &accepts);
+        let checks = rule_target_checks(
+            &rules,
+            Some(local_state),
+            false,
+            &rows,
+            Some("/chrome"),
+            &accepts,
+        );
         assert_eq!(checks.len(), 3);
         assert_eq!(checks[0].status, Status::Info);
         assert!(
@@ -465,7 +516,7 @@ mod tests {
 
         // Local State unreadable: the profile is unknown, not missing, and
         // the rule is not applied — what the runtime does.
-        let checks = rule_target_checks(&rules, None, &rows, Some("/chrome"), &accepts);
+        let checks = rule_target_checks(&rules, None, false, &rows, Some("/chrome"), &accepts);
         assert_eq!(checks.len(), 3);
         for c in &checks {
             assert_eq!(c.status, Status::Warn);
@@ -478,6 +529,19 @@ mod tests {
             assert!(c.message.contains("not applied"), "{}", c.message);
             assert!(
                 !c.message.contains("no such Chrome profile"),
+                "{}",
+                c.message
+            );
+        }
+
+        // Local State refused by macOS (locked screen, #944): say so.
+        let checks = rule_target_checks(&rules, None, true, &rows, Some("/chrome"), &accepts);
+        for c in &checks {
+            assert_eq!(c.status, Status::Warn);
+            assert!(c.message.contains("macOS refused"), "{}", c.message);
+            assert!(c.message.contains("not applied"), "{}", c.message);
+            assert!(
+                c.fix.as_deref().unwrap_or("").contains("unlock"),
                 "{}",
                 c.message
             );
@@ -502,8 +566,14 @@ mod tests {
             probed.set(probed.get() + 1);
             Some(false)
         };
-        let checks =
-            rule_target_checks(&rules, Some(local_state), &rows, Some("/chrome"), &refuses);
+        let checks = rule_target_checks(
+            &rules,
+            Some(local_state),
+            false,
+            &rows,
+            Some("/chrome"),
+            &refuses,
+        );
         assert_eq!(probed.get(), 1);
         assert_eq!(checks[0].status, Status::Warn);
         assert!(
@@ -519,8 +589,14 @@ mod tests {
             .contains("chrome://extensions"));
 
         let unprobed = |_: &str| None;
-        let checks =
-            rule_target_checks(&rules, Some(local_state), &rows, Some("/chrome"), &unprobed);
+        let checks = rule_target_checks(
+            &rules,
+            Some(local_state),
+            false,
+            &rows,
+            Some("/chrome"),
+            &unprobed,
+        );
         assert_eq!(checks[0].status, Status::Info);
         assert!(
             checks[0].message.contains("not probed"),

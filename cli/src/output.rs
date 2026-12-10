@@ -2129,13 +2129,31 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                         .and_then(|v| v.as_array())
                         .map(Vec::len)
                         .unwrap_or(0);
+                    let dropped = data
+                        .get("ownershipDropped")
+                        .and_then(|v| v.as_array())
+                        .map(Vec::len)
+                        .unwrap_or(0);
                     format!(
                         "Done: closed {closed} tab(s) this session opened{}, left {kept} for the \
-                         user outside the tab group",
-                        if closed > 0 && data.get("verifiedAbsent").and_then(|v| v.as_bool()) == Some(true) {
+                         user outside the tab group{}",
+                        // Dropped records make `verifiedAbsent` false; the tabs
+                        // it closed were still read back absent.
+                        if closed > 0
+                            && (data.get("verifiedAbsent").and_then(|v| v.as_bool()) == Some(true)
+                                || dropped > 0)
+                        {
                             " (verified absent)"
                         } else {
                             ""
+                        },
+                        if dropped > 0 {
+                            format!(
+                                "; dropped {dropped} record(s) taken over from an ended session \
+                                 whose tabs Chrome no longer lists (not reported closed)"
+                            )
+                        } else {
+                            String::new()
                         }
                     )
                 }
@@ -4574,6 +4592,10 @@ Options:
                        frames run in their own MAIN world; same-process in-page
                        frames run in an isolated world (DOM visible, page globals
                        not).
+  --background         Must come first. Start the expression in the page and poll
+                       for its value, up to 120s, past the relay's ~8s limit on
+                       one evaluation (async loops of fetches). Main frame only;
+                       wrap statements in an async IIFE.
 
 Global Options:
   --json               Output as JSON
@@ -4621,6 +4643,9 @@ Options:
                       no tab identity after two valid registry absence reads.
                       No tab closure is claimed for dropped records. Refuses
                       with --all or a tab argument; requires the relay.
+                      Records taken over from an ended session of the
+                      project need no flag: `close` and `done` drop them
+                      after the same two reads (`ownershipDropped`).
 
 Global Options:
   --json               Output as JSON
@@ -7470,6 +7495,9 @@ Options:
                              (or AGENT_BROWSER_CLEAR_EXTENSION_FRAMES=1; ab-connect 0.5.108+)
                              Still denied? See data.extensionFrameCleanup for the outcome.
                              Keep the tab open, close the extension menu, then resume with snapshot -i.
+                             No site access, or still blocked: a step that does not need this
+                             profile's sign-in can run in an isolated browser
+                             (--session <new-name> --launch open <url>; the tab stays open).
   --open-profile-window      When the session's Chrome profile has no window (profile_not_open),
                              open one in the background in that same profile and go on
                              (or AGENT_BROWSER_OPEN_PROFILE_WINDOW=1). Default off. JSON reports

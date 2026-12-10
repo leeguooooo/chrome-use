@@ -698,6 +698,7 @@
 <pre><code><span class="du-prompt">$</span> chrome-use eval <span class="du-str">"document.title"</span>          <span class="du-cmt"># 仅限简单表达式</span>
 <span class="du-prompt">$</span> chrome-use eval <span class="du-flag">-b</span> <span class="du-str">"&lt;base64&gt;"</span>             <span class="du-cmt"># 任意 JS（base64 编码）</span>
 <span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--stdin</span>                   <span class="du-cmt"># 从 stdin 读取脚本</span>
+<span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--background --stdin</span>      <span class="du-cmt"># 超过 relay 单次约 8 秒的限制，最长 120 秒（异步循环）</span>
 
 <span class="du-cmt"># 多行脚本用 stdin + heredoc：</span>
 <span class="du-prompt">$</span> cat &lt;&lt;<span class="du-str">'EOF'</span> | chrome-use eval <span class="du-flag">--stdin</span>

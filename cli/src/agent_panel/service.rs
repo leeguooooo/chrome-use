@@ -688,7 +688,10 @@ pub(super) fn call(
     params: &Value,
     profile: Option<&str>,
 ) -> Result<Value, String> {
+    let received = Instant::now();
     let profile = profile.ok_or("Conversation operations require a bound Chrome profile")?;
+    // Measured just before the exchange that carries the read.
+    let params_now = || read_wait_left(operation, params, received.elapsed());
     if super::evidence_proto::OPERATIONS.contains(&operation) {
         let budget = Duration::from_secs(operation_seconds(operation));
         return call_existing(operation, params, profile, budget);
@@ -709,12 +712,12 @@ pub(super) fn call(
     {
         if let Ok(existing) = endpoint(&directory, profile) {
             if exchange(&existing, "health", json!({})).is_ok() {
-                return exchange(&existing, operation, params.clone());
+                return exchange(&existing, operation, params_now());
             }
         }
     }
     if let Some(existing) = older_build_owning(&directory, profile, params) {
-        return exchange(&existing, operation, params.clone());
+        return exchange(&existing, operation, params_now());
     }
     let endpoint = ensure(&directory, &root, profile)?;
     exchange(
@@ -724,8 +727,25 @@ pub(super) fn call(
         } else {
             operation
         },
-        params.clone(),
+        params_now(),
     )
+}
+
+/// A waiting `conversationRead`'s `waitMs`, less the time already spent on
+/// the request since `received` (the native host's queue, the health check,
+/// lock waits), so the read answers within [`READ_WAIT_MAX_MS`] of arriving
+/// and well inside the bridge's 15 s however slow the machine is (#926).
+/// Only an existing `waitMs` is shortened; the field is never added, since
+/// older services refuse it.
+pub(crate) fn read_wait_left(operation: &str, params: &Value, spent: Duration) -> Value {
+    let mut params = params.clone();
+    if operation == "conversationRead" {
+        if let Some(wait) = params.get("waitMs").and_then(Value::as_u64) {
+            let spent = u64::try_from(spent.as_millis()).unwrap_or(u64::MAX);
+            params["waitMs"] = json!(wait.min(READ_WAIT_MAX_MS).saturating_sub(spent));
+        }
+    }
+    params
 }
 
 /// A project folder chosen for a new conversation, checked.
@@ -6831,6 +6851,39 @@ mod turn_tests {
         // and the bridge's 15 s default.
         assert!(READ_WAIT_MAX_MS + 1_000 < operation_seconds("conversationRead") * 1_000);
         const { assert!(READ_WAIT_MAX_MS < 15_000 - 5_000) };
+    }
+
+    #[test]
+    fn a_waiting_read_gives_up_the_time_already_spent_on_its_request() {
+        let read = |wait: Value, spent_ms: u64| {
+            read_wait_left(
+                "conversationRead",
+                &json!({"conversationId":"c","after":3,"waitMs":wait}),
+                Duration::from_millis(spent_ms),
+            )
+        };
+        // An unloaded read keeps (nearly) its whole wait.
+        assert_eq!(read(json!(8_000), 0)["waitMs"], 8_000);
+        assert_eq!(read(json!(8_000), 40)["waitMs"], 7_960);
+        // A slow queue and health check come out of the wait, so the read
+        // still answers within READ_WAIT_MAX_MS of arriving.
+        assert_eq!(read(json!(8_000), 6_500)["waitMs"], 1_500);
+        assert_eq!(read(json!(8_000), 12_000)["waitMs"], 0);
+        // An over-long request is held to the service's own cap first.
+        assert_eq!(read(json!(60_000), 1_000)["waitMs"], 7_000);
+        assert_eq!(read(json!(8_000), 6_500)["after"], 3);
+        // No waitMs (an older panel or service) is never given one, and other
+        // operations are left alone.
+        let plain = json!({"conversationId":"c"});
+        assert_eq!(
+            read_wait_left("conversationRead", &plain, Duration::from_secs(5)),
+            plain
+        );
+        let other = json!({"conversationId":"c","waitMs":8_000});
+        assert_eq!(
+            read_wait_left("conversationList", &other, Duration::from_secs(5)),
+            other
+        );
     }
 
     #[tokio::test]

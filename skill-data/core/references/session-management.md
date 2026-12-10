@@ -87,6 +87,9 @@ It never guesses a tab to close. JSON `ownershipDropped` names the records;
 `verifiedAbsent: false` and `tabClosureUnverified: true` mean the original
 Chrome tabs were not identified or reported closed. Defaults stay strict.
 The option requires the relay and cannot be combined with a tab or `--all`.
+One exception: a record taken over from an ended session that has no tab id is
+dropped by `close`/`done` itself when the same two reads omit its target. Such
+targets are listed in `ownershipDropped` and never in `tabsClosed`.
 
 After upgrading with Chrome open, the running native host may still be the
 previous binary. Installed-file checks do not refresh it. When agent sessions

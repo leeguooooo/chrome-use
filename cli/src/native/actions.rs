@@ -72,6 +72,12 @@ const AUTH_USER_SELECTORS: &[&str] = &[
     "input[id=email]",
     "input[autocomplete=email]",
     "input[autocomplete=username]",
+    // Google's identifier page: `<input type=text name=identifier
+    // autocomplete="username webauthn">`, a token list the exact match misses
+    // (#923).
+    "input[autocomplete~=username i]",
+    "input[autocomplete~=email i]",
+    "input[name=identifier]",
     "input[name=username]",
     "input[name*=email i]",
     "input[name*=user i]",
@@ -3414,11 +3420,14 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     };
 
     let ok = result.is_ok();
+    // An internal probe (the `session handoff --wait` condition check) fails on
+    // every tick until the user is done; it is not friction (#929).
+    let counts_as_friction = counts_as_friction(cmd);
     // Friction auto-reporting (#65 followup): a genuine command failure is a data
     // point for "what's painful to drive". Record it locally (host only, never the
     // full URL) using the CACHED url so we never block. `--if-present` skips became
     // Ok above, so they're correctly excluded.
-    if let Err(ref e) = result {
+    if let (Err(e), true) = (&result, counts_as_friction) {
         let origin = state
             .browser
             .as_ref()
@@ -3428,7 +3437,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     }
     // The nudge toward `chrome-use report`: the same failure twice, or an
     // `eval` right after a failed action (the agent scripting around us).
-    let report_suggestion = if crate::friction::report_hints_enabled() {
+    let report_suggestion = if counts_as_friction && crate::friction::report_hints_enabled() {
         let now = std::time::Instant::now();
         let mut sugg = match result {
             Err(ref e) => state
@@ -8263,7 +8272,12 @@ async fn handle_close(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
     match handle_close_after_recovery(cmd, state).await {
         Ok(mut out) => {
             if !ownership_dropped.is_empty() {
-                out["ownershipDropped"] = json!(ownership_dropped);
+                // Records `close` itself dropped (#937) come after these.
+                let mut all: Vec<Value> = ownership_dropped.iter().map(|t| json!(t)).collect();
+                if let Some(more) = out.get("ownershipDropped").and_then(Value::as_array) {
+                    all.extend(more.iter().cloned());
+                }
+                out["ownershipDropped"] = json!(all);
                 out["verifiedAbsent"] = json!(false);
                 out["tabClosureUnverified"] = json!(true);
             }
@@ -8329,10 +8343,24 @@ async fn handle_close_after_recovery(
         if let Some(session) = super::browser::DAEMON_SESSION.get() {
             if crate::connection::has_created_targets(session) {
                 had_something = true;
-                let closed = close_saved_tabs(session).await.map_err(|error| {
-                    format!("close incomplete: {error}. Reconnect with the original browser options and retry; saved tab ownership was retained.")
+                let mut dropped = Vec::new();
+                let closed = close_saved_tabs(session, &mut dropped).await;
+                let closed = closed.map_err(|error| {
+                    let also = if dropped.is_empty() {
+                        String::new()
+                    } else {
+                        format!(
+                            " {} record(s) taken over from an ended session were dropped, not \
+                             closed: Chrome no longer lists their targets.",
+                            dropped.len()
+                        )
+                    };
+                    format!("close incomplete: {error}. Reconnect with the original browser options and retry; saved tab ownership was retained.{also}")
                 })?;
                 report = report.with_closed_ids(closed, "saved-record");
+                report
+                    .ownership_dropped
+                    .extend(dropped.into_iter().map(|t| json!({ "targetId": t })));
             }
         }
     }
@@ -8369,10 +8397,16 @@ async fn handle_close_after_recovery(
             merged.tabs_closed.extend(closed_here.tabs_closed.clone());
             merged.still_open = closed_here.still_open.clone();
             merged.unverified = closed_here.unverified.clone();
+            merged
+                .ownership_dropped
+                .extend(closed_here.ownership_dropped.clone());
             return Err(merged.incomplete_error());
         }
         let earlier = std::mem::replace(&mut report, closed_here);
         report.tabs_closed.splice(0..0, earlier.tabs_closed);
+        report
+            .ownership_dropped
+            .splice(0..0, earlier.ownership_dropped);
         if report.verified_by.is_none() {
             report.verified_by = earlier.verified_by;
         }
@@ -8463,7 +8497,10 @@ async fn handle_close_after_recovery(
 /// else the endpoint auto-connect finds. Only recorded targets are closed;
 /// nothing is created, attached to or discovered, and a browser the record
 /// does not match closes nothing and keeps the record.
-async fn close_saved_tabs(session: &str) -> Result<Vec<String>, String> {
+///
+/// Records taken over from an ended session that Chrome no longer lists
+/// (#937) are dropped and named in `dropped`.
+async fn close_saved_tabs(session: &str, dropped: &mut Vec<String>) -> Result<Vec<String>, String> {
     if let Some(id) = crate::connection::session_relay_profile(session)? {
         let endpoint = crate::connect::relay_endpoint_for_profile(&id).map_err(|e| {
             format!(
@@ -8471,12 +8508,14 @@ async fn close_saved_tabs(session: &str) -> Result<Vec<String>, String> {
                  endpoint can't be determined: {e}"
             )
         })?;
-        return super::browser::close_persisted_session_tabs_at(session, &endpoint).await;
+        return super::browser::close_persisted_session_tabs_reporting(session, &endpoint, dropped)
+            .await;
     }
     if let Some(endpoint) = endpoint_matching_created_record(session, "") {
-        return super::browser::close_persisted_session_tabs_at(session, &endpoint).await;
+        return super::browser::close_persisted_session_tabs_reporting(session, &endpoint, dropped)
+            .await;
     }
-    super::browser::close_persisted_session_tabs(session).await
+    super::browser::close_persisted_session_tabs(session, dropped).await
 }
 
 /// Close the session's tabs after the connection that held them died (#485).
@@ -12665,6 +12704,13 @@ async fn handle_uncheck(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
     Ok(json!({ "unchecked": selector }))
 }
 
+/// Whether a failure of `cmd` goes to the friction log and the `report` nudge.
+/// Internal probes (`"internalProbe": true`, sent by `session handoff --wait`)
+/// fail by design until their condition holds (#929).
+fn counts_as_friction(cmd: &Value) -> bool {
+    cmd.get("internalProbe").and_then(Value::as_bool) != Some(true)
+}
+
 async fn handle_wait(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
@@ -13238,6 +13284,17 @@ async fn poll_until_true(
     poll_until_true_in(client, session_id, expression, timeout_ms, false).await
 }
 
+/// The budget of one condition probe: what is left of the wait, at most 2 s,
+/// and for the first probe at least 1 s.
+fn wait_probe_cap(remaining: Duration, first: bool) -> Duration {
+    let cap = remaining.min(Duration::from_secs(2));
+    if first {
+        cap.max(Duration::from_secs(1))
+    } else {
+        cap
+    }
+}
+
 async fn poll_until_true_in(
     client: &super::cdp::client::CdpClient,
     session_id: &str,
@@ -13246,10 +13303,11 @@ async fn poll_until_true_in(
     main_world: bool,
 ) -> Result<(), String> {
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
+    let mut first = true;
 
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
+        if remaining.is_zero() && !first {
             return Err(format!("Wait timed out after {}ms", timeout_ms));
         }
 
@@ -13257,7 +13315,11 @@ async fn poll_until_true_in(
         // navigating can hang (the execution context is being torn down); without
         // a cap the `.await` would block past the deadline forever and wedge the
         // daemon's request loop. Cap at the remaining budget (max 2s per probe).
-        let probe_cap = remaining.min(tokio::time::Duration::from_secs(2));
+        // The first probe always gets a full check, however short the budget:
+        // a relay round trip can outlast a 50 ms `--timeout`, and a wait that
+        // never evaluates its condition can never succeed (#929).
+        let probe_cap = wait_probe_cap(remaining, first);
+        first = false;
         let probe = tokio::time::timeout(
             probe_cap,
             client.send_command_typed::<_, super::cdp::types::EvaluateResult>(
@@ -18316,7 +18378,12 @@ pub async fn execute_command_recovering(cmd: &Value, state: &mut DaemonState) ->
 
 /// Report only the cleanup this command actually performed. A browser-wide
 /// extension candidate does not prove which frame blocked the current tab.
-fn append_frame_cleanup_status(out: &mut Value, requested: bool, receipt: Option<(&str, String)>) {
+fn append_frame_cleanup_status(
+    out: &mut Value,
+    requested: bool,
+    relay: bool,
+    receipt: Option<(&str, String)>,
+) {
     let (status, detail) = receipt.unwrap_or_else(|| {
         if requested {
             (
@@ -18337,7 +18404,40 @@ fn append_frame_cleanup_status(out: &mut Value, requested: bool, receipt: Option
         );
     }
     if let Some(Value::String(error)) = out.get_mut("error") {
-        error.push_str(&format!("\nFrame cleanup [{status}]: {detail}. The command still reports debugger access denied. Keep this tab open. After the user closes the extension menu or hides its prompt for this site, resume with `snapshot -i` in the same session."));
+        let options = if relay {
+            frame_cleanup_options(status, &detail)
+        } else {
+            String::new()
+        };
+        error.push_str(&format!("\nFrame cleanup [{status}]: {detail}. The command still reports debugger access denied. Keep this tab open. After the user closes the extension menu or hides its prompt for this site, resume with `snapshot -i` in the same session.{options}"));
+    }
+}
+
+/// An isolated browser for a step that does not need the user's profile: no
+/// extension can put a frame there. Offered only once frame cleanup was tried
+/// or cannot run, never in place of the user's tab (#373).
+const ISOLATED_BROWSER_OPTION: &str = " If the step does not need this Chrome profile's \
+     sign-in, it can run in a separate isolated browser instead: \
+     `chrome-use --session <new-name> --launch open <url>` (a fresh profile with no extensions \
+     and no cookies; this tab and its form stay as they are).";
+
+/// What else the agent can do about a denied command on the extension relay,
+/// by the outcome of frame cleanup (#924, #934). Without a request, a hidden
+/// frame (1Password's) has no menu to close, so the opt-in is named; after a
+/// cleanup that could not help, the isolated browser is.
+fn frame_cleanup_options(status: &str, detail: &str) -> String {
+    match status {
+        "not_requested" => " If nothing is visible to close (1Password can keep a hidden frame \
+             in sign-in pages) and this session opened the tab, run the next command with \
+             `--clear-extension-frames`: it removes other extensions' frames from this tab only \
+             (ab-connect 0.5.108+, with chrome-use's site access)."
+            .to_string(),
+        "not_applicable" if detail.contains(super::browser::CLEANUP_NO_SITE_ACCESS) => format!(
+            " Frame cleanup needs chrome-use's site access: the user grants it once with the \
+             chrome-use icon in Chrome's toolbar → \"Allow on all sites\".{ISOLATED_BROWSER_OPTION}"
+        ),
+        "none_removed" | "still_blocked" => ISOLATED_BROWSER_OPTION.to_string(),
+        _ => String::new(),
     }
 }
 
@@ -18368,7 +18468,8 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
                     },
                 )
             });
-            append_frame_cleanup_status(&mut out, requested, receipt);
+            let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay);
+            append_frame_cleanup_status(&mut out, requested, relay, receipt);
         }
         out
     };
@@ -28412,6 +28513,49 @@ mod tests {
         assert!(!js.contains("setAttribute") && !js.contains(concat!("data-", "cu-")));
     }
 
+    /// #923: Google's identifier-first page names its account field
+    /// `identifier` with `autocomplete="username webauthn"`; "Next" is in the
+    /// page's language.
+    #[test]
+    fn login_selectors_cover_googles_identifier_page() {
+        assert!(AUTH_USER_SELECTORS.contains(&"input[autocomplete~=username i]"));
+        assert!(AUTH_USER_SELECTORS.contains(&"input[name=identifier]"));
+        let yes = regex_lite::Regex::new(&format!("(?i){AUTH_SUBMIT_WORDS}")).unwrap();
+        for words in ["next", "下一步"] {
+            assert!(yes.is_match(words), "{words}");
+        }
+    }
+
+    /// #924: cleanup refused for lack of site access names the grant and an
+    /// isolated `--launch` browser; #934: without the opt-in, the opt-in.
+    #[test]
+    fn frame_cleanup_options_follow_the_cleanup_outcome() {
+        let site = frame_cleanup_options(
+            "not_applicable",
+            super::super::browser::CLEANUP_NO_SITE_ACCESS,
+        );
+        assert!(site.contains("Allow on all sites"), "{site}");
+        assert!(
+            site.contains("--session <new-name> --launch open <url>"),
+            "{site}"
+        );
+        assert!(site.contains("this tab and its form stay"), "{site}");
+        let not_ours = frame_cleanup_options(
+            "not_applicable",
+            "the pinned tab was not created by this session",
+        );
+        assert!(not_ours.is_empty(), "{not_ours}");
+        let none = frame_cleanup_options("not_requested", "frame cleanup was not requested");
+        assert!(none.contains("--clear-extension-frames"), "{none}");
+        assert!(!none.contains("--launch"), "{none}");
+        for status in ["still_blocked", "none_removed"] {
+            assert!(frame_cleanup_options(status, "x").contains("--launch open"));
+        }
+        for status in ["removed", "not_attempted", "unconfirmed"] {
+            assert!(frame_cleanup_options(status, "x").is_empty(), "{status}");
+        }
+    }
+
     /// #373: a blocked command that could not be recovered must not steer the
     /// agent to destructive workarounds; agents closed every tab or relaunched.
     fn obs(ready: bool, form: bool, url: &str, message: &str) -> SignInObservation {
@@ -31695,6 +31839,40 @@ mod pick_tests {
         assert_eq!(pick_available(&s(&["A", "B", "A"])), "\"A\", \"B\"");
         let many: Vec<String> = (0..20).map(|i| format!("o{i}")).collect();
         assert!(pick_available(&many).ends_with("(+5 more)"));
+    }
+}
+
+#[cfg(test)]
+mod wait_probe_tests {
+    use super::{counts_as_friction, wait_probe_cap};
+    use serde_json::json;
+    use std::time::Duration;
+
+    #[test]
+    fn first_probe_gets_a_full_check_however_short_the_budget() {
+        // #929: a 50 ms budget timed out the only probe before the relay
+        // answered, so `session handoff --until-text` could never fire.
+        let ms = Duration::from_millis;
+        assert_eq!(wait_probe_cap(ms(50), true), ms(1000));
+        assert_eq!(wait_probe_cap(ms(0), true), ms(1000));
+        assert_eq!(wait_probe_cap(ms(1500), true), ms(1500));
+        assert_eq!(wait_probe_cap(ms(25_000), true), ms(2000));
+        // Later probes keep to the remaining budget.
+        assert_eq!(wait_probe_cap(ms(50), false), ms(50));
+        assert_eq!(wait_probe_cap(ms(25_000), false), ms(2000));
+    }
+
+    #[test]
+    fn internal_probes_are_not_friction() {
+        assert!(counts_as_friction(
+            &json!({"action": "wait", "timeout": 50})
+        ));
+        assert!(counts_as_friction(
+            &json!({"action": "wait", "internalProbe": false})
+        ));
+        assert!(!counts_as_friction(
+            &json!({"action": "wait", "timeout": 50, "internalProbe": true})
+        ));
     }
 }
 

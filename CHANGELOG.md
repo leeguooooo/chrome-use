@@ -1,8 +1,58 @@
 # Changelog
 
-## 1.5.303
+## 1.5.306
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.113. No extension update is needed.
+
+### `--launch` uses your system's Google Chrome
+
+- Fingerprint Pro classifies Chrome for Testing as an anti-detect browser. With the same machine, IP and launch flags, `--launch` on Chrome for Testing 152 and 160 came back `tampering=true, anti_detect_browser=true` and was rejected by a site gated on Fingerprint, while the branded Google Chrome 158 was clean and got through. chrome-use picked a Chrome for Testing from `chrome-use install` before any system Chrome, so anyone who had run `chrome-use install` launched the flagged browser.
+- `--launch` without `--executable-path` now starts the system's Google Chrome first. Chrome for Testing still comes first when the launch loads an unpacked extension (`--extension` or `--args "--load-extension=..."`), which branded Chrome ignores, and remains the fallback when no Chrome is installed (#948).
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.305
+
+Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-panel changes and the task-tab mute; 0.5.112 for everything but the two side-panel fixes of 1.5.304). No extension update is needed.
+
+### Profiles and rules keep working while the Mac is locked
+
+- While the screen is locked, macOS refuses reads of Chrome's `Local State`, `Preferences` and `Bookmarks` and of ChooseBrowser's `rules.json` (after about 5 s each; Full Disk Access does not help). chrome-use now checks for a locked console first and does not try those files at all, so the 1.5 s per refused read of 1.5.304 is gone. On a locked Mac: `browsers` 1.67 s → 0.44 s, `tab list` 4.08 s → 0.98 s, `open` 3.64 s → 0.51 s. Files other programs put in Chrome's folder (native-messaging manifests) are still read.
+- chrome-use keeps the last copy it read of `Local State` and `rules.json` (in `~/.chrome-use/foreign-copies/`, readable only by you) and which profile each connected extension lives in, and uses them only when macOS refuses the live read, so ChooseBrowser rules and profile names still resolve while locked. The note says which copy was used and when it was saved. A copy never decides whether a profile is open or the extension installed, and is never used when the live read works. A profile whose Preferences are refused shows "extension unknown: screen locked" instead of "not found" (#946).
+
+### Contributors
+
+- @leeguooooo
+
+## 1.5.304
+
+Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-panel changes and the task-tab mute; 0.5.112 for everything but the two side-panel fixes below).
+
+### No more hangs while the Mac is locked
+
+- On macOS, while the screen is locked, reading another app's files (Chrome's `Local State`, ChooseBrowser's `rules.json`, profile preferences) is interrupted by the system after about 5 s. chrome-use retried that read forever, so every command hung until the Mac was unlocked. Such reads are now tried once and given up after 1.5 s; chrome-use goes on without the file and prints one note saying macOS refused it. Checked on a locked Mac: `browsers`, `tab list` and `open` answer in 2–4 s instead of never (#944, #945).
+
+### Fixes
+
+- **Inherited tabs no longer block `done`.** A session that takes over an ended session's tabs no longer reports the same "could not be confirmed closed" tabs on every `close`/`done`: inherited records Chrome no longer lists are dropped (reported under `ownershipDropped`, not as closed), and the error for untracked tabs now starts with the command to run (#937, #942).
+- **`eval --background`** is documented for long async loops that pass the relay's ~8 s limit (#937).
+- **`auth login --bwu` handles identifier-first sign-in pages** such as Google's (an account field named `identifier` with `autocomplete="username webauthn"`): it fills the account, submits, and waits for the password page (#923).
+- **A tab blocked by another extension's frame** (a password manager) now says what is left: `--clear-extension-frames` for a tab this session opened, the "Allow on all sites" grant when the cleanup lacks site access, and `--session <name> --launch` for a step that does not need the profile's sign-in (#924, #934).
+- **`wait`:** the checks `session handoff --wait --until-text/--until-gone` runs each tick are no longer logged as failures or counted toward the `report` suggestion; the first check of a short wait always gets a full round trip, so `--until-text` can fire; `wait --timeout 5000 "#x"` waits for `#x` instead of sleeping 5 s. A tab that no longer exists gives the recovery steps instead of raw CDP text (#929).
+- **Side panel (ab-connect 0.5.113):** it opens with the agent you chose last time instead of always Codex, and switches to an installed agent when the chosen CLI is missing (#930). `chrome_use_batch` accepts `ref` for `selector` and an `expect` step with only `text`, and its errors show a valid call (#927). A waiting conversation read keeps inside the bridge's timeout on a slow machine, and a bridge timeout names the operation (#926).
+
+### Contributors
+
+- @leeguooooo
+- @Nikkiiw
+- @djbclark
+
+## 1.5.303
+
 Works with extension ab-connect 0.5.112 (0.5.110 for everything but the side-panel changes and the task-tab mute). No extension update is needed.
 
 ### Chrome's client-certificate picker can be answered (macOS)
@@ -17,7 +67,6 @@ When a site asks for a TLS client certificate and more than one matches, Chrome 
 
 - @dweidenfeld
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.302
 

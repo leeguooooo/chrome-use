@@ -104,6 +104,10 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   // The agent the user picked, sent with, or last chatted with. Only that
   // agent's CLI is started on its own; others wait for an explicit check.
   let preferredAgent = '';
+  // The select starts on the page's first option (Codex), which is not a
+  // choice. Until the user or the panel picks an agent in this session, the
+  // saved preference wins over that default (#930).
+  let agentPicked = false;
   let modelEpoch = 0, newFullAccess = true, page = null, pageDetached = false, scope = 'site';
   let pendingBinding = null, sending = false, configuration = null, configEpoch = 0, preview = null, applied = null;
   const rendered = new Map(), requestNodes = new Map(), queuedNodes = new Map();
@@ -314,7 +318,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     }
     if (connected && !panelSupport) nodes.connection.textContent = t('panel_connection_update_cli');
     if (connected && panelSupport?.mode === 'readOnly') nodes.connection.textContent = t('panel_connection_read_only');
-    const previousAgent = nodes.agent.value || preferredAgent;
+    const previousAgent = agentPicked ? nodes.agent.value || preferredAgent : preferredAgent || nodes.agent.value;
     const supported = panelSupport?.chatAgents || ['codex', 'claude'];
     nodes.agent.replaceChildren(...supported.filter(id => chatAgents.has(id)).map(id => { const option = element('option', agentNames[id]); option.value = id; return option; }));
     nodes.agent.value = supported.includes(previousAgent) ? previousAgent : supported[0] || '';
@@ -687,7 +691,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     const result = await api('conversationList'); conversations = result.conversations; conversationChoices();
     if (preferredAgent) return;
     const latest = conversations.filter(chat => [...nodes.agent.querySelectorAll('option')].some(option => option.value === chat.agentId)).sort((a, b) => (b.updated || 0) - (a.updated || 0))[0];
-    if (latest && !selected && nodes.agent.value !== latest.agentId) { nodes.agent.value = latest.agentId; clearModels(); }
+    if (latest && !selected && !agentPicked && nodes.agent.value !== latest.agentId) { nodes.agent.value = latest.agentId; clearModels(); }
     if (latest) preferredAgent = latest.agentId;
   }
   function rememberAgent(agentId) { preferredAgent = agentId; storage?.local?.set({ ab_panel_agent: agentId }).catch(() => {}); }
@@ -1455,7 +1459,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   // cannot use is fixed by starting a new conversation on the CLI default.
   async function retryWithDefaultModel(agentId, prompt) {
     if (sending) return;
-    select(''); nodes.agent.value = agentId; nodes.model.value = ''; nodes.customModel.value = ''; clearModels(); nodes.message.value = prompt;
+    select(''); nodes.agent.value = agentId; agentPicked = true; nodes.model.value = ''; nodes.customModel.value = ''; clearModels(); nodes.message.value = prompt;
     // The CLI's own default, not the speed preset's model.
     retryingDefault = true;
     try { await send(); } finally { retryingDefault = false; }
@@ -1642,7 +1646,25 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     if (missingBox) { const count = missingList?.children?.length || 0; missingBox.hidden = !count; const label = document.getElementById('agentMissingCount'); if (label) label.textContent = String(count); }
     // The open configuration sits under its agent's row; rebuilding the list detached it.
     if (configuration && !nodes.configuration.hidden) placeConfiguration(configuration.agentId);
+    installedFallback(result.agents);
   }
+  // A new chat must not start on a CLI that is not installed when another one
+  // is (#930). Only the shown agent changes; the saved preference stays, so it
+  // returns once that CLI is installed. A pick made earlier in this session and a
+  // custom executable path are left alone.
+  function installedFallback(agents) {
+    if (agentPicked || nodes.executable.value.trim() || !Array.isArray(agents)) return;
+    const current = nodes.agent.value;
+    if (!agents.some(agent => agent.id === current && !agent.executable)) return;
+    const installed = new Set(agents.filter(agent => agent.executable).map(agent => agent.id));
+    const fallback = [...nodes.agent.querySelectorAll('option')].map(option => option.value).find(id => installed.has(id));
+    if (!fallback) return;
+    // The fallback is shown, not chosen: its CLI is not started until the
+    // user picks or sends with it.
+    nodes.agent.value = fallback; agentPicked = true;
+    agentSwitched();
+  }
+  function agentSwitched() { projectChoice.setAgent(nodes.agent.value); clearModels(); loadModels(); skillChoice = null; void loadSkills().catch(error); controls(); }
   // Under its row in the list; a chip's configuration goes below the chips.
   function placeConfiguration(agentId) {
     const row = agentRows.get(agentId), chips = document.getElementById('agentMissing');
@@ -2198,7 +2220,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   nodes.cancelDelete.addEventListener('click', () => { nodes.deleteConfirm.hidden = true; });
   nodes.confirmDelete.addEventListener('click', () => void deleteConversation().catch(error));
   nodes.inspectAgent.addEventListener('click', () => void inspectModels(true).catch(error));
-  nodes.agent.addEventListener('change', () => { rememberAgent(nodes.agent.value); projectChoice.setAgent(nodes.agent.value); clearModels(); loadModels(); skillChoice = null; void loadSkills().catch(error); controls(); });
+  nodes.agent.addEventListener('change', () => { agentPicked = true; rememberAgent(nodes.agent.value); agentSwitched(); });
   nodes.executable.addEventListener('change', () => { clearModels(); loadModels(); });
   nodes.discover.addEventListener('click', () => void discover().catch(error));
   nodes.settings.addEventListener('click', () => runtime?.openOptionsPage?.());
