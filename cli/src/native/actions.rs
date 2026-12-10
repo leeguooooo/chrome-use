@@ -4710,13 +4710,7 @@ async fn apply_session_setup(state: &mut DaemonState, session_id: &str) -> Resul
     let setup = state.session_setup.clone();
 
     if let Some(ref ua) = setup.user_agent {
-        let _ = client
-            .send_command(
-                "Emulation.setUserAgentOverride",
-                Some(json!({ "userAgent": ua })),
-                Some(session_id),
-            )
-            .await;
+        let _ = stealth::set_user_agent_override(&client, session_id, ua).await;
     }
 
     if let Some(ref emulated) = setup.emulated_media {
@@ -19914,6 +19908,13 @@ async fn handle_device(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
         _ => return Err(format!("Unknown device: {}. Supported: iPhone 12, iPhone 13, iPhone 14, iPhone 15, iPhone 16, iPhone 16 Pro, iPhone 17, iPad, iPad Pro, Pixel 5, Pixel 7, Pixel 9, Galaxy S21, Galaxy S25. Use off/reset/none to restore browser defaults", name)),
     };
 
+    // Chrome-based presets claim the running browser's major, not the
+    // version they were written against.
+    let ua = match stealth::browser_full_version(&mgr.client).await {
+        Some(full) if ua.contains("Chrome/") => stealth::ua_with_browser_major(ua, &full),
+        _ => ua.to_string(),
+    };
+    let ua = ua.as_str();
     mgr.set_viewport(width, height, scale, mobile).await?;
     mgr.set_user_agent(ua).await?;
 

@@ -282,11 +282,8 @@ pub async fn apply_headless_user_agent(
 ) -> Result<String, String> {
     let cleaned = user_agent.replace("HeadlessChrome", "Chrome");
     if cleaned != user_agent {
-        let mut params = json!({
-            "userAgent": cleaned,
-            "platform": platform_string(),
-            "userAgentMetadata": build_ua_metadata(&cleaned, locale),
-        });
+        let full = browser_full_version(client).await;
+        let mut params = user_agent_override_params(&cleaned, full.as_deref());
         // Match the ordinary FullLaunch policy; do not invent a language.
         if let Some(languages) = locale.and_then(accept_lang_list) {
             params["acceptLanguage"] = json!(languages);
@@ -354,72 +351,361 @@ pub fn strip_source_url_labels(input: &str) -> String {
     re_block.replace_all(&output, "").to_string()
 }
 
-/// The legacy `navigator.platform` value (set via the CDP
-/// `Emulation.setUserAgentOverride` `platform` field). This is NOT the UA-CH
-/// platform (see `platform_hint`): real Chrome reports `MacIntel` on macOS and
-/// `Linux x86_64` on Linux, so emitting the UA-CH form ("macOS"/"Linux") here is
-/// a detectable mismatch against the UA's "Intel Mac OS X" / Linux strings.
-fn platform_string() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "MacIntel"
-    } else if cfg!(target_os = "windows") {
-        "Win32"
+/// The OS a user-agent string claims, as far as client hints care.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UaOs {
+    MacOs,
+    Windows,
+    Linux,
+    ChromeOs,
+    Android,
+    Iphone,
+    Ipad,
+}
+
+fn ua_os(ua: &str) -> Option<UaOs> {
+    // Order matters: Android UAs say "Linux", iPad/iPhone UAs say "Mac OS X".
+    if ua.contains("iPad") {
+        Some(UaOs::Ipad)
+    } else if ua.contains("iPhone") || ua.contains("iPod") {
+        Some(UaOs::Iphone)
+    } else if ua.contains("Android") {
+        Some(UaOs::Android)
+    } else if ua.contains("CrOS") {
+        Some(UaOs::ChromeOs)
+    } else if ua.contains("Windows") {
+        Some(UaOs::Windows)
+    } else if ua.contains("Macintosh") || ua.contains("Mac OS X") {
+        Some(UaOs::MacOs)
+    } else if ua.contains("Linux") || ua.contains("X11") {
+        Some(UaOs::Linux)
     } else {
-        "Linux x86_64"
+        None
     }
 }
 
-fn platform_hint() -> &'static str {
+fn host_os() -> UaOs {
     if cfg!(target_os = "macos") {
-        "macOS"
+        UaOs::MacOs
     } else if cfg!(target_os = "windows") {
-        "Windows"
+        UaOs::Windows
     } else {
-        "Linux"
+        UaOs::Linux
     }
 }
 
-fn platform_version_hint() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "14.0.0"
-    } else if cfg!(target_os = "windows") {
-        "10.0.0"
-    } else {
-        "6.5.0"
+/// The legacy `navigator.platform` real browsers report for this OS (the
+/// `platform` field of `Emulation.setUserAgentOverride`). Not the UA-CH
+/// platform: Chrome reports `MacIntel` on macOS, never "macOS".
+fn navigator_platform(os: UaOs) -> &'static str {
+    match os {
+        UaOs::MacOs => "MacIntel",
+        UaOs::Windows => "Win32",
+        UaOs::Linux | UaOs::ChromeOs => "Linux x86_64",
+        UaOs::Android => "Linux armv81",
+        UaOs::Iphone => "iPhone",
+        UaOs::Ipad => "iPad",
     }
 }
 
-fn build_ua_metadata(ua: &str, locale: Option<&str>) -> serde_json::Value {
-    // Extract Chrome version from UA string
-    let chrome_version = ua
-        .split("Chrome/")
-        .nth(1)
-        .and_then(|s| s.split_whitespace().next())
-        .unwrap_or("130.0.0.0");
-    let major = chrome_version.split('.').next().unwrap_or("130");
+/// macOS product version of this machine ("26.5.2"), which is what real
+/// Chrome reports as `platformVersion` there. Read once.
+fn host_macos_version() -> Option<&'static str> {
+    static VERSION: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    VERSION
+        .get_or_init(|| {
+            if !cfg!(target_os = "macos") {
+                return None;
+            }
+            let out = std::process::Command::new("/usr/bin/sw_vers")
+                .arg("-productVersion")
+                .output()
+                .ok()?;
+            let raw = String::from_utf8(out.stdout).ok()?;
+            let parts: Vec<&str> = raw.trim().split('.').collect();
+            if parts.is_empty() || parts.iter().any(|p| p.parse::<u32>().is_err()) {
+                return None;
+            }
+            let mut padded: Vec<&str> = parts.into_iter().take(3).collect();
+            while padded.len() < 3 {
+                padded.push("0");
+            }
+            Some(padded.join("."))
+        })
+        .as_deref()
+}
 
-    let _lang = locale.unwrap_or("en-US");
+/// `ua` with its `Chrome/<version>` replaced by the running browser's major
+/// in reduced form (`Chrome/158.0.0.0`), so a device preset's UA does not
+/// claim an engine older than the one answering feature checks.
+pub fn ua_with_browser_major(ua: &str, browser_full_version: &str) -> String {
+    let (Some(old), Some(major)) = (
+        ua_token_version(ua, "Chrome/"),
+        browser_full_version.split('.').next(),
+    ) else {
+        return ua.to_string();
+    };
+    ua.replacen(
+        &format!("Chrome/{old}"),
+        &format!("Chrome/{major}.0.0.0"),
+        1,
+    )
+}
 
-    json!({
-        "brands": [
-            { "brand": "Chromium", "version": major },
-            { "brand": "Google Chrome", "version": major },
-            { "brand": "Not?A_Brand", "version": "99" },
-        ],
-        "fullVersionList": [
-            { "brand": "Chromium", "version": chrome_version },
-            { "brand": "Google Chrome", "version": chrome_version },
-            { "brand": "Not?A_Brand", "version": "99.0.0.0" },
-        ],
-        "fullVersion": chrome_version,
-        "platform": platform_hint(),
-        "platformVersion": platform_version_hint(),
-        "architecture": if cfg!(target_arch = "aarch64") { "arm" } else { "x86" },
-        "model": "",
-        "mobile": false,
-        "bitness": "64",
+/// The version after `token` ("Chrome/" → "158.0.0.0").
+fn ua_token_version<'a>(ua: &'a str, token: &str) -> Option<&'a str> {
+    let rest = ua.split(token).nth(1)?;
+    let version = rest
+        .split(|c: char| c.is_whitespace() || c == ';' || c == ')')
+        .next()?;
+    (!version.is_empty() && version.split('.').all(|p| p.parse::<u32>().is_ok())).then_some(version)
+}
+
+/// Chromium's GREASE brand for a major version (user_agent_utils.cc
+/// `GetGreasedUserAgentBrandVersion`, seed = major): Chrome 158 sends
+/// "Not.A/Brand" version 24, matching a real Chrome 158.
+fn greased_brand(seed: u32) -> (String, &'static str) {
+    const CHARS: [&str; 11] = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
+    const VERSIONS: [&str; 3] = ["8", "99", "24"];
+    let n = CHARS.len() as u32;
+    (
+        format!(
+            "Not{}A{}Brand",
+            CHARS[(seed % n) as usize],
+            CHARS[((seed + 1) % n) as usize]
+        ),
+        VERSIONS[(seed % 3) as usize],
+    )
+}
+
+/// Brand lists in Chromium's seeded order (`ShuffleBrandList`): the GREASE
+/// brand, Chromium and the product brand are placed by `seed % 6`.
+fn brand_lists(
+    seed: u32,
+    chromium_full: &str,
+    product: (&str, &str),
+) -> (serde_json::Value, serde_json::Value) {
+    const ORDERS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let (grease, grease_major) = greased_brand(seed);
+    let grease_full = format!("{grease_major}.0.0.0");
+    let major = |v: &str| v.split('.').next().unwrap_or(v).to_string();
+    let entries = [
+        (grease.clone(), grease_major.to_string(), grease_full),
+        (
+            "Chromium".to_string(),
+            major(chromium_full),
+            chromium_full.to_string(),
+        ),
+        (
+            product.0.to_string(),
+            major(product.1),
+            product.1.to_string(),
+        ),
+    ];
+    let order = ORDERS[(seed % 6) as usize];
+    let mut slots: [Option<&(String, String, String)>; 3] = [None; 3];
+    for (entry, &slot) in entries.iter().zip(order.iter()) {
+        slots[slot] = Some(entry);
+    }
+    let brands: Vec<_> = slots
+        .iter()
+        .flatten()
+        .map(|(b, m, _)| json!({ "brand": b, "version": m }))
+        .collect();
+    let full: Vec<_> = slots
+        .iter()
+        .flatten()
+        .map(|(b, _, f)| json!({ "brand": b, "version": f }))
+        .collect();
+    (json!(brands), json!(full))
+}
+
+/// Full `Emulation.setUserAgentOverride` parameters for `ua`.
+///
+/// A bare `{userAgent}` override leaves `navigator.platform`, `Sec-CH-UA-*`
+/// and `navigator.userAgentData` describing the real browser (or empty), so a
+/// mobile UA arrives with `Sec-CH-UA-Platform: "macOS"` — a classic
+/// anti-detect tell. This derives all of them from the UA itself:
+/// - `platform` (`navigator.platform`) for every UA whose OS is known;
+/// - `userAgentMetadata` only for Chromium UAs (`Chrome/`), since Safari and
+///   Firefox send no client hints. Brands follow Chromium's GREASE order for
+///   the UA's major version, plus "Microsoft Edge" / "Opera" for `Edg/` and
+///   `OPR/`.
+///
+/// `browser_full_version` is the running browser's full version ("158.0.8127.109",
+/// from `Browser.getVersion`): when the UA has the same major with a reduced
+/// version ("158.0.0.0"), the real full version is reported, as Chrome does.
+/// When the UA's OS is the host's, the host's real OS version and CPU
+/// architecture are used. An empty `ua` clears the override.
+pub fn user_agent_override_params(
+    ua: &str,
+    browser_full_version: Option<&str>,
+) -> serde_json::Value {
+    let mut params = json!({ "userAgent": ua });
+    if ua.is_empty() {
+        return params;
+    }
+    let Some(os) = ua_os(ua) else {
+        return params;
+    };
+    params["platform"] = json!(navigator_platform(os));
+
+    let Some(chrome) = ua_token_version(ua, "Chrome/") else {
+        return params;
+    };
+    if matches!(os, UaOs::Iphone | UaOs::Ipad) {
+        // Chrome on iOS is WebKit: no client hints.
+        return params;
+    }
+    let seed: u32 = chrome
+        .split('.')
+        .next()
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(0);
+    let chrome_full = match browser_full_version {
+        Some(real)
+            if real.split('.').next() == chrome.split('.').next() && chrome.ends_with(".0.0.0") =>
+        {
+            real.to_string()
+        }
+        _ => chrome.to_string(),
+    };
+    let product = if let Some(v) = ua_token_version(ua, "Edg/") {
+        ("Microsoft Edge", v.to_string())
+    } else if let Some(v) = ua_token_version(ua, "OPR/") {
+        ("Opera", v.to_string())
+    } else {
+        ("Google Chrome", chrome_full.clone())
+    };
+    let (brands, full_version_list) = brand_lists(seed, &chrome_full, (product.0, &product.1));
+
+    let same_os = os == host_os();
+    let host_arm = cfg!(target_arch = "aarch64");
+    let (platform, platform_version, architecture, bitness, model, mobile, form_factor) = match os {
+        UaOs::Android => {
+            let version = ua
+                .split("Android ")
+                .nth(1)
+                .and_then(|r| r.split([';', ')']).next())
+                .map(str::trim)
+                .unwrap_or("");
+            let model = ua
+                .split("Android ")
+                .nth(1)
+                .and_then(|r| r.split(')').next())
+                .and_then(|r| r.split(';').nth(1))
+                .map(str::trim)
+                .unwrap_or("");
+            let mobile = ua.contains("Mobile");
+            (
+                "Android",
+                version.to_string(),
+                "",
+                "",
+                model.to_string(),
+                mobile,
+                if mobile { "Mobile" } else { "Tablet" },
+            )
+        }
+        UaOs::MacOs => (
+            "macOS",
+            if same_os {
+                host_macos_version().unwrap_or("15.0.0").to_string()
+            } else {
+                "15.0.0".to_string()
+            },
+            if same_os && !host_arm { "x86" } else { "arm" },
+            "64",
+            String::new(),
+            false,
+            "Desktop",
+        ),
+        UaOs::Windows => (
+            "Windows",
+            "10.0.0".to_string(),
+            if same_os && host_arm { "arm" } else { "x86" },
+            "64",
+            String::new(),
+            false,
+            "Desktop",
+        ),
+        UaOs::ChromeOs => (
+            "Chrome OS",
+            ua_token_version(ua, "CrOS x86_64 ")
+                .unwrap_or("")
+                .to_string(),
+            "x86",
+            "64",
+            String::new(),
+            false,
+            "Desktop",
+        ),
+        UaOs::Linux | UaOs::Iphone | UaOs::Ipad => (
+            "Linux",
+            String::new(),
+            if same_os && host_arm { "arm" } else { "x86" },
+            "64",
+            String::new(),
+            false,
+            "Desktop",
+        ),
+    };
+    params["userAgentMetadata"] = json!({
+        "brands": brands,
+        "fullVersionList": full_version_list,
+        "fullVersion": chrome_full,
+        "platform": platform,
+        "platformVersion": platform_version,
+        "architecture": architecture,
+        "model": model,
+        "mobile": mobile,
+        "bitness": bitness,
         "wow64": false,
-    })
+        "formFactors": [form_factor],
+    });
+    params
+}
+
+/// The running browser's full version ("158.0.8127.109") from
+/// `Browser.getVersion`, or `None` where the connection does not allow it.
+pub async fn browser_full_version(client: &CdpClient) -> Option<String> {
+    let version = client
+        .send_command("Browser.getVersion", None, None)
+        .await
+        .ok()?;
+    let product = version.get("product")?.as_str()?;
+    let full = product.rsplit('/').next()?;
+    full.split('.')
+        .all(|p| p.parse::<u32>().is_ok())
+        .then(|| full.to_string())
+}
+
+/// Apply `ua` with matching `navigator.platform` and client hints (see
+/// `user_agent_override_params`).
+pub async fn set_user_agent_override(
+    client: &CdpClient,
+    session_id: &str,
+    ua: &str,
+) -> Result<serde_json::Value, String> {
+    let full = if ua.is_empty() {
+        None
+    } else {
+        browser_full_version(client).await
+    };
+    client
+        .send_command(
+            "Emulation.setUserAgentOverride",
+            Some(user_agent_override_params(ua, full.as_deref())),
+            Some(session_id),
+        )
+        .await
 }
 
 #[cfg(test)]
@@ -599,5 +885,112 @@ mod timezone_tests {
         assert_eq!(resolve_timezone(None), None);
 
         std::env::remove_var("AGENT_BROWSER_TIMEZONE");
+    }
+}
+
+#[cfg(test)]
+mod ua_override_tests {
+    use super::{greased_brand, ua_with_browser_major, user_agent_override_params};
+    use serde_json::json;
+
+    const MAC_158: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36";
+
+    #[test]
+    fn grease_matches_real_chrome_158() {
+        // Measured on Google Chrome 158.0.8127.109 (build, 2026-12-10):
+        // brands [Chromium 158, Not.A/Brand 24, Google Chrome 158].
+        assert_eq!(greased_brand(158), ("Not.A/Brand".to_string(), "24"));
+        let p = user_agent_override_params(MAC_158, Some("158.0.8127.109"));
+        let m = &p["userAgentMetadata"];
+        assert_eq!(
+            m["brands"],
+            json!([
+                {"brand":"Chromium","version":"158"},
+                {"brand":"Not.A/Brand","version":"24"},
+                {"brand":"Google Chrome","version":"158"},
+            ])
+        );
+        assert_eq!(
+            m["fullVersionList"],
+            json!([
+                {"brand":"Chromium","version":"158.0.8127.109"},
+                {"brand":"Not.A/Brand","version":"24.0.0.0"},
+                {"brand":"Google Chrome","version":"158.0.8127.109"},
+            ])
+        );
+        assert_eq!(m["fullVersion"], "158.0.8127.109");
+        assert_eq!(m["platform"], "macOS");
+        assert_eq!(m["mobile"], false);
+        assert_eq!(p["platform"], "MacIntel");
+    }
+
+    #[test]
+    fn android_ua_reports_android_mobile() {
+        let ua = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36";
+        let p = user_agent_override_params(ua, Some("158.0.8127.109"));
+        let m = &p["userAgentMetadata"];
+        assert_eq!(p["platform"], "Linux armv81");
+        assert_eq!(m["platform"], "Android");
+        assert_eq!(m["platformVersion"], "15");
+        assert_eq!(m["model"], "Pixel 9");
+        assert_eq!(m["mobile"], true);
+        assert_eq!(m["formFactors"], json!(["Mobile"]));
+        assert_eq!(m["architecture"], "");
+    }
+
+    #[test]
+    fn safari_and_ios_send_platform_but_no_client_hints() {
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+        let p = user_agent_override_params(iphone, Some("158.0.8127.109"));
+        assert_eq!(p["platform"], "iPhone");
+        assert!(p.get("userAgentMetadata").is_none());
+        let crios = "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/158.0.0.0 Mobile/15E148 Safari/604.1";
+        let p = user_agent_override_params(crios, None);
+        assert_eq!(p["platform"], "iPad");
+        assert!(p.get("userAgentMetadata").is_none());
+    }
+
+    #[test]
+    fn edge_windows_ua() {
+        let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36 Edg/157.0.3456.7";
+        let p = user_agent_override_params(ua, Some("158.0.8127.109"));
+        let m = &p["userAgentMetadata"];
+        assert_eq!(p["platform"], "Win32");
+        assert_eq!(m["platform"], "Windows");
+        // Different major from the running browser: the UA's version is kept.
+        assert_eq!(m["fullVersion"], "157.0.0.0");
+        let brands: Vec<&str> = m["brands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["brand"].as_str().unwrap())
+            .collect();
+        assert!(brands.contains(&"Microsoft Edge"));
+        assert!(brands.contains(&"Chromium"));
+        assert_eq!(brands.len(), 3);
+    }
+
+    #[test]
+    fn empty_and_unknown_uas() {
+        assert_eq!(
+            user_agent_override_params("", None),
+            json!({"userAgent":""})
+        );
+        assert_eq!(
+            user_agent_override_params("curl/8.0", None),
+            json!({"userAgent":"curl/8.0"})
+        );
+    }
+
+    #[test]
+    fn device_presets_take_the_browser_major() {
+        let ua = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36";
+        assert_eq!(
+            ua_with_browser_major(ua, "158.0.8127.109"),
+            ua.replace("Chrome/130.0.0.0", "Chrome/158.0.0.0")
+        );
+        let safari =
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari/604.1";
+        assert_eq!(ua_with_browser_major(safari, "158.0.8127.109"), safari);
     }
 }
