@@ -3577,6 +3577,9 @@ fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<Win
     Some(ids)
 }
 
+/// A Core Graphics window as its CG window id plus its rectangle.
+type CgWindow = (u32, (f64, f64, f64, f64));
+
 /// Whether the picker's parent window is unambiguous across profiles: the
 /// Core Graphics window list is not profile-filtered (unlike
 /// `chrome.windows.getAll`), so exactly one CG window of the picker's process,
@@ -3585,16 +3588,20 @@ fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<Win
 /// window overlapping the owned one) makes the parent ambiguous and the gate
 /// refuses.
 fn single_cross_profile_parent(
-    rects: &[(f64, f64, f64, f64)],
+    rects: &[CgWindow],
+    picker_window_id: u32,
     picker: &(f64, f64, f64, f64),
     owned: &(f64, f64, f64, f64),
 ) -> bool {
     let centre_x = picker.0 + picker.2 / 2.0;
     let centre_y = picker.1 + picker.3 / 2.0;
+    // Exclude the picker window by its exact CG window id: a same-bounds
+    // foreign window must not be excluded by bounds alone.
     let containing: Vec<&(f64, f64, f64, f64)> = rects
         .iter()
-        .filter(|r| !rects_close(r, picker))
-        .filter(|r| window_contains_point(r.0, r.1, r.2, r.3, centre_x, centre_y))
+        .filter(|(id, _)| *id != picker_window_id)
+        .filter(|(_, r)| window_contains_point(r.0, r.1, r.2, r.3, centre_x, centre_y))
+        .map(|(_, r)| r)
         .collect();
     containing.len() == 1 && rects_close(containing[0], owned)
 }
@@ -3685,22 +3692,38 @@ mod picker_ownership_geometry_tests {
         let owned = (0.0, 0.0, 100.0, 100.0);
         // Only the owned window contains the picker centre: unambiguous.
         assert!(single_cross_profile_parent(
-            &[picker, owned],
+            &[(7, picker), (8, owned)],
+            7,
             &picker,
             &owned
         ));
         // Another profile's window also contains the centre: ambiguous.
         let other = (5.0, 5.0, 100.0, 100.0);
         assert!(!single_cross_profile_parent(
-            &[picker, owned, other],
+            &[(7, picker), (8, owned), (9, other)],
+            7,
+            &picker,
+            &owned
+        ));
+        // A same-bounds foreign window with a different id is NOT excluded by
+        // bounds alone: ambiguous.
+        assert!(!single_cross_profile_parent(
+            &[(7, picker), (8, owned), (9, picker)],
+            7,
             &picker,
             &owned
         ));
         // The owned window missing from the CG list: refuse.
-        assert!(!single_cross_profile_parent(&[picker], &picker, &owned));
+        assert!(!single_cross_profile_parent(
+            &[(7, picker)],
+            7,
+            &picker,
+            &owned
+        ));
         // Only the picker window and a far window: no parent: refuse.
         assert!(!single_cross_profile_parent(
-            &[picker, (200.0, 200.0, 10.0, 10.0)],
+            &[(7, picker), (10, (200.0, 200.0, 10.0, 10.0))],
+            7,
             &picker,
             &owned
         ));
@@ -6515,6 +6538,7 @@ impl BrowserManager {
         &self,
         picker: &super::native_dialog::DialogBounds,
         owner_pid: u32,
+        picker_window_id: u32,
     ) -> bool {
         let owned = relay_created_chrome_tabs(&self.pages, &self.owned_targets());
         if owned.is_empty() {
@@ -6575,8 +6599,8 @@ impl BrowserManager {
             pid_for_rect(rect, &pids, |pid| {
                 super::native_dialog::all_window_rects(pid).map(|rects| {
                     rects
-                        .iter()
-                        .map(|b| (b.x, b.y, b.width, b.height))
+                        .into_iter()
+                        .map(|(_, b)| (b.x, b.y, b.width, b.height))
                         .collect()
                 })
             }) == Some(owner_pid)
@@ -6592,12 +6616,13 @@ impl BrowserManager {
         let Some(rects) = super::native_dialog::all_window_rects(owner_pid) else {
             return false;
         };
-        let cg_rects: Vec<(f64, f64, f64, f64)> = rects
-            .iter()
-            .map(|b| (b.x, b.y, b.width, b.height))
+        let cg_rects: Vec<CgWindow> = rects
+            .into_iter()
+            .map(|(id, b)| (id, (b.x, b.y, b.width, b.height)))
             .collect();
         single_cross_profile_parent(
             &cg_rects,
+            picker_window_id,
             &(picker.x, picker.y, picker.width, picker.height),
             &owned,
         )

@@ -107,6 +107,9 @@ pub struct WindowInfo {
     pub name: String,
     pub bounds: DialogBounds,
     pub on_screen: bool,
+    /// Whether `bounds` was readable: an unreadable record defaults to zero
+    /// and must not pass for a real window rectangle in ownership scans.
+    pub bounds_readable: bool,
 }
 
 /// An owned `AXUIElementRef` handle on macOS (retained on creation and
@@ -902,6 +905,9 @@ mod platform {
                     width: 0.0,
                     height: 0.0,
                 };
+                // An unreadable bounds record defaults to zero; ownership
+                // scans must fail closed on it instead of trusting the zero.
+                let mut bounds_readable = !bounds_dict.is_null();
                 if !bounds_dict.is_null() {
                     // The bounds dictionary maps "X", "Y", "Width",
                     // "Height" to numbers.
@@ -912,7 +918,9 @@ mod platform {
                         (c"Height", &mut bounds.height),
                     ] {
                         let value = dict_value(a, bounds_dict, key, number_id);
-                        cf_number(a, value, CF_FLOAT64, field);
+                        if !cf_number(a, value, CF_FLOAT64, field) {
+                            bounds_readable = false;
+                        }
                     }
                 }
                 let onscreen = dict_value(a, dict, c"kCGWindowIsOnscreen", boolean_id);
@@ -923,6 +931,7 @@ mod platform {
                     name,
                     bounds,
                     on_screen,
+                    bounds_readable,
                 });
             }
             (a.cf_release)(list);
@@ -977,12 +986,17 @@ mod platform {
         Some(windows.iter().any(|w| w.window_id == window_id))
     }
 
-    /// The Core Graphics window rectangles of `pid`, or `None` when the
-    /// window list could not be read. Used to bind a picker to the Chrome
-    /// instance that owns it (Beta/Canary run separate processes): an
-    /// unreadable list cannot rule out another match, so it must stay `None`.
-    pub fn all_window_rects(pid: u32) -> Option<Vec<DialogBounds>> {
-        list_windows(pid).map(|windows| windows.into_iter().map(|w| w.bounds).collect())
+    /// The `(window_id, bounds)` pairs of the Core Graphics window list of
+    /// `pid`, or `None` when the window list cannot be read or any window's
+    /// bounds are unreadable: an unreadable record could hide a parent
+    /// window, so ownership scans fail closed on it. Not profile-filtered,
+    /// unlike `chrome.windows.getAll`.
+    pub fn all_window_rects(pid: u32) -> Option<Vec<(u32, DialogBounds)>> {
+        let windows = list_windows(pid)?;
+        if windows.iter().any(|w| !w.bounds_readable) {
+            return None;
+        }
+        Some(windows.iter().map(|w| (w.window_id, w.bounds)).collect())
     }
 
     /// Check via Accessibility whether any picker window is currently open for
@@ -1407,7 +1421,7 @@ mod platform {
         None
     }
 
-    pub fn all_window_rects(_pid: u32) -> Option<Vec<DialogBounds>> {
+    pub fn all_window_rects(_pid: u32) -> Option<Vec<(u32, DialogBounds)>> {
         None
     }
 
@@ -1471,10 +1485,11 @@ pub fn pgrep_browser_pids() -> Vec<u32> {
     pids
 }
 
-/// The Core Graphics window rectangles of `pid`, or `None` off macOS or when
-/// the window list cannot be read. Used to bind a picker to the Chrome
+/// The `(window_id, bounds)` pairs of the Core Graphics window list of
+/// `pid`, or `None` off macOS or when the window list cannot be read or any
+/// window's bounds are unreadable. Used to bind a picker to the Chrome
 /// instance that owns it.
-pub fn all_window_rects(pid: u32) -> Option<Vec<DialogBounds>> {
+pub fn all_window_rects(pid: u32) -> Option<Vec<(u32, DialogBounds)>> {
     platform::all_window_rects(pid)
 }
 
@@ -1945,7 +1960,7 @@ pub async fn relay_picker_ownership_error(
         return Some(screen_recording_warning().to_string());
     }
     if mgr
-        .relay_owns_picker(&dialog.bounds, dialog.owner_pid)
+        .relay_owns_picker(&dialog.bounds, dialog.owner_pid, dialog.window_id)
         .await
     {
         None
@@ -2233,6 +2248,7 @@ mod tests {
             name: name.to_string(),
             bounds: bounds(w, h),
             on_screen,
+            bounds_readable: true,
         }
     }
 
