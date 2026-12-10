@@ -1,8 +1,22 @@
 # Changelog
 
-## 1.5.305
+## 1.5.306
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.113. No extension update is needed.
+
+### `--launch` uses your system's Google Chrome
+
+- Fingerprint Pro classifies Chrome for Testing as an anti-detect browser. With the same machine, IP and launch flags, `--launch` on Chrome for Testing 152 and 160 came back `tampering=true, anti_detect_browser=true` and was rejected by a site gated on Fingerprint, while the branded Google Chrome 158 was clean and got through. chrome-use picked a Chrome for Testing from `chrome-use install` before any system Chrome, so anyone who had run `chrome-use install` launched the flagged browser.
+- `--launch` without `--executable-path` now starts the system's Google Chrome first. Chrome for Testing still comes first when the launch loads an unpacked extension (`--extension` or `--args "--load-extension=..."`), which branded Chrome ignores, and remains the fallback when no Chrome is installed (#948).
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.305
+
 Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-panel changes and the task-tab mute; 0.5.112 for everything but the two side-panel fixes of 1.5.304). No extension update is needed.
 
 ### Profiles and rules keep working while the Mac is locked
@@ -13,7 +27,6 @@ Works with extension ab-connect 0.5.113 (0.5.110 for everything but the side-pan
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.304
 
