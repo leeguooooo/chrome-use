@@ -1,8 +1,24 @@
 # Changelog
 
-## 1.5.306
+## 1.5.307
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.113. No extension update is needed.
+
+### A user-agent override no longer contradicts itself
+
+- `--user-agent`, `set useragent` and `set device` changed only the UA string. With an Android UA on a Mac, `navigator.platform` still said `MacIntel`, `navigator.userAgentData` was empty, and no `Sec-CH-UA` headers were sent. A real Android Chrome sends all three.
+- Each override now also sets `navigator.platform` and the client hints from the UA itself. That covers OS, version, model and mobile, with Chromium's brand list for that Chrome major; it matches a real Chrome 158 exactly. Edge and Opera UAs get their own brand. The full version is the running browser's when the majors match. Safari, Firefox and iOS UAs get `navigator.platform` only, as those browsers send no client hints.
+- Chrome-based `set device` presets (Pixel, Galaxy) now claim the running browser's Chrome version instead of `Chrome/130` (#949).
+- A phone UA on a desktop browser is still detectable from the screen, touch, GPU and fonts. Fingerprint's playground still flags it. On sites that check fingerprints, keep the browser's own UA.
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.5.306
+
 Works with extension ab-connect 0.5.113. No extension update is needed.
 
 ### `--launch` uses your system's Google Chrome
@@ -13,7 +29,6 @@ Works with extension ab-connect 0.5.113. No extension update is needed.
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.305
 
