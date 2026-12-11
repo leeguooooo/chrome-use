@@ -695,7 +695,8 @@
         By default <code>alert</code> and <code>beforeunload</code> are accepted automatically so the agent doesn't
         block; <code>confirm</code> and <code>prompt</code> still need explicit handling. A click that opens either one
         returns a pending-dialog result immediately, so the same session can run the commands below. Use <code>--no-auto-dialog</code>
-        to turn that behavior off.
+        to turn that behavior off. Each dialog accepted automatically is reported once, on the reply of the command that raised it
+        (or else the next reply), under <code>dialogsHandled</code> with its <code>type</code>, <code>message</code> and <code>url</code>.
       </p>
       <div class="du-code">
         <div class="du-code-head">

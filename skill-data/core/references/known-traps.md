@@ -243,8 +243,9 @@ chrome-use eval 'document.documentElement.scrollWidth + " vs " + innerWidth'
 
 ### Dialogs
 
-`alert` and `beforeunload` are auto-accepted so agents never block. For
-`confirm` and `prompt`:
+`alert` and `beforeunload` are auto-accepted so agents never block; the
+reply lists each one it accepted under `dialogsHandled`, with its message.
+For `confirm` and `prompt`:
 
 ```bash
 chrome-use dialog status          # is there a pending dialog?

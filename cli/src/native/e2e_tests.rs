@@ -1344,6 +1344,59 @@ async fn e2e_click_confirm_returns_before_dialog_accept() {
     assert_success(&resp);
 }
 
+/// An alert is accepted by the dialog handler, and the click that raised it
+/// says so: the page's message is in `dialogsHandled`, once.
+#[tokio::test]
+#[ignore]
+async fn e2e_click_alert_reports_the_handled_dialog() {
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    let html = r#"<button id="pay" onclick="alert('Card declined'); document.title='after alert'">Pay</button>"#;
+    let url = format!("data:text/html;base64,{}", STANDARD.encode(html));
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    let click = execute_command(
+        &json!({ "id": "3", "action": "click", "selector": "#pay" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&click);
+    let handled = &get_data(&click)["dialogsHandled"];
+    assert_eq!(handled.as_array().map(Vec::len), Some(1), "{click}");
+    assert_eq!(handled[0]["type"], "alert");
+    assert_eq!(handled[0]["message"], "Card declined");
+    assert!(get_data(&click).get("dialog").is_none(), "{click}");
+    wait_for_evaluation(
+        &mut state,
+        "document.title === 'after alert'",
+        "the page did not go on after its alert",
+    )
+    .await;
+
+    let next = execute_command(
+        &json!({ "id": "4", "action": "evaluate", "script": "1" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&next);
+    assert!(get_data(&next).get("dialogsHandled").is_none(), "{next}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
+
 /// Clicking a button INSIDE an iframe by `@ref` must deliver a TRUSTED activation
 /// (`event.isTrusted === true`), not a synthetic DOM `.click()`. Security-sensitive
 /// embedded forms (Google Payments' `保存`) reject `isTrusted:false` clicks, so an

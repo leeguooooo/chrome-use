@@ -847,7 +847,7 @@ The `frame` command accepts:
 
 ## Dialogs
 
-By default, `alert` and `beforeunload` dialogs are automatically accepted so they never block the agent. `confirm` and `prompt` dialogs still require explicit handling. Use `--no-auto-dialog` to disable this behavior.
+By default, `alert` and `beforeunload` dialogs are automatically accepted so they never block the agent. `confirm` and `prompt` dialogs still require explicit handling. Each dialog accepted this way is reported once, as `dialogsHandled` (`type`, `message`, `url`), on the reply of the command that raised it or else on the next reply. Read it after a click or a submit: a form that refuses its input often says why only in an alert. Use `--no-auto-dialog` to disable this behavior.
 
 ```bash
 chrome-use dialog accept [text]  # Accept dialog

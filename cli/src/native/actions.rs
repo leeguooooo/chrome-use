@@ -536,6 +536,71 @@ pub struct PendingDialog {
     pub default_prompt: Option<String>,
 }
 
+/// An `alert` or `beforeunload` dialog that the dialog handler accepted by
+/// itself (`auto_dialog`). The page goes on as if a person had pressed OK, so
+/// the next reply lists it under `dialogsHandled`; without that the agent
+/// never learns what the page said, and a form that refused its input often
+/// says why only in an alert.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HandledDialog {
+    pub dialog_type: String,
+    pub message: String,
+    pub url: String,
+}
+
+impl HandledDialog {
+    fn to_json(&self) -> Value {
+        json!({ "type": self.dialog_type, "message": self.message, "url": self.url })
+    }
+}
+
+/// How many handled dialogs wait for the next reply. A page that keeps
+/// raising alerts while no command runs loses the oldest ones.
+const MAX_HANDLED_DIALOGS: usize = 20;
+
+/// The dialog the handler accepts for this event: an `alert` or
+/// `beforeunload` that opened. `confirm` and `prompt` wait for the agent.
+fn handled_dialog_from_event(event: &CdpEvent) -> Option<HandledDialog> {
+    if event.method != "Page.javascriptDialogOpening" {
+        return None;
+    }
+    let dialog_event =
+        serde_json::from_value::<JavascriptDialogOpeningEvent>(event.params.clone()).ok()?;
+    if !matches!(dialog_event.dialog_type.as_str(), "beforeunload" | "alert") {
+        return None;
+    }
+    Some(HandledDialog {
+        dialog_type: dialog_event.dialog_type,
+        message: dialog_event.message,
+        url: dialog_event.url,
+    })
+}
+
+fn record_handled_dialog(handled: &std::sync::Mutex<Vec<HandledDialog>>, dialog: HandledDialog) {
+    let mut list = handled
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if list.len() >= MAX_HANDLED_DIALOGS {
+        list.remove(0);
+    }
+    list.push(dialog);
+}
+
+/// Report the dialogs handled since the previous reply on this one, as
+/// `data.dialogsHandled`, and forget them: each is reported once.
+fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<Vec<HandledDialog>>) {
+    let taken = std::mem::take(
+        &mut *handled
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    );
+    if taken.is_empty() {
+        return;
+    }
+    let list = taken.iter().map(HandledDialog::to_json).collect();
+    insert_data_field(resp, "dialogsHandled", Value::Array(list));
+}
+
 fn pending_dialog_from_event(
     event: &CdpEvent,
     auto_dialog: bool,
@@ -914,6 +979,9 @@ pub struct DaemonState {
     /// Background task that auto-accepts `alert` and `beforeunload` dialogs
     /// so they never block the agent.
     dialog_handler_task: Option<tokio::task::JoinHandle<()>>,
+    /// The dialogs that task accepted since the previous reply, reported on
+    /// the next one (`dialogsHandled`).
+    dialogs_handled: Arc<std::sync::Mutex<Vec<HandledDialog>>>,
     pub mouse_state: MouseState,
     /// Tracks the currently open JavaScript dialog (alert/confirm/prompt), if any.
     pub pending_dialog: Option<PendingDialog>,
@@ -1038,6 +1106,7 @@ impl DaemonState {
             proxy_credentials: Arc::new(RwLock::new(None)),
             fetch_handler_task: None,
             dialog_handler_task: None,
+            dialogs_handled: Arc::new(std::sync::Mutex::new(Vec::new())),
             mouse_state: MouseState::default(),
             pending_dialog: None,
             replaced_browser_pending: None,
@@ -1295,6 +1364,7 @@ impl DaemonState {
 
         let client = browser.client.clone();
         let mut rx = browser.client.subscribe();
+        let handled = Arc::clone(&self.dialogs_handled);
 
         self.dialog_handler_task = Some(tokio::spawn(async move {
             loop {
@@ -1312,6 +1382,12 @@ impl DaemonState {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("");
                             eprintln!("[auto-dismiss] {} dialog: {}", dialog_type, message);
+                            // Recorded before the dialog closes: Chrome holds back
+                            // the reply to the click that raised it until then, so
+                            // that command's own reply can report it.
+                            if let Some(dialog) = handled_dialog_from_event(&event) {
+                                record_handled_dialog(&handled, dialog);
+                            }
                             let sid = event.session_id.clone().unwrap_or_default();
                             if let Err(e) = client
                                 .send_command(
@@ -3978,6 +4054,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             }
         }
     }
+    // The `alert` and `beforeunload` dialogs the dialog handler accepted by
+    // itself since the previous reply: the page went on, and this is the only
+    // place their message reaches the agent.
+    attach_handled_dialogs(&mut resp, &state.dialogs_handled);
 
     if let Some(ref server) = state.stream_server {
         let duration_ms = cmd_start.elapsed().as_millis() as u64;
@@ -31378,6 +31458,89 @@ mod tests {
         };
         assert!(pending_dialog_from_event(&alert, true, "session-a").is_none());
         assert!(pending_dialog_from_event(&alert, false, "session-a").is_some());
+    }
+
+    fn dialog_event(kind: &str, message: &str) -> CdpEvent {
+        CdpEvent {
+            method: "Page.javascriptDialogOpening".to_string(),
+            params: json!({
+                "url": "https://example.com/form",
+                "message": message,
+                "type": kind,
+                "defaultPrompt": null,
+            }),
+            session_id: Some("session-a".to_string()),
+            received_at: std::time::Instant::now(),
+        }
+    }
+
+    #[test]
+    fn handled_dialogs_are_alerts_and_beforeunload_only() {
+        let alert = handled_dialog_from_event(&dialog_event("alert", "Saved")).unwrap();
+        assert_eq!(alert.dialog_type, "alert");
+        assert_eq!(alert.message, "Saved");
+        assert_eq!(alert.url, "https://example.com/form");
+        assert!(handled_dialog_from_event(&dialog_event("beforeunload", "")).is_some());
+        // confirm and prompt wait for `dialog accept|dismiss`; nothing handled them.
+        assert!(handled_dialog_from_event(&dialog_event("confirm", "Delete it?")).is_none());
+        assert!(handled_dialog_from_event(&dialog_event("prompt", "Name?")).is_none());
+        let mut closed = dialog_event("alert", "Saved");
+        closed.method = "Page.javascriptDialogClosed".to_string();
+        assert!(handled_dialog_from_event(&closed).is_none());
+    }
+
+    #[test]
+    fn a_handled_dialog_is_reported_once_on_the_next_reply() {
+        let handled = std::sync::Mutex::new(Vec::new());
+        record_handled_dialog(
+            &handled,
+            handled_dialog_from_event(&dialog_event("alert", "Card declined")).unwrap(),
+        );
+        let mut click = success_response("1", json!({ "clicked": "#pay" }));
+        attach_handled_dialogs(&mut click, &handled);
+        assert_eq!(click["data"]["clicked"], "#pay");
+        assert_eq!(
+            click["data"]["dialogsHandled"],
+            json!([{ "type": "alert", "message": "Card declined", "url": "https://example.com/form" }])
+        );
+
+        let mut next = success_response("2", json!({ "result": 1 }));
+        attach_handled_dialogs(&mut next, &handled);
+        assert!(next["data"].get("dialogsHandled").is_none());
+    }
+
+    #[test]
+    fn a_handled_dialog_reaches_an_error_reply() {
+        let handled = std::sync::Mutex::new(Vec::new());
+        record_handled_dialog(
+            &handled,
+            handled_dialog_from_event(&dialog_event("alert", "Session expired")).unwrap(),
+        );
+        let mut failed = json!({ "id": "3", "success": false, "error": "Element not found" });
+        attach_handled_dialogs(&mut failed, &handled);
+        assert_eq!(failed["error"], "Element not found");
+        assert_eq!(
+            failed["data"]["dialogsHandled"][0]["message"],
+            "Session expired"
+        );
+    }
+
+    #[test]
+    fn handled_dialogs_keep_the_newest_when_many_wait() {
+        let handled = std::sync::Mutex::new(Vec::new());
+        for i in 0..MAX_HANDLED_DIALOGS + 5 {
+            record_handled_dialog(
+                &handled,
+                handled_dialog_from_event(&dialog_event("alert", &i.to_string())).unwrap(),
+            );
+        }
+        let list = handled.lock().unwrap();
+        assert_eq!(list.len(), MAX_HANDLED_DIALOGS);
+        assert_eq!(list.first().unwrap().message, "5");
+        assert_eq!(
+            list.last().unwrap().message,
+            (MAX_HANDLED_DIALOGS + 4).to_string()
+        );
     }
 
     #[tokio::test]

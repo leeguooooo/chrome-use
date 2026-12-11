@@ -596,6 +596,32 @@ fn print_native_dialog_text(data: &serde_json::Value) {
     }
 }
 
+/// One line per `alert` and `beforeunload` dialog the daemon accepted by
+/// itself since the previous reply (`dialogsHandled`): the page went on, and
+/// its message would otherwise be lost.
+fn handled_dialog_lines(data: &serde_json::Value) -> Vec<String> {
+    let Some(handled) = data.get("dialogsHandled").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    handled
+        .iter()
+        .map(|dialog| {
+            let kind = dialog
+                .get("type")
+                .and_then(|v| v.as_str())
+                .unwrap_or("dialog");
+            let message = dialog.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            format!("{kind} dialog accepted: \"{message}\"")
+        })
+        .collect()
+}
+
+fn print_handled_dialogs(data: &serde_json::Value) {
+    for line in handled_dialog_lines(data) {
+        eprintln!("{} {}", color::cyan("→"), line);
+    }
+}
+
 fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptions) {
     if opts.json {
         if opts.content_boundaries {
@@ -631,6 +657,10 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
         // is the most common cause of commands timing out
         if let Some(ref warning) = resp.warning {
             print_error_line(&format!("{} {}", color::warning_indicator(), warning));
+        }
+        // An alert the page raised before the command failed often says why.
+        if let Some(data) = &resp.data {
+            print_handled_dialogs(data);
         }
         return;
     }
@@ -758,6 +788,7 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                 color::dim(url)
             );
         }
+        print_handled_dialogs(data);
         // A tab the click opened but could not adopt (relay, #456): say so
         // rather than let the unchanged page read as a click that did nothing.
         if let Some(w) = data.get("openedTabWarning").and_then(|v| v.as_str()) {
@@ -5463,6 +5494,11 @@ Respond to or check for browser dialogs (alert, confirm, prompt), and
 handle Chrome's native dialogs (the TLS client-certificate picker),
 which CDP cannot see.
 
+`alert` and `beforeunload` dialogs are accepted automatically (turn that
+off with --no-auto-dialog). The reply of the command that raised one, or
+else the next reply, reports each once under `dialogsHandled` (type,
+message, url).
+
 Operations:
   accept [text]        Accept dialog, optionally with prompt text
   dismiss              Dismiss/cancel dialog
@@ -8182,6 +8218,25 @@ mod tests {
         .is_none());
         assert!(super::focus_not_restored_line(&json!({ "clicked": "@e3" })).is_none());
         assert!(super::focus_not_restored_line(&json!({ "focusRestored": false })).is_none());
+    }
+
+    #[test]
+    fn a_reply_lists_the_dialogs_the_daemon_accepted() {
+        let lines = super::handled_dialog_lines(&json!({
+            "clicked": "#pay",
+            "dialogsHandled": [
+                { "type": "alert", "message": "Card declined", "url": "https://example.com/pay" },
+                { "type": "beforeunload", "message": "", "url": "https://example.com/pay" },
+            ],
+        }));
+        assert_eq!(
+            lines,
+            vec![
+                "alert dialog accepted: \"Card declined\"".to_string(),
+                "beforeunload dialog accepted: \"\"".to_string(),
+            ]
+        );
+        assert!(super::handled_dialog_lines(&json!({ "clicked": "#pay" })).is_empty());
     }
 
     #[test]
