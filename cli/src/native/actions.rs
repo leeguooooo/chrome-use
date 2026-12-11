@@ -646,7 +646,7 @@ fn guard_handled_dialogs(handled: &std::sync::Mutex<HandledDialogs>, secrets: Ve
     }
     let mut list = lock_handled(handled);
     for secret in secrets {
-        if !list.secrets.contains(&secret) {
+        if !secret.is_empty() && !list.secrets.contains(&secret) {
             list.secrets.push(secret);
         }
     }
@@ -679,13 +679,9 @@ async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<Han
     if taken.is_empty() {
         return;
     }
-    let mut list: Vec<Value> = taken.iter().map(HandledDialog::to_json).collect();
-    for dialog in &mut list {
-        for secret in &secrets {
-            super::sensitive::scrub_value(dialog, secret);
-        }
-    }
-    insert_data_field(resp, "dialogsHandled", Value::Array(list));
+    let mut list = Value::Array(taken.iter().map(HandledDialog::to_json).collect());
+    super::sensitive::scrub_value(&mut list, &secrets);
+    insert_data_field(resp, "dialogsHandled", list);
 }
 
 fn pending_dialog_from_event(
@@ -18645,9 +18641,7 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
     let mut out = super::sensitive::SECRET_COMMAND
         .scope(true, Box::pin(run))
         .await;
-    for secret in &secrets {
-        super::sensitive::scrub_value(&mut out, secret);
-    }
+    super::sensitive::scrub_value(&mut out, &secrets);
     out
 }
 
@@ -25028,6 +25022,12 @@ async fn handle_auth_login(cmd: &Value, state: &mut DaemonState) -> Result<Value
         .and_then(|v| v.as_str())
         .ok_or("Missing 'name'")?;
     let cred = auth::credentials_get_full(name)?;
+    // The command carries neither saved value, so `execute_command` could not
+    // register them; a page can echo them in an alert that the reply reports.
+    guard_handled_dialogs(
+        &state.dialogs_handled,
+        vec![cred.username.clone(), cred.password.clone()],
+    );
     if cred.url.is_empty() {
         return Err("Credential has no URL".to_string());
     }
@@ -27348,9 +27348,7 @@ async fn handle_confirm(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
             }),
         )
         .await;
-    for secret in &secrets {
-        super::sensitive::scrub_value(&mut result, secret);
-    }
+    super::sensitive::scrub_value(&mut result, &secrets);
     state.site_policy_cache = None;
     if result["success"] != true {
         return Err(result["error"]
@@ -31789,6 +31787,117 @@ mod tests {
         );
         let _ = fs::remove_file(inner_path);
         let _ = fs::remove_file(reply_path);
+    }
+
+    /// A secret inside another, such as a username inside the password, is
+    /// masked with the other in a reported dialog, whichever comes first.
+    #[tokio::test]
+    async fn a_handled_dialog_masks_overlapping_secrets_whatever_their_order() {
+        for (value, other) in [("alice", "alice-private-x"), ("alice-private-x", "alice")] {
+            let path = std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-overlap-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string();
+            let mut state = DaemonState::new();
+            accepted(
+                &state.dialogs_handled,
+                "alert",
+                "Password alice-private-x for alice",
+            );
+
+            let reply = crate::native::panel_action::execute_command_stamped(
+                &json!({
+                    "id": "overlap",
+                    "action": "har_stop",
+                    "path": path,
+                    "secret": true,
+                    "value": value,
+                    "secrets": [other]
+                }),
+                &mut state,
+            )
+            .await;
+            assert_eq!(
+                reply["data"]["dialogsHandled"][0]["message"],
+                "Password <filled 15 chars> for <filled 5 chars>",
+                "{reply}"
+            );
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// The same holds for the rest of a secret command's reply, here the HAR
+    /// path `har_stop` echoes.
+    #[tokio::test]
+    async fn a_reply_masks_overlapping_secrets_whatever_their_order() {
+        for (value, other) in [("alice", "alice-private-x"), ("alice-private-x", "alice")] {
+            let path = std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-{}-alice-private-x.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string();
+            let mut state = DaemonState::new();
+
+            let reply = crate::native::panel_action::execute_command_stamped(
+                &json!({
+                    "id": "overlap",
+                    "action": "har_stop",
+                    "path": path,
+                    "secret": true,
+                    "value": value,
+                    "secrets": [other]
+                }),
+                &mut state,
+            )
+            .await;
+            assert_eq!(reply["success"], true, "{reply}");
+            let shown = reply["data"]["path"].as_str().unwrap_or_default();
+            assert!(shown.ends_with("-<filled 15 chars>.har"), "{reply}");
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// `auth login <name>` types a saved username and password that the
+    /// command does not carry. An alert that echoes them is masked as well,
+    /// here on the error a credential without a URL gets.
+    #[tokio::test]
+    async fn a_handled_dialog_does_not_echo_a_saved_password() {
+        let _auth = auth::AUTH_TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let guard = crate::test_utils::EnvGuard::new(&["HOME", "AGENT_BROWSER_ENCRYPTION_KEY"]);
+        let home = std::env::temp_dir().join(format!(
+            "chrome-use-dialog-login-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        guard.set("HOME", home.to_str().unwrap());
+        guard.set("AGENT_BROWSER_ENCRYPTION_KEY", &"a".repeat(64));
+        auth::credentials_set("dialog-login", "alice", "alice-private-x", None).unwrap();
+        let mut state = DaemonState::new();
+        accepted(
+            &state.dialogs_handled,
+            "alert",
+            "Password alice-private-x for alice",
+        );
+
+        let err = handle_auth_login(&json!({ "name": "dialog-login" }), &mut state)
+            .await
+            .unwrap_err();
+        assert!(err.contains("no URL"), "{err}");
+        let mut reply = json!({ "success": false, "error": err });
+        state.report_handled_dialogs(&mut reply).await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"],
+            "Password <filled 15 chars> for <filled 5 chars>",
+            "{reply}"
+        );
+        drop(guard);
+        let _ = fs::remove_dir_all(home);
     }
 
     #[tokio::test]

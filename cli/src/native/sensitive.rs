@@ -249,36 +249,62 @@ pub const EDITABLE_ATTRIBUTES_JS: &str = r#"function() {
     return out;
 }"#;
 
-/// Replace `secret` in every string of `value` (not keys) with its masked
-/// form, including the JSON- and Rust-escaped spellings an error may quote it
-/// in. Works on the tree, so a short secret cannot corrupt the document.
-pub fn scrub_value(value: &mut Value, secret: &str) {
+/// Replace each of `secrets` in every string of `value` (not keys) with its
+/// masked form, including the JSON- and Rust-escaped spellings an error may
+/// quote it in. Works on the tree, so a short secret cannot corrupt the
+/// document.
+pub fn scrub_value(value: &mut Value, secrets: &[String]) {
     match value {
-        Value::String(s) => *s = scrub_text(s, secret),
-        Value::Array(items) => items.iter_mut().for_each(|v| scrub_value(v, secret)),
-        Value::Object(map) => map.values_mut().for_each(|v| scrub_value(v, secret)),
+        Value::String(s) => *s = scrub_text(s, secrets),
+        Value::Array(items) => items.iter_mut().for_each(|v| scrub_value(v, secrets)),
+        Value::Object(map) => map.values_mut().for_each(|v| scrub_value(v, secrets)),
         _ => {}
     }
 }
 
-/// [`scrub_value`] for a plain string.
-pub fn scrub_text(text: &str, secret: &str) -> String {
-    if secret.is_empty() {
-        return text.to_string();
-    }
-    let mask = masked(secret);
-    let json = serde_json::to_string(secret).unwrap_or_default();
-    let debug = format!("{secret:?}");
-    let mut out = text.to_string();
-    for form in [
-        json.trim_matches('"').to_string(),
-        debug.trim_matches('"').to_string(),
-        secret.to_string(),
-    ] {
-        if !form.is_empty() {
-            out = out.replace(&form, &mask);
+/// [`scrub_value`] for a plain string. Every secret is looked for in the
+/// original text before any is replaced: masked one after another, a secret
+/// inside another (a username inside the password) would change the text so
+/// that the other no longer matches, and the rest of it would stay in view.
+/// Matches that overlap are masked together, as one span.
+pub fn scrub_text(text: &str, secrets: &[String]) -> String {
+    let mut spans: Vec<(usize, usize, String)> = Vec::new();
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        let mask = masked(secret);
+        let json = serde_json::to_string(secret).unwrap_or_default();
+        let debug = format!("{secret:?}");
+        for form in [json.trim_matches('"'), debug.trim_matches('"'), secret] {
+            if form.is_empty() {
+                continue;
+            }
+            for (start, found) in text.match_indices(form) {
+                spans.push((start, start + found.len(), mask.clone()));
+            }
         }
     }
+    if spans.is_empty() {
+        return text.to_string();
+    }
+    // By position, the longer match first, so one inside another is skipped.
+    spans.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut next = 0;
+    while next < spans.len() {
+        let (start, mut end, mut mask) = spans[next].clone();
+        next += 1;
+        while next < spans.len() && spans[next].0 < end {
+            if spans[next].1 > end {
+                end = spans[next].1;
+                mask = masked(&text[start..end]);
+            }
+            next += 1;
+        }
+        out.push_str(&text[copied..start]);
+        out.push_str(&mask);
+        copied = end;
+    }
+    out.push_str(&text[copied..]);
     out
 }
 
@@ -376,16 +402,41 @@ mod tests {
             "n": 1,
             "list": [secret],
         });
-        scrub_value(&mut v, secret);
+        scrub_value(&mut v, &[secret.to_string()]);
         let text = v.to_string();
         assert!(!text.contains("pa\\\"ss"), "{text}");
         assert!(text.contains("<filled 10 chars>"), "{text}");
         assert_eq!(v["n"], 1);
         // A one-letter secret must not touch keys or break the document.
         let mut w = serde_json::json!({ "data": { "note": "n" } });
-        scrub_value(&mut w, "n");
+        scrub_value(&mut w, &["n".to_string()]);
         assert!(w.get("data").is_some());
         assert_eq!(w["data"]["note"], "<filled 1 chars>");
+    }
+
+    /// A secret inside another (a username inside the password) is masked
+    /// with the other, and two that overlap are masked as one span, in either
+    /// order.
+    #[test]
+    fn overlapping_secrets_are_masked_in_either_order() {
+        let both = |a: &str, b: &str| [a.to_string(), b.to_string()];
+        for secrets in [
+            both("alice", "alice-private-x"),
+            both("alice-private-x", "alice"),
+        ] {
+            assert_eq!(
+                scrub_text("Password alice-private-x for alice", &secrets),
+                "Password <filled 15 chars> for <filled 5 chars>",
+                "{secrets:?}"
+            );
+        }
+        for secrets in [both("abc123", "123xyz"), both("123xyz", "abc123")] {
+            assert_eq!(
+                scrub_text("token abc123xyz end", &secrets),
+                "token <filled 9 chars> end",
+                "{secrets:?}"
+            );
+        }
     }
 
     #[tokio::test]
