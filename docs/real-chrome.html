@@ -344,7 +344,7 @@
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ 不要为了躲「脆弱」而把 agent 串行化</div>
-        同一个浏览器支持多个 agent 并发工作——每个 <code>--session</code> 有自己的标签组、只驱动自己的标签页。
+        同一个浏览器支持多个 agent 并发工作——每个 <code>--session</code> 只驱动自己的标签页，同一项目的会话共用该项目的标签组。
         给每个 agent 一个不同的 <code>--session</code> 让它们并行跑，不用一个个来。
       </div>
 
@@ -367,7 +367,7 @@
       <h2>严格的多 agent 隔离</h2>
       <p>
         每个项目拿到<strong>自己的一个彩色 Chrome 标签组</strong> <code>✦ &lt;项目名&gt;</code>（项目是工作目录所在的 git 仓库，
-        否则是工作目录），每个连接的 <code>--session</code> 只驱动它自己的标签页——多个 agent 共享同一个真实浏览器而不串话，
+        否则是工作目录；侧栏对话用它的项目文件夹），每个连接的 <code>--session</code> 只驱动它自己的标签页——多个 agent 共享同一个真实浏览器而不串话，
         用户自己的标签页永远不会被编组。
         CDP 驱动页面时不会移动用户的鼠标/键盘，所以不会跟他们抢控制权。
       </p>

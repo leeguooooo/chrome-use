@@ -361,8 +361,8 @@
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ Don't serialize agents to dodge "fragility"</div>
-        Concurrent multi-agent use is supported—each <code>--session</code> has its own
-        tab group and drives only its own tabs. Give each agent a distinct <code>--session</code> and run them in parallel
+        Concurrent multi-agent use is supported—each <code>--session</code> drives only
+        its own tabs, and the sessions of one project share its tab group. Give each agent a distinct <code>--session</code> and run them in parallel
         instead of one at a time.
       </div>
 
@@ -386,7 +386,8 @@
       <h2>Strict multi-agent isolation</h2>
       <p>
         Each project gets <strong>its own colored Chrome tab group</strong>, <code>✦ &lt;project&gt;</code> (the git
-        repository around the agent's working directory, else that directory), and every connected
+        repository around the agent's working directory, else that directory; a side panel conversation uses its
+        project folder), and every connected
         <code>--session</code> drives only its own tabs—multiple agents share one real browser without crossing wires,
         and the user's own tabs are never grouped. CDP doesn't move the user's mouse/keyboard while driving pages, so it
         never fights them for control.
