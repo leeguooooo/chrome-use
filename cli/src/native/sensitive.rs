@@ -277,8 +277,13 @@ pub fn scrub_text(text: &str, secrets: &[String]) -> String {
             if form.is_empty() {
                 continue;
             }
-            for (start, found) in text.match_indices(form) {
-                spans.push((start, start + found.len(), mask.clone()));
+            // Every occurrence, also one that overlaps the previous: the
+            // search goes on one character after each match's start.
+            let mut from = 0;
+            while let Some(found) = text[from..].find(form) {
+                let start = from + found;
+                spans.push((start, start + form.len(), mask.clone()));
+                from = start + text[start..].chars().next().map_or(1, char::len_utf8);
             }
         }
     }
@@ -291,15 +296,21 @@ pub fn scrub_text(text: &str, secrets: &[String]) -> String {
     let mut copied = 0;
     let mut next = 0;
     while next < spans.len() {
-        let (start, mut end, mut mask) = spans[next].clone();
+        let (start, mut end, first_mask) = spans[next].clone();
         next += 1;
+        let mut extended = false;
         while next < spans.len() && spans[next].0 < end {
             if spans[next].1 > end {
                 end = spans[next].1;
-                mask = masked(&text[start..end]);
+                extended = true;
             }
             next += 1;
         }
+        let mask = if extended {
+            masked(&text[start..end])
+        } else {
+            first_mask
+        };
         out.push_str(&text[copied..start]);
         out.push_str(&mask);
         copied = end;
@@ -437,6 +448,21 @@ mod tests {
                 "{secrets:?}"
             );
         }
+    }
+
+    /// Two occurrences of one secret that overlap are masked over both;
+    /// separate occurrences keep the secret's own mask.
+    #[test]
+    fn overlapping_occurrences_of_one_secret_are_masked_together() {
+        let secret = ["XlongpasswordX".to_string()];
+        assert_eq!(
+            scrub_text("seen XlongpasswordXlongpasswordX here", &secret),
+            "seen <filled 27 chars> here"
+        );
+        assert_eq!(
+            scrub_text("XlongpasswordX and XlongpasswordX", &secret),
+            "<filled 14 chars> and <filled 14 chars>"
+        );
     }
 
     #[tokio::test]

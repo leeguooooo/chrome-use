@@ -31861,7 +31861,9 @@ mod tests {
 
     /// `auth login <name>` types a saved username and password that the
     /// command does not carry. An alert that echoes them is masked as well,
-    /// here on the error a credential without a URL gets.
+    /// here on the error a credential without a URL gets. Unix only: on
+    /// Windows the credential store does not follow `HOME`.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_handled_dialog_does_not_echo_a_saved_password() {
         let _auth = auth::AUTH_TEST_MUTEX

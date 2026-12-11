@@ -1474,6 +1474,63 @@ async fn e2e_fill_from_env_dialog_is_reported_masked() {
     server.abort();
 }
 
+/// The alert can come after the fill replied: a form that rejects the typed
+/// value when it is submitted. The reply to the submitting click masks the
+/// value as well.
+#[tokio::test]
+#[ignore]
+async fn e2e_submit_dialog_after_a_secret_fill_is_reported_masked() {
+    let page = r#"<input id="code"><button id="go" onclick="alert('Code ' + document.getElementById('code').value + ' rejected')">Go</button>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    // What the CLI sends for `fill #code --from-env CODE`.
+    let fill = super::panel_action::execute_command_stamped(
+        &json!({
+            "id": "3",
+            "action": "fill",
+            "selector": "#code",
+            "value": "hunter2-x",
+            "secret": true
+        }),
+        &mut state,
+    )
+    .await;
+    assert_success(&fill);
+    assert!(get_data(&fill).get("dialogsHandled").is_none(), "{fill}");
+
+    let click = super::panel_action::execute_command_stamped(
+        &json!({ "id": "4", "action": "click", "selector": "#go" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&click);
+    assert_eq!(
+        get_data(&click)["dialogsHandled"][0]["message"],
+        "Code <filled 9 chars> rejected",
+        "{click}"
+    );
+    assert!(!click.to_string().contains("hunter2-x"), "{click}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
 /// Clicking a button INSIDE an iframe by `@ref` must deliver a TRUSTED activation
 /// (`event.isTrusted === true`), not a synthetic DOM `.click()`. Security-sensitive
 /// embedded forms (Google Payments' `保存`) reject `isTrusted:false` clicks, so an
