@@ -1398,6 +1398,82 @@ async fn e2e_click_alert_reports_the_handled_dialog() {
     assert_success(&resp);
 }
 
+/// A page can echo in an alert what `fill --from-env` typed. The reply that
+/// reports the alert masks the value there too, also when `confirm` runs the
+/// fill once a policy asked for approval.
+#[tokio::test]
+#[ignore]
+async fn e2e_fill_from_env_dialog_is_reported_masked() {
+    let page = r#"<input id="code" oninput="if (this.value === 'hunter2-x') alert('Code ' + this.value + ' rejected')">"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    // What the CLI sends for `fill #code --from-env CODE`.
+    let fill = |id: &str| {
+        json!({
+            "id": id,
+            "action": "fill",
+            "selector": "#code",
+            "value": "hunter2-x",
+            "secret": true
+        })
+    };
+    let masked = "Code <filled 9 chars> rejected";
+
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let reply = super::panel_action::execute_command_stamped(&fill("3"), &mut state).await;
+    assert_success(&reply);
+    assert_eq!(
+        get_data(&reply)["dialogsHandled"][0]["message"],
+        masked,
+        "{reply}"
+    );
+    assert!(!reply.to_string().contains("hunter2-x"), "{reply}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let policy = dir.path().join("policy.json");
+    std::fs::write(&policy, r#"{"confirm":["fill"]}"#).unwrap();
+    state.policy = Some(super::policy::ActionPolicy::load(policy.to_str().unwrap()).unwrap());
+    let resp = execute_command(
+        &json!({ "id": "4", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let asked = super::panel_action::execute_command_stamped(&fill("5"), &mut state).await;
+    assert_eq!(get_data(&asked)["confirmation_required"], true, "{asked}");
+    let reply = super::panel_action::execute_command_stamped(
+        &json!({ "id": "6", "action": "confirm", "confirmationId": "5" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&reply);
+    assert_eq!(
+        get_data(&reply)["dialogsHandled"][0]["message"],
+        masked,
+        "{reply}"
+    );
+    assert!(!reply.to_string().contains("hunter2-x"), "{reply}");
+    state.policy = None;
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
 /// Clicking a button INSIDE an iframe by `@ref` must deliver a TRUSTED activation
 /// (`event.isTrusted === true`), not a synthetic DOM `.click()`. Security-sensitive
 /// embedded forms (Google Payments' `保存`) reject `isTrusted:false` clicks, so an

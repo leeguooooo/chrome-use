@@ -576,12 +576,15 @@ fn handled_dialog_from_event(event: &CdpEvent) -> Option<HandledDialog> {
     })
 }
 
-/// The dialogs the handler accepted since the previous reply, and how many
-/// acceptances Chrome has not answered yet.
-#[derive(Debug, Default)]
+/// The dialogs the handler accepted since the previous reply, how many
+/// acceptances Chrome has not answered yet, and the secrets the commands run
+/// since the previous reply typed, which a reported dialog must not echo. Not
+/// `Debug`, so that the secrets cannot reach a log.
+#[derive(Default)]
 pub struct HandledDialogs {
     accepted: Vec<HandledDialog>,
     in_flight: usize,
+    secrets: Vec<String>,
 }
 
 fn lock_handled(
@@ -634,17 +637,41 @@ impl Drop for Acceptance {
 /// by then that acceptance is moments from settled.
 const HANDLED_DIALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Keep `secrets`, what a command types (`fill --from-env`, `auth login
+/// --bwu`), until the next reply that reports dialogs: a page can echo them in
+/// an alert, and that reply masks them as the rest of it is masked.
+fn guard_handled_dialogs(handled: &std::sync::Mutex<HandledDialogs>, secrets: Vec<String>) {
+    if secrets.is_empty() {
+        return;
+    }
+    let mut list = lock_handled(handled);
+    for secret in secrets {
+        if !list.secrets.contains(&secret) {
+            list.secrets.push(secret);
+        }
+    }
+}
+
 /// Report the dialogs accepted since the previous reply on this one, as
-/// `data.dialogsHandled`, and forget them: each is reported once. Only the
+/// `data.dialogsHandled`, and forget them: each is reported once, with the
+/// secrets of the commands run since the previous reply masked. Only the
 /// reply the client reads calls this (`DaemonState::report_handled_dialogs`);
 /// a command run inside another would take the report from it.
 async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<HandledDialogs>) {
     let deadline = std::time::Instant::now() + HANDLED_DIALOG_WAIT;
-    let taken = loop {
+    let (taken, secrets) = loop {
         {
             let mut list = lock_handled(handled);
             if list.in_flight == 0 || std::time::Instant::now() >= deadline {
-                break std::mem::take(&mut list.accepted);
+                let taken = std::mem::take(&mut list.accepted);
+                // An acceptance still in flight puts its dialog on the next
+                // reply, which must mask the same secrets.
+                let secrets = if list.in_flight == 0 {
+                    std::mem::take(&mut list.secrets)
+                } else {
+                    list.secrets.clone()
+                };
+                break (taken, secrets);
             }
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -652,7 +679,12 @@ async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<Han
     if taken.is_empty() {
         return;
     }
-    let list = taken.iter().map(HandledDialog::to_json).collect();
+    let mut list: Vec<Value> = taken.iter().map(HandledDialog::to_json).collect();
+    for dialog in &mut list {
+        for secret in &secrets {
+            super::sensitive::scrub_value(dialog, secret);
+        }
+    }
     insert_data_field(resp, "dialogsHandled", Value::Array(list));
 }
 
@@ -2368,6 +2400,9 @@ fn annotate_forced(response: &mut Value, note: &Value) {
 }
 
 pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+    // Also for a command run inside another, as `confirm` runs the approved
+    // one: its alerts go out on the outer reply.
+    guard_handled_dialogs(&state.dialogs_handled, command_secrets(cmd));
     let outer_note = take_forced_note();
     let outer_recovery = super::first_tab::take_recovery();
     let mut response = Box::pin(execute_command_noted(cmd, state)).await;
@@ -31672,6 +31707,84 @@ mod tests {
         .await;
         assert_eq!(
             reply["data"]["dialogsHandled"][0]["message"], "Saved",
+            "{reply}"
+        );
+        let _ = fs::remove_file(inner_path);
+        let _ = fs::remove_file(reply_path);
+    }
+
+    /// A page can echo in an alert what `fill --from-env` typed. The reply
+    /// that reports the alert masks the value there too.
+    #[tokio::test]
+    async fn a_handled_dialog_does_not_echo_the_commands_secret() {
+        let path = std::env::temp_dir()
+            .join(format!(
+                "chrome-use-dialogs-secret-{}.har",
+                unix_timestamp_millis()
+            ))
+            .to_string_lossy()
+            .to_string();
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Code hunter2-x rejected");
+
+        let reply = crate::native::panel_action::execute_command_stamped(
+            &json!({
+                "id": "secret",
+                "action": "har_stop",
+                "path": path,
+                "secret": true,
+                "value": "hunter2-x"
+            }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(reply["success"], true, "{reply}");
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Code <filled 9 chars> rejected",
+            "{reply}"
+        );
+        assert!(lock_handled(&state.dialogs_handled).secrets.is_empty());
+        let _ = fs::remove_file(path);
+    }
+
+    /// The secret of a command run inside another one, as `confirm` runs the
+    /// approved command, is masked in what the outer reply reports.
+    #[tokio::test]
+    async fn a_handled_dialog_does_not_echo_an_inner_commands_secret() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Code hunter2-x rejected");
+
+        let inner_path = har("inner-secret");
+        let inner = execute_command(
+            &json!({
+                "id": "inner",
+                "action": "har_stop",
+                "path": inner_path,
+                "secret": true,
+                "value": "hunter2-x"
+            }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(inner["success"], true, "{inner}");
+
+        let reply_path = har("outer");
+        let reply = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "reply", "action": "har_stop", "path": reply_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Code <filled 9 chars> rejected",
             "{reply}"
         );
         let _ = fs::remove_file(inner_path);
