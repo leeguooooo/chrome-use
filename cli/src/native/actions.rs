@@ -549,8 +549,16 @@ pub struct HandledDialog {
 }
 
 impl HandledDialog {
-    fn to_json(&self) -> Value {
-        json!({ "type": self.dialog_type, "message": self.message, "url": self.url })
+    /// The dialog as a reply reports it, with `secrets` masked in what the
+    /// page wrote: the message and the URL. The type is one of the names
+    /// Chrome uses and stays as it is; a short secret would otherwise turn
+    /// `alert` into a value no client knows.
+    fn to_masked_json(&self, secrets: &[String]) -> Value {
+        json!({
+            "type": self.dialog_type,
+            "message": super::sensitive::scrub_text(&self.message, secrets),
+            "url": super::sensitive::scrub_text(&self.url, secrets),
+        })
     }
 }
 
@@ -677,9 +685,11 @@ async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<Han
     if taken.is_empty() {
         return;
     }
-    let mut list = Value::Array(taken.iter().map(HandledDialog::to_json).collect());
-    super::sensitive::scrub_value(&mut list, &secrets);
-    insert_data_field(resp, "dialogsHandled", list);
+    let list = taken
+        .iter()
+        .map(|dialog| dialog.to_masked_json(&secrets))
+        .collect();
+    insert_data_field(resp, "dialogsHandled", Value::Array(list));
 }
 
 fn pending_dialog_from_event(
@@ -31959,6 +31969,21 @@ mod tests {
         assert!(list.secrets.contains(&"secret-0".to_string()));
         assert!(!list.secrets.contains(&"secret-1".to_string()));
         assert_eq!(list.secrets.last().map(String::as_str), Some("secret-new"));
+    }
+
+    /// A dialog's type is one of the names Chrome uses, and clients match on
+    /// it. A short secret the session typed masks the message and the URL but
+    /// leaves the type as it is.
+    #[tokio::test]
+    async fn a_short_secret_leaves_the_dialog_type_intact() {
+        let handled = handled_dialogs();
+        guard_handled_dialogs(&handled, vec!["er".to_string()]);
+        accepted(&handled, "alert", "er");
+        let mut reply = success_response("1", json!({}));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        let dialog = &reply["data"]["dialogsHandled"][0];
+        assert_eq!(dialog["type"], "alert", "{reply}");
+        assert_eq!(dialog["message"], "<filled 2 chars>", "{reply}");
     }
 
     #[tokio::test]

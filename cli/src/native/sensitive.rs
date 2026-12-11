@@ -273,17 +273,18 @@ pub fn scrub_text(text: &str, secrets: &[String]) -> String {
         let mask = masked(secret);
         let json = serde_json::to_string(secret).unwrap_or_default();
         let debug = format!("{secret:?}");
-        for form in [json.trim_matches('"'), debug.trim_matches('"'), secret] {
-            if form.is_empty() {
+        let forms = [
+            json.trim_matches('"'),
+            debug.trim_matches('"'),
+            secret.as_str(),
+        ];
+        for (i, form) in forms.iter().enumerate() {
+            // The spellings are often the same; one search each is enough.
+            if form.is_empty() || forms[..i].contains(form) {
                 continue;
             }
-            // Every occurrence, also one that overlaps the previous: the
-            // search goes on one character after each match's start.
-            let mut from = 0;
-            while let Some(found) = text[from..].find(form) {
-                let start = from + found;
+            for start in occurrences(text, form) {
                 spans.push((start, start + form.len(), mask.clone()));
-                from = start + text[start..].chars().next().map_or(1, char::len_utf8);
             }
         }
     }
@@ -317,6 +318,47 @@ pub fn scrub_text(text: &str, secrets: &[String]) -> String {
     }
     out.push_str(&text[copied..]);
     out
+}
+
+/// Where `needle` starts in `haystack`: every occurrence, also those that
+/// overlap, found in time linear in both (Knuth-Morris-Pratt). A search that
+/// starts again after each match compares a long, repetitive secret anew at
+/// each of its occurrences. The search runs on bytes; a match starts and ends
+/// on a character boundary, since in UTF-8 a character's first byte is never
+/// another character's continuation byte.
+fn occurrences(haystack: &str, needle: &str) -> Vec<usize> {
+    let (text, pattern) = (haystack.as_bytes(), needle.as_bytes());
+    if pattern.is_empty() || pattern.len() > text.len() {
+        return Vec::new();
+    }
+    // border[i]: the length of the longest proper prefix of pattern[..=i]
+    // that is also its suffix.
+    let mut border = vec![0usize; pattern.len()];
+    let mut k = 0;
+    for (i, &byte) in pattern.iter().enumerate().skip(1) {
+        while k > 0 && byte != pattern[k] {
+            k = border[k - 1];
+        }
+        if byte == pattern[k] {
+            k += 1;
+        }
+        border[i] = k;
+    }
+    let mut starts = Vec::new();
+    let mut k = 0;
+    for (i, &byte) in text.iter().enumerate() {
+        while k > 0 && byte != pattern[k] {
+            k = border[k - 1];
+        }
+        if byte == pattern[k] {
+            k += 1;
+        }
+        if k == pattern.len() {
+            starts.push(i + 1 - k);
+            k = border[k - 1];
+        }
+    }
+    starts
 }
 
 #[cfg(test)]
@@ -463,6 +505,29 @@ mod tests {
             scrub_text("XlongpasswordX and XlongpasswordX", &secret),
             "<filled 14 chars> and <filled 14 chars>"
         );
+        // A secret of multi-byte characters.
+        assert_eq!(
+            scrub_text(
+                "seen \u{e9}\u{e9}\u{e9} here",
+                &["\u{e9}\u{e9}".to_string()]
+            ),
+            "seen <filled 3 chars> here"
+        );
+    }
+
+    /// A long secret that repeats itself, in a text that repeats it too, has
+    /// an occurrence at almost every position. Finding them all must not
+    /// compare the secret anew at each one: at these lengths that took
+    /// seconds.
+    #[test]
+    fn a_long_repetitive_secret_is_masked_in_linear_time() {
+        let secret = ["a".repeat(32_768)];
+        let text = "a".repeat(65_536);
+        let started = std::time::Instant::now();
+        let scrubbed = scrub_text(&text, &secret);
+        let took = started.elapsed();
+        assert_eq!(scrubbed, "<filled 65536 chars>");
+        assert!(took < std::time::Duration::from_secs(2), "took {took:?}");
     }
 
     #[tokio::test]
