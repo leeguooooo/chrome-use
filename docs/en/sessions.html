@@ -285,10 +285,12 @@
       <!-- ============ TAB GROUP NAMING ============ -->
       <h2>Give the tab group a name a person can read</h2>
       <p>
-        In your real Chrome, the tabs a session opens are collected into a tab group. By default
-        that group is labelled with the <span class="mark">session id</span>
-        (<code>cu-myproject-fb0742</code>) — a routing key, which tells the person whose browser it
-        is nothing about what the agent is doing in it.
+        In your real Chrome, the tabs a session opens are collected into its project's tab group,
+        which every session of the project shares. By default the group is labelled after the
+        <span class="mark">project's folder</span> (<code>✦ myproject</code>): the git repository
+        around the agent's working directory, else that directory. That says which project the
+        tabs belong to, not what the agent is doing in them. <code>session name</code> renames the
+        group for every session of the project.
       </p>
 
       <div class="du-code">
@@ -297,10 +299,10 @@
           <span class="du-code-name">session name</span>
         </div>
 <pre><code><span class="du-prompt">$</span> chrome-use session name <span class="du-str">"🔎 track a parcel"</span>
-<span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now 🔎 track a parcel</span>
+<span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now ✦ 🔎 track a parcel</span>
 
 <span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># show the current one</span>
-<span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># back to the session id</span></code></pre>
+<span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># drop the name this session set</span></code></pre>
       </div>
 
       <p>
@@ -402,7 +404,7 @@
         </a>
         <a class="du-card" href="/en/real-chrome.html">
           <div class="du-card-title"><span class="du-card-ico">🔓</span> Real Chrome</div>
-          <p>The extension connection path: reuse your already-logged-in session, each --session getting its own colored tab group.</p>
+          <p>The extension connection path: reuse your already-logged-in session, with one colored tab group per project.</p>
         </a>
         <a class="du-card" href="/en/install.html">
           <div class="du-card-title"><span class="du-card-ico">🔌</span> Install</div>
