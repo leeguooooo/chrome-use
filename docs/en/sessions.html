@@ -234,9 +234,10 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Real multi-agent isolation goes through the extension connection</div>
         Real multi-agent isolation needs the <strong>extension connection</strong> path: each
-        project gets its own colored Chrome tab group, each <code>--session</code> drives only its own tabs,
-        and sessions never touch each other's tabs unless a command forces it with
-        <code>--tab &lt;handle&gt; --force</code>. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
+        project gets its own colored Chrome tab group, and by default each <code>--session</code> drives only its own
+        tabs. A session acts on another session's tab, also while that session runs, only through a command aimed
+        at that tab: <code>tab adopt</code> attaches it, and <code>--tab &lt;handle&gt; --force</code> or
+        <code>tab close &lt;handle&gt; --force</code> act on it in place. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
         same browser's existing targets, and a second session's first <code>open</code> can navigate a sibling
         session's tab. To run concurrent agents on the same real Chrome, use the extension (each with a distinct
         <code>--session</code>), not bare <code>--cdp</code>. See <a href="/en/real-chrome.html">Real Chrome</a>.
@@ -319,8 +320,11 @@
       <p>
         Without a name, <code>session name</code> shows the name this session set. A name another session
         of the project gave the group is not shown there, and a session that set none is told that the
-        group shows its session id. The label the group shows is the <code>label</code> field of
-        <code>session name --json</code>.
+        group shows its session id. The <code>label</code> field of <code>session name --json</code> is the label
+        chrome-use puts on the group. When the command could not rename the open group (no running daemon, or an
+        extension too old to rename groups), Chrome keeps the old name on that group, and tabs opened later go into
+        a new group of the new name, so one window can show both. <code>session name &lt;name&gt; --json</code>
+        reports whether it renamed the open group in <code>renamedExistingGroup</code>.
       </p>
       <p>
         Short, task-relevant, and led by a neutral friendly emoji reads best in the tab strip; use
