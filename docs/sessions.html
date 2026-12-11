@@ -67,8 +67,8 @@
         </button>
       </div>
 
-      <p class="du-lede">走 Chrome 扩展连接时，AI 标签以后台标签开在你正在用的窗口里，每个窗口里每个项目一个标签组；用 <code>--window dedicated</code> 时，所有 AI 会话改为共用一个后台窗口，人使用自己的窗口。登录态由同一 profile 共享。用 <code>--launch</code> 单独启动的浏览器才有独立的 cookies 和存储。</p>
-      <p>归属都能确认是 AI 的已有窗口会继续复用，全屏也不另开窗口；窗口记录丢失时先寻找已有 AI 窗口。不会搬走或删除用户页来回收窗口。AI 窗口混入用户页后这个窗口就归用户：里面已有的 AI 标签照常工作，新的 AI 标签开到一个新的 AI 窗口，之后的会话共用它。空白占位页清理失败时保留归属记录并报错，避免后续会话继续开窗口。<code>tab list --all</code> 首次查询也不启动 daemon、不开窗口或标签、不 attach 页面。</p>
+      <p class="du-lede">走 Chrome 扩展连接时，AI 标签以后台标签开在你正在用的窗口里，每个窗口里每个项目一个标签组；daemon 启动时带 <code>--window dedicated</code> 的会话改为共用一个后台窗口，人使用自己的窗口。登录态由同一 profile 共享。用 <code>--launch</code> 单独启动的浏览器才有独立的 cookies 和存储。</p>
+      <p>用 <code>--window dedicated</code> 时，归属都能确认是 AI 的已有窗口会继续复用，全屏也不另开窗口；窗口记录丢失时先寻找已有 AI 窗口。不会搬走或删除用户页来回收窗口。AI 窗口混入用户页后这个窗口就归用户：里面已有的 AI 标签照常工作，新的 AI 标签开到一个新的 AI 窗口，之后的会话共用它。空白占位页清理失败时保留归属记录并报错，避免后续会话继续开窗口。<code>tab list --all</code> 首次查询也不启动 daemon、不开窗口或标签、不 attach 页面。</p>
 
       <p>首次 <code>open</code> 被拒绝后，仍可用 <code>tab list --all</code> 通过会话绑定的 profile 或已配置的 CDP 地址只读查询。查询不建立页面驱动连接，也不绕过混合窗口保护。</p>
 
@@ -219,7 +219,7 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ 真正的多 agent 隔离走扩展连接</div>
         真正的多 agent 隔离需要<strong>扩展连接</strong>路径：每个项目拿到自己彩色的 Chrome 标签组，每个 <code>--session</code> 只操作自己的标签，
-        会话之间从不碰彼此的标签。裸 <code>--cdp &lt;port&gt;</code> <strong>不隔离</strong>——每个会话都挂到同一个浏览器的现有目标上，
+        除非命令用 <code>--tab &lt;handle&gt; --force</code> 强制，会话之间从不碰彼此的标签。裸 <code>--cdp &lt;port&gt;</code> <strong>不隔离</strong>——每个会话都挂到同一个浏览器的现有目标上，
         第二个会话的首次 <code>open</code> 可能导航到兄弟会话的标签。同一台真实 Chrome 上跑并发 agent，用扩展（各带一个不同的
         <code>--session</code>），别用裸 <code>--cdp</code>。见 <a href="/real-chrome.html">真实 Chrome</a>。
       </div>
@@ -266,7 +266,7 @@
       <!-- ============ 标签组命名 ============ -->
       <h2>给标签组起个人看得懂的名字</h2>
       <p>
-        在你的真 Chrome 里，一个会话开的标签会被收进它所在项目的标签组，同一项目的会话共用这个组；Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个同名的组。
+        在你的真 Chrome 里，一个会话开的标签会被收进它所在项目的标签组，同一项目的会话共用这个组；Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个同名的组。会话一直留在它第一次加入的组里，之后从别的项目再用也不变。
         默认组名取自<span class="mark">项目文件夹</span>（<code>✦ myproject</code>）：侧栏对话有项目文件夹且该文件夹存在时用它，
         否则是 agent 工作目录所在的 git 仓库，再否则就是该目录。看的人由此知道标签属于哪个项目，但看不出 agent
         在干什么。<code>session name</code> 改的是整个项目组的名字，同一项目的每个会话都看到新名字。
@@ -280,7 +280,7 @@
 <pre><code><span class="du-prompt">$</span> chrome-use session name <span class="du-str">"🔎 查快递单号"</span>
 <span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now ✦ 🔎 查快递单号</span>
 
-<span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># 显示当前的</span>
+<span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># 显示本会话设的名字</span>
 <span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># 清除本会话设的名字</span></code></pre>
       </div>
 
@@ -288,6 +288,11 @@
         <strong>在开标签之前设。</strong>组名是建组时定的，所以设晚了只影响之后新开的标签；
         已经打开的那些要靠扩展去改名，装的扩展版本够新才行。两种情况命令都会明说是哪一种，
         <span class="mark">不会让你以为全都改好了</span>。
+      </p>
+      <p>
+        不带名字时，<code>session name</code> 显示本会话设的名字。同一项目的别的会话给组起的名字不会显示在这里；
+        本会话没设过名字时，它会说标签组显示会话 id。组实际显示的名字在 <code>session name --json</code> 的
+        <code>label</code> 字段里。
       </p>
       <p>
         名字短一点、和任务相关、用一个中性友好的 emoji 开头，在标签栏里最好认；拿不准就用 🔎。

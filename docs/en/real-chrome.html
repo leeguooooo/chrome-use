@@ -361,7 +361,7 @@
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ Don't serialize agents to dodge "fragility"</div>
-        Concurrent multi-agent use is supported—each <code>--session</code> drives only
+        Concurrent multi-agent use is supported—by default each <code>--session</code> drives only
         its own tabs, and in each window the sessions of one project share one tab group. Give each agent a distinct <code>--session</code> and run them in parallel
         instead of one at a time.
       </div>
@@ -389,7 +389,8 @@
         repository around the agent's working directory, else that directory; a side panel conversation uses its
         project folder instead, when it has one and the folder exists), and every connected
         <code>--session</code> drives only its own tabs—multiple agents share one real browser without crossing wires,
-        and the user's own tabs are never grouped. Chrome keeps a tab group within one window, so a project with tabs in two
+        and the user's own tabs are never grouped. Only <code>--tab &lt;handle&gt; --force</code>, meant for when the user asks for it, acts on a tab the session does not own: the user's own or another session's.
+        Chrome keeps a tab group within one window, so a project with tabs in two
         windows has a group of that name in each. CDP doesn't move the user's mouse/keyboard while driving pages, so it
         never fights them for control.
       </p>

@@ -104,11 +104,13 @@ tabs in two windows has a group of that name in each. A session keeps the group
 it first joined, also when it is used again from another project. Each
 `--session` drives only its own tabs: those it opened, which go into the group;
 those it adopted (`tab adopt`), which stay where they were; and those it took
-over from an ended session of the project. So multiple agents can share one real
-browser concurrently without stepping on each other, or your own tabs. When
-`--session` is omitted, chrome-use derives a stable per-agent session from
-supported runner IDs, including Codex's `CODEX_THREAD_ID`. Explicit `--session`
-/ `AGENT_BROWSER_SESSION` always win. Session naming, `session list` / `stop` /
+over from an ended session of the project. Only `--tab <handle> --force`, meant
+for when the user asks for it, acts on a tab the session does not own: the
+user's own or another session's. So multiple agents can share one real browser
+concurrently without stepping on each other, or your own tabs. When `--session`
+is omitted, chrome-use derives a stable per-agent session from supported runner
+IDs, including Codex's `CODEX_THREAD_ID`. Explicit `--session` /
+`AGENT_BROWSER_SESSION` always win. Session naming, `session list` / `stop` /
 `prune`, ownership handoff, and daemon recovery are covered in the [sessions
 guide](https://chrome-use.leeguoo.com/en/sessions.html).
 
@@ -300,7 +302,7 @@ If the relay is offline, run `chrome-use status` and `chrome-use browsers`. Open
 
 `extension install` is the one-time setup. `chrome-use extension connect` (alias `chrome-use reconnect`) re-attaches to an already-installed extension's relay without reinstalling anything. Chrome still shows its "chrome-use started debugging this browser" bar on attached agent tabs; `chrome-use extension connect --silent` removes it by restarting Chrome once with `--silent-debugger-extension-api` (tabs and logins are restored; it refuses when several Chrome instances are running). `--keep-banner` leaves Chrome alone, and without either flag it asks first in an interactive terminal. `chrome-use reconnect` and `extension connect --browser <profile>` restart Chrome only with `--silent`, and never when the selected profile's relay is refusing connections.
 
-AI tabs open by default as background tabs in the window you are using, without taking focus; each project has its own tab group, whose title starts with ✦, so it stands apart from your own tabs. With `--window dedicated`, all AI sessions in a Chrome profile share one background agent window instead, and your own window stays separate. Existing windows with verified agent ownership are reused, including fullscreen windows. Unknown ownership or failed placeholder cleanup refuses instead of creating more windows. User tabs are never moved or deleted to reclaim a window. If you open or drag your own tabs into the agent window, that window becomes yours: agent tabs already there keep working, and new agent tabs go to one fresh agent window that later sessions share.
+AI tabs open by default as background tabs in the window you are using, without taking focus; each project has its own tab group, whose title starts with ✦, so it stands apart from your own tabs. Sessions whose daemon starts with `--window dedicated` (or `AGENT_BROWSER_DEDICATED_WINDOW=1`) share one background agent window per Chrome profile instead, and your own window stays separate. The option is read when a session's daemon starts: a later command of a running session does not switch it. Existing windows with verified agent ownership are reused, including fullscreen windows. Unknown ownership or failed placeholder cleanup refuses instead of creating more windows. User tabs are never moved or deleted to reclaim a window. If you open or drag your own tabs into the agent window, that window becomes yours: agent tabs already there keep working, and new agent tabs go to one fresh agent window that later sessions share.
 
 Extension versions with **Mute new task tabs** in settings enable it by default. Chrome opens task tabs through its normal navigation path, and the extension mutes each new tab as soon as Chrome returns it. Chrome applies the mute to the whole tab, including audio from embedded cross-origin players. The extension mutes popups after Chrome reports the agent tab that opened them and mutes native `tab duplicate` results after Chrome returns the new tab ID. Personal and adopted tabs keep their audio settings. Turn off the setting to allow audio in future agent tabs and popups. Both `keep` and `done --keep` clear the automatic mute when handing a tab back. Reclaiming it with `keep --release` preserves its current audio settings.
 
@@ -443,7 +445,7 @@ Regular Human pointer clicks now use a seeded 60–200ms settling pause after mo
 | `--humanize off\|fast\|human` | Fast is the default; Human regular pointer clicks add a seeded 60–200ms settling gap and recheck the live target before press. `off` inserts text without key events and scrolls without wheel events, which behavior detectors flag |
 | `--allow-focus-recovery` | Allow one Windows relay native Escape recovery for this command; may change focus |
 | `chrome-use extension install --user-data-dir <path>` | macOS/Linux: register an existing custom Chrome data directory (repeatable; equals form accepted). Running custom directories are also discovered automatically. Windows uses HKCU and rejects this option. |
-| `--window user` (default) / `--window dedicated` | Extension relay: AI tabs open in your current window, each project in its own tab group starting with ✦; `dedicated` moves all AI sessions into one shared background window per profile |
+| `--window user` (default) / `--window dedicated` | Extension relay: AI tabs open in your current window, each project in its own tab group starting with ✦; `dedicated`, read when a session's daemon starts, puts the sessions started with it into one shared background window per profile |
 | `chrome-use open <url>` | Connect to your Chrome and navigate. If `load` has not arrived after 25s but the tab's page is clearly usable, it succeeds with a ⚠ warning; when that page can't be tied to this request (always over the extension relay) the reply carries `commit: "unverified"` and the tab's real URL. A page that isn't usable fails with `navigation_incomplete:`, saying what is known (commit, readyState, candidate resources) |
 | `chrome-use snapshot -i` | Read the page after settling; ignores scroll-driven animation timelines (`-u` adds absolute link URLs) |
 | `chrome-use read --links` | The page as text, plus a bounded `## Links` list of `[text](absolute URL)` (first 100, `--max-links <n>` up to 1000) |

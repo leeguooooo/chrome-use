@@ -67,8 +67,8 @@
         </button>
       </div>
 
-      <p class="du-lede">On the Chrome extension relay, AI tabs open as background tabs in the window you are using, with one tab group per project in each window; with <code>--window dedicated</code>, all AI sessions share one background window instead, and the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
-      <p>Existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
+      <p class="du-lede">On the Chrome extension relay, AI tabs open as background tabs in the window you are using, with one tab group per project in each window; sessions whose daemon starts with <code>--window dedicated</code> share one background window instead, and the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
+      <p>With <code>--window dedicated</code>, existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
 
       <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively. It creates no driving connection and does not bypass mixed-window guards.</p>
 
@@ -235,7 +235,8 @@
         <div class="du-callout-title">ℹ️ Real multi-agent isolation goes through the extension connection</div>
         Real multi-agent isolation needs the <strong>extension connection</strong> path: each
         project gets its own colored Chrome tab group, each <code>--session</code> drives only its own tabs,
-        and sessions never touch each other's tabs. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
+        and sessions never touch each other's tabs unless a command forces it with
+        <code>--tab &lt;handle&gt; --force</code>. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
         same browser's existing targets, and a second session's first <code>open</code> can navigate a sibling
         session's tab. To run concurrent agents on the same real Chrome, use the extension (each with a distinct
         <code>--session</code>), not bare <code>--cdp</code>. See <a href="/en/real-chrome.html">Real Chrome</a>.
@@ -287,7 +288,8 @@
       <p>
         In your real Chrome, the tabs a session opens are collected into its project's tab group,
         which every session of the project shares; Chrome keeps a tab group within one window, so a
-        project with tabs in two windows has a group of that name in each. By default the group is
+        project with tabs in two windows has a group of that name in each. A session keeps the group it first joined, also when it is used again from another project.
+        By default the group is
         labelled after the <span class="mark">project's folder</span> (<code>✦ myproject</code>): a
         side-panel conversation's project folder when it has one and the folder exists, otherwise the
         git repository around the agent's working directory, else that directory. That says which project the
@@ -303,7 +305,7 @@
 <pre><code><span class="du-prompt">$</span> chrome-use session name <span class="du-str">"🔎 track a parcel"</span>
 <span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now ✦ 🔎 track a parcel</span>
 
-<span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># show the current one</span>
+<span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># show the name this session set</span>
 <span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># drop the name this session set</span></code></pre>
       </div>
 
@@ -313,6 +315,12 @@
         extension to rename the group, which requires a recent enough build. The command says which
         of the two happened, so it <span class="mark">never implies the new name applied
         everywhere</span>.
+      </p>
+      <p>
+        Without a name, <code>session name</code> shows the name this session set. A name another session
+        of the project gave the group is not shown there, and a session that set none is told that the
+        group shows its session id. The label the group shows is the <code>label</code> field of
+        <code>session name --json</code>.
       </p>
       <p>
         Short, task-relevant, and led by a neutral friendly emoji reads best in the tab strip; use
