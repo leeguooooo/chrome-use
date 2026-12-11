@@ -1367,7 +1367,8 @@ async fn e2e_click_alert_reports_the_handled_dialog() {
     .await;
     assert_success(&resp);
 
-    let click = execute_command(
+    // The top-level path the daemon serves, where the report is attached.
+    let click = super::panel_action::execute_command_stamped(
         &json!({ "id": "3", "action": "click", "selector": "#pay" }),
         &mut state,
     )
@@ -1385,7 +1386,7 @@ async fn e2e_click_alert_reports_the_handled_dialog() {
     )
     .await;
 
-    let next = execute_command(
+    let next = super::panel_action::execute_command_stamped(
         &json!({ "id": "4", "action": "evaluate", "script": "1" }),
         &mut state,
     )

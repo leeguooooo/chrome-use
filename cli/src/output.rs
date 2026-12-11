@@ -666,6 +666,8 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
     }
 
     if let Some(data) = &resp.data {
+        // Before the actions below that print their own reply and return.
+        print_handled_dialogs(data);
         if action == Some("device") && data["reset"] == true {
             println!("{} Device emulation off: metrics, user-agent and touch overrides cleared (native viewport {}x{})", color::success_indicator(), data["width"], data["height"]);
             return;
@@ -788,7 +790,6 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                 color::dim(url)
             );
         }
-        print_handled_dialogs(data);
         // A tab the click opened but could not adopt (relay, #456): say so
         // rather than let the unchanged page read as a click that did nothing.
         if let Some(w) = data.get("openedTabWarning").and_then(|v| v.as_str()) {

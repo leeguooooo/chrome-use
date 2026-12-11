@@ -576,24 +576,79 @@ fn handled_dialog_from_event(event: &CdpEvent) -> Option<HandledDialog> {
     })
 }
 
-fn record_handled_dialog(handled: &std::sync::Mutex<Vec<HandledDialog>>, dialog: HandledDialog) {
-    let mut list = handled
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if list.len() >= MAX_HANDLED_DIALOGS {
-        list.remove(0);
-    }
-    list.push(dialog);
+/// The dialogs the handler accepted since the previous reply, and how many
+/// acceptances Chrome has not answered yet.
+#[derive(Debug, Default)]
+pub struct HandledDialogs {
+    accepted: Vec<HandledDialog>,
+    in_flight: usize,
 }
 
-/// Report the dialogs handled since the previous reply on this one, as
-/// `data.dialogsHandled`, and forget them: each is reported once.
-fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<Vec<HandledDialog>>) {
-    let taken = std::mem::take(
-        &mut *handled
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()),
-    );
+fn lock_handled(
+    handled: &std::sync::Mutex<HandledDialogs>,
+) -> std::sync::MutexGuard<'_, HandledDialogs> {
+    handled
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// An acceptance the handler has asked Chrome for. Only `confirm`, once Chrome
+/// answered, puts the dialog on a reply; dropped without it (the request
+/// failed), the attempt reports nothing.
+struct Acceptance {
+    handled: Arc<std::sync::Mutex<HandledDialogs>>,
+    open: bool,
+}
+
+impl Acceptance {
+    fn begin(handled: &Arc<std::sync::Mutex<HandledDialogs>>) -> Self {
+        lock_handled(handled).in_flight += 1;
+        Acceptance {
+            handled: Arc::clone(handled),
+            open: true,
+        }
+    }
+
+    fn confirm(mut self, dialog: HandledDialog) {
+        let mut list = lock_handled(&self.handled);
+        if list.accepted.len() >= MAX_HANDLED_DIALOGS {
+            list.accepted.remove(0);
+        }
+        list.accepted.push(dialog);
+        list.in_flight = list.in_flight.saturating_sub(1);
+        self.open = false;
+    }
+}
+
+impl Drop for Acceptance {
+    fn drop(&mut self) {
+        if self.open {
+            let mut list = lock_handled(&self.handled);
+            list.in_flight = list.in_flight.saturating_sub(1);
+        }
+    }
+}
+
+/// How long a reply waits for an acceptance Chrome has not answered yet.
+/// Chrome answers a click that raised an alert only once the dialog closed, so
+/// by then that acceptance is moments from settled.
+const HANDLED_DIALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Report the dialogs accepted since the previous reply on this one, as
+/// `data.dialogsHandled`, and forget them: each is reported once. Only the
+/// reply the client reads calls this (`DaemonState::report_handled_dialogs`);
+/// a command run inside another would take the report from it.
+async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<HandledDialogs>) {
+    let deadline = std::time::Instant::now() + HANDLED_DIALOG_WAIT;
+    let taken = loop {
+        {
+            let mut list = lock_handled(handled);
+            if list.in_flight == 0 || std::time::Instant::now() >= deadline {
+                break std::mem::take(&mut list.accepted);
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
     if taken.is_empty() {
         return;
     }
@@ -981,7 +1036,7 @@ pub struct DaemonState {
     dialog_handler_task: Option<tokio::task::JoinHandle<()>>,
     /// The dialogs that task accepted since the previous reply, reported on
     /// the next one (`dialogsHandled`).
-    dialogs_handled: Arc<std::sync::Mutex<Vec<HandledDialog>>>,
+    dialogs_handled: Arc<std::sync::Mutex<HandledDialogs>>,
     pub mouse_state: MouseState,
     /// Tracks the currently open JavaScript dialog (alert/confirm/prompt), if any.
     pub pending_dialog: Option<PendingDialog>,
@@ -1106,7 +1161,7 @@ impl DaemonState {
             proxy_credentials: Arc::new(RwLock::new(None)),
             fetch_handler_task: None,
             dialog_handler_task: None,
-            dialogs_handled: Arc::new(std::sync::Mutex::new(Vec::new())),
+            dialogs_handled: Arc::new(std::sync::Mutex::new(HandledDialogs::default())),
             mouse_state: MouseState::default(),
             pending_dialog: None,
             replaced_browser_pending: None,
@@ -1382,14 +1437,13 @@ impl DaemonState {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("");
                             eprintln!("[auto-dismiss] {} dialog: {}", dialog_type, message);
-                            // Recorded before the dialog closes: Chrome holds back
-                            // the reply to the click that raised it until then, so
-                            // that command's own reply can report it.
-                            if let Some(dialog) = handled_dialog_from_event(&event) {
-                                record_handled_dialog(&handled, dialog);
-                            }
+                            // Counted before the dialog closes: Chrome answers the
+                            // click that raised it only then, and that command's
+                            // reply waits for this acceptance to report it.
+                            let acceptance = handled_dialog_from_event(&event)
+                                .map(|dialog| (Acceptance::begin(&handled), dialog));
                             let sid = event.session_id.clone().unwrap_or_default();
-                            if let Err(e) = client
+                            match client
                                 .send_command(
                                     "Page.handleJavaScriptDialog",
                                     Some(json!({ "accept": true })),
@@ -1397,10 +1451,16 @@ impl DaemonState {
                                 )
                                 .await
                             {
-                                eprintln!(
+                                Ok(_) => {
+                                    if let Some((acceptance, dialog)) = acceptance {
+                                        acceptance.confirm(dialog);
+                                    }
+                                }
+                                // `acceptance` drops unconfirmed: not reported.
+                                Err(e) => eprintln!(
                                     "[auto-dismiss] failed to dismiss {} dialog: {}",
                                     dialog_type, e
-                                );
+                                ),
                             }
                         }
                     }
@@ -1410,6 +1470,12 @@ impl DaemonState {
                 }
             }
         }));
+    }
+
+    /// Put the `alert` and `beforeunload` dialogs the handler accepted since
+    /// the previous reply on `resp`, the reply to a top-level command.
+    pub(crate) async fn report_handled_dialogs(&self, resp: &mut Value) {
+        attach_handled_dialogs(resp, &self.dialogs_handled).await;
     }
 
     /// Update the stream server's CDP client slot when browser is set or cleared.
@@ -4054,11 +4120,6 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             }
         }
     }
-    // The `alert` and `beforeunload` dialogs the dialog handler accepted by
-    // itself since the previous reply: the page went on, and this is the only
-    // place their message reaches the agent.
-    attach_handled_dialogs(&mut resp, &state.dialogs_handled);
-
     if let Some(ref server) = state.stream_server {
         let duration_ms = cmd_start.elapsed().as_millis() as u64;
         let success = resp
@@ -31489,15 +31550,21 @@ mod tests {
         assert!(handled_dialog_from_event(&closed).is_none());
     }
 
-    #[test]
-    fn a_handled_dialog_is_reported_once_on_the_next_reply() {
-        let handled = std::sync::Mutex::new(Vec::new());
-        record_handled_dialog(
-            &handled,
-            handled_dialog_from_event(&dialog_event("alert", "Card declined")).unwrap(),
-        );
+    fn accepted(handled: &Arc<std::sync::Mutex<HandledDialogs>>, kind: &str, message: &str) {
+        Acceptance::begin(handled)
+            .confirm(handled_dialog_from_event(&dialog_event(kind, message)).unwrap());
+    }
+
+    fn handled_dialogs() -> Arc<std::sync::Mutex<HandledDialogs>> {
+        Arc::new(std::sync::Mutex::new(HandledDialogs::default()))
+    }
+
+    #[tokio::test]
+    async fn a_handled_dialog_is_reported_once_on_the_next_reply() {
+        let handled = handled_dialogs();
+        accepted(&handled, "alert", "Card declined");
         let mut click = success_response("1", json!({ "clicked": "#pay" }));
-        attach_handled_dialogs(&mut click, &handled);
+        attach_handled_dialogs(&mut click, &handled).await;
         assert_eq!(click["data"]["clicked"], "#pay");
         assert_eq!(
             click["data"]["dialogsHandled"],
@@ -31505,19 +31572,16 @@ mod tests {
         );
 
         let mut next = success_response("2", json!({ "result": 1 }));
-        attach_handled_dialogs(&mut next, &handled);
+        attach_handled_dialogs(&mut next, &handled).await;
         assert!(next["data"].get("dialogsHandled").is_none());
     }
 
-    #[test]
-    fn a_handled_dialog_reaches_an_error_reply() {
-        let handled = std::sync::Mutex::new(Vec::new());
-        record_handled_dialog(
-            &handled,
-            handled_dialog_from_event(&dialog_event("alert", "Session expired")).unwrap(),
-        );
+    #[tokio::test]
+    async fn a_handled_dialog_reaches_an_error_reply() {
+        let handled = handled_dialogs();
+        accepted(&handled, "alert", "Session expired");
         let mut failed = json!({ "id": "3", "success": false, "error": "Element not found" });
-        attach_handled_dialogs(&mut failed, &handled);
+        attach_handled_dialogs(&mut failed, &handled).await;
         assert_eq!(failed["error"], "Element not found");
         assert_eq!(
             failed["data"]["dialogsHandled"][0]["message"],
@@ -31527,20 +31591,91 @@ mod tests {
 
     #[test]
     fn handled_dialogs_keep_the_newest_when_many_wait() {
-        let handled = std::sync::Mutex::new(Vec::new());
+        let handled = handled_dialogs();
         for i in 0..MAX_HANDLED_DIALOGS + 5 {
-            record_handled_dialog(
-                &handled,
-                handled_dialog_from_event(&dialog_event("alert", &i.to_string())).unwrap(),
-            );
+            accepted(&handled, "alert", &i.to_string());
         }
         let list = handled.lock().unwrap();
-        assert_eq!(list.len(), MAX_HANDLED_DIALOGS);
-        assert_eq!(list.first().unwrap().message, "5");
+        assert_eq!(list.accepted.len(), MAX_HANDLED_DIALOGS);
+        assert_eq!(list.accepted.first().unwrap().message, "5");
         assert_eq!(
-            list.last().unwrap().message,
+            list.accepted.last().unwrap().message,
             (MAX_HANDLED_DIALOGS + 4).to_string()
         );
+        assert_eq!(list.in_flight, 0);
+    }
+
+    /// Chrome did not accept the dialog (the request failed): nothing is
+    /// reported as accepted, and the reply does not wait for it.
+    #[tokio::test]
+    async fn a_dialog_chrome_did_not_accept_is_not_reported() {
+        let handled = handled_dialogs();
+        drop(Acceptance::begin(&handled));
+        let started = std::time::Instant::now();
+        let mut reply = success_response("1", json!({ "clicked": "#pay" }));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        assert!(reply["data"].get("dialogsHandled").is_none(), "{reply}");
+        assert!(started.elapsed() < HANDLED_DIALOG_WAIT);
+        assert_eq!(handled.lock().unwrap().in_flight, 0);
+    }
+
+    /// A reply built while Chrome has not answered an acceptance yet waits for
+    /// it, so the click that raised the alert reports it.
+    #[tokio::test]
+    async fn a_reply_waits_for_an_acceptance_in_progress() {
+        let handled = handled_dialogs();
+        let acceptance = Acceptance::begin(&handled);
+        let dialog = handled_dialog_from_event(&dialog_event("alert", "Card declined")).unwrap();
+        let answered = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            acceptance.confirm(dialog);
+        });
+        let mut click = success_response("1", json!({ "clicked": "#pay" }));
+        attach_handled_dialogs(&mut click, &handled).await;
+        answered.await.unwrap();
+        assert_eq!(
+            click["data"]["dialogsHandled"][0]["message"], "Card declined",
+            "{click}"
+        );
+    }
+
+    /// A command run inside another one (a script's `cu.eval`, a retried run,
+    /// an approved rerun) leaves the report to the reply the client reads.
+    #[tokio::test]
+    async fn an_inner_command_leaves_handled_dialogs_for_the_reply() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Saved");
+
+        let inner_path = har("inner");
+        let inner = execute_command(
+            &json!({ "id": "inner", "action": "har_stop", "path": inner_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(inner["success"], true, "{inner}");
+        assert!(inner["data"].get("dialogsHandled").is_none(), "{inner}");
+
+        let reply_path = har("reply");
+        let reply = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "reply", "action": "har_stop", "path": reply_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Saved",
+            "{reply}"
+        );
+        let _ = fs::remove_file(inner_path);
+        let _ = fs::remove_file(reply_path);
     }
 
     #[tokio::test]

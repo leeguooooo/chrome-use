@@ -244,7 +244,10 @@ chrome-use eval 'document.documentElement.scrollWidth + " vs " + innerWidth'
 ### Dialogs
 
 `alert` and `beforeunload` are auto-accepted so agents never block; the
-reply lists each one it accepted under `dialogsHandled`, with its message.
+reply lists each one it accepted under `dialogsHandled`, with its message,
+also when the command failed. At most 20 wait for a reply; beyond that
+the oldest are dropped. Text output shows type and message; `--json`
+carries the page's URL as well.
 For `confirm` and `prompt`:
 
 ```bash
