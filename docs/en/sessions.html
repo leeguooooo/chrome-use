@@ -321,10 +321,12 @@
         Without a name, <code>session name</code> shows the name this session set. A name another session
         of the project gave the group is not shown there, and a session that set none is told that the
         group shows its session id. The <code>label</code> field of <code>session name --json</code> is the label
-        chrome-use puts on the group. When the command could not rename the open group (no running daemon, or an
-        extension too old to rename groups), Chrome keeps the old name on that group, and tabs opened later go into
-        a new group of the new name, so one window can show both. <code>session name &lt;name&gt; --json</code>
-        reports whether it renamed the open group in <code>renamedExistingGroup</code>.
+        chrome-use puts on the group. chrome-use finds a group by its title alone, so a rename applies to every
+        group of the old title, in any window, also one the user made. When the command could not rename (no
+        running daemon, or an extension too old to rename groups), Chrome keeps the old name on the open group,
+        and tabs opened later join a group of the new name in their window, or start one, so one window can show
+        both. <code>session name &lt;name&gt; --json</code> reports whether it renamed a group in
+        <code>renamedExistingGroup</code>.
       </p>
       <p>
         Short, task-relevant, and led by a neutral friendly emoji reads best in the tab strip; use

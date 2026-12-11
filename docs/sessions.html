@@ -293,9 +293,10 @@
       <p>
         不带名字时，<code>session name</code> 显示本会话设的名字。同一项目的别的会话给组起的名字不会显示在这里；
         本会话没设过名字时，它会说标签组显示会话 id。<code>session name --json</code> 的 <code>label</code>
-        字段是 chrome-use 给组起的名字。命令改不了已打开的组时（没有在运行的 daemon，或扩展版本太旧、不会改组名），
-        Chrome 里那个组仍是旧名，之后新开的标签进一个新名字的新组，所以一个窗口里可能同时有这两个组。
-        <code>session name &lt;名字&gt; --json</code> 的 <code>renamedExistingGroup</code> 字段说明它有没有改到已打开的组。
+        字段是 chrome-use 给组起的名字。chrome-use 只按标题认组，所以改名会改到所有窗口里旧标题的组，用户自己建的同名组也一样。
+        命令改不了名时（没有在运行的 daemon，或扩展版本太旧、不会改组名），Chrome 里已打开的组仍是旧名，
+        之后新开的标签进它所在窗口里新名字的组，没有就新建一个，所以一个窗口里可能同时有这两个组。
+        <code>session name &lt;名字&gt; --json</code> 的 <code>renamedExistingGroup</code> 字段说明它有没有改到组。
       </p>
       <p>
         名字短一点、和任务相关、用一个中性友好的 emoji 开头，在标签栏里最好认；拿不准就用 🔎。

@@ -101,22 +101,24 @@ repository around the agent's working directory, else that directory (a side
 panel conversation uses its project folder instead, when it has one and the
 folder exists). Chrome keeps a tab group within one window, so a project with
 tabs in two windows has a group of that name in each. A session keeps the group
-it first joined, also when it is used again from another project. `session name`
-renames the group; when it cannot rename the open one (no running daemon, or an
-extension too old to rename groups), that group keeps its old name and tabs
-opened later go into a new group of the new name, so one window can show both.
-By default each `--session` drives only its own tabs: those it opened, which go
-into the group; those it adopted with `tab adopt`, which stay where they were
-and can be the user's or another session's, also a running one's; and those it
-took over from an ended session of the project. `--tab <handle> --force` and
-`tab close <handle> --force`, meant for when the user asks for them, act in
-place on a tab the session does not own: the user's own or another session's. So
-multiple agents can share one real browser concurrently without stepping on each
-other, or your own tabs. When `--session` is omitted, chrome-use derives a
-stable per-agent session from supported runner IDs, including Codex's
-`CODEX_THREAD_ID`. Explicit `--session` / `AGENT_BROWSER_SESSION` always win.
-Session naming, `session list` / `stop` / `prune`, ownership handoff, and daemon
-recovery are covered in the [sessions
+it first joined, also when it is used again from another project. chrome-use
+finds a group by its title alone: a tab joins a group of its project's title in
+its window, also one the user made, and `session name` renames and recolors
+every group of the old title, in any window. When it cannot rename (no running
+daemon, or an extension too old to rename groups), the open group keeps its old
+name and later tabs join or start a group of the new name, so one window can
+show both. By default each `--session` drives only its own tabs: those it
+opened, which go into the group; those it adopted with `tab adopt`, which stay
+where they were and can be the user's or another session's, also a running
+one's; and those it took over from an ended session of the project.
+`--tab <handle> --force` and `tab close <handle> --force`, meant for when the
+user asks for them, act in place on a tab the session does not own: the user's
+own or another session's. So multiple agents can share one real browser
+concurrently without stepping on each other, or your own tabs. When `--session`
+is omitted, chrome-use derives a stable per-agent session from supported runner
+IDs, including Codex's `CODEX_THREAD_ID`. Explicit `--session` /
+`AGENT_BROWSER_SESSION` always win. Session naming, `session list` / `stop` /
+`prune`, ownership handoff, and daemon recovery are covered in the [sessions
 guide](https://chrome-use.leeguoo.com/en/sessions.html).
 
 ## Install
