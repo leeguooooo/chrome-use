@@ -366,19 +366,23 @@
 
       <h2>严格的多 agent 隔离</h2>
       <p>
-        每个连接的 <code>--session</code> 都会拿到<strong>自己的一个彩色 Chrome 标签组</strong>（以 session 命名），
-        并只驱动它自己的标签页——多个 agent 共享同一个真实浏览器而不串话，用户自己的标签页永远不会被编组。
+        每个项目拿到<strong>自己的一个彩色 Chrome 标签组</strong> <code>✦ &lt;项目名&gt;</code>（项目是工作目录所在的 git 仓库，
+        否则是工作目录），每个连接的 <code>--session</code> 只驱动它自己的标签页——多个 agent 共享同一个真实浏览器而不串话，
+        用户自己的标签页永远不会被编组。
         CDP 驱动页面时不会移动用户的鼠标/键盘，所以不会跟他们抢控制权。
       </p>
 
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ 每 agent 隔离是自动的</div>
-        session <strong>名字</strong>就是隔离键：它映射到一个专属标签组<strong>和一个专属 daemon</strong>（端口从名字派生）。
+        session <strong>名字</strong>就是隔离键：它映射到<strong>一个专属 daemon</strong>（端口从名字派生）和这个 session
+        拥有的标签页。标签组属于项目：session 加入所在项目的标签组，并一直留在它第一次加入的组里，之后从别的项目再用也不变。
         不传 <code>--session</code> / <code>AGENT_BROWSER_SESSION</code> 时，chrome-use 会<strong>自动派生一个按 agent 区分的默认值</strong>——
         <code>cu-&lt;repo&gt;-&lt;id&gt;</code>，其中 <code>&lt;id&gt;</code> 是稳定的、按 agent 区分的终端/agent 环境 id
         （<code>CMUX_SURFACE_ID</code>、<code>TERM_SESSION_ID</code>、<code>ITERM_SESSION_ID</code>、<code>TMUX_PANE</code> …）的短哈希。
-        所以<strong>同一个 repo 里的两个 agent 默认拿到不同的标签组</strong>，不再互踩活动标签页。纯 shell 里没有这些环境变量时，
-        回退到共享的 <code>default</code>。随时可覆盖：传 <code>--session &lt;name&gt;</code>，或把它设成<strong>相同</strong>的值让多个 agent 刻意<em>共享</em>一个标签组。
+        所以<strong>同一个 repo 里的两个 agent 默认拿到不同的 session</strong>：它们共用这个 repo
+        的标签组，但各自只驱动自己的标签页，不再互踩活动标签页。纯 shell 里没有这些环境变量时，
+        回退到共享的 <code>default</code>。随时可覆盖：传 <code>--session &lt;name&gt;</code>，或把它设成<strong>相同</strong>的值让多个 agent 刻意<em>共享</em>同一个 session
+        和它的标签页。
         （<code>AGENT_BROWSER_*</code> 这套前缀沿用自上游项目，来历见 <a href="/lineage.html">血统与上游</a>。）
       </div>
 
@@ -414,7 +418,8 @@
       <p>
         需要读一个用户已经开着的标签页？用 <code>chrome-use adopt &lt;url-substring|targetId&gt;</code>——
         它会跨标签组找到那个已存在的标签页（用户自己的，或另一个 session 的）并驱动它，<strong>不会新开标签页</strong>。
-        没匹配上时它会报错并列出它能看到的标签页。这是穿过上面那层隔离的显式、opt-in 方式（它会把被收编的标签页打上你 session 的标签组）。
+        没匹配上时它会报错并列出它能看到的标签页。这是穿过上面那层隔离的显式、opt-in 方式：你的 session 驱动被 adopt 的标签页，
+        它留在原处，仍在原来的标签组里，或不在任何组里。
       </p>
 
       <div class="du-code">

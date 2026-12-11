@@ -385,23 +385,28 @@
 
       <h2>Strict multi-agent isolation</h2>
       <p>
-        Every connected <code>--session</code> gets <strong>its own colored Chrome tab group</strong> (named after the
-        session) and drives only its own tabs—multiple agents share one real browser without crossing wires, and the
-        user's own tabs are never grouped. CDP doesn't move the user's mouse/keyboard while driving pages, so it never
-        fights them for control.
+        Each project gets <strong>its own colored Chrome tab group</strong>, <code>✦ &lt;project&gt;</code> (the git
+        repository around the agent's working directory, else that directory), and every connected
+        <code>--session</code> drives only its own tabs—multiple agents share one real browser without crossing wires,
+        and the user's own tabs are never grouped. CDP doesn't move the user's mouse/keyboard while driving pages, so it
+        never fights them for control.
       </p>
 
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Per-agent isolation is automatic</div>
-        The session <strong>name</strong> is the isolation key: it maps to a dedicated tab group <strong>and a dedicated
-        daemon</strong> (the port is derived from the name). When you don't pass <code>--session</code> /
+        The session <strong>name</strong> is the isolation key: it maps to <strong>a dedicated daemon</strong> (the port
+        is derived from the name) and to the tabs that session owns. Tab groups belong to projects: a session joins its
+        project's group and keeps the group it first joined, also when it is used again from another project.
+        When you don't pass <code>--session</code> /
         <code>AGENT_BROWSER_SESSION</code>, chrome-use <strong>auto-derives a per-agent default</strong>—
         <code>cu-&lt;repo&gt;-&lt;id&gt;</code>, where <code>&lt;id&gt;</code> is a short hash of a stable per-agent
         terminal/agent-environment id (<code>CMUX_SURFACE_ID</code>, <code>TERM_SESSION_ID</code>,
-        <code>ITERM_SESSION_ID</code>, <code>TMUX_PANE</code> …). So <strong>two agents in the same repo get different tab
-        groups by default</strong> and no longer step on each other's active tab. In a bare shell with none of those env
+        <code>ITERM_SESSION_ID</code>, <code>TMUX_PANE</code> …). So <strong>two agents in the same repo get different
+        sessions by default</strong>: they share the repo's tab group, but each drives only its own tabs and no longer
+        steps on the other's active tab. In a bare shell with none of those env
         vars set, it falls back to the shared <code>default</code>. Override anytime: pass <code>--session &lt;name&gt;</code>,
-        or set it to the <strong>same</strong> value to deliberately have multiple agents <em>share</em> one tab group.
+        or set it to the <strong>same</strong> value to deliberately have multiple agents <em>share</em> one session and
+        its tabs.
         (The <code>AGENT_BROWSER_*</code> prefix is inherited from the upstream project—see <a href="/en/lineage.html">Lineage</a> for the history.)
       </div>
 
@@ -443,7 +448,8 @@
         Need to read a tab the user already has open? Use <code>chrome-use adopt &lt;url-substring|targetId&gt;</code>—it
         finds that existing tab across tab groups (the user's own, or another session's) and drives it, <strong>without
         opening a new tab</strong>. When nothing matches it errors and lists the tabs it can see. This is the explicit,
-        opt-in way to cross the isolation layer above (it tags the adopted tab into your session's tab group).
+        opt-in way to cross the isolation layer above: your session drives the adopted tab, which stays where it
+        is, in its existing tab group or ungrouped.
       </p>
 
       <div class="du-code">
