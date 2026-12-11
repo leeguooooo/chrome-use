@@ -79,7 +79,7 @@ A **new browser context** starts without your existing login sessions. Playwrigh
 | Many agents on **one** real Chrome, isolated tab groups³ | ❌ separate browsers | ⚠️ shared tabs, no isolation | ❌ single app | ✅ |
 | Permissions footprint | full control | full CDP | 16 incl. `<all_urls>` | **15, no granted host permissions** (`http/https` optional) |
 
-<sub>¹ All three real-Chrome tools score ~0% on CreepJS (it's a real browser); we've measured ours. ² rebrowser's `runtimeEnableLeak`: verified clean on our relay path; Claude in Chrome measured clean (2026-10-27, 16 green / 0 red, see [bench/claude-in-chrome](bench/claude-in-chrome/)). ³ web-access can run parallel sub-agents on one browser, but without per-session isolation; each `--session` here drives only its own tabs, in its project's colored tab group. ⁴ No consent dialog, but the extension still uses `chrome.debugger`, so Chrome shows its "started debugging this browser" bar while an agent tab is attached. See [Setup](#setup-connect-to-your-chrome) for removing it. See [Anti-detection](#anti-detection) for the measured numbers.</sub>
+<sub>¹ All three real-Chrome tools score ~0% on CreepJS (it's a real browser); we've measured ours. ² rebrowser's `runtimeEnableLeak`: verified clean on our relay path; Claude in Chrome measured clean (2026-10-27, 16 green / 0 red, see [bench/claude-in-chrome](bench/claude-in-chrome/)). ³ web-access can run parallel sub-agents on one browser, but without per-session isolation; each `--session` here drives only its own tabs, and the tabs it opens sit in its project's colored tab group. ⁴ No consent dialog, but the extension still uses `chrome.debugger`, so Chrome shows its "started debugging this browser" bar while an agent tab is attached. See [Setup](#setup-connect-to-your-chrome) for removing it. See [Anti-detection](#anti-detection) for the measured numbers.</sub>
 
 ## How it works
 
@@ -88,17 +88,20 @@ A **new browser context** starts without your existing login sessions. Playwrigh
 Your **chrome-use CLI** talks to a tiny **browser extension** through a small
 native host that Chrome starts for the extension over **native messaging**. The
 host serves the CLI on a WebSocket bound to `127.0.0.1`, at an unguessable path
-that it writes to `~/.chrome-use/relay-cdp-url` for the CLI: *no token, no
-remote server*. The extension uses `chrome.debugger` to drive the tabs you
-target in **your own, already-logged-in Chrome**, then hands results back to the
-CLI. Everything stays on your machine.
+that it writes to a file for the CLI, by default `~/.chrome-use/relay-cdp-url`
+(`CHROME_USE_RELAY_DIR` moves it; an install from before the rename keeps
+`~/.agent-browser`): *no token, no remote server*. The extension uses
+`chrome.debugger` to drive the tabs you target in **your own, already-logged-in
+Chrome**, then hands results back to the CLI. Everything stays on your machine.
 
 ![architecture](assets/architecture.webp)
 
 Each project gets its **own colored Chrome tab group**, `✦ <project>`: the git
 repository around the agent's working directory, else that directory (a side
-panel conversation uses its project folder). Each `--session` drives only its
-own tabs: those it opened or adopted (`tab adopt`), and those it took over from
+panel conversation uses its project folder). A session keeps the group it first
+joined, also when it is used again from another project. Each `--session`
+drives only its own tabs: those it opened, which go into the group; those it
+adopted (`tab adopt`), which stay where they were; and those it took over from
 an ended session of the project. So multiple agents can share one real browser
 concurrently without stepping on each other, or your own tabs. When
 `--session` is omitted, chrome-use derives a stable per-agent

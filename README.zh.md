@@ -79,17 +79,17 @@ chrome-use 让**任意** agent（Claude Code、Cursor、Codex、你自己的脚�
 | 多 agent 共用**同一个**真实 Chrome、标签组隔离³ | ❌ 各开各的浏览器 | ⚠️ 共享 tab、无隔离 | ❌ 单 app | ✅ |
 | 权限面 | 完全控制 | 完整 CDP | 16 个，含 `<all_urls>` | **15 个，不授予任何站点权限**（`http/https` 为可选） |
 
-<sub>¹ 三家「真实 Chrome」工具在 CreepJS 上都 ~0%（毕竟是真浏览器），我们的是实测过的。² rebrowser `runtimeEnableLeak`：我们的中继路径实测无泄漏；Claude in Chrome 也实测无泄漏（2026-10-27，16 绿 0 红，见 [bench/claude-in-chrome](bench/claude-in-chrome/)）。³ web-access 也能跑并行子 agent，但无每会话隔离；本工具每个 `--session` 只操作自己的标签，这些标签在项目自己的彩色标签组里。⁴ 不弹同意框，但扩展仍然用 `chrome.debugger`，所以 agent 标签页被 attach 时 Chrome 会显示「started debugging this browser」提示条，去掉方法见 [连接你的 Chrome](#连接你的-chrome)。实测数字见 [反检测](#反检测)。</sub>
+<sub>¹ 三家「真实 Chrome」工具在 CreepJS 上都 ~0%（毕竟是真浏览器），我们的是实测过的。² rebrowser `runtimeEnableLeak`：我们的中继路径实测无泄漏；Claude in Chrome 也实测无泄漏（2026-10-27，16 绿 0 红，见 [bench/claude-in-chrome](bench/claude-in-chrome/)）。³ web-access 也能跑并行子 agent，但无每会话隔离；本工具每个 `--session` 只操作自己的标签，它打开的标签在项目自己的彩色标签组里。⁴ 不弹同意框，但扩展仍然用 `chrome.debugger`，所以 agent 标签页被 attach 时 Chrome 会显示「started debugging this browser」提示条，去掉方法见 [连接你的 Chrome](#连接你的-chrome)。实测数字见 [反检测](#反检测)。</sub>
 
 ## 工作原理
 
 ![工作原理](assets/how-it-works.webp)
 
-你的 **chrome-use CLI** 和一个小**浏览器扩展**通信：Chrome 通过**原生消息（native messaging）**为扩展启动一个本机宿主程序，宿主程序在 `127.0.0.1` 上提供 WebSocket 给 CLI 连接，地址带一段不可猜测的路径，宿主程序把它写进 `~/.chrome-use/relay-cdp-url` 供 CLI 读取；**无 token、无远程服务器**。扩展用 `chrome.debugger` 驱动你指定的标签页（在你**已登录**的 Chrome 里），再把结果交还给 CLI。全程都在你本机。
+你的 **chrome-use CLI** 和一个小**浏览器扩展**通信：Chrome 通过**原生消息（native messaging）**为扩展启动一个本机宿主程序，宿主程序在 `127.0.0.1` 上提供 WebSocket 给 CLI 连接，地址带一段不可猜测的路径，宿主程序把它写进一个文件供 CLI 读取，默认是 `~/.chrome-use/relay-cdp-url`（`CHROME_USE_RELAY_DIR` 可以改它的位置；改名前装的版本沿用 `~/.agent-browser`）；**无 token、无远程服务器**。扩展用 `chrome.debugger` 驱动你指定的标签页（在你**已登录**的 Chrome 里），再把结果交还给 CLI。全程都在你本机。
 
 ![架构](assets/architecture.webp)
 
-每个项目拿到**自己的彩色标签组** `✦ <项目名>`：项目是工作目录所在的 git 仓库，否则是工作目录（侧栏对话用它的项目文件夹）。每个 `--session` 只操作自己的标签：它打开或收养（`tab adopt`）的标签，以及从同项目已结束会话接管的标签。多个 agent 共用同一个真实浏览器、互不干扰，也不动你自己的标签页。省略 `--session` 时，chrome-use 会按支持的 runner id（包括 Codex 的 `CODEX_THREAD_ID`）派生稳定的 per-agent 会话；显式 `--session` / `AGENT_BROWSER_SESSION` 始终优先。会话命名、`session list` / `stop` / `prune`、所有权交接与 daemon 恢复见[会话指南](https://chrome-use.leeguoo.com/sessions.html)。
+每个项目拿到**自己的彩色标签组** `✦ <项目名>`：项目是工作目录所在的 git 仓库，否则是工作目录（侧栏对话用它的项目文件夹）。会话一直留在它第一次加入的组里，之后从别的项目再用也不变。每个 `--session` 只操作自己的标签：它打开的标签（放进组里）、收养（`tab adopt`）的标签（留在原处），以及从同项目已结束会话接管的标签。多个 agent 共用同一个真实浏览器、互不干扰，也不动你自己的标签页。省略 `--session` 时，chrome-use 会按支持的 runner id（包括 Codex 的 `CODEX_THREAD_ID`）派生稳定的 per-agent 会话；显式 `--session` / `AGENT_BROWSER_SESSION` 始终优先。会话命名、`session list` / `stop` / `prune`、所有权交接与 daemon 恢复见[会话指南](https://chrome-use.leeguoo.com/sessions.html)。
 
 ## 安装
 
