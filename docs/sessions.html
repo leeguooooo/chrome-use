@@ -67,7 +67,7 @@
         </button>
       </div>
 
-      <p class="du-lede">走 Chrome 扩展连接时，所有 AI 会话共用一个后台窗口，每个会话使用独立标签组；人使用自己的窗口。登录态由同一 profile 共享。用 <code>--launch</code> 单独启动的浏览器才有独立的 cookies 和存储。</p>
+      <p class="du-lede">走 Chrome 扩展连接时，所有 AI 会话共用一个后台窗口，每个项目使用独立标签组；人使用自己的窗口。登录态由同一 profile 共享。用 <code>--launch</code> 单独启动的浏览器才有独立的 cookies 和存储。</p>
       <p>归属都能确认是 AI 的已有窗口会继续复用，全屏也不另开窗口；窗口记录丢失时先寻找已有 AI 窗口。不会搬走或删除用户页来回收窗口。AI 窗口混入用户页后这个窗口就归用户：里面已有的 AI 标签照常工作，新的 AI 标签开到一个新的 AI 窗口，之后的会话共用它。空白占位页清理失败时保留归属记录并报错，避免后续会话继续开窗口。<code>tab list --all</code> 首次查询也不启动 daemon、不开窗口或标签、不 attach 页面。</p>
 
       <p>首次 <code>open</code> 被拒绝后，仍可用 <code>tab list --all</code> 通过会话绑定的 profile 或已配置的 CDP 地址只读查询。查询不建立页面驱动连接，也不绕过混合窗口保护。</p>
@@ -218,7 +218,7 @@
 
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ 真正的多 agent 隔离走扩展连接</div>
-        真正的多 agent 隔离需要<strong>扩展连接</strong>路径：每个 <code>--session</code> 拿到自己彩色的 Chrome 标签组，
+        真正的多 agent 隔离需要<strong>扩展连接</strong>路径：每个项目拿到自己彩色的 Chrome 标签组，每个 <code>--session</code> 只操作自己的标签，
         会话之间从不碰彼此的标签。裸 <code>--cdp &lt;port&gt;</code> <strong>不隔离</strong>——每个会话都挂到同一个浏览器的现有目标上，
         第二个会话的首次 <code>open</code> 可能导航到兄弟会话的标签。同一台真实 Chrome 上跑并发 agent，用扩展（各带一个不同的
         <code>--session</code>），别用裸 <code>--cdp</code>。见 <a href="/real-chrome.html">真实 Chrome</a>。
@@ -226,7 +226,7 @@
 
       <h3>跨会话拿指定标签：targetId 收养</h3>
       <p>
-        每个会话有自己的标签组、各自分配 <code>t&lt;N&gt;</code> 序号（同一个物理标签在 A 会话是 <code>t8</code>、
+        每个会话各自分配 <code>t&lt;N&gt;</code> 序号（同一个物理标签在 A 会话是 <code>t8</code>、
         在 B 会话是 <code>t1</code>），所以 <code>t&lt;N&gt;</code> <strong>不是</strong>跨会话稳定的句柄。要从另一个会话拿到某个<em>具体</em>标签
         （比如某会话把表单填了一半、句柄却死了），用稳定的 CDP <code>targetId</code>：
       </p>

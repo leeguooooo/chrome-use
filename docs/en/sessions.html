@@ -67,7 +67,7 @@
         </button>
       </div>
 
-      <p class="du-lede">On the Chrome extension relay, all AI sessions share one background window, with a separate tab group per session; the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
+      <p class="du-lede">On the Chrome extension relay, all AI sessions share one background window, with one tab group per project; the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
       <p>Existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
 
       <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively. It creates no driving connection and does not bypass mixed-window guards.</p>
@@ -234,8 +234,8 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Real multi-agent isolation goes through the extension connection</div>
         Real multi-agent isolation needs the <strong>extension connection</strong> path: each
-        <code>--session</code> gets its own colored Chrome tab group, and sessions never touch each other's
-        tabs. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
+        project gets its own colored Chrome tab group, each <code>--session</code> drives only its own tabs,
+        and sessions never touch each other's tabs. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
         same browser's existing targets, and a second session's first <code>open</code> can navigate a sibling
         session's tab. To run concurrent agents on the same real Chrome, use the extension (each with a distinct
         <code>--session</code>), not bare <code>--cdp</code>. See <a href="/en/real-chrome.html">Real Chrome</a>.
@@ -243,7 +243,7 @@
 
       <h3>Grab a specific tab across sessions: targetId adoption</h3>
       <p>
-        Each session has its own tab group with its own <code>t&lt;N&gt;</code> numbering (the same physical tab
+        Each session has its own <code>t&lt;N&gt;</code> numbering (the same physical tab
         is <code>t8</code> in session A and <code>t1</code> in session B), so <code>t&lt;N&gt;</code> is
         <strong>not</strong> a stable handle across sessions. To grab a <em>specific</em> tab from another session
         (say a session half-filled a form but its handle died), use the stable CDP <code>targetId</code>:
