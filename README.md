@@ -98,17 +98,19 @@ Chrome**, then hands results back to the CLI. Everything stays on your machine.
 
 Each project gets its **own colored Chrome tab group**, `✦ <project>`: the git
 repository around the agent's working directory, else that directory (a side
-panel conversation uses its project folder). A session keeps the group it first
-joined, also when it is used again from another project. Each `--session`
-drives only its own tabs: those it opened, which go into the group; those it
-adopted (`tab adopt`), which stay where they were; and those it took over from
-an ended session of the project. So multiple agents can share one real browser
-concurrently without stepping on each other, or your own tabs. When
-`--session` is omitted, chrome-use derives a stable per-agent
-session from supported runner IDs, including Codex's `CODEX_THREAD_ID`.
-Explicit `--session` / `AGENT_BROWSER_SESSION` always win. Session naming,
-`session list` / `stop` / `prune`, ownership handoff, and daemon recovery are
-covered in the [sessions guide](https://chrome-use.leeguoo.com/en/sessions.html).
+panel conversation uses its project folder instead, when it has one and the
+folder exists). Chrome keeps a tab group within one window, so a project with
+tabs in two windows has a group of that name in each. A session keeps the group
+it first joined, also when it is used again from another project. Each
+`--session` drives only its own tabs: those it opened, which go into the group;
+those it adopted (`tab adopt`), which stay where they were; and those it took
+over from an ended session of the project. So multiple agents can share one real
+browser concurrently without stepping on each other, or your own tabs. When
+`--session` is omitted, chrome-use derives a stable per-agent session from
+supported runner IDs, including Codex's `CODEX_THREAD_ID`. Explicit `--session`
+/ `AGENT_BROWSER_SESSION` always win. Session naming, `session list` / `stop` /
+`prune`, ownership handoff, and daemon recovery are covered in the [sessions
+guide](https://chrome-use.leeguoo.com/en/sessions.html).
 
 ## Install
 
@@ -298,7 +300,7 @@ If the relay is offline, run `chrome-use status` and `chrome-use browsers`. Open
 
 `extension install` is the one-time setup. `chrome-use extension connect` (alias `chrome-use reconnect`) re-attaches to an already-installed extension's relay without reinstalling anything. Chrome still shows its "chrome-use started debugging this browser" bar on attached agent tabs; `chrome-use extension connect --silent` removes it by restarting Chrome once with `--silent-debugger-extension-api` (tabs and logins are restored; it refuses when several Chrome instances are running). `--keep-banner` leaves Chrome alone, and without either flag it asks first in an interactive terminal. `chrome-use reconnect` and `extension connect --browser <profile>` restart Chrome only with `--silent`, and never when the selected profile's relay is refusing connections.
 
-All AI sessions in a Chrome profile share one background agent window, with one tab group per project; your own window stays separate. Existing windows with verified agent ownership are reused, including fullscreen windows. Unknown ownership or failed placeholder cleanup refuses instead of creating more windows. User tabs are never moved or deleted to reclaim a window. If you open or drag your own tabs into the agent window, that window becomes yours: agent tabs already there keep working, and new agent tabs go to one fresh agent window that later sessions share.
+AI tabs open by default as background tabs in the window you are using, without taking focus; each project has its own tab group, whose title starts with ✦, so it stands apart from your own tabs. With `--window dedicated`, all AI sessions in a Chrome profile share one background agent window instead, and your own window stays separate. Existing windows with verified agent ownership are reused, including fullscreen windows. Unknown ownership or failed placeholder cleanup refuses instead of creating more windows. User tabs are never moved or deleted to reclaim a window. If you open or drag your own tabs into the agent window, that window becomes yours: agent tabs already there keep working, and new agent tabs go to one fresh agent window that later sessions share.
 
 Extension versions with **Mute new task tabs** in settings enable it by default. Chrome opens task tabs through its normal navigation path, and the extension mutes each new tab as soon as Chrome returns it. Chrome applies the mute to the whole tab, including audio from embedded cross-origin players. The extension mutes popups after Chrome reports the agent tab that opened them and mutes native `tab duplicate` results after Chrome returns the new tab ID. Personal and adopted tabs keep their audio settings. Turn off the setting to allow audio in future agent tabs and popups. Both `keep` and `done --keep` clear the automatic mute when handing a tab back. Reclaiming it with `keep --release` preserves its current audio settings.
 

@@ -67,7 +67,7 @@
         </button>
       </div>
 
-      <p class="du-lede">On the Chrome extension relay, all AI sessions share one background window, with one tab group per project; the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
+      <p class="du-lede">On the Chrome extension relay, AI tabs open as background tabs in the window you are using, with one tab group per project in each window; with <code>--window dedicated</code>, all AI sessions share one background window instead, and the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
       <p>Existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
 
       <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively. It creates no driving connection and does not bypass mixed-window guards.</p>
@@ -286,10 +286,11 @@
       <h2>Give the tab group a name a person can read</h2>
       <p>
         In your real Chrome, the tabs a session opens are collected into its project's tab group,
-        which every session of the project shares. By default the group is labelled after the
-        <span class="mark">project's folder</span> (<code>✦ myproject</code>): a side-panel
-        conversation's project folder, otherwise the git repository around the agent's working
-        directory, else that directory. That says which project the
+        which every session of the project shares; Chrome keeps a tab group within one window, so a
+        project with tabs in two windows has a group of that name in each. By default the group is
+        labelled after the <span class="mark">project's folder</span> (<code>✦ myproject</code>): a
+        side-panel conversation's project folder when it has one and the folder exists, otherwise the
+        git repository around the agent's working directory, else that directory. That says which project the
         tabs belong to, not what the agent is doing in them. <code>session name</code> renames the
         group for every session of the project.
       </p>
