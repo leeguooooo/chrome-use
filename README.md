@@ -112,10 +112,12 @@ The latter are the tabs filed under its project, that is, the group's tabs and
 the tabs another session of the project adopted, which stay where they were, in
 the group or outside it; it leaves out, wherever they are, the tabs another
 session still at work opened and those left for the user (with `keep`, for
-example), and a daemon started by `chrome-use adopt <spec>` takes only the tab
-that names when it starts, though its later re-reads take tabs as above. The
-session takes any other tab only through a command aimed at that tab:
-`tab adopt` takes the user's or another session's tab, also a running one's, and
+example). A daemon started by `chrome-use adopt <spec>` takes only the tab that
+names when it starts. If the session had already joined its project's group, its
+later re-reads take tabs as above; a new session started this way does not join
+the group and works in a group named after the session instead. A session takes
+any other tab only through a command aimed at that tab: `tab adopt` takes the
+user's or another session's tab, also a running one's, and
 `--tab <handle> --force`, meant for when the user asks for it, takes one in
 place and runs its command there. Later commands can then act on that tab
 without naming it again. A tab a session adopted it can drive but not close;
