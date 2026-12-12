@@ -235,11 +235,12 @@
         <div class="du-callout-title">ℹ️ Real multi-agent isolation goes through the extension connection</div>
         Real multi-agent isolation needs the <strong>extension connection</strong> path: each
         project gets its own colored Chrome tab group, and by default each <code>--session</code> drives only its own
-        tabs. A session acts on a tab outside its project's group, or on one another session at work opened,
-        only through a command aimed at that tab: <code>tab adopt</code> attaches it, and
-        <code>--tab &lt;handle&gt; --force</code> or <code>tab close &lt;handle&gt; --force</code> act on it in
-        place. The other tabs of its project's group, such as a tab another session adopted, it takes as its
-        own when its daemon starts and whenever it re-reads its tabs (<code>tab list</code>, for example). Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
+        tabs. A session acts on a tab outside its project's group, on one another session at work opened, or on
+        one left for the user (with <code>keep</code>, for example) only through a command aimed at that tab:
+        <code>tab adopt</code> attaches it, and <code>--tab &lt;handle&gt; --force</code> or
+        <code>tab close &lt;handle&gt; --force</code> act on it in place. The other tabs of its project's group,
+        such as a tab another session adopted, it takes as its own when its daemon starts and whenever it
+        re-reads its tabs (<code>tab list</code>, for example). Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
         same browser's existing targets, and a second session's first <code>open</code> can navigate a sibling
         session's tab. To run concurrent agents on the same real Chrome, use the extension (each with a distinct
         <code>--session</code>), not bare <code>--cdp</code>. See <a href="/en/real-chrome.html">Real Chrome</a>.
@@ -293,7 +294,8 @@
         which every session of the project shares; Chrome keeps a tab group within one window, so a
         project with tabs in two windows has a group in each. To place a new tab, the extension first tries
         the group it last used under the group's title, if that group is in the tab's window, even if the user
-        has renamed it since; <code>tab duplicate</code> instead reports an error there and removes its copy.
+        has renamed it since; <code>tab duplicate</code> instead reports an error there and tries to remove its
+        copy.
         The extension remembers one group per title, forgets it when its service worker restarts, and replaces
         it when it places a tab of that title in another window. Otherwise it looks in the tab's window for a
         group with that title, also one the user made, and else makes a new group. So one window can hold

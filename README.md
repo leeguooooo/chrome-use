@@ -106,12 +106,13 @@ windows has a group in each, and one window can hold more than one group of the
 project, for example after a rename; the sessions guide says how the extension
 finds and renames groups. By default each `--session` drives only its own tabs:
 those it opened, which go into the group; those it took with `tab adopt` or
-`--tab <handle> --force`, which stay where they were; and the other tabs of its
-project's group that no other session still at work opened, such as an ended
-session's tabs or a tab another session adopted, which it takes when its daemon
-starts and whenever it re-reads its tabs (`tab list`, for example). Any other
-tab it takes only through a command aimed at that tab: `tab adopt` takes the
-user's or another session's tab, also a running one's, and
+`--tab <handle> --force`, which stay where they were; and those it takes from
+its project's group when its daemon starts and whenever it re-reads its tabs
+(`tab list`, for example). The latter are all the group's tabs except those
+another session still at work opened and those left for the user (with `keep`,
+for example); they include an ended session's tabs and a tab another session
+adopted. It takes any other tab only through a command aimed at that tab:
+`tab adopt` takes the user's or another session's tab, also a running one's, and
 `--tab <handle> --force`, meant for when the user asks for it, takes one in
 place and runs its command there. Later commands can then act on that tab
 without naming it again. `tab close <handle> --force`, also meant for when the
