@@ -551,9 +551,11 @@ fn print_native_dialog_text(data: &serde_json::Value) {
             _ => println!("{icon} Native dialog {action} (dialog closed: {closed})"),
         }
     } else {
-        let open = data.get("open").and_then(|v| v.as_bool()).unwrap_or(false);
+        // `open: null` means the state could not be verified (failed scan or
+        // unreadable AX tree); only a verified `false` says no picker is open.
+        let open = data.get("open").and_then(|v| v.as_bool());
         let has_warning = data.get("warning").and_then(|v| v.as_str()).is_some();
-        if !open && !has_warning {
+        if open == Some(false) && !has_warning {
             println!("{} No native dialog is open", color::success_indicator());
         } else if let Some(native) = data.get("dialog") {
             print_native_dialog_line(native, "");

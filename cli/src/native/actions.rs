@@ -3488,6 +3488,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                             "{diagnosed}\n{}",
                             super::native_dialog::ambiguous_blocking_note(&[])
                         ),
+                        super::native_dialog::DetectStatus::Unverified => format!(
+                            "{diagnosed}\n{}",
+                            super::native_dialog::unverified_blocking_note()
+                        ),
                         super::native_dialog::DetectStatus::None => diagnosed,
                     }
                 }
@@ -19113,6 +19117,10 @@ async fn handle_dialog(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
                     obj["nativeDialogWarning"] =
                         json!(super::native_dialog::ambiguous_blocking_note(&[]));
                 }
+                super::native_dialog::DetectStatus::Unverified => {
+                    obj["nativeDialogWarning"] =
+                        json!(super::native_dialog::unverified_blocking_note());
+                }
                 super::native_dialog::DetectStatus::None => {}
             }
         }
@@ -19145,7 +19153,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
         if kind.is_empty() {
             return Ok(nd::cert_payload(
                 None,
-                false,
+                Some(false),
                 None,
                 None,
                 None,
@@ -19160,7 +19168,7 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
             if pids.is_empty() {
                 return Ok(nd::cert_payload(
                     None,
-                    false,
+                    None,
                     None,
                     None,
                     None,
@@ -19187,11 +19195,37 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 // warning instead of contradicting the warning.
                 return Ok(nd::cert_payload(
                     inspect.dialog.as_ref(),
-                    true,
+                    Some(true),
                     None,
                     None,
                     Some(inspect.ax_trusted),
                     Some(&warn),
+                ));
+            }
+            // Shared relay Chrome: the picker window belongs to whichever tab
+            // opened it, so listing refuses until ownership is verified.
+            if let Some(dialog) = &inspect.dialog {
+                if let Some(warn) = nd::relay_picker_ownership_error(mgr, dialog).await {
+                    return Ok(nd::cert_payload(
+                        inspect.dialog.as_ref(),
+                        Some(true),
+                        None,
+                        None,
+                        Some(inspect.ax_trusted),
+                        Some(&warn),
+                    ));
+                }
+            }
+            // A picker may exist whose tree could not be read: the open state
+            // stays unknown (null) instead of contradicting the warning.
+            if inspect.ax_unavailable {
+                return Ok(nd::cert_payload(
+                    inspect.dialog.as_ref(),
+                    None,
+                    None,
+                    None,
+                    Some(inspect.ax_trusted),
+                    Some(nd::ax_unavailable_warning()),
                 ));
             }
             if let Some(dialog) = &inspect.dialog {
@@ -19219,9 +19253,19 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 (None, _) if inspect.titles_redacted => Some(nd::screen_recording_warning()),
                 _ => None,
             };
+            // `open` distinguishes a verified absence from an unverified one:
+            // a failed window scan leaves the picker state unknown (null),
+            // not absent.
+            let open = if inspect.dialog.is_some() {
+                Some(true)
+            } else if inspect.scan_failed {
+                None
+            } else {
+                Some(false)
+            };
             Ok(nd::cert_payload(
                 inspect.dialog.as_ref(),
-                inspect.dialog.is_some(),
+                open,
                 rows,
                 buttons,
                 trusted,
@@ -19233,9 +19277,9 @@ async fn handle_cert_dialog(kind: &str, cmd: &Value, state: &DaemonState) -> Res
                 .get("certTarget")
                 .and_then(|v| v.as_str())
                 .ok_or("dialog cert select needs a row index or name")?;
-            nd::select(&pids, target).await
+            nd::select(&pids, target, mgr).await
         }
-        "dismiss" => nd::dismiss(&pids).await,
+        "dismiss" => nd::dismiss(&pids, mgr).await,
         other => Err(format!(
             "Unknown cert dialog operation \"{other}\". Use: dialog cert, dialog cert select <index|name>, dialog cert dismiss"
         )),

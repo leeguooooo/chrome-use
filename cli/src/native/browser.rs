@@ -3507,6 +3507,274 @@ fn relay_created_chrome_tabs(pages: &[PageInfo], created: &HashSet<String>) -> H
         .collect()
 }
 
+/// The `chrome.windows` rectangle (`left`, `top`, `width`, `height`) of a
+/// window row, or `None` when any field is missing or not a number.
+fn window_bounds(window: &Value) -> Option<(f64, f64, f64, f64)> {
+    let left = window.get("left")?.as_f64()?;
+    let top = window.get("top")?.as_f64()?;
+    let width = window.get("width")?.as_f64()?;
+    let height = window.get("height")?.as_f64()?;
+    Some((left, top, width, height))
+}
+
+/// A `chrome.windows` row as its Chrome window id plus its rectangle.
+type WindowRow = (i64, (f64, f64, f64, f64));
+
+/// Whether the point (`x`, `y`) lies inside the rectangle at (`left`, `top`)
+/// with the given size, edges inclusive. The picker sits centred over the
+/// window that opened it, so this point test is the parent-window signal;
+/// full containment alone lets an overlapping window claim the picker.
+fn window_contains_point(left: f64, top: f64, width: f64, height: f64, x: f64, y: f64) -> bool {
+    x >= left && x <= left + width && y >= top && y <= top + height
+}
+
+/// Whether two window rectangles agree within a one-point tolerance: Chrome's
+/// `windows` bounds and Core Graphics bounds round differently.
+fn rects_close(a: &(f64, f64, f64, f64), b: &(f64, f64, f64, f64)) -> bool {
+    (a.0 - b.0).abs() <= 1.0
+        && (a.1 - b.1).abs() <= 1.0
+        && (a.2 - b.2).abs() <= 1.0
+        && (a.3 - b.3).abs() <= 1.0
+}
+
+/// The pid of the Chrome instance whose Core Graphics window list holds
+/// `rect`, when exactly one candidate process does. `None` when no candidate
+/// holds it, when several do (ambiguous binding), or when any candidate's
+/// window list is unreadable (it cannot rule out another match), so the
+/// binding from a `chrome.windows` row to a browser process fails closed.
+fn pid_for_rect(
+    rect: &(f64, f64, f64, f64),
+    pids: &[u32],
+    rects_of: impl Fn(u32) -> Option<Vec<(f64, f64, f64, f64)>>,
+) -> Option<u32> {
+    let mut matches = Vec::new();
+    for pid in pids {
+        let rects = rects_of(*pid)?;
+        if rects.iter().any(|mine| rects_close(mine, rect)) {
+            matches.push(*pid);
+        }
+    }
+    if matches.len() == 1 {
+        Some(matches[0])
+    } else {
+        None
+    }
+}
+
+/// The ids and rectangles of the window rows whose rectangle contains
+/// (`x`, `y`), or `None` when any row is unreadable (missing id or bounds,
+/// which the Chrome API marks optional): a skipped row could hide the parent
+/// window, so the mapping fails closed instead.
+fn point_containing_windows(windows: &[Value], x: f64, y: f64) -> Option<Vec<WindowRow>> {
+    let mut ids = Vec::new();
+    for window in windows {
+        let id = window.get("id").and_then(Value::as_i64)?;
+        let rect = window_bounds(window)?;
+        if window_contains_point(rect.0, rect.1, rect.2, rect.3, x, y) {
+            ids.push((id, rect));
+        }
+    }
+    Some(ids)
+}
+
+/// A Core Graphics window as its CG window id plus its rectangle.
+type CgWindow = (u32, (f64, f64, f64, f64));
+
+/// Whether the picker's parent window is unambiguous across profiles: the
+/// Core Graphics window list is not profile-filtered (unlike
+/// `chrome.windows.getAll`), so exactly one CG window of the picker's process,
+/// other than the picker window itself, must contain the picker's centre, and
+/// it must be the owned window. Any other containing window (another profile's
+/// window overlapping the owned one) makes the parent ambiguous and the gate
+/// refuses.
+fn single_cross_profile_parent(
+    rects: &[CgWindow],
+    picker_window_id: u32,
+    picker: &(f64, f64, f64, f64),
+    owned: &(f64, f64, f64, f64),
+) -> bool {
+    let centre_x = picker.0 + picker.2 / 2.0;
+    let centre_y = picker.1 + picker.3 / 2.0;
+    // Exclude the picker window by its exact CG window id: a same-bounds
+    // foreign window must not be excluded by bounds alone.
+    let containing: Vec<&(f64, f64, f64, f64)> = rects
+        .iter()
+        .filter(|(id, _)| *id != picker_window_id)
+        .filter(|(_, r)| window_contains_point(r.0, r.1, r.2, r.3, centre_x, centre_y))
+        .map(|(_, r)| r)
+        .collect();
+    containing.len() == 1 && rects_close(containing[0], owned)
+}
+
+/// What the picker-ownership mapping concludes: exactly one window contains
+/// the picker and holds an owned tab (`Owned`), that window holds no owned
+/// tab (`Unowned`), several windows contain it (`Ambiguous`), or none does
+/// (`None`). The last two fail closed.
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum PickerOwner {
+    Owned,
+    Unowned,
+    Ambiguous,
+    None,
+}
+
+fn picker_owner_verdict(contained_owned: &[bool]) -> PickerOwner {
+    match contained_owned {
+        [] => PickerOwner::None,
+        [only] => {
+            if *only {
+                PickerOwner::Owned
+            } else {
+                PickerOwner::Unowned
+            }
+        }
+        _ => PickerOwner::Ambiguous,
+    }
+}
+
+#[cfg(test)]
+mod picker_ownership_geometry_tests {
+    use super::*;
+
+    #[test]
+    fn window_bounds_reads_all_four_fields_or_none() {
+        let ok = serde_json::json!({
+            "id": 1, "left": 0.0, "top": 0.0, "width": 10.0, "height": 20.0
+        });
+        assert_eq!(window_bounds(&ok), Some((0.0, 0.0, 10.0, 20.0)));
+        let partial = serde_json::json!({ "id": 1, "left": 0.0, "top": 0.0, "width": 10.0 });
+        assert_eq!(window_bounds(&partial), None);
+    }
+
+    #[test]
+    fn window_contains_point_covers_partial_parents() {
+        // The picker centre inside a window that only partially overlaps the
+        // picker rectangle: still the parent-window signal.
+        assert!(window_contains_point(0.0, 0.0, 10.0, 20.0, 5.0, 10.0));
+        assert!(window_contains_point(2.0, 3.0, 4.0, 5.0, 4.0, 5.0));
+        // A window the picker centre misses: not a parent.
+        assert!(!window_contains_point(0.0, 0.0, 3.0, 4.0, 5.0, 10.0));
+        assert!(!window_contains_point(3.0, 4.0, 10.0, 20.0, 0.0, 0.0));
+    }
+
+    #[test]
+    fn point_containing_windows_fails_closed_on_unreadable_rows() {
+        let good = serde_json::json!({
+            "id": 1, "left": 0.0, "top": 0.0, "width": 10.0, "height": 20.0
+        });
+        // A partially containing parent is reported with its rectangle.
+        assert_eq!(
+            point_containing_windows(&[good.clone()], 5.0, 10.0),
+            Some(vec![(1, (0.0, 0.0, 10.0, 20.0))])
+        );
+        // A row without bounds (optional Chrome API field) makes the whole
+        // mapping unreadable: fail closed instead of skipping the row.
+        let no_bounds = serde_json::json!({ "id": 2, "left": 0.0, "top": 0.0 });
+        assert_eq!(
+            point_containing_windows(&[good, no_bounds], 5.0, 10.0),
+            None
+        );
+        let no_id = serde_json::json!({ "left": 0.0, "top": 0.0, "width": 1.0, "height": 1.0 });
+        assert_eq!(point_containing_windows(&[no_id], 0.0, 0.0), None);
+        // A readable row the centre misses: empty list, not unreadable.
+        let elsewhere = serde_json::json!({
+            "id": 3, "left": 50.0, "top": 50.0, "width": 10.0, "height": 10.0
+        });
+        assert_eq!(
+            point_containing_windows(&[elsewhere], 5.0, 10.0),
+            Some(vec![])
+        );
+    }
+
+    #[test]
+    fn single_cross_profile_parent_rules_out_other_profiles() {
+        let picker = (10.0, 10.0, 4.0, 3.0);
+        let owned = (0.0, 0.0, 100.0, 100.0);
+        // Only the owned window contains the picker centre: unambiguous.
+        assert!(single_cross_profile_parent(
+            &[(7, picker), (8, owned)],
+            7,
+            &picker,
+            &owned
+        ));
+        // Another profile's window also contains the centre: ambiguous.
+        let other = (5.0, 5.0, 100.0, 100.0);
+        assert!(!single_cross_profile_parent(
+            &[(7, picker), (8, owned), (9, other)],
+            7,
+            &picker,
+            &owned
+        ));
+        // A same-bounds foreign window with a different id is NOT excluded by
+        // bounds alone: ambiguous.
+        assert!(!single_cross_profile_parent(
+            &[(7, picker), (8, owned), (9, picker)],
+            7,
+            &picker,
+            &owned
+        ));
+        // The owned window missing from the CG list: refuse.
+        assert!(!single_cross_profile_parent(
+            &[(7, picker)],
+            7,
+            &picker,
+            &owned
+        ));
+        // Only the picker window and a far window: no parent: refuse.
+        assert!(!single_cross_profile_parent(
+            &[(7, picker), (10, (200.0, 200.0, 10.0, 10.0))],
+            7,
+            &picker,
+            &owned
+        ));
+    }
+
+    #[test]
+    fn pid_for_rect_fails_closed_on_ambiguous_and_unreadable_scans() {
+        let rects = |pid: u32| match pid {
+            1 => Some(vec![(10.0, 20.0, 30.0, 40.0)]),
+            2 => Some(vec![(10.0, 20.0, 30.0, 40.0)]),
+            3 => None,
+            _ => Some(Vec::new()),
+        };
+        // Two processes with matching bounds: ambiguous, fail closed.
+        assert_eq!(
+            pid_for_rect(&(10.0, 20.0, 30.0, 40.0), &[1, 2], rects),
+            None
+        );
+        // An unreadable scan cannot rule out another match: fail closed.
+        assert_eq!(
+            pid_for_rect(&(10.0, 20.0, 30.0, 40.0), &[1, 3], rects),
+            None
+        );
+        // Exactly one matching process: bound to it.
+        assert_eq!(
+            pid_for_rect(&(10.0, 20.0, 30.0, 40.0), &[2, 4], rects),
+            Some(2)
+        );
+        // A rectangle within one point of the only match still binds.
+        assert_eq!(
+            pid_for_rect(&(10.5, 20.5, 30.5, 40.5), &[2], rects),
+            Some(2)
+        );
+        // No match: unestablished.
+        assert_eq!(pid_for_rect(&(0.0, 0.0, 1.0, 1.0), &[1, 2], rects), None);
+    }
+
+    #[test]
+    fn picker_owner_verdict_fails_closed_on_ambiguous_overlap() {
+        // One containing window with an owned tab: owned.
+        assert_eq!(picker_owner_verdict(&[true]), PickerOwner::Owned);
+        // One containing window without an owned tab: unowned.
+        assert_eq!(picker_owner_verdict(&[false]), PickerOwner::Unowned);
+        // Overlapping windows that both contain the picker: ambiguous.
+        assert_eq!(picker_owner_verdict(&[true, false]), PickerOwner::Ambiguous);
+        assert_eq!(picker_owner_verdict(&[true, true]), PickerOwner::Ambiguous);
+        // No containing window: unmapped.
+        assert_eq!(picker_owner_verdict(&[]), PickerOwner::None);
+    }
+}
+
 /// The first tab in `tabs` (chrome.tabs.Tab objects) that a click on one of
 /// `ours` opened (#456): absent from `before`, not ours, and
 ///
@@ -6232,6 +6500,125 @@ impl BrowserManager {
             None if self.on_relay() => super::native_dialog::pgrep_browser_pids(),
             None => Vec::new(),
         }
+    }
+
+    /// Whether this session drives the shared relay Chrome that the daemon
+    /// did not launch: there a native dialog window can belong to another
+    /// session's tab, so picker actions need an ownership check
+    /// ([`relay_owns_window`]).
+    pub fn shares_relay_browser(&self) -> bool {
+        self.browser_process.is_none() && self.on_relay()
+    }
+
+    /// Whether the relay Chrome's open picker at `picker` bounds belongs to a
+    /// tab this session drives. The picker is a native window without its own
+    /// Chrome tab, and Chrome's `windowId` space is not the Core Graphics one,
+    /// so ownership is established by geometry: the picker sits centred over
+    /// the window that opened it, and exactly one window may contain the
+    /// picker's centre (CG bounds cannot separate profiles inside one browser
+    /// process, so a second containing window fails closed). That window must
+    /// hold a tab this session created or adopted and bind to the same Chrome
+    /// process (`owner_pid`) as the picker, so a Beta/Canary picker inside
+    /// this window is refused. Because `chrome.windows.getAll` is
+    /// profile-filtered, the Core Graphics window list (not profile-filtered)
+    /// must show exactly one window other than the picker containing the
+    /// picker's centre, and it must be the owned window: another profile's
+    /// overlapping window fails closed. Several processes matching the window,
+    /// an unreadable candidate window list, unreadable window rows (optional
+    /// Chrome API fields) and unreadable tab lists all fail closed, as does
+    /// no candidate window at all.
+    pub async fn relay_owns_picker(
+        &self,
+        picker: &super::native_dialog::DialogBounds,
+        owner_pid: u32,
+        picker_window_id: u32,
+    ) -> bool {
+        let owned = relay_created_chrome_tabs(&self.pages, &self.owned_targets());
+        if owned.is_empty() {
+            return false;
+        }
+        let Ok(answer) = self
+            .chrome_call("windows", "getAll", json!([{ "windowTypes": ["normal"] }]))
+            .await
+        else {
+            return false;
+        };
+        let Some(windows) = answer.as_array() else {
+            return false;
+        };
+        let centre_x = picker.x + picker.width / 2.0;
+        let centre_y = picker.y + picker.height / 2.0;
+        // Unreadable rows could hide the parent window: fail closed.
+        let Some(contained) = point_containing_windows(windows, centre_x, centre_y) else {
+            return false;
+        };
+        // Exactly one window may contain the picker's centre: CG bounds and
+        // the window list cannot separate profiles inside one browser
+        // process, so a second containing window means the picker may belong
+        // to another profile's tab and the gate refuses instead of guessing.
+        if contained.len() != 1 {
+            return false;
+        }
+        let mut contained_owned = Vec::new();
+        let mut owned_rects: Vec<(f64, f64, f64, f64)> = Vec::new();
+        for (window_id, rect) in &contained {
+            let owned_flag = match self
+                .chrome_call("tabs", "query", json!([{ "windowId": *window_id }]))
+                .await
+            {
+                Ok(tabs) => tabs.as_array().is_some_and(|tabs| {
+                    tabs.iter().any(|tab| {
+                        tab.get("id")
+                            .and_then(Value::as_i64)
+                            .is_some_and(|id| owned.contains(&id))
+                    })
+                }),
+                // An unreadable window claims nothing: fail closed.
+                Err(_) => false,
+            };
+            if owned_flag {
+                owned_rects.push(*rect);
+            }
+            contained_owned.push(owned_flag);
+        }
+        if !matches!(picker_owner_verdict(&contained_owned), PickerOwner::Owned) {
+            return false;
+        }
+        // Bind the owned parent window to a browser instance: the picker must
+        // belong to the same Chrome process, so a picker from another instance
+        // (Beta, Canary) that happens to lie inside this window is refused.
+        let pids = super::native_dialog::pgrep_browser_pids();
+        let bound = owned_rects.iter().all(|rect| {
+            pid_for_rect(rect, &pids, |pid| {
+                super::native_dialog::all_window_rects(pid).map(|rects| {
+                    rects
+                        .into_iter()
+                        .map(|(_, b)| (b.x, b.y, b.width, b.height))
+                        .collect()
+                })
+            }) == Some(owner_pid)
+        });
+        if !bound {
+            return false;
+        }
+        // Rule out a parent window from another profile: `chrome.windows.getAll`
+        // is profile-filtered, but the Core Graphics window list is not, so
+        // exactly one CG window other than the picker itself must contain the
+        // picker's centre, and it must be the owned window.
+        let owned = owned_rects[0];
+        let Some(rects) = super::native_dialog::all_window_rects(owner_pid) else {
+            return false;
+        };
+        let cg_rects: Vec<CgWindow> = rects
+            .into_iter()
+            .map(|(id, b)| (id, (b.x, b.y, b.width, b.height)))
+            .collect();
+        single_cross_profile_parent(
+            &cg_rects,
+            picker_window_id,
+            &(picker.x, picker.y, picker.width, picker.height),
+            &owned,
+        )
     }
 
     /// Whether a click here may take over a `target=_blank` link and open it
