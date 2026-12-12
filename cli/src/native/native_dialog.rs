@@ -396,6 +396,14 @@ fn walk(node: &AxNode, rows: &mut Vec<CertRow>, buttons: &mut Vec<ButtonInfo>) {
     }
 }
 
+/// Whether a tree holds web content (`AXWebArea`). Chrome draws the
+/// certificate picker with native views; a browser window whose page sets
+/// its title to "Select a certificate" matches by title alone, and its tab
+/// strip and page buttons would read as rows and OK.
+pub fn has_web_content(node: &AxNode) -> bool {
+    node.role.eq_ignore_ascii_case("AXWebArea") || node.children.iter().any(has_web_content)
+}
+
 /// Rows of a picker tree, in document order. See [`collect`].
 pub fn extract_rows(tree: &AxNode) -> Vec<CertRow> {
     collect(tree).0
@@ -1218,9 +1226,15 @@ mod platform {
                 (a.cf_release)(windows_value);
             }
             (a.cf_release)(app);
-            match matches.len() {
+            // A browser window titled like the picker by its page is not one.
+            let mut trees: Vec<AxNode> = matches
+                .into_iter()
+                .map(|m| build_tree(a, m, 0))
+                .filter(|tree| !has_web_content(tree))
+                .collect();
+            match trees.len() {
                 0 => AxLookup::NotFound,
-                1 => AxLookup::Found(build_tree(a, matches.pop().unwrap(), 0)),
+                1 => AxLookup::Found(trees.pop().unwrap()),
                 _ => AxLookup::Ambiguous,
             }
         }
@@ -2038,6 +2052,32 @@ mod tests {
             children,
             handle: AxHandle::null(),
         }
+    }
+
+    #[test]
+    fn a_browser_window_titled_like_the_picker_is_not_a_picker() {
+        let page = node(
+            "AXWindow",
+            "Select a certificate",
+            vec![
+                node("AXRadioButton", "Other tab", vec![]),
+                node(
+                    "AXGroup",
+                    "",
+                    vec![node("AXWebArea", "", vec![node("AXButton", "OK", vec![])])],
+                ),
+            ],
+        );
+        assert!(has_web_content(&page));
+        let picker = node(
+            "AXSheet",
+            "Select a certificate",
+            vec![
+                node("AXTable", "", vec![node("AXRow", "ADA LOVELACE", vec![])]),
+                node("AXButton", "OK", vec![]),
+            ],
+        );
+        assert!(!has_web_content(&picker));
     }
 
     #[test]
