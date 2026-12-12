@@ -510,18 +510,45 @@ pub(crate) async fn execute_chat_tool(session: &str, command: &str) -> String {
         .env_remove("AGENT_BROWSER_STREAM_PORT");
 
     match cmd.output().await {
-        Ok(output) => {
-            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            if stdout.is_empty() && !stderr.is_empty() {
-                stderr
-            } else if stdout.is_empty() {
-                "Command completed with no output.".to_string()
-            } else {
-                stdout
-            }
-        }
+        Ok(output) => chat_tool_output(
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+        ),
         Err(e) => format!("Failed to execute command: {}", e),
+    }
+}
+
+/// What the model reads of a command's output: what a person at the
+/// terminal sees, its stdout and then its stderr, where chrome-use lists the
+/// dialogs the page raised (`dialogsHandled`) and its warnings.
+fn chat_tool_output(stdout: &str, stderr: &str) -> String {
+    match (stdout.trim(), stderr.trim()) {
+        ("", "") => "Command completed with no output.".to_string(),
+        (out, "") => out.to_string(),
+        ("", err) => err.to_string(),
+        (out, err) => format!("{out}\n{err}"),
+    }
+}
+
+#[cfg(test)]
+mod chat_tool_output_tests {
+    use super::chat_tool_output;
+
+    /// The model reads what a person at the terminal sees: a command's stdout
+    /// and, after it, its stderr, where the alerts the page raised are listed
+    /// (`dialogsHandled`).
+    #[test]
+    fn a_chat_tool_sees_the_dialogs_a_command_reported() {
+        assert_eq!(
+            chat_tool_output("✓ Done\n", "→ alert dialog accepted: \"Saved\"\n"),
+            "✓ Done\n→ alert dialog accepted: \"Saved\""
+        );
+        assert_eq!(chat_tool_output("", "✗ failed\n"), "✗ failed");
+        assert_eq!(
+            chat_tool_output(" ", ""),
+            "Command completed with no output."
+        );
+        assert_eq!(chat_tool_output("{}\n", ""), "{}");
     }
 }
 

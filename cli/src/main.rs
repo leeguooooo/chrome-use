@@ -2347,6 +2347,10 @@ fn run_close_all(flags: &Flags, force: bool) {
 
     let mut closed: Vec<String> = Vec::new();
     let mut failed: Vec<(String, String)> = Vec::new();
+    // The dialogs each close reply reported (`dialogsHandled`), with the
+    // session's name. The daemon exits after that reply, so no later one can
+    // report them.
+    let mut dialogs: Vec<Value> = Vec::new();
 
     for (session, pid) in &sessions {
         // `closedBy` lets every OTHER session's daemon record that its tabs
@@ -2354,10 +2358,19 @@ fn run_close_all(flags: &Flags, force: bool) {
         // command instead of silently getting a fresh about:blank.
         let cmd = json!({ "id": gen_id(), "action": "close", "closedBy": flags.session });
         match send_command(cmd, session) {
-            Ok(resp) if resp.success => closed.push(session.clone()),
-            Ok(resp) => {
-                let err = resp.error.unwrap_or_else(|| "Unknown error".to_string());
-                failed.push((session.clone(), err));
+            Ok(mut resp) => {
+                for mut dialog in resp.take_handled_dialogs() {
+                    if let Some(fields) = dialog.as_object_mut() {
+                        fields.insert("session".to_string(), json!(session));
+                    }
+                    dialogs.push(dialog);
+                }
+                if resp.success {
+                    closed.push(session.clone());
+                } else {
+                    let err = resp.error.unwrap_or_else(|| "Unknown error".to_string());
+                    failed.push((session.clone(), err));
+                }
             }
             Err(_) => {
                 // Daemon is unreachable despite its process existing.
@@ -2382,20 +2395,30 @@ fn run_close_all(flags: &Flags, force: bool) {
     }
 
     if flags.json {
-        print_json_value(json!({
-            "success": failed.is_empty(),
-            "data": {
-                "closed": closed.len(),
-                "sessions": closed,
-                "failed": failed.iter().map(|(s, e)| json!({"session": s, "error": e})).collect::<Vec<_>>(),
-            },
-        }));
+        let mut data = json!({
+            "closed": closed.len(),
+            "sessions": closed,
+            "failed": failed.iter().map(|(s, e)| json!({"session": s, "error": e})).collect::<Vec<_>>(),
+        });
+        if !dialogs.is_empty() {
+            data["dialogsHandled"] = Value::Array(dialogs);
+        }
+        print_json_value(json!({ "success": failed.is_empty(), "data": data }));
     } else {
+        // Each session's dialogs follow its line.
+        let opts = OutputOptions::from_flags(flags);
+        let dialogs_of = |session: &str| {
+            let of_session: Vec<&Value> =
+                dialogs.iter().filter(|d| d["session"] == session).collect();
+            json!({ "dialogsHandled": of_session })
+        };
         for s in &closed {
             println!("{} Closed session: {}", color::green("✓"), s);
+            output::print_handled_dialogs(&dialogs_of(s), &opts);
         }
         for (s, e) in &failed {
             eprintln!("{} Failed to close {}: {}", color::error_indicator(), s, e);
+            output::print_handled_dialogs(&dialogs_of(s), &opts);
         }
         if closed.is_empty() && !failed.is_empty() {
             exit(1);
@@ -2803,6 +2826,16 @@ fn main() {
                     color::yellow(&opencli::third_party_note(spec, &entry))
                 );
                 let mut env = opencli::run(spec, &entry, &rest, &flags.session);
+                // The dialogs the command's own chrome-use calls took. As for
+                // other commands, JSON output carries them in `data`, and text
+                // output lists them before the result or after the error.
+                let dialogs = opencli::take_dialogs(&mut env);
+                let print_dialogs = |dialogs: &[Value]| {
+                    output::print_handled_dialogs(
+                        &json!({ "dialogsHandled": dialogs }),
+                        &OutputOptions::from_flags(&flags),
+                    )
+                };
                 let mut ok = env.get("success").and_then(|v| v.as_bool()) == Some(true);
                 let result = env.get("data").cloned().unwrap_or(Value::Null);
                 if ok && verify {
@@ -2827,10 +2860,14 @@ fn main() {
                     if let Some(v) = env.get("verify") {
                         data["verify"] = v.clone();
                     }
+                    if !dialogs.is_empty() {
+                        data["dialogsHandled"] = Value::Array(dialogs);
+                    }
                     let mut response = json!({ "success": ok, "data": data, "error": if ok { Value::Null } else { env.get("error").cloned().unwrap_or(Value::Null) } });
                     error_envelope::enrich_error_value(&mut response);
                     println!("{}", response);
                 } else if ok {
+                    print_dialogs(&dialogs);
                     eprintln!("{}", color::dim(&format!("site {spec} (via OpenCLI)")));
                     println!(
                         "{}",
@@ -2859,6 +2896,7 @@ fn main() {
                         Some(h) => eprintln!("{} {err} — {h}", color::error_indicator()),
                         None => eprintln!("{} {err}", color::error_indicator()),
                     }
+                    print_dialogs(&dialogs);
                 }
                 exit(if ok { 0 } else { 1 });
             }
@@ -5071,7 +5109,11 @@ fn main() {
                 if let Some(entry) = entry {
                     let args =
                         opencli::fallback_args(&entry, cmd.get("siteArgs").unwrap_or(&Value::Null));
-                    let env = opencli::run(spec, &entry, &args, &flags.session);
+                    let mut env = opencli::run(spec, &entry, &args, &flags.session);
+                    // The OpenCLI command ran after the adapter: the dialogs its
+                    // own chrome-use calls took follow the adapter's on the
+                    // reply printed, whether it worked or not.
+                    let opencli_dialogs = opencli::take_dialogs(&mut env);
                     if env.get("success").and_then(|v| v.as_bool()) == Some(true) {
                         let first = resp
                             .error
@@ -5101,6 +5143,7 @@ fn main() {
                             first,
                         );
                     }
+                    resp.add_handled_dialogs(opencli_dialogs);
                 }
             }
             // `site verify`: compare the result's shape with the stored fixture
