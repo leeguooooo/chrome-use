@@ -1,7 +1,7 @@
 //! Dialog reports (`dialogsHandled`) on replies the CLI answers with output
 //! of its own, through the real binary and a stub daemon (no browser): the
 //! reply that asked for an interactive confirmation, `teach stop`,
-//! `close --all`, and a site command run through OpenCLI.
+//! `close --all`, a site command run through OpenCLI, and a `test` suite.
 #![cfg(unix)]
 mod common;
 use common::{text, Stub};
@@ -246,11 +246,12 @@ fn site_daemon(cmd: &Value) -> Value {
 
 /// An OpenCLI package stand-in in `home`'s `~/.chrome-use/opencli`: the
 /// modules `opencli_runner.mjs` imports, a manifest, and the commands
-/// `t/run`, `t/broken` and `t/feed`. Each reads the tab's URL through
-/// chrome-use (`page.getCurrentUrl()`) twice: once before the command, to
-/// see whether it must navigate first, and once in it; `t/broken` then
-/// throws. `t/feed` also has a chrome-use adapter, whose failure falls back
-/// to OpenCLI's command.
+/// `t/run`, `t/broken`, `t/feed` and `t/big`. The first three read the tab's
+/// URL through chrome-use (`page.getCurrentUrl()`) twice: once before the
+/// command, to see whether it must navigate first, and once in it;
+/// `t/broken` then throws. `t/feed` also has a chrome-use adapter, whose
+/// failure falls back to OpenCLI's command. `t/big` evaluates a 4 MiB
+/// expression.
 fn fake_opencli(home: &std::path::Path) {
     let pkg = home.join(".chrome-use/opencli/node_modules/@jackwener/opencli");
     let files: [(&str, &str); 8] = [
@@ -293,6 +294,9 @@ getRegistry().set('t/broken', { ...base, name: 'broken', func: async (page) => {
   await page.getCurrentUrl();
   throw new Error('the page changed');
 } });
+getRegistry().set('t/big', { site: 't', name: 'big', func: async (page) => ({
+  result: await page.evaluate('x'.repeat(4 << 20)),
+}) });
 "#,
         ),
     ];
@@ -372,4 +376,104 @@ fn opencli_site_commands_report_the_dialogs_of_their_calls() {
         "{}",
         common::text(&plain)
     );
+}
+
+/// The daemon for `chrome-use test`: `click #save` works after an alert,
+/// another click fails after one, and every other command works (the `eval`
+/// of an assert reads `true`).
+fn suite_daemon(cmd: &Value) -> Value {
+    match (cmd["action"].as_str(), cmd["selector"].as_str()) {
+        (Some("click"), Some("#save")) => json!({ "success": true, "data": {
+            "clicked": "#save",
+            "dialogsHandled": [alert("Saved")],
+        } }),
+        (Some("click"), _) => json!({
+            "success": false,
+            "error": "the page went away",
+            "data": { "dialogsHandled": [alert("Card declined")] },
+        }),
+        _ => json!({ "success": true, "data": { "result": true } }),
+    }
+}
+
+/// `chrome-use test` runs each step as a command of its own and prints only
+/// whether the case passed. It lists the dialogs each case's commands
+/// reported, for a case that passed and for one that failed.
+#[test]
+fn a_test_suite_lists_the_dialogs_of_each_case() {
+    let stub = Stub::start_with("dialogs-suite", suite_daemon);
+    let suite = stub.home().join("suite.yaml");
+    std::fs::write(
+        &suite,
+        "suite: dialogs\ncases:\n  - name: saves\n    steps:\n      - click: \"#save\"\n    assert:\n      - visible: \"#done\"\n  - name: pays\n    steps:\n      - click: \"#pay\"\n",
+    )
+    .unwrap();
+    let out = stub
+        .command(&[])
+        .args(["--session", "dialogs-suite", "--download-path"])
+        .arg(stub.home().join("artifacts"))
+        .arg("test")
+        .arg(&suite)
+        .output()
+        .expect("run chrome-use");
+    let text = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    for message in ["Saved", "Card declined"] {
+        assert!(
+            line_of(&out, &format!("alert dialog accepted: \"{message}\"")).is_some(),
+            "{message}: {text}"
+        );
+    }
+}
+
+/// The OpenCLI runner writes a call's input (an `eval` script) to the
+/// chrome-use it starts. A chrome-use that exits without reading it, as a
+/// quick failure does, closes the pipe: the runner still reads its reply
+/// instead of dying on the failed write (EPIPE).
+#[cfg(unix)]
+#[test]
+fn the_opencli_runner_outlives_a_call_that_leaves_its_input_unread() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("node not found; skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fake_opencli(dir.path());
+    let runner = dir.path().join("runner.mjs");
+    std::fs::write(&runner, include_str!("../src/opencli_runner.mjs")).unwrap();
+    let chrome_use = dir.path().join("chrome-use");
+    std::fs::write(
+        &chrome_use,
+        "#!/bin/sh\necho '{\"success\": true, \"data\": {\"result\": 7}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&chrome_use, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = dir.path().join("request.json");
+    let pkg = dir
+        .path()
+        .join(".chrome-use/opencli/node_modules/@jackwener/opencli");
+    std::fs::write(
+        &request,
+        json!({ "pkgDir": pkg, "chromeUse": chrome_use, "session": "s", "site": "t",
+                "name": "big", "modulePath": "t/run.js", "kwargs": {} })
+        .to_string(),
+    )
+    .unwrap();
+    let out = std::process::Command::new("node")
+        .arg(&runner)
+        .arg(&request)
+        .output()
+        .expect("run node");
+    let text = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let reply: Value = serde_json::from_str(stdout.trim().lines().last().unwrap_or(""))
+        .unwrap_or_else(|e| panic!("{e}: {text}"));
+    assert_eq!(reply["success"], true, "{text}");
+    assert_eq!(reply["data"]["result"], 7, "{text}");
 }

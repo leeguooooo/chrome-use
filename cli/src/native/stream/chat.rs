@@ -303,7 +303,7 @@ fn compress_image_to_jpeg(raw_bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn has_image_extension(s: &str) -> bool {
-    let lower = s.to_lowercase();
+    let lower = s.to_ascii_lowercase();
     lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg")
 }
 
@@ -315,12 +315,17 @@ fn extract_image_path(text: &str) -> Option<String> {
             return Some(trimmed.to_string());
         }
         for suffix in [".png", ".jpg", ".jpeg"] {
-            if let Some(pos) = trimmed.to_lowercase().rfind(suffix) {
+            // ASCII lowercasing keeps every byte offset: `to_lowercase` can
+            // change a character's length (`İ`), and the offset found in the
+            // copy would then cut the line inside a character.
+            if let Some(pos) = trimmed.to_ascii_lowercase().rfind(suffix) {
                 let end = pos + suffix.len();
                 let candidate = &trimmed[..end];
                 let start = candidate
-                    .rfind(|c: char| c.is_whitespace())
-                    .map(|i| i + 1)
+                    .char_indices()
+                    .rev()
+                    .find(|(_, c)| c.is_whitespace())
+                    .map(|(i, c)| i + c.len_utf8())
                     .unwrap_or(0);
                 let path = &candidate[start..];
                 if !path.is_empty() && std::path::Path::new(path).exists() {
@@ -332,13 +337,36 @@ fn extract_image_path(text: &str) -> Option<String> {
     None
 }
 
-fn enrich_tool_output(result: &str) -> String {
-    let Some(path) = extract_image_path(result) else {
-        return result.to_string();
+/// The result of a chat tool call.
+pub(crate) struct ChatToolResult {
+    /// What the model reads: the command's stdout, then its stderr.
+    pub(crate) text: String,
+    /// The stdout of a `screenshot` command, which names the image the chat
+    /// shows beside the text. No other output is searched for an image path:
+    /// page text and dialog messages can name local files too.
+    screenshot_output: Option<String>,
+}
+
+impl ChatToolResult {
+    fn text(text: String) -> Self {
+        Self {
+            text,
+            screenshot_output: None,
+        }
+    }
+}
+
+fn enrich_tool_output(result: &ChatToolResult) -> String {
+    let Some(path) = result
+        .screenshot_output
+        .as_deref()
+        .and_then(extract_image_path)
+    else {
+        return result.text.clone();
     };
 
     let Ok(raw_bytes) = std::fs::read(&path) else {
-        return result.to_string();
+        return result.text.clone();
     };
 
     let (jpeg_bytes, mime) = match compress_image_to_jpeg(&raw_bytes) {
@@ -360,7 +388,7 @@ fn enrich_tool_output(result: &str) -> String {
     let data_url = format!("data:{};base64,{}", mime, b64);
 
     json!({
-        "text": result,
+        "text": result.text,
         "image": data_url
     })
     .to_string()
@@ -454,10 +482,10 @@ const ALLOWED_COMMANDS: &[&str] = &[
 
 const ALLOWED_GLOBAL_FLAGS: &[&str] = &["--session", "--engine"];
 
-pub(crate) async fn execute_chat_tool(session: &str, command: &str) -> String {
+pub(crate) async fn execute_chat_tool(session: &str, command: &str) -> ChatToolResult {
     let exe = match std::env::current_exe() {
         Ok(p) => p,
-        Err(e) => return format!("Failed to resolve executable: {}", e),
+        Err(e) => return ChatToolResult::text(format!("Failed to resolve executable: {}", e)),
     };
 
     let single = command.split("&&").next().unwrap_or(command);
@@ -489,11 +517,12 @@ pub(crate) async fn execute_chat_tool(session: &str, command: &str) -> String {
 
     let first_cmd = cmd_words.first().map(|s| s.as_str()).unwrap_or("");
     if !ALLOWED_COMMANDS.contains(&first_cmd) {
-        return format!(
+        return ChatToolResult::text(format!(
             "Blocked: '{}' is not a valid chrome-use command.",
             first_cmd
-        );
+        ));
     }
+    let screenshot = first_cmd == "screenshot";
 
     let mut args: Vec<String> = Vec::new();
     if !has_session_flag {
@@ -510,11 +539,14 @@ pub(crate) async fn execute_chat_tool(session: &str, command: &str) -> String {
         .env_remove("AGENT_BROWSER_STREAM_PORT");
 
     match cmd.output().await {
-        Ok(output) => chat_tool_output(
-            &String::from_utf8_lossy(&output.stdout),
-            &String::from_utf8_lossy(&output.stderr),
-        ),
-        Err(e) => format!("Failed to execute command: {}", e),
+        Ok(output) => {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            ChatToolResult {
+                text: chat_tool_output(&stdout, &String::from_utf8_lossy(&output.stderr)),
+                screenshot_output: screenshot.then(|| stdout.into_owned()),
+            }
+        }
+        Err(e) => ChatToolResult::text(format!("Failed to execute command: {}", e)),
     }
 }
 
@@ -532,7 +564,64 @@ fn chat_tool_output(stdout: &str, stderr: &str) -> String {
 
 #[cfg(test)]
 mod chat_tool_output_tests {
-    use super::chat_tool_output;
+    use super::{chat_tool_output, enrich_tool_output, extract_image_path, ChatToolResult};
+
+    /// An existing file whose name ends in `.png`, in a directory of its own.
+    fn png() -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.png");
+        std::fs::write(&path, b"not really a png").unwrap();
+        let path = path.to_string_lossy().into_owned();
+        (dir, path)
+    }
+
+    /// A page writes its dialogs' text. A message that names a local image
+    /// file does not make the chat read that file: only a `screenshot`
+    /// command's own output can name the image it shows.
+    #[test]
+    fn a_dialog_that_names_a_local_image_shows_no_image() {
+        let (_dir, path) = png();
+        let text = chat_tool_output(
+            "✓ Done",
+            &format!("→ alert dialog accepted: \"see {path}\""),
+        );
+        let result = ChatToolResult {
+            text: text.clone(),
+            screenshot_output: None,
+        };
+        assert_eq!(enrich_tool_output(&result), text);
+    }
+
+    /// The image of a `screenshot` command still shows beside its text.
+    #[test]
+    fn a_screenshot_shows_beside_its_text() {
+        let (_dir, path) = png();
+        let out = format!("✓ Screenshot saved to {path}");
+        let result = ChatToolResult {
+            text: out.clone(),
+            screenshot_output: Some(out.clone()),
+        };
+        let shown: serde_json::Value = serde_json::from_str(&enrich_tool_output(&result)).unwrap();
+        assert_eq!(shown["text"], out.as_str());
+        assert!(shown["image"].as_str().unwrap().starts_with("data:image/"));
+    }
+
+    /// Text whose lowercase takes more bytes (`İ`), or a space wider than one
+    /// byte, before an image suffix: the path is found, or not, without a
+    /// panic.
+    #[test]
+    fn unicode_text_around_an_image_path_does_not_panic() {
+        assert_eq!(extract_image_path("İ.png💥"), None);
+        let (_dir, path) = png();
+        assert_eq!(
+            extract_image_path(&format!("İİ saved to {path}")),
+            Some(path.clone())
+        );
+        assert_eq!(
+            extract_image_path(&format!("saved to\u{3000}{path}")),
+            Some(path)
+        );
+    }
 
     /// The model reads what a person at the terminal sees: a command's stdout
     /// and, after it, its stderr, where the alerts the page raised are listed
@@ -965,7 +1054,9 @@ pub(super) async fn handle_chat_request(
             .await
             {
                 Ok(r) => r,
-                Err(_) => "Tool execution timed out after 60 seconds.".to_string(),
+                Err(_) => {
+                    ChatToolResult::text("Tool execution timed out after 60 seconds.".to_string())
+                }
             };
 
             let frontend_output = enrich_tool_output(&result);
@@ -982,7 +1073,7 @@ pub(super) async fn handle_chat_request(
             openai_messages.push(json!({
                 "role": "tool",
                 "tool_call_id": tc_id,
-                "content": result
+                "content": result.text
             }));
         }
 

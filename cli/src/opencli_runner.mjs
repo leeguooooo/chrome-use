@@ -57,6 +57,10 @@ function cu(args, stdin) {
       if (!resp.success) return reject(new Error(`chrome-use ${args[0]}: ${resp.error}`));
       resolve(resp.data);
     });
+    // A chrome-use that exits before it reads its input (a quick failure)
+    // closes the pipe, and the write then fails with EPIPE. Unhandled, that
+    // error would end this process; the reply read on 'close' decides.
+    child.stdin.on('error', () => {});
     child.stdin.end(stdin ?? '');
   });
 }
