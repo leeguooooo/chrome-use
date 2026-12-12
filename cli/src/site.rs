@@ -2732,7 +2732,9 @@ pub fn apply_site_login_wall(
             return true;
         }
     }
-    let auto = (io.sign_in)(&wall);
+    let mut auto = (io.sign_in)(&wall);
+    // Nobody prints the sign-in's own reply: its dialogs go on this one.
+    resp.add_handled_dialogs(crate::bwu_login::take_login_dialogs(&mut auto));
     wall["autoLogin"] = auto.clone();
     if let Some(e) = auto.get("error").and_then(|v| v.as_str()) {
         eprintln!(
@@ -2760,6 +2762,11 @@ pub fn apply_site_login_wall(
     eprintln!("login wall: signed in to {host}; running site {spec} again");
     match (io.rerun)() {
         Ok(mut again) => {
+            // The rerun's reply replaces this one: it carries the dialogs this
+            // one reported, the sign-in's among them, before its own.
+            let later = again.take_handled_dialogs();
+            again.add_handled_dialogs(resp.take_handled_dialogs());
+            again.add_handled_dialogs(later);
             promote_adapter_error(&mut again);
             if let Some(still) = wall_for(cmd, &again) {
                 // Signed in, and the adapter still says it is not: report
@@ -3838,6 +3845,57 @@ async function(args){ return args; }"#;
             },
         );
         (resp, navs, signs, ran, walled)
+    }
+
+    /// After a site wall, the reply the user reads is the rerun's: it also
+    /// carries the dialogs the first run and the sign-in reported, in order,
+    /// and the sign-in's record under `loginWall` does not repeat them.
+    #[test]
+    fn a_site_wall_keeps_the_dialogs_of_every_reply() {
+        let cmd = site_cmd(true);
+        let mut decide = |_w: &Value| crate::autologin::Outcome::SignIn {
+            source: "test".into(),
+        };
+        let mut resp = site_resp(serde_json::from_str(WALLED).unwrap());
+        resp.data.as_mut().unwrap()["dialogsHandled"] =
+            json!([{ "type": "alert", "message": "first run" }]);
+        promote_adapter_error(&mut resp);
+        let mut navigate = |_u: &str| Ok(());
+        let mut sign_in = |_w: &Value| {
+            json!({ "ok": true, "item": "example", "error": null,
+                "dialogsHandled": [{ "type": "alert", "message": "sign-in" }] })
+        };
+        let mut rerun = || {
+            let mut again = site_resp(json!({ "items": [] }));
+            again.data.as_mut().unwrap()["dialogsHandled"] =
+                json!([{ "type": "alert", "message": "rerun" }]);
+            Ok(again)
+        };
+        assert!(apply_site_login_wall(
+            &cmd,
+            &mut resp,
+            SiteLoginIo {
+                decide: &mut decide,
+                json: true,
+                navigate: &mut navigate,
+                sign_in: &mut sign_in,
+                rerun: &mut rerun,
+            },
+        ));
+        let data = resp.data.as_ref().unwrap();
+        let messages: Vec<&str> = data["dialogsHandled"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d["message"].as_str())
+            .collect();
+        assert_eq!(messages, ["first run", "sign-in", "rerun"], "{data}");
+        assert!(
+            data["loginWall"]["autoLogin"]
+                .get("dialogsHandled")
+                .is_none(),
+            "{data}"
+        );
     }
 
     #[test]

@@ -600,8 +600,9 @@ fn print_native_dialog_text(data: &serde_json::Value) {
 
 /// One line per `alert` and `beforeunload` dialog the daemon accepted by
 /// itself since the previous reply (`dialogsHandled`): the page went on, and
-/// its message would otherwise be lost. The page wrote the message, so with
-/// `--content-boundaries` it goes between the markers, with the origin of the
+/// its message would otherwise be lost. The page wrote the message, so it is
+/// cut to `--max-output` like other page output and, with
+/// `--content-boundaries`, goes between the markers, with the origin of the
 /// page that raised the dialog.
 fn handled_dialog_lines(data: &serde_json::Value, opts: &OutputOptions) -> Vec<String> {
     let Some(handled) = data.get("dialogsHandled").and_then(|v| v.as_array()) else {
@@ -619,6 +620,7 @@ fn handled_dialog_lines(data: &serde_json::Value, opts: &OutputOptions) -> Vec<S
             }
             let message = dialog.get("message").and_then(|v| v.as_str()).unwrap_or("");
             if !opts.content_boundaries {
+                let message = truncate_if_needed(message, opts.max_output);
                 return format!("{kind} dialog accepted: \"{message}\"");
             }
             let origin = dialog
@@ -634,7 +636,9 @@ fn handled_dialog_lines(data: &serde_json::Value, opts: &OutputOptions) -> Vec<S
         .collect()
 }
 
-fn print_handled_dialogs(data: &serde_json::Value, opts: &OutputOptions) {
+/// Print [`handled_dialog_lines`] to stderr. Commands whose text output has a
+/// printer of its own (`script`, `teach`) call it before their own lines.
+pub(crate) fn print_handled_dialogs(data: &serde_json::Value, opts: &OutputOptions) {
     for line in handled_dialog_lines(data, opts) {
         eprintln!("{} {}", color::cyan("→"), line);
     }
@@ -8295,6 +8299,29 @@ mod tests {
         assert_eq!(
             lines,
             vec!["alert dialog accepted (message withheld)".to_string()]
+        );
+    }
+
+    /// `--max-output` cuts a dialog's message in text output, as it cuts the
+    /// other page output.
+    #[test]
+    fn max_output_cuts_a_handled_dialogs_message() {
+        let opts = super::OutputOptions {
+            max_output: Some(4),
+            ..Default::default()
+        };
+        let lines = super::handled_dialog_lines(
+            &json!({ "dialogsHandled": [
+                { "type": "alert", "message": "Card declined", "url": "https://example.com/pay" },
+            ] }),
+            &opts,
+        );
+        assert_eq!(
+            lines,
+            vec![
+                "alert dialog accepted: \"Card\n[truncated: showing 4 of 13 chars. Use --max-output to adjust]\""
+                    .to_string()
+            ]
         );
     }
 

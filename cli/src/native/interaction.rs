@@ -5344,6 +5344,66 @@ pub async fn focused_field(client: &CdpClient, session_id: &str) -> Option<Focus
     })
 }
 
+/// The attributes `sensitive::sensitive_by_attributes` judges, of the element
+/// keyboard input goes to, followed as `FOCUSED_FIELD_JS` follows it: `null`
+/// for a cross-origin frame, whose element cannot be read, and an empty list
+/// when nothing has focus.
+const FOCUSED_ATTRIBUTES_JS: &str = r#"(() => {
+    let doc = document;
+    let el = doc.activeElement;
+    for (let i = 0; i < 16 && el; i++) {
+        if (el.shadowRoot && el.shadowRoot.activeElement) { el = el.shadowRoot.activeElement; continue; }
+        if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+            let inner = null;
+            try { inner = el.contentDocument; } catch (e) {}
+            if (inner && inner.activeElement) { doc = inner; el = inner.activeElement; continue; }
+            return null;
+        }
+        break;
+    }
+    if (!el || el === doc.body || el === doc.documentElement || !el.getAttribute) return [];
+    const out = [];
+    for (const k of ['type', 'autocomplete', 'name', 'id', 'aria-label', 'placeholder', 'title',
+                     'data-elements-stable-field-name']) {
+        const v = el.getAttribute(k);
+        if (v != null) out.push(k, String(v));
+    }
+    return out;
+})()"#;
+
+/// Whether the element keyboard input goes to is a card, password or
+/// one-time-code field (#372). Deny by default: a cross-origin frame, or a
+/// probe that fails, counts as one.
+pub async fn focused_field_is_sensitive(client: &CdpClient, session_id: &str) -> bool {
+    if super::sensitive::secret_command() {
+        return true;
+    }
+    let result: Option<EvaluateResult> = client
+        .send_command_typed(
+            "Runtime.evaluate",
+            &EvaluateParams {
+                expression: FOCUSED_ATTRIBUTES_JS.to_string(),
+                return_by_value: Some(true),
+                await_promise: Some(false),
+            },
+            Some(session_id),
+        )
+        .await
+        .ok();
+    let attrs = result
+        .filter(|r| r.exception_details.is_none())
+        .and_then(|r| r.result.value);
+    match attrs {
+        Some(Value::Array(attrs)) => super::sensitive::sensitive_by_attributes(
+            &attrs
+                .iter()
+                .filter_map(|a| a.as_str().map(str::to_string))
+                .collect::<Vec<_>>(),
+        ),
+        _ => true,
+    }
+}
+
 /// Judge a `keyboard type` against where focus was before and after it
 /// (issue #358: `keyboard type` into a dialog field changed nothing and
 /// printed `✓ Done`). `Err` when a text field had focus and its value is

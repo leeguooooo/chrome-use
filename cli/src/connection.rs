@@ -2565,6 +2565,42 @@ pub(crate) fn timing_disabled(value: Option<&str>) -> bool {
     )
 }
 
+impl Response {
+    /// Take the `alert` and `beforeunload` dialogs this reply reports
+    /// (`data.dialogsHandled`), for a reply that replaces or sums it up.
+    pub fn take_handled_dialogs(&mut self) -> Vec<Value> {
+        match self
+            .data
+            .as_mut()
+            .and_then(Value::as_object_mut)
+            .and_then(|data| data.remove("dialogsHandled"))
+        {
+            Some(Value::Array(dialogs)) => dialogs,
+            _ => Vec::new(),
+        }
+    }
+
+    /// Report `dialogs` on this reply too, after the ones it reports already.
+    pub fn add_handled_dialogs(&mut self, dialogs: Vec<Value>) {
+        if dialogs.is_empty() {
+            return;
+        }
+        let data = self.data.get_or_insert(Value::Null);
+        if data.is_null() {
+            *data = Value::Object(serde_json::Map::new());
+        }
+        let Some(data) = data.as_object_mut() else {
+            return;
+        };
+        match data.get_mut("dialogsHandled").and_then(Value::as_array_mut) {
+            Some(list) => list.extend(dialogs),
+            None => {
+                data.insert("dialogsHandled".to_string(), Value::Array(dialogs));
+            }
+        }
+    }
+}
+
 /// Mark `cmd` as one the CLI sends for itself and whose reply it does not
 /// show: the health probe, the connection set-up before a command, a poll. The
 /// daemon leaves the `alert` and `beforeunload` dialogs it accepted
@@ -3272,6 +3308,29 @@ mod tests {
         assert!(!is_internal(
             &json!({ "id": "x", "action": "launch", "_internal": "yes" })
         ));
+    }
+
+    /// A reply that replaces or sums up another one takes over its dialogs,
+    /// after its own, also when it had no data.
+    #[test]
+    fn handled_dialogs_move_from_one_reply_to_another() {
+        let mut first: Response = serde_json::from_value(
+            json!({ "success": true, "data": { "dialogsHandled": [{ "message": "a" }] } }),
+        )
+        .unwrap();
+        let mut empty = Response::default();
+        empty.add_handled_dialogs(first.take_handled_dialogs());
+        assert_eq!(first.data, Some(json!({})));
+        let mut second: Response = serde_json::from_value(
+            json!({ "success": true, "data": { "dialogsHandled": [{ "message": "b" }] } }),
+        )
+        .unwrap();
+        second.add_handled_dialogs(empty.take_handled_dialogs());
+        assert_eq!(
+            second.data,
+            Some(json!({ "dialogsHandled": [{ "message": "b" }, { "message": "a" }] }))
+        );
+        assert!(empty.take_handled_dialogs().is_empty());
     }
 
     #[test]

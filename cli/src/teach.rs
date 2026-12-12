@@ -891,7 +891,8 @@ pub fn summary(compiled: &Compiled) -> Value {
 /// `teach start|stop|status|cancel` from the command line. Returns the exit
 /// code. `teach stop` compiles the recording here, in the CLI process, and
 /// writes the file; the daemon only records.
-pub fn run_cli(json_out: bool, session: &str, cmd: Value) -> i32 {
+pub fn run_cli(opts: &crate::output::OutputOptions, session: &str, cmd: Value) -> i32 {
+    let json_out = opts.json;
     let action = cmd["action"].as_str().unwrap_or("").to_string();
     let fail = |msg: &str| -> i32 {
         if json_out {
@@ -905,10 +906,23 @@ pub fn run_cli(json_out: bool, session: &str, cmd: Value) -> i32 {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
-    if !resp.success {
-        return fail(resp.error.as_deref().unwrap_or("teach failed"));
-    }
     let data = resp.data.clone().unwrap_or(Value::Null);
+    // The alerts the page raised since the previous reply (`dialogsHandled`):
+    // JSON output carries them in `data`, and text output lists them first.
+    if !json_out {
+        crate::output::print_handled_dialogs(&data, opts);
+    }
+    if !resp.success {
+        let msg = resp.error.as_deref().unwrap_or("teach failed");
+        if json_out {
+            println!(
+                "{}",
+                json!({"success": false, "data": resp.data, "error": msg})
+            );
+            return 1;
+        }
+        return fail(msg);
+    }
     match action.as_str() {
         "teach_start" => {
             if json_out {

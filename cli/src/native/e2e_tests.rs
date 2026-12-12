@@ -1531,6 +1531,61 @@ async fn e2e_submit_dialog_after_a_secret_fill_is_reported_masked() {
     server.abort();
 }
 
+/// A password typed without `secret: true` stays out of an alert that quotes
+/// it later, whether `fill`, `type` or `keyboard type` put it in: each field
+/// is a password field, whose value `get value` masks too (#372).
+#[tokio::test]
+#[ignore]
+async fn e2e_a_password_typed_in_plain_is_masked_in_a_later_alert() {
+    let page = r#"<input id="a" type="password"><input id="b" type="password"><input id="c" type="password"><button id="go" onclick="alert('Rejected ' + ['a', 'b', 'c'].map(i => document.getElementById(i).value).join(' '))">Go</button>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    for cmd in [
+        json!({ "id": "3", "action": "fill", "selector": "#a", "value": "hunter2-x" }),
+        json!({ "id": "4", "action": "type", "selector": "#b", "text": "hunter3-y" }),
+        json!({ "id": "5", "action": "click", "selector": "#c" }),
+        json!({ "id": "6", "action": "keyboard", "subaction": "type", "text": "hunter4-z" }),
+    ] {
+        let reply = super::panel_action::execute_command_stamped(&cmd, &mut state).await;
+        assert_success(&reply);
+        assert!(get_data(&reply).get("dialogsHandled").is_none(), "{reply}");
+    }
+
+    let click = super::panel_action::execute_command_stamped(
+        &json!({ "id": "7", "action": "click", "selector": "#go" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&click);
+    assert_eq!(
+        get_data(&click)["dialogsHandled"][0]["message"],
+        "Rejected <filled 9 chars> <filled 9 chars> <filled 9 chars>",
+        "{click}"
+    );
+    for typed in ["hunter2-x", "hunter3-y", "hunter4-z"] {
+        assert!(!click.to_string().contains(typed), "{click}");
+    }
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
 /// Clicking a button INSIDE an iframe by `@ref` must deliver a TRUSTED activation
 /// (`event.isTrusted === true`), not a synthetic DOM `.click()`. Security-sensitive
 /// embedded forms (Google Payments' `保存`) reject `isTrusted:false` clicks, so an

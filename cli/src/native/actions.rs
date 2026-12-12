@@ -685,6 +685,16 @@ fn guard_handled_dialogs(handled: &std::sync::Mutex<HandledDialogs>, secrets: Ve
     }
 }
 
+/// Keep `text`, typed into a card, password or one-time-code field, for
+/// masking the dialogs the session reports from now on, as `get value` and
+/// `snapshot` mask such a field's value (#372): a page can echo it in an
+/// alert, such as one that rejects the password on submit.
+fn guard_sensitive_input(handled: &std::sync::Mutex<HandledDialogs>, text: &str, sensitive: bool) {
+    if sensitive && !text.is_empty() {
+        guard_handled_dialogs(handled, vec![text.to_string()]);
+    }
+}
+
 /// Report the dialogs accepted since the previous reply on this one, as
 /// `data.dialogsHandled`, and forget them: each is reported once, with the
 /// session's secrets masked, or with its type only once those outgrew what
@@ -10964,6 +10974,17 @@ async fn handle_fill(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
 
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
+    if state.auto_dialog {
+        let sensitive = Box::pin(super::element::is_element_sensitive(
+            &mgr.client,
+            &session_id,
+            &state.ref_map,
+            selector,
+            &state.iframe_sessions,
+        ))
+        .await;
+        guard_sensitive_input(&state.dialogs_handled, value, sensitive);
+    }
 
     // The form's Save/Submit before the edit, so we can tell afterwards
     // whether the page reacted to it at all (issue #358).
@@ -11175,6 +11196,10 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
             .get("text")
             .and_then(|v| v.as_str())
             .ok_or("Missing 'text' parameter")?;
+        if state.auto_dialog {
+            let sensitive = interaction::focused_field_is_sensitive(&mgr.client, &session_id).await;
+            guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+        }
         interaction::type_text_into_active_context(
             &mgr.client,
             &session_id,
@@ -11197,6 +11222,17 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         .get("text")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' parameter")?;
+    if state.auto_dialog {
+        let sensitive = Box::pin(super::element::is_element_sensitive(
+            &mgr.client,
+            &session_id,
+            &state.ref_map,
+            selector,
+            &state.iframe_sessions,
+        ))
+        .await;
+        guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+    }
     let clear = cmd.get("clear").and_then(|v| v.as_bool()).unwrap_or(false);
     let delay = cmd.get("delay").and_then(|v| v.as_u64());
 
@@ -15865,6 +15901,11 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
                 .get("text")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing 'text' parameter")?;
+            if state.auto_dialog {
+                let sensitive =
+                    interaction::focused_field_is_sensitive(&mgr.client, &session_id).await;
+                guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+            }
             let key_events = cmd
                 .get("keyEvents")
                 .and_then(|v| v.as_bool())
@@ -15901,6 +15942,11 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
                 .get("text")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing 'text' parameter")?;
+            if state.auto_dialog {
+                let sensitive =
+                    interaction::focused_field_is_sensitive(&mgr.client, &session_id).await;
+                guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+            }
             mgr.client
                 .send_command(
                     "Input.insertText",
