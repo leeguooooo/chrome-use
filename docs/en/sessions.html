@@ -289,11 +289,12 @@
       <p>
         In your real Chrome, the tabs a session opens are collected into its project's tab group,
         which every session of the project shares; Chrome keeps a tab group within one window, so a
-        project with tabs in two windows has a group in each. To place a new tab, the extension looks in the
-        tab's window for the group it last used under the group's title, which it remembers until its service
-        worker restarts, even if the user has renamed that group since; then for a group with that title, also
-        one the user made; and otherwise makes a new group. A session keeps the group it first joined, also
-        when it is used again from another project.
+        project with tabs in two windows has a group in each. To place a new tab, the extension first tries
+        the group it last used under the group's title, if that group is in the tab's window, even if the user
+        has renamed it since. It remembers one group per title, forgets it when its service worker restarts,
+        and replaces it when it places a tab of that title in another window. Otherwise it looks in the tab's
+        window for a group with that title, also one the user made, and else makes a new group. A session
+        keeps the group it first joined, also when it is used again from another project.
         By default the group is
         labelled after the <span class="mark">project's folder</span> (<code>✦ myproject</code>): a
         side-panel conversation's project folder when it has one and the folder exists, otherwise the
@@ -324,9 +325,11 @@
       </p>
       <p>
         Without a name, <code>session name</code> shows the name this session set; it does not show a name
-        another session of the project gave the group. The label the session's new tabs get is the
-        <code>label</code> field of <code>session name --json</code>: the group's title once the session is in
-        a group. The extension renames by title: it asks Chrome to rename and recolor every group titled with
+        another session of the project gave the group. The <code>label</code> field of
+        <code>session name --json</code> is the title chrome-use asks for when it groups the session's new tabs:
+        the group's title once the session is in a group. A new tab can still land in a group the user has
+        renamed, as described above, so the label is not always the title the tab shows. The extension
+        renames by title: it asks Chrome to rename and recolor every group titled with
         the old label, in any window, also one the user made, and a group whose update Chrome refuses keeps
         the old title. In the <code>--json</code> reply of <code>session name &lt;name&gt;</code>,
         <code>renamedExistingGroup</code> is true when the extension renamed at least one group, and also when

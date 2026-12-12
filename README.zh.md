@@ -89,7 +89,7 @@ chrome-use 让**任意** agent（Claude Code、Cursor、Codex、你自己的脚�
 
 ![架构](assets/architecture.webp)
 
-每个项目拿到**自己的彩色标签组** `✦ <项目名>`：项目是工作目录所在的 git 仓库，否则是工作目录（侧栏对话若有项目文件夹且该文件夹存在，就用它）。同一项目的会话共用这个组；会话一直留在它第一次加入的组里，之后从别的项目再用也不变。Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个组；改名后，一个窗口里可能同时有旧名字的组和新名字的组。扩展怎样找组、怎样改名，见会话指南。默认每个 `--session` 只操作自己的标签：它打开的标签（放进组里）、用 `tab adopt` 收养的标签（留在原处），以及从同项目已结束会话接管的标签。它的 `tab list` 也可能列出别的标签，但只有用针对那个标签的命令才会操作它：`tab adopt` 收养用户的或别的会话的标签（那个会话在运行也一样），`--tab <handle> --force` 和 `tab close <handle> --force`（在用户要求时用）原地操作它。所以多个 agent 共用同一个真实浏览器时，除非命令要求，不会操作彼此的标签，也不动你自己的标签页。省略 `--session` 时，chrome-use 会按支持的 runner id（包括 Codex 的 `CODEX_THREAD_ID`）派生稳定的 per-agent 会话；显式 `--session` / `AGENT_BROWSER_SESSION` 始终优先。会话命名、`session list` / `stop` / `prune`、所有权交接与 daemon 恢复见[会话指南](https://chrome-use.leeguoo.com/sessions.html)。
+每个项目拿到**自己的彩色标签组** `✦ <项目名>`：项目是工作目录所在的 git 仓库，否则是工作目录（侧栏对话若有项目文件夹且该文件夹存在，就用它）。同一项目的会话共用这个组；会话一直留在它第一次加入的组里，之后从别的项目再用也不变。Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个组；改名后，一个窗口里可能同时有旧名字的组和新名字的组。扩展怎样找组、怎样改名，见会话指南。默认每个 `--session` 只操作自己的标签：它打开的标签（放进组里）、用 `tab adopt` 或 `--tab <handle> --force` 拿到的标签（留在原处），以及从同项目已结束会话接管的标签。它的 `tab list` 也可能列出别的标签，但只有用针对那个标签的命令才会拿到它：`tab adopt` 收养用户的或别的会话的标签（那个会话在运行也一样），`--tab <handle> --force`（在用户要求时用）原地拿到它，并在上面执行这条命令。之后的命令不用再指明，也能操作这个标签。`tab close <handle> --force`（同样在用户要求时用）关闭不属于本会话的标签。所以不同会话的 agent 共用同一个真实浏览器时，除非命令要求，不会操作彼此的标签，也不动你自己的标签页。省略 `--session` 时，chrome-use 会按支持的 runner 或终端 id（包括 Codex 的 `CODEX_THREAD_ID`）派生稳定的 per-agent 会话；没有这样的 id 时用 `default` 会话，所有这样的 agent 共用它，连同它的 daemon 和当前标签，所以没有 id 的并发 agent 要各用一个不同的 `--session`；显式 `--session` / `AGENT_BROWSER_SESSION` 始终优先。会话命名、`session list` / `stop` / `prune`、所有权交接与 daemon 恢复见[会话指南](https://chrome-use.leeguoo.com/sessions.html)。
 
 ## 安装
 
