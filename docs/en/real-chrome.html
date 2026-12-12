@@ -389,13 +389,16 @@
         repository around the agent's working directory, else that directory; a side panel conversation uses its
         project folder instead, when it has one and the folder exists), and by default every connected
         <code>--session</code> drives only its own tabs—multiple agents share one real browser,
-        and the user's own tabs are never grouped. A session reaches a tab outside its project's group, such
-        as the user's own, one another session at work opened, or one left for the user (with
-        <code>keep</code>, for example) only through a command aimed at that tab:
-        <code>tab adopt</code> (below) attaches it, and <code>--tab &lt;handle&gt; --force</code> or
-        <code>tab close &lt;handle&gt; --force</code>, meant for when the user asks for them, act on it in place.
-        The other tabs of its project's group, including a tab of the user's that another session adopted, it
-        takes as its own when its daemon starts and whenever it re-reads its tabs.
+        and the user's own tabs are never grouped. When its daemon starts and whenever it re-reads its tabs, a
+        session takes as its own the tabs filed under its project: the group's tabs, and the tabs another
+        session of the project adopted, which stay outside the group, the user's included. It leaves out,
+        wherever they are, the tabs another session still at work opened and those left for the user (with
+        <code>keep</code>, for example), and a daemon started by <code>chrome-use adopt &lt;spec&gt;</code>
+        takes only the tab that names. Any other tab, such as the user's own, it reaches only through a
+        command aimed at that tab: <code>tab adopt</code> (below) attaches it, and
+        <code>--tab &lt;handle&gt; --force</code> or <code>tab close &lt;handle&gt; --force</code>, meant for when
+        the user asks for them, act on it in place. A tab a session adopted it can drive but not close;
+        closing it takes <code>tab close &lt;handle&gt; --force</code>.
         Chrome keeps a tab group within one window, so a project with tabs in two
         windows has a group in each, and one window can hold more than one group of the project, for example
         after a rename (see <a href="/en/sessions.html">Sessions &amp; Isolation</a>). CDP doesn't move the user's mouse/keyboard while driving pages, so it
