@@ -289,13 +289,17 @@
       <p>
         In your real Chrome, the tabs a session opens are collected into its project's tab group,
         which every session of the project shares; Chrome keeps a tab group within one window, so a
-        project with tabs in two windows has a group of that name in each. A session keeps the group it first joined, also when it is used again from another project.
+        project with tabs in two windows has a group in each. To place a new tab, the extension looks in the
+        tab's window for the group it last used under the group's title, which it remembers until its service
+        worker restarts, even if the user has renamed that group since; then for a group with that title, also
+        one the user made; and otherwise makes a new group. A session keeps the group it first joined, also
+        when it is used again from another project.
         By default the group is
         labelled after the <span class="mark">project's folder</span> (<code>✦ myproject</code>): a
         side-panel conversation's project folder when it has one and the folder exists, otherwise the
         git repository around the agent's working directory, else that directory. That says which project the
-        tabs belong to, not what the agent is doing in them. <code>session name</code> renames the
-        group for every session of the project.
+        tabs belong to, not what the agent is doing in them. Once a session is in the group,
+        <code>session name</code> renames it for every session of the project.
       </p>
 
       <div class="du-code">
@@ -311,22 +315,22 @@
       </div>
 
       <p>
-        <strong>Set it before you open tabs.</strong> The label is fixed when the group is created,
-        so setting it later only affects tabs opened from then on; already-open tabs need the
-        extension to rename the group, which requires a recent enough build. The command says which
-        of the two happened, so it <span class="mark">never implies the new name applied
-        everywhere</span>.
+        <strong>Name the group once the session is in it.</strong> A session joins its project's group
+        when its daemon first starts on the extension connection, which its first browser command does. A
+        name set before then stays the session's own, and the group keeps the project's title. Once the
+        session is in the group, <code>session name</code> sets the title new tabs get and asks the extension
+        to rename the open groups of the old title, which needs a running daemon and an extension recent
+        enough to rename groups; without them, open tabs keep the old name.
       </p>
       <p>
-        Without a name, <code>session name</code> shows the name this session set. A name another session
-        of the project gave the group is not shown there, and a session that set none is told that the
-        group shows its session id. The <code>label</code> field of <code>session name --json</code> is the label
-        chrome-use puts on the group. chrome-use finds a group by its title alone, so a rename applies to every
-        group of the old title, in any window, also one the user made. When the command could not rename (no
-        running daemon, or an extension too old to rename groups), Chrome keeps the old name on the open group,
-        and tabs opened later join a group of the new name in their window, or start one, so one window can show
-        both. <code>session name &lt;name&gt; --json</code> reports whether it renamed a group in
-        <code>renamedExistingGroup</code>.
+        Without a name, <code>session name</code> shows the name this session set; it does not show a name
+        another session of the project gave the group. The label the session's new tabs get is the
+        <code>label</code> field of <code>session name --json</code>: the group's title once the session is in
+        a group. The extension renames by title: it asks Chrome to rename and recolor every group titled with
+        the old label, in any window, also one the user made, and a group whose update Chrome refuses keeps
+        the old title. In the <code>--json</code> reply of <code>session name &lt;name&gt;</code>,
+        <code>renamedExistingGroup</code> is true when the extension renamed at least one group, and also when
+        the label did not change, in which case Chrome is not asked.
       </p>
       <p>
         Short, task-relevant, and led by a neutral friendly emoji reads best in the tab strip; use

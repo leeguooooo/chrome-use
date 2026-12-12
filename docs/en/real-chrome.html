@@ -394,9 +394,8 @@
         and <code>--tab &lt;handle&gt; --force</code> or <code>tab close &lt;handle&gt; --force</code>, meant for
         when the user asks for them, act on it in place.
         Chrome keeps a tab group within one window, so a project with tabs in two
-        windows has a group of that name in each; a group <code>session name</code> could not rename keeps its
-        old name, and new tabs go into a group of the new name (see
-        <a href="/en/sessions.html">Sessions &amp; Isolation</a>). CDP doesn't move the user's mouse/keyboard while driving pages, so it
+        windows has a group in each, and a rename can leave a group of the old name beside one of the new name
+        (see <a href="/en/sessions.html">Sessions &amp; Isolation</a>). CDP doesn't move the user's mouse/keyboard while driving pages, so it
         never fights them for control.
       </p>
 
