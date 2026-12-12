@@ -1267,6 +1267,21 @@ mod platform {
         }
     }
 
+    /// Whether a row reads as chosen after [`select_row`]: `AXValue` for a
+    /// radio button, `AXSelected` otherwise. `None` when unreadable.
+    pub fn row_selected(handle: usize, role: &str) -> Option<bool> {
+        if handle == 0 {
+            return None;
+        }
+        let a = api()?;
+        let attr = if role.eq_ignore_ascii_case("axradiobutton") {
+            c"AXValue"
+        } else {
+            c"AXSelected"
+        };
+        unsafe { ax_bool(a, handle as CfRef, attr) }
+    }
+
     /// Perform `AXPress` on an element. `false` when the press was
     /// refused or the handle is null.
     pub fn press(handle: usize) -> bool {
@@ -1328,6 +1343,10 @@ mod platform {
 
     pub fn select_row(_handle: usize, _role: &str) -> bool {
         false
+    }
+
+    pub fn row_selected(_handle: usize, _role: &str) -> Option<bool> {
+        None
     }
 
     pub fn press(_handle: usize) -> bool {
@@ -1794,6 +1813,15 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
     if !row_selected {
         return Err(format!(
             "The row \"{}\" refused selection (AXSelected/AXPress); confirm button was NOT pressed to avoid submitting the wrong certificate.",
+            row.name
+        ));
+    }
+    // Chrome can accept the write and leave the selection where it was; the
+    // confirm button would then submit that other certificate while the
+    // reply named this one. Unreadable is not proof either way.
+    if platform::row_selected(row.handle.as_raw(), &row.role) == Some(false) {
+        return Err(format!(
+            "The row \"{}\" accepted selection but does not read as selected; confirm button was NOT pressed to avoid submitting the wrong certificate. Check `dialog cert` and retry.",
             row.name
         ));
     }
