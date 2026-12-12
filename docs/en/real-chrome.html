@@ -391,7 +391,8 @@
         <code>--session</code> drives only its own tabs—multiple agents share one real browser,
         and the user's own tabs are never grouped. When its daemon starts and whenever it re-reads its tabs, a
         session takes as its own the tabs filed under its project: the group's tabs, and the tabs another
-        session of the project adopted, which stay outside the group, the user's included. It leaves out,
+        session of the project adopted, the user's included, which stay where they were, in the group or
+        outside it. It leaves out,
         wherever they are, the tabs another session still at work opened and those left for the user (with
         <code>keep</code>, for example), and a daemon started by <code>chrome-use adopt &lt;spec&gt;</code>
         takes only the tab that names. Any other tab, such as the user's own, it reaches only through a

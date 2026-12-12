@@ -237,7 +237,8 @@
         project gets its own colored Chrome tab group, and by default each <code>--session</code> drives only its own
         tabs. When its daemon starts and whenever it re-reads its tabs (<code>tab list</code>, for example), a
         session takes as its own the tabs filed under its project: the group's tabs, and the tabs another
-        session of the project adopted, which stay outside the group. It leaves out, wherever they are, the
+        session of the project adopted, which stay where they were, in the group or outside it. It leaves out,
+        wherever they are, the
         tabs another session still at work opened and those left for the user (with <code>keep</code>, for
         example), and a daemon started by <code>chrome-use adopt &lt;spec&gt;</code> takes only the tab that
         names. Any other tab it reaches only through a command aimed at that tab: <code>tab adopt</code>

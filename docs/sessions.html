@@ -219,7 +219,7 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ 真正的多 agent 隔离走扩展连接</div>
         真正的多 agent 隔离需要<strong>扩展连接</strong>路径：每个项目拿到自己彩色的 Chrome 标签组，默认每个 <code>--session</code> 只操作自己的标签。
-        会话在 daemon 启动时、以及每次重新读取标签时（比如 <code>tab list</code>），会把记在它所在项目名下的标签当作自己的拿走：组里的标签，以及同项目别的会话收养的标签（这些留在组外）。
+        会话在 daemon 启动时、以及每次重新读取标签时（比如 <code>tab list</code>），会把记在它所在项目名下的标签当作自己的拿走：组里的标签，以及同项目别的会话收养的标签（这些留在原处：已在组里的仍在组里，其余留在组外）。
         仍在工作的别的会话打开的标签、留给用户的标签（比如用 <code>keep</code> 留下的），不管在哪里都不拿；由 <code>chrome-use adopt &lt;spec&gt;</code> 启动的 daemon 只拿它指明的那个标签。
         其他标签只有用针对那个标签的命令才能操作：<code>tab adopt</code> 收养它，<code>--tab &lt;handle&gt; --force</code> 或 <code>tab close &lt;handle&gt; --force</code> 原地操作它。裸 <code>--cdp &lt;port&gt;</code> <strong>不隔离</strong>——每个会话都挂到同一个浏览器的现有目标上，
         第二个会话的首次 <code>open</code> 可能导航到兄弟会话的标签。同一台真实 Chrome 上跑并发 agent，用扩展（各带一个不同的

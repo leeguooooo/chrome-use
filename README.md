@@ -109,27 +109,29 @@ those it opened, which go into the group; those it took with `tab adopt` or
 `--tab <handle> --force`, which stay where they were; and those it takes when
 its daemon starts and whenever it re-reads its tabs (`tab list`, for example).
 The latter are the tabs filed under its project, that is, the group's tabs and
-the tabs another session of the project adopted, which stay outside the group;
-it leaves out, wherever they are, the tabs another session still at work opened
-and those left for the user (with `keep`, for example), and a daemon started by
-`chrome-use adopt <spec>` takes only the tab that names. The session takes any
-other tab only through a command aimed at that tab: `tab adopt` takes the user's
-or another session's tab, also a running one's, and `--tab <handle> --force`,
-meant for when the user asks for it, takes one in place and runs its command
-there. Later commands can then act on that tab without naming it again. A tab a
-session adopted it can drive but not close; `tab close <handle> --force`, also
-meant for when the user asks, closes a tab the session does not own. So agents
-in different sessions can share one real browser concurrently; outside the cases
-above, none drives another's tabs, or yours. The session comes from `--session`,
-else `AGENT_BROWSER_SESSION`, else a `session` in the config
-(`~/.chrome-use/config.json` or the project's `chrome-use.json`). Without any of
-them, chrome-use derives a stable session from the agent's ID, such as Codex's
-`CODEX_THREAD_ID`, else from the terminal's ID, such as `TMUX_PANE`, and
-otherwise uses the `default` session. Agents that end up with the same session,
-such as two that share a configured session or two without an agent ID in one
-terminal pane, share its daemon and active tab, so give them distinct
-`--session` values. Session naming, `session list` / `stop` / `prune`, ownership
-handoff, and daemon recovery are covered in the [sessions
+the tabs another session of the project adopted, which stay where they were, in
+the group or outside it; it leaves out, wherever they are, the tabs another
+session still at work opened and those left for the user (with `keep`, for
+example), and a daemon started by `chrome-use adopt <spec>` takes only the tab
+that names. The session takes any other tab only through a command aimed at that
+tab: `tab adopt` takes the user's or another session's tab, also a running
+one's, and `--tab <handle> --force`, meant for when the user asks for it, takes
+one in place and runs its command there. Later commands can then act on that tab
+without naming it again. A tab a session adopted it can drive but not close;
+`tab close <handle> --force`, also meant for when the user asks, closes a tab
+the session does not own. So agents in different sessions can share one real
+browser concurrently; outside the cases above, none drives another's tabs, or
+yours. The session comes from `--session`, else `AGENT_BROWSER_SESSION`, else a
+`session` in the config: the project's `chrome-use.json` over
+`~/.chrome-use/config.json`, or the one file `--config` or
+`AGENT_BROWSER_CONFIG` names. An `AGENT_BROWSER_SESSION` set to an empty value
+skips the config's `session` too. Otherwise chrome-use derives a stable session
+from the agent's ID, such as Codex's `CODEX_THREAD_ID`, else from the terminal's
+ID, such as `TMUX_PANE`, and otherwise uses the `default` session. Agents that
+end up with the same session, such as two that share a configured session or two
+without an agent ID in one terminal pane, share its daemon and active tab, so
+give them distinct `--session` values. Session naming, `session list` / `stop` /
+`prune`, ownership handoff, and daemon recovery are covered in the [sessions
 guide](https://chrome-use.leeguoo.com/en/sessions.html).
 
 ## Install
