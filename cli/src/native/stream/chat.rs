@@ -204,7 +204,13 @@ fn build_summary_text(messages: &[Value]) -> String {
         if let Some(content) = msg.get("content").and_then(|c| c.as_str()) {
             if !content.is_empty() {
                 let truncated = if content.len() > 2000 {
-                    format!("{}...[truncated]", &content[..2000])
+                    // At a character boundary: a message can hold page text
+                    // and dialog messages in any script.
+                    let mut end = 2000;
+                    while !content.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    format!("{}...[truncated]", &content[..end])
                 } else {
                     content.to_string()
                 };
@@ -564,7 +570,25 @@ fn chat_tool_output(stdout: &str, stderr: &str) -> String {
 
 #[cfg(test)]
 mod chat_tool_output_tests {
-    use super::{chat_tool_output, enrich_tool_output, extract_image_path, ChatToolResult};
+    use super::{
+        build_summary_text, chat_tool_output, enrich_tool_output, extract_image_path,
+        ChatToolResult,
+    };
+
+    /// Compaction cuts a message over 2,000 bytes for its summary at a
+    /// character boundary: a tool result can hold a dialog's text, in any
+    /// script, after the command's own output.
+    #[test]
+    fn a_long_unicode_result_is_cut_for_the_summary_without_a_panic() {
+        let content = format!("✓ Done\n→ alert dialog accepted: \"{}\"", "界".repeat(1000));
+        let text = build_summary_text(&[serde_json::json!({ "role": "tool", "content": content })]);
+        let kept = text
+            .strip_prefix("[tool] ")
+            .and_then(|t| t.strip_suffix("...[truncated]\n\n"))
+            .unwrap_or_else(|| panic!("{text}"));
+        assert!(content.starts_with(kept), "{text}");
+        assert!(kept.len() <= 2000 && kept.len() > 1996, "{}", kept.len());
+    }
 
     /// An existing file whose name ends in `.png`, in a directory of its own.
     fn png() -> (tempfile::TempDir, String) {
