@@ -5492,7 +5492,7 @@ Examples:
   chrome-use dialog dismiss
   chrome-use dialog status
   chrome-use dialog cert
-  chrome-use dialog cert select 0        # index select needs Screen Recording (CG windowId)
+  chrome-use dialog cert select 0        # verify selection before OK. Index needs Screen Recording (CG windowId)
   chrome-use dialog cert select "Ada"    # unique certificate name works without it
   chrome-use dialog cert dismiss
 "##

@@ -396,6 +396,14 @@ fn walk(node: &AxNode, rows: &mut Vec<CertRow>, buttons: &mut Vec<ButtonInfo>) {
     }
 }
 
+/// Whether a tree holds web content (`AXWebArea`). Chrome draws the
+/// certificate picker with native views; a browser window whose page sets
+/// its title to "Select a certificate" matches by title alone, and its tab
+/// strip and page buttons would read as rows and OK.
+pub fn has_web_content(node: &AxNode) -> bool {
+    node.role.eq_ignore_ascii_case("AXWebArea") || node.children.iter().any(has_web_content)
+}
+
 /// Rows of a picker tree, in document order. See [`collect`].
 pub fn extract_rows(tree: &AxNode) -> Vec<CertRow> {
     collect(tree).0
@@ -1218,9 +1226,15 @@ mod platform {
                 (a.cf_release)(windows_value);
             }
             (a.cf_release)(app);
-            match matches.len() {
+            // A browser window titled like the picker by its page is not one.
+            let mut trees: Vec<AxNode> = matches
+                .into_iter()
+                .map(|m| build_tree(a, m, 0))
+                .filter(|tree| !has_web_content(tree))
+                .collect();
+            match trees.len() {
                 0 => AxLookup::NotFound,
-                1 => AxLookup::Found(build_tree(a, matches.pop().unwrap(), 0)),
+                1 => AxLookup::Found(trees.pop().unwrap()),
                 _ => AxLookup::Ambiguous,
             }
         }
@@ -1265,6 +1279,21 @@ mod platform {
             }
             press(handle)
         }
+    }
+
+    /// Whether a row reads as chosen after [`select_row`]: `AXValue` for a
+    /// radio button, `AXSelected` otherwise. `None` when unreadable.
+    pub fn row_selected(handle: usize, role: &str) -> Option<bool> {
+        if handle == 0 {
+            return None;
+        }
+        let a = api()?;
+        let attr = if role.eq_ignore_ascii_case("axradiobutton") {
+            c"AXValue"
+        } else {
+            c"AXSelected"
+        };
+        unsafe { ax_bool(a, handle as CfRef, attr) }
     }
 
     /// Perform `AXPress` on an element. `false` when the press was
@@ -1328,6 +1357,10 @@ mod platform {
 
     pub fn select_row(_handle: usize, _role: &str) -> bool {
         false
+    }
+
+    pub fn row_selected(_handle: usize, _role: &str) -> Option<bool> {
+        None
     }
 
     pub fn press(_handle: usize) -> bool {
@@ -1797,6 +1830,15 @@ pub async fn select(pids: &[u32], target: &str) -> Result<Value, String> {
             row.name
         ));
     }
+    // Chrome can accept the write and leave the selection where it was; the
+    // confirm button would then submit that other certificate while the
+    // reply named this one. Require positive confirmation even when the attribute is unreadable.
+    if platform::row_selected(row.handle.as_raw(), &row.role) != Some(true) {
+        return Err(format!(
+            "The row \"{}\" accepted selection but does not read as selected; confirm button was NOT pressed to avoid submitting the wrong certificate. Check `dialog cert` and retry.",
+            row.name
+        ));
+    }
     let button = &inspect.buttons[confirm_idx];
     let pressed = platform::press(button.handle.as_raw());
     if !pressed {
@@ -2038,6 +2080,32 @@ mod tests {
             children,
             handle: AxHandle::null(),
         }
+    }
+
+    #[test]
+    fn a_browser_window_titled_like_the_picker_is_not_a_picker() {
+        let page = node(
+            "AXWindow",
+            "Select a certificate",
+            vec![
+                node("AXRadioButton", "Other tab", vec![]),
+                node(
+                    "AXGroup",
+                    "",
+                    vec![node("AXWebArea", "", vec![node("AXButton", "OK", vec![])])],
+                ),
+            ],
+        );
+        assert!(has_web_content(&page));
+        let picker = node(
+            "AXSheet",
+            "Select a certificate",
+            vec![
+                node("AXTable", "", vec![node("AXRow", "ADA LOVELACE", vec![])]),
+                node("AXButton", "OK", vec![]),
+            ],
+        );
+        assert!(!has_web_content(&picker));
     }
 
     #[test]

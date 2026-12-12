@@ -59,7 +59,7 @@ buttons runs through the Accessibility API (`AXUIElementCreateApplication`,
   (`AXSelected = true`, falling back to `AXPress`), then press the confirm
   button ("OK" / "Select" / localized equivalent), then re-read the window
   list: `dialogClosed` is the observed effect, not the press's return value.
-  If row selection fails, confirm is NOT pressed. Index selection needs a
+  If selection fails or cannot be verified, the picker stays open. Index selection needs a
   verified CG windowId (Screen Recording permission) and re-verifies the
   cached `dialog cert` listing for the exact picker, comparing each row's
   secondary identifier (`detail`) when Chrome exposes one; duplicate Subjects
@@ -151,6 +151,9 @@ target's. The untrusted `dialog cert` warning names this fallback.
 
 ## Rules
 
+- `dialog cert select` signs the user in with that certificate (often an eID
+  or work identity): ask the user first, naming the site and the certificate,
+  and `dialog cert dismiss` when they decline.
 - JS dialogs keep using `chrome-use dialog`; the native path adds nothing to
   CDP flows.
 - Never assume the frontmost window owns the picker; pin the owner pid.

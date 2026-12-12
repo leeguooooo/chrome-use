@@ -1,8 +1,15 @@
 # Changelog
 
-## 1.5.307
+## 1.5.308
 
 <!-- release:start -->
+Works with extension ab-connect 0.5.113. No extension update is needed.
+
+Chrome profiles with both extension builds now use the enabled copy. On macOS, certificate selection ignores web pages with picker titles and requires confirmation that the requested row is selected before pressing OK.
+<!-- release:end -->
+
+## 1.5.307
+
 Works with extension ab-connect 0.5.113. No extension update is needed.
 
 ### A user-agent override no longer contradicts itself
@@ -15,7 +22,6 @@ Works with extension ab-connect 0.5.113. No extension update is needed.
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.5.306
 
