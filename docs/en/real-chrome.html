@@ -361,8 +361,8 @@
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ Don't serialize agents to dodge "fragility"</div>
-        Concurrent multi-agent use is supported—each <code>--session</code> has its own
-        tab group and drives only its own tabs. Give each agent a distinct <code>--session</code> and run them in parallel
+        Concurrent multi-agent use is supported—by default each <code>--session</code> drives only
+        its own tabs, and in each window the sessions of one project share one tab group. Give each agent a distinct <code>--session</code> and run them in parallel
         instead of one at a time.
       </div>
 
@@ -385,23 +385,45 @@
 
       <h2>Strict multi-agent isolation</h2>
       <p>
-        Every connected <code>--session</code> gets <strong>its own colored Chrome tab group</strong> (named after the
-        session) and drives only its own tabs—multiple agents share one real browser without crossing wires, and the
-        user's own tabs are never grouped. CDP doesn't move the user's mouse/keyboard while driving pages, so it never
-        fights them for control.
+        Each project gets <strong>its own colored Chrome tab group</strong>, <code>✦ &lt;project&gt;</code> (the git
+        repository around the agent's working directory, else that directory; a side panel conversation uses its
+        project folder instead, when it has one and the folder exists), and by default every connected
+        <code>--session</code> drives only its own tabs—multiple agents share one real browser,
+        and the user's own tabs are never grouped. When its daemon starts and whenever it re-reads its tabs, a
+        session takes as its own the tabs filed under its project: the group's tabs, and the tabs another
+        session of the project adopted, the user's included, which stay where they were, in the group or
+        outside it. It leaves out,
+        wherever they are, the tabs another session still at work opened and those left for the user (with
+        <code>keep</code>, for example). A daemon started by <code>chrome-use adopt &lt;spec&gt;</code>
+        takes only the tab that names when it starts. If the session had already joined its project's group,
+        its later re-reads take tabs as above; a new session started this way does not join the group and
+        works in a group named after the session instead. A session reaches any other tab, such as the user's
+        own, only through a
+        command aimed at that tab: <code>tab adopt</code> (below) attaches it, and
+        <code>--tab &lt;handle&gt; --force</code> or <code>tab close &lt;handle&gt; --force</code>, meant for when
+        the user asks for them, act on it in place. A tab a session adopted it can drive but not close;
+        closing it takes <code>tab close &lt;handle&gt; --force</code>.
+        Chrome keeps a tab group within one window, so a project with tabs in two
+        windows has a group in each, and one window can hold more than one group of the project, for example
+        after a rename (see <a href="/en/sessions.html">Sessions &amp; Isolation</a>). CDP doesn't move the user's mouse/keyboard while driving pages, so it
+        never fights them for control.
       </p>
 
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Per-agent isolation is automatic</div>
-        The session <strong>name</strong> is the isolation key: it maps to a dedicated tab group <strong>and a dedicated
-        daemon</strong> (the port is derived from the name). When you don't pass <code>--session</code> /
+        The session <strong>name</strong> is the isolation key: it maps to <strong>a dedicated daemon</strong> (the port
+        is derived from the name) and to the tabs that session owns. Tab groups belong to projects: a session joins its
+        project's group and keeps the group it first joined, also when it is used again from another project.
+        When you don't pass <code>--session</code> /
         <code>AGENT_BROWSER_SESSION</code>, chrome-use <strong>auto-derives a per-agent default</strong>—
         <code>cu-&lt;repo&gt;-&lt;id&gt;</code>, where <code>&lt;id&gt;</code> is a short hash of a stable per-agent
         terminal/agent-environment id (<code>CMUX_SURFACE_ID</code>, <code>TERM_SESSION_ID</code>,
-        <code>ITERM_SESSION_ID</code>, <code>TMUX_PANE</code> …). So <strong>two agents in the same repo get different tab
-        groups by default</strong> and no longer step on each other's active tab. In a bare shell with none of those env
+        <code>ITERM_SESSION_ID</code>, <code>TMUX_PANE</code> …). So <strong>two agents in the same repo get different
+        sessions by default</strong>: they share the repo's tab group, but each drives only its own tabs and no longer
+        steps on the other's active tab. In a bare shell with none of those env
         vars set, it falls back to the shared <code>default</code>. Override anytime: pass <code>--session &lt;name&gt;</code>,
-        or set it to the <strong>same</strong> value to deliberately have multiple agents <em>share</em> one tab group.
+        or set it to the <strong>same</strong> value to deliberately have multiple agents <em>share</em> one session and
+        its tabs.
         (The <code>AGENT_BROWSER_*</code> prefix is inherited from the upstream project—see <a href="/en/lineage.html">Lineage</a> for the history.)
       </div>
 
@@ -443,7 +465,8 @@
         Need to read a tab the user already has open? Use <code>chrome-use adopt &lt;url-substring|targetId&gt;</code>—it
         finds that existing tab across tab groups (the user's own, or another session's) and drives it, <strong>without
         opening a new tab</strong>. When nothing matches it errors and lists the tabs it can see. This is the explicit,
-        opt-in way to cross the isolation layer above (it tags the adopted tab into your session's tab group).
+        opt-in way to cross the isolation layer above: your session drives the adopted tab, which stays where it
+        is, in its existing tab group or ungrouped.
       </p>
 
       <div class="du-code">

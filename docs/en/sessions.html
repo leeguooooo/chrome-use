@@ -67,8 +67,8 @@
         </button>
       </div>
 
-      <p class="du-lede">On the Chrome extension relay, all AI sessions share one background window, with a separate tab group per session; the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
-      <p>Existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
+      <p class="du-lede">On the Chrome extension relay, AI tabs open as background tabs in the window you are using, with one tab group per project in each window; sessions whose daemon starts with <code>--window dedicated</code> share one background window instead, and the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
+      <p>With <code>--window dedicated</code>, existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
 
       <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively. It creates no driving connection and does not bypass mixed-window guards.</p>
 
@@ -234,8 +234,18 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Real multi-agent isolation goes through the extension connection</div>
         Real multi-agent isolation needs the <strong>extension connection</strong> path: each
-        <code>--session</code> gets its own colored Chrome tab group, and sessions never touch each other's
-        tabs. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
+        project gets its own colored Chrome tab group, and by default each <code>--session</code> drives only its own
+        tabs. When its daemon starts and whenever it re-reads its tabs (<code>tab list</code>, for example), a
+        session takes as its own the tabs filed under its project: the group's tabs, and the tabs another
+        session of the project adopted, which stay where they were, in the group or outside it. It leaves out,
+        wherever they are, the
+        tabs another session still at work opened and those left for the user (with <code>keep</code>, for
+        example). A daemon started by <code>chrome-use adopt &lt;spec&gt;</code> takes only the tab that
+        names when it starts. If the session had already joined its project's group, its later re-reads take
+        tabs as above; a new session started this way does not join the group and works in a group named after
+        the session instead. A session reaches any other tab only through a command aimed at that tab: <code>tab adopt</code>
+        attaches it, and <code>--tab &lt;handle&gt; --force</code> or <code>tab close &lt;handle&gt; --force</code>
+        act on it in place. Bare <code>--cdp &lt;port&gt;</code> is <strong>not isolated</strong> — every session attaches to the
         same browser's existing targets, and a second session's first <code>open</code> can navigate a sibling
         session's tab. To run concurrent agents on the same real Chrome, use the extension (each with a distinct
         <code>--session</code>), not bare <code>--cdp</code>. See <a href="/en/real-chrome.html">Real Chrome</a>.
@@ -243,7 +253,7 @@
 
       <h3>Grab a specific tab across sessions: targetId adoption</h3>
       <p>
-        Each session has its own tab group with its own <code>t&lt;N&gt;</code> numbering (the same physical tab
+        Each session has its own <code>t&lt;N&gt;</code> numbering (the same physical tab
         is <code>t8</code> in session A and <code>t1</code> in session B), so <code>t&lt;N&gt;</code> is
         <strong>not</strong> a stable handle across sessions. To grab a <em>specific</em> tab from another session
         (say a session half-filled a form but its handle died), use the stable CDP <code>targetId</code>:
@@ -285,10 +295,25 @@
       <!-- ============ TAB GROUP NAMING ============ -->
       <h2>Give the tab group a name a person can read</h2>
       <p>
-        In your real Chrome, the tabs a session opens are collected into a tab group. By default
-        that group is labelled with the <span class="mark">session id</span>
-        (<code>cu-myproject-fb0742</code>) — a routing key, which tells the person whose browser it
-        is nothing about what the agent is doing in it.
+        In your real Chrome, the tabs a session opens are collected into its project's tab group,
+        which every session of the project shares; Chrome keeps a tab group within one window, so a
+        project with tabs in two windows has a group in each. To place a new tab, the extension first tries
+        the group it last used under the group's title, if that group is in the tab's window, even if the user
+        has renamed it since; <code>tab duplicate</code> instead reports an error there and tries to remove its
+        copy.
+        The extension remembers one group per title, forgets it when its service worker restarts, and replaces
+        it when it places a tab of that title in another window. Otherwise it looks in the tab's window for a
+        group with that title, also one the user made, and else makes a new group. So one window can hold
+        more than one group of the project: once the extension has forgotten a group the user renamed, new
+        tabs start a group under the project's title beside it, and a rename that could not reach an open
+        group leaves it beside the group of the new name. A session keeps the group it first joined, also
+        when it is used again from another project.
+        By default the group is
+        labelled after the <span class="mark">project's folder</span> (<code>✦ myproject</code>): a
+        side-panel conversation's project folder when it has one and the folder exists, otherwise the
+        git repository around the agent's working directory, else that directory. That says which project the
+        tabs belong to, not what the agent is doing in them. Once a session is in the group,
+        <code>session name</code> renames it for every session of the project.
       </p>
 
       <div class="du-code">
@@ -297,18 +322,31 @@
           <span class="du-code-name">session name</span>
         </div>
 <pre><code><span class="du-prompt">$</span> chrome-use session name <span class="du-str">"🔎 track a parcel"</span>
-<span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now 🔎 track a parcel</span>
+<span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now ✦ 🔎 track a parcel</span>
 
-<span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># show the current one</span>
-<span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># back to the session id</span></code></pre>
+<span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># show the name this session set</span>
+<span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># drop the name this session set</span></code></pre>
       </div>
 
       <p>
-        <strong>Set it before you open tabs.</strong> The label is fixed when the group is created,
-        so setting it later only affects tabs opened from then on; already-open tabs need the
-        extension to rename the group, which requires a recent enough build. The command says which
-        of the two happened, so it <span class="mark">never implies the new name applied
-        everywhere</span>.
+        <strong>Name the group once the session is in it.</strong> A session joins its project's group
+        when its daemon first starts on the extension connection, which its first browser command does. A
+        name set before then stays the session's own, and the group keeps the project's title. Once the
+        session is in the group, <code>session name</code> sets the title new tabs get and asks the extension
+        to rename the open groups of the old title, which needs a running daemon and an extension recent
+        enough to rename groups; without them, open tabs keep the old name.
+      </p>
+      <p>
+        Without a name, <code>session name</code> shows the name this session set; it does not show a name
+        another session of the project gave the group. The <code>label</code> field of
+        <code>session name --json</code> is the title chrome-use asks for when it groups the session's new tabs:
+        the group's title once the session is in a group. A new tab can still land in a group the user has
+        renamed, as described above, so the label is not always the title the tab shows. The extension
+        renames by title: it asks Chrome to rename and recolor every group titled with
+        the old label, in any window, also one the user made, and a group whose update Chrome refuses keeps
+        the old title. In the <code>--json</code> reply of <code>session name &lt;name&gt;</code>,
+        <code>renamedExistingGroup</code> is true when the extension renamed at least one group, and also when
+        the label did not change, in which case Chrome is not asked.
       </p>
       <p>
         Short, task-relevant, and led by a neutral friendly emoji reads best in the tab strip; use
@@ -402,7 +440,7 @@
         </a>
         <a class="du-card" href="/en/real-chrome.html">
           <div class="du-card-title"><span class="du-card-ico">🔓</span> Real Chrome</div>
-          <p>The extension connection path: reuse your already-logged-in session, each --session getting its own colored tab group.</p>
+          <p>The extension connection path: reuse your already-logged-in session, with one colored tab group per project.</p>
         </a>
         <a class="du-card" href="/en/install.html">
           <div class="du-card-title"><span class="du-card-ico">🔌</span> Install</div>
