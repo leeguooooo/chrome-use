@@ -91,6 +91,7 @@ jobs:
     # Hoisting the check into a job-level env var is the supported form, and the
     # one leeguooooo/iphone-use already uses.
     env:
+      CARGO_BUILD_JOBS: "2"
       HAS_SIGNING: ${{ secrets.APPLE_SIGNING_CERTIFICATE != '' && secrets.APPLE_SIGNING_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGN_IDENTITY != '' }}
     strategy:
       fail-fast: false
