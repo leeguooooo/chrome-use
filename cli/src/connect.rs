@@ -3485,19 +3485,35 @@ fn open_store_and_wait(profile: &ChromeProfileInfo, zh: bool) -> bool {
 fn chrome_extension_status_from_file(path: &Path) -> Option<ChromeExtensionStatus> {
     let text = crate::foreign_file::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    for id in [STORE_EXTENSION_ID, EXTENSION_ID] {
-        if let Some(settings) = value
-            .pointer(&format!("/extensions/settings/{id}"))
-            .and_then(|v| v.as_object())
-        {
-            return Some(parse_chrome_extension_status(
+    running_extension_status(&value, path)
+}
+
+/// The chrome-use build a profile's `Preferences` holds. A profile can hold
+/// both the Web Store build and the unpacked one: the one Chrome runs wins,
+/// so a disabled Web Store copy next to an enabled unpacked copy does not
+/// make the profile read as disabled (and make every command fail fast).
+fn running_extension_status(
+    value: &serde_json::Value,
+    path: &Path,
+) -> Option<ChromeExtensionStatus> {
+    let mut found = [STORE_EXTENSION_ID, EXTENSION_ID]
+        .into_iter()
+        .filter_map(|id| {
+            let settings = value
+                .pointer(&format!("/extensions/settings/{id}"))
+                .and_then(|v| v.as_object())?;
+            Some(parse_chrome_extension_status(
                 id,
                 &serde_json::Value::Object(settings.clone()),
                 path,
-            ));
-        }
+            ))
+        })
+        .collect::<Vec<_>>();
+    let enabled = found.iter().position(|ext| !extension_disabled(ext));
+    match enabled {
+        Some(i) => Some(found.swap_remove(i)),
+        None => found.into_iter().next(),
     }
-    None
 }
 
 fn parse_chrome_extension_status(
@@ -8117,6 +8133,28 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
             disabled_extension_blocker(&[none.clone()], Some(&none)),
             None
         );
+    }
+
+    #[test]
+    fn an_enabled_unpacked_copy_wins_over_a_disabled_web_store_copy() {
+        let prefs = serde_json::json!({"extensions": {"settings": {
+            STORE_EXTENSION_ID: {"disable_reasons": [1024], "manifest": {"version": "0.5.1"}},
+            EXTENSION_ID: {"manifest": {"version": "0.5.113"}},
+        }}});
+        let ext = running_extension_status(&prefs, Path::new("/p/Preferences")).unwrap();
+        assert_eq!(ext.id, EXTENSION_ID);
+        assert!(!extension_disabled(&ext));
+        let only_disabled = serde_json::json!({"extensions": {"settings": {
+            STORE_EXTENSION_ID: {"disable_reasons": [1024]},
+        }}});
+        let ext = running_extension_status(&only_disabled, Path::new("/p/Preferences")).unwrap();
+        assert_eq!(ext.id, STORE_EXTENSION_ID);
+        assert!(extension_disabled(&ext));
+        let both_enabled = serde_json::json!({"extensions": {"settings": {
+            STORE_EXTENSION_ID: {}, EXTENSION_ID: {},
+        }}});
+        let ext = running_extension_status(&both_enabled, Path::new("/p/Preferences")).unwrap();
+        assert_eq!(ext.id, STORE_EXTENSION_ID);
     }
 
     #[test]
