@@ -908,7 +908,8 @@ pub fn run_cli(opts: &crate::output::OutputOptions, session: &str, cmd: Value) -
     };
     let data = resp.data.clone().unwrap_or(Value::Null);
     // The alerts the page raised since the previous reply (`dialogsHandled`):
-    // JSON output carries them in `data`, and text output lists them first.
+    // text output lists them first, and JSON output carries them in `data`,
+    // also after a failure found here, once the reply is in.
     if !json_out {
         crate::output::print_handled_dialogs(&data, opts);
     }
@@ -923,6 +924,16 @@ pub fn run_cli(opts: &crate::output::OutputOptions, session: &str, cmd: Value) -
         }
         return fail(msg);
     }
+    let reported = data.get("dialogsHandled").cloned();
+    let fail = |msg: &str| -> i32 {
+        if json_out {
+            let data = reported.as_ref().map(|d| json!({ "dialogsHandled": d }));
+            println!("{}", json!({"success": false, "data": data, "error": msg}));
+        } else {
+            eprintln!("{} {}", crate::color::error_indicator(), msg);
+        }
+        1
+    };
     match action.as_str() {
         "teach_start" => {
             if json_out {
@@ -983,6 +994,11 @@ pub fn run_cli(opts: &crate::output::OutputOptions, session: &str, cmd: Value) -
                 Err(e) => return fail(&e),
             };
             if cmd["print"] == true {
+                // The program goes to stdout, with no JSON around it: the
+                // dialogs go to stderr, as in text output.
+                if json_out {
+                    crate::output::print_handled_dialogs(&data, opts);
+                }
                 print!("{text}");
                 return 0;
             }
@@ -1012,6 +1028,9 @@ pub fn run_cli(opts: &crate::output::OutputOptions, session: &str, cmd: Value) -
                 });
                 out["run"] = json!(run);
                 out["warning"] = data["warning"].clone();
+                if let Some(dialogs) = data.get("dialogsHandled") {
+                    out["dialogsHandled"] = dialogs.clone();
+                }
                 println!("{}", json!({"success": true, "data": out, "error": null}));
             } else {
                 println!(

@@ -19,6 +19,17 @@ pub struct Stub {
 
 impl Stub {
     pub fn start(session: &str) -> Self {
+        Self::start_with(session, |cmd| {
+            serde_json::json!({
+                "success": true,
+                "data": { "path": cmd.get("path").cloned().unwrap_or_default() },
+            })
+        })
+    }
+
+    /// [`Stub::start`] with the daemon's reply to each command, apart from
+    /// its `id`, given by `reply`.
+    pub fn start_with(session: &str, reply: fn(&serde_json::Value) -> serde_json::Value) -> Self {
         let home = tempfile::tempdir().unwrap();
         // A short socket dir: Unix socket paths are capped near 104 bytes.
         let sock = tempfile::Builder::new()
@@ -41,13 +52,10 @@ impl Stub {
                     continue;
                 }
                 let cmd: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
-                let reply = serde_json::json!({
-                    "id": cmd.get("id").cloned().unwrap_or_default(),
-                    "success": true,
-                    "data": { "path": cmd.get("path").cloned().unwrap_or_default() },
-                });
+                let mut answer = reply(&cmd);
+                answer["id"] = cmd.get("id").cloned().unwrap_or_default();
                 log.lock().unwrap().push(cmd);
-                let _ = stream.write_all(format!("{reply}\n").as_bytes());
+                let _ = stream.write_all(format!("{answer}\n").as_bytes());
             }
         });
         Stub {

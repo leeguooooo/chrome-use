@@ -2764,9 +2764,7 @@ pub fn apply_site_login_wall(
         Ok(mut again) => {
             // The rerun's reply replaces this one: it carries the dialogs this
             // one reported, the sign-in's among them, before its own.
-            let later = again.take_handled_dialogs();
-            again.add_handled_dialogs(resp.take_handled_dialogs());
-            again.add_handled_dialogs(later);
+            again.prepend_handled_dialogs(resp.take_handled_dialogs());
             promote_adapter_error(&mut again);
             if let Some(still) = wall_for(cmd, &again) {
                 // Signed in, and the adapter still says it is not: report

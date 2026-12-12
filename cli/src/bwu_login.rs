@@ -1084,9 +1084,13 @@ fn run_login_phases(
     };
     let mut args = args.to_vec();
     args.push("--totp".into());
-    let mut next = login_response(&otp, &args).map_err(|e| {
-        format!("TOTP verification stopped; inspect the current page before trying again: {e}")
-    })?;
+    // A second phase that ends without a reply fails as one, so that the
+    // first phase's dialogs, merged below, are still reported.
+    let mut next = login_response(&otp, &args).unwrap_or_else(|e| crate::connection::Response {
+        success: false,
+        error: Some(e),
+        ..Default::default()
+    });
     if !next.success {
         next.error = Some(format!(
             "TOTP verification stopped; inspect the current page before trying again: {}",
@@ -1109,9 +1113,7 @@ fn run_login_phases(
     }
     // Each phase's reply took the dialogs the page raised meanwhile: the one
     // returned carries them all, the first phase's first.
-    let later = next.take_handled_dialogs();
-    next.add_handled_dialogs(first.take_handled_dialogs());
-    next.add_handled_dialogs(later);
+    next.prepend_handled_dialogs(first.take_handled_dialogs());
     Ok(next)
 }
 
@@ -1475,12 +1477,11 @@ mod tests {
         ));
     }
 
-    /// A mock bwu checks the actual subprocess boundary: passwords only in
-    /// phase one, a freshly requested code only in phase two, and no retry.
     /// A password manager whose `auth login` runs in two phases (a deferred
     /// code): the first reply asks for the code, and the second signs in, or
-    /// fails when the folder's `scenario` file says `rejected`. Each reply that
-    /// succeeds reports a dialog.
+    /// fails when the folder's `scenario` file says `rejected`, or ends
+    /// without a reply when it says `silent`. Each reply that succeeds
+    /// reports a dialog.
     #[cfg(unix)]
     fn two_phase_login(dir: &std::path::Path) -> Prepared {
         use std::os::unix::fs::PermissionsExt;
@@ -1497,6 +1498,8 @@ if n == 0:
     print(json.dumps({'success': True, 'data': {'otp': 'deferred', 'needs': 'a verification code', 'filled': ['password'], 'dialogsHandled': [{'type': 'alert', 'message': 'Code sent'}]}, 'error': None}))
 elif scenario == 'accepted':
     print(json.dumps({'success': True, 'data': {'otp': 'filled', 'filled': ['totp'], 'signedIn': True, 'dialogsHandled': [{'type': 'alert', 'message': 'Welcome'}]}, 'error': None}))
+elif scenario == 'silent':
+    sys.exit(1)
 else:
     print(json.dumps({'success': False, 'data': None, 'error': 'the site rejected the code'}))
     sys.exit(1)
@@ -1547,6 +1550,35 @@ else:
         }
     }
 
+    /// A second phase that ends without a reply leaves the first phase's
+    /// dialogs to report: the failure returned carries them, also to
+    /// auto-login, whose sign-in child returns them beside the error.
+    #[cfg(unix)]
+    #[test]
+    fn a_second_phase_without_a_reply_keeps_the_first_phases_dialogs() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = two_phase_login(dir.path());
+        std::fs::write(dir.path().join("scenario"), "silent").unwrap();
+        let args: Vec<std::ffi::OsString> = vec!["auth".into(), "login".into(), "--bwu".into()];
+        let r = run_login_phases(&p, &args).unwrap();
+        assert!(!r.success);
+        assert!(
+            r.error
+                .as_deref()
+                .is_some_and(|e| e.starts_with("TOTP verification stopped")),
+            "{:?}",
+            r.error
+        );
+        assert_eq!(
+            r.data.as_ref().unwrap()["dialogsHandled"][0]["message"],
+            "Code sent"
+        );
+        std::fs::remove_file(dir.path().join("calls")).unwrap();
+        let (outcome, dialogs) = run_login_child(&p, &args);
+        assert!(outcome.is_err());
+        assert_eq!(dialogs.len(), 1);
+    }
+
     /// Nobody prints the reply of auto-login's sign-in child: the dialogs it
     /// reported come back beside the outcome, signed in or not.
     #[cfg(unix)]
@@ -1577,6 +1609,8 @@ else:
         assert_eq!(auto, json!({ "ok": true }));
     }
 
+    /// A mock bwu checks the actual subprocess boundary: passwords only in
+    /// phase one, a freshly requested code only in phase two, and no retry.
     #[cfg(unix)]
     #[test]
     fn deferred_totp_reads_only_after_observed_challenge() {

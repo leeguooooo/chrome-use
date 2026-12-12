@@ -5093,14 +5093,13 @@ fn main() {
                             "{}",
                             color::yellow(&opencli::third_party_note(spec, &entry))
                         );
-                        resp.success = true;
-                        let mut data = opencli::tagged_data(
+                        opencli::fallback_reply(
+                            &mut resp,
                             spec,
                             &entry,
                             env.get("data").cloned().unwrap_or(Value::Null),
+                            first,
                         );
-                        data["fallbackFrom"] = json!(first);
-                        resp.data = Some(data);
                     }
                 }
             }
@@ -5290,9 +5289,21 @@ fn main() {
                             json!({ "id": gen_id(), "action": "deny", "confirmationId": cid })
                         };
 
+                        // The reply that asked is not printed: the reply to the
+                        // answer is, and it reports the dialogs that one did,
+                        // first. A refusal, or an answer that could not be
+                        // sent, prints no reply, so they are listed on their own.
+                        let asked: Vec<Value> = data["dialogsHandled"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
                         match send_command(confirm_cmd, &flags.session) {
-                            Ok(r) => {
+                            Ok(mut r) => {
+                                r.prepend_handled_dialogs(asked);
                                 if !approved {
+                                    if let Some(data) = &r.data {
+                                        output::print_handled_dialogs(data, &output_opts);
+                                    }
                                     eprintln!("{} Action denied", color::error_indicator());
                                     exit(1);
                                 }
@@ -5327,6 +5338,10 @@ fn main() {
                                 }
                             }
                             Err(e) => {
+                                output::print_handled_dialogs(
+                                    &json!({ "dialogsHandled": asked }),
+                                    &output_opts,
+                                );
                                 eprintln!("{} {}", color::error_indicator(), e);
                                 exit(1);
                             }

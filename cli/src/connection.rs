@@ -2599,6 +2599,14 @@ impl Response {
             }
         }
     }
+
+    /// Report `earlier`, the dialogs of a reply this one replaces, before the
+    /// ones this reply reports.
+    pub fn prepend_handled_dialogs(&mut self, earlier: Vec<Value>) {
+        let own = self.take_handled_dialogs();
+        self.add_handled_dialogs(earlier);
+        self.add_handled_dialogs(own);
+    }
 }
 
 /// Mark `cmd` as one the CLI sends for itself and whose reply it does not
@@ -3310,8 +3318,8 @@ mod tests {
         ));
     }
 
-    /// A reply that replaces or sums up another one takes over its dialogs,
-    /// after its own, also when it had no data.
+    /// A reply that sums up another one takes over its dialogs, after its
+    /// own, also when it had no data; one that replaces it, before its own.
     #[test]
     fn handled_dialogs_move_from_one_reply_to_another() {
         let mut first: Response = serde_json::from_value(
@@ -3331,6 +3339,16 @@ mod tests {
             Some(json!({ "dialogsHandled": [{ "message": "b" }, { "message": "a" }] }))
         );
         assert!(empty.take_handled_dialogs().is_empty());
+        second.prepend_handled_dialogs(vec![json!({ "message": "c" })]);
+        assert_eq!(
+            second.data,
+            Some(json!({ "dialogsHandled": [
+                { "message": "c" }, { "message": "b" }, { "message": "a" },
+            ] }))
+        );
+        let mut none = Response::default();
+        none.prepend_handled_dialogs(Vec::new());
+        assert_eq!(none.data, None);
     }
 
     #[test]

@@ -375,6 +375,26 @@ pub fn tagged_data(spec: &str, entry: &Value, result: Value) -> Value {
     })
 }
 
+/// Make `resp`, an adapter's failed reply, the reply of the OpenCLI command
+/// that ran in its place: its data becomes OpenCLI's `result`, tagged with
+/// where it came from, and the adapter's error (`first`) as `fallbackFrom`.
+/// The dialogs the adapter's reply reported (`dialogsHandled`) stay on it:
+/// the daemon does not report them again.
+pub fn fallback_reply(
+    resp: &mut crate::connection::Response,
+    spec: &str,
+    entry: &Value,
+    result: Value,
+    first: String,
+) {
+    let dialogs = resp.take_handled_dialogs();
+    resp.success = true;
+    let mut data = tagged_data(spec, entry, result);
+    data["fallbackFrom"] = json!(first);
+    resp.data = Some(data);
+    resp.add_handled_dialogs(dialogs);
+}
+
 /// Map CLI args onto the command's declared args: positional args fill the
 /// ones marked `positional` in order, `--key value` sets by name, and a bare
 /// `--flag` sets a boolean arg. Values stay strings; OpenCLI coerces them.
@@ -1136,6 +1156,31 @@ pub fn index_sources() -> Result<Vec<SourceReport>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fallback's reply replaces the adapter's, which took the dialogs
+    /// the page raised meanwhile: they stay on it, with OpenCLI's result.
+    #[test]
+    fn the_fallback_reply_keeps_the_adapters_dialogs() {
+        let entry = json!({ "site": "example", "name": "feed", "access": "read" });
+        let mut resp: crate::connection::Response = serde_json::from_value(json!({
+            "success": false,
+            "data": { "dialogsHandled": [{ "type": "alert", "message": "Slow down" }] },
+            "error": "adapter failed",
+        }))
+        .unwrap();
+        fallback_reply(
+            &mut resp,
+            "example/feed",
+            &entry,
+            json!([1, 2]),
+            "adapter failed".into(),
+        );
+        assert!(resp.success);
+        let data = resp.data.unwrap();
+        assert_eq!(data["result"], json!([1, 2]));
+        assert_eq!(data["fallbackFrom"], "adapter failed");
+        assert_eq!(data["dialogsHandled"][0]["message"], "Slow down", "{data}");
+    }
 
     /// `site update` reports the OpenCLI package either way: what it got, or
     /// that it was skipped, why, and the fix. It used to say nothing.
