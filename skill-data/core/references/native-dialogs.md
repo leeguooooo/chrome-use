@@ -151,6 +151,9 @@ target's. The untrusted `dialog cert` warning names this fallback.
 
 ## Rules
 
+- `dialog cert select` signs the user in with that certificate (often an eID
+  or work identity): ask the user first, naming the site and the certificate,
+  and `dialog cert dismiss` when they decline.
 - JS dialogs keep using `chrome-use dialog`; the native path adds nothing to
   CDP flows.
 - Never assume the frontmost window owns the picker; pin the owner pid.
