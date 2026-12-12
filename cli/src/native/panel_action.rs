@@ -55,8 +55,12 @@ async fn execute_command_stamped_inner(cmd: &Value, state: &mut DaemonState) -> 
     set_command_opt_ins(None);
     // The alerts the page raised since the previous reply go on this one, the
     // reply the client reads. A script's inner commands and a retried run
-    // inside `execute_command_recovering` leave them alone.
-    state.report_handled_dialogs(&mut response).await;
+    // inside `execute_command_recovering` leave them alone, and so does a
+    // command the client sent for itself (`connection::internal`), whose reply
+    // it does not show.
+    if !crate::connection::is_internal(cmd) {
+        state.report_handled_dialogs(&mut response).await;
+    }
     if let Some(entry) = logged {
         log_finish(entry, &response);
     }

@@ -549,6 +549,13 @@ pub struct HandledDialog {
 }
 
 impl HandledDialog {
+    /// The dialog as a reply reports it once the secrets the session typed
+    /// outgrew what it keeps for masking: its type only, since the message and
+    /// the URL could echo a value it can no longer mask.
+    fn to_withheld_json(&self) -> Value {
+        json!({ "type": self.dialog_type, "withheld": true })
+    }
+
     /// The dialog as a reply reports it, with `secrets` masked in what the
     /// page wrote: the message and the URL. The type is one of the names
     /// Chrome uses and stays as it is; a short secret would otherwise turn
@@ -585,14 +592,17 @@ fn handled_dialog_from_event(event: &CdpEvent) -> Option<HandledDialog> {
 }
 
 /// The dialogs the handler accepted since the previous reply, how many
-/// acceptances Chrome has not answered yet, and the newest secrets the
-/// session's commands typed, which a reported dialog must not echo. Not
-/// `Debug`, so that the secrets cannot reach a log.
+/// acceptances Chrome has not answered yet, and the secrets the session's
+/// commands typed, which a reported dialog must not echo. Not `Debug`, so that
+/// the secrets cannot reach a log.
 #[derive(Default)]
 pub struct HandledDialogs {
     accepted: Vec<HandledDialog>,
     in_flight: usize,
     secrets: Vec<String>,
+    /// The secrets outgrew `MAX_DIALOG_SECRET_BYTES` and were let go: from
+    /// then on a reported dialog carries its type only.
+    secrets_outgrown: bool,
 }
 
 fn lock_handled(
@@ -645,39 +655,53 @@ impl Drop for Acceptance {
 /// by then that acceptance is moments from settled.
 const HANDLED_DIALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// How many of the secrets a session's commands typed are kept for masking
-/// the dialogs it reports: the newest.
-const MAX_DIALOG_SECRETS: usize = 20;
+/// How much of what a session's commands typed it keeps for masking the
+/// dialogs it reports, in bytes. Dropping the oldest would let a later alert
+/// show it, so a session that types more reports dialogs without their text.
+const MAX_DIALOG_SECRET_BYTES: usize = 64 * 1024;
 
 /// Keep `secrets`, what a command types (`fill --from-env`, `auth login`),
 /// for every dialog the session reports from now on: a page can echo them in
 /// an alert at any time, also after a later command (a form that rejects the
-/// password on submit). A secret typed again counts as new.
+/// password on submit). Once they outgrow `MAX_DIALOG_SECRET_BYTES`, they are
+/// let go and the session withholds the message and URL of every dialog it
+/// reports from then on.
 fn guard_handled_dialogs(handled: &std::sync::Mutex<HandledDialogs>, secrets: Vec<String>) {
     if secrets.is_empty() {
         return;
     }
     let mut list = lock_handled(handled);
-    for secret in secrets.into_iter().filter(|s| !s.is_empty()) {
-        list.secrets.retain(|kept| *kept != secret);
-        list.secrets.push(secret);
+    if list.secrets_outgrown {
+        return;
     }
-    let excess = list.secrets.len().saturating_sub(MAX_DIALOG_SECRETS);
-    list.secrets.drain(..excess);
+    for secret in secrets.into_iter().filter(|s| !s.is_empty()) {
+        if !list.secrets.contains(&secret) {
+            list.secrets.push(secret);
+        }
+    }
+    if list.secrets.iter().map(String::len).sum::<usize>() > MAX_DIALOG_SECRET_BYTES {
+        list.secrets = Vec::new();
+        list.secrets_outgrown = true;
+    }
 }
 
 /// Report the dialogs accepted since the previous reply on this one, as
 /// `data.dialogsHandled`, and forget them: each is reported once, with the
-/// session's secrets masked. Only the reply the client reads calls this
+/// session's secrets masked, or with its type only once those outgrew what
+/// the session keeps. Only the reply the client reads calls this
 /// (`DaemonState::report_handled_dialogs`); a command run inside another
 /// would take the report from it.
 async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<HandledDialogs>) {
     let deadline = std::time::Instant::now() + HANDLED_DIALOG_WAIT;
-    let (taken, secrets) = loop {
+    let (taken, secrets, outgrown) = loop {
         {
             let mut list = lock_handled(handled);
             if list.in_flight == 0 || std::time::Instant::now() >= deadline {
-                break (std::mem::take(&mut list.accepted), list.secrets.clone());
+                break (
+                    std::mem::take(&mut list.accepted),
+                    list.secrets.clone(),
+                    list.secrets_outgrown,
+                );
             }
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -687,7 +711,13 @@ async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<Han
     }
     let list = taken
         .iter()
-        .map(|dialog| dialog.to_masked_json(&secrets))
+        .map(|dialog| {
+            if outgrown {
+                dialog.to_withheld_json()
+            } else {
+                dialog.to_masked_json(&secrets)
+            }
+        })
         .collect();
     insert_data_field(resp, "dialogsHandled", Value::Array(list));
 }
@@ -31954,21 +31984,96 @@ mod tests {
         let _ = fs::remove_file(later_path);
     }
 
-    /// A session keeps the newest secrets for masking dialogs, and one typed
-    /// again counts as new.
+    /// A secret typed again, or an empty one, adds nothing to what the
+    /// session keeps.
     #[test]
-    fn the_newest_dialog_secrets_are_kept() {
+    fn a_secret_typed_again_is_kept_once() {
         let handled = handled_dialogs();
-        for n in 0..MAX_DIALOG_SECRETS {
-            guard_handled_dialogs(&handled, vec![format!("secret-{n}")]);
+        guard_handled_dialogs(&handled, vec!["hunter2-x".to_string()]);
+        guard_handled_dialogs(&handled, vec!["hunter2-x".to_string(), String::new()]);
+        assert_eq!(
+            lock_handled(&handled).secrets,
+            vec!["hunter2-x".to_string()]
+        );
+    }
+
+    /// A command the client sends for itself (`_internal`: the health probe,
+    /// the connection set-up before a command, a poll) gets a reply nobody
+    /// reads, so the dialogs wait for the reply to the next command.
+    #[tokio::test]
+    async fn an_internal_command_leaves_handled_dialogs_for_the_next_reply() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Saved");
+
+        let setup_path = har("setup");
+        let setup = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "setup", "action": "har_stop", "path": setup_path, "_internal": true }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(setup["success"], true, "{setup}");
+        assert!(setup["data"].get("dialogsHandled").is_none(), "{setup}");
+
+        let next_path = har("next");
+        let next = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "next", "action": "har_stop", "path": next_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            next["data"]["dialogsHandled"][0]["message"], "Saved",
+            "{next}"
+        );
+        let _ = fs::remove_file(setup_path);
+        let _ = fs::remove_file(next_path);
+    }
+
+    /// A session keeps every secret its commands typed while they fit in what
+    /// it keeps, so an alert that quotes the first of many is still masked.
+    #[tokio::test]
+    async fn the_first_of_many_secrets_stays_masked() {
+        let handled = handled_dialogs();
+        for n in 0..25 {
+            guard_handled_dialogs(&handled, vec![format!("secret-{n:02}")]);
         }
-        guard_handled_dialogs(&handled, vec!["secret-0".to_string()]);
-        guard_handled_dialogs(&handled, vec!["secret-new".to_string()]);
-        let list = lock_handled(&handled);
-        assert_eq!(list.secrets.len(), MAX_DIALOG_SECRETS);
-        assert!(list.secrets.contains(&"secret-0".to_string()));
-        assert!(!list.secrets.contains(&"secret-1".to_string()));
-        assert_eq!(list.secrets.last().map(String::as_str), Some("secret-new"));
+        accepted(&handled, "alert", "Wrong code secret-00");
+        let mut reply = success_response("1", json!({}));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Wrong code <filled 9 chars>",
+            "{reply}"
+        );
+    }
+
+    /// Once the secrets a session typed outgrow what it keeps, it can no longer
+    /// mask them all: a dialog it reports from then on carries its type only,
+    /// and the secrets are let go.
+    #[tokio::test]
+    async fn dialogs_are_withheld_once_the_secrets_outgrow_what_is_kept() {
+        let handled = handled_dialogs();
+        let first = "a".repeat(MAX_DIALOG_SECRET_BYTES / 2 + 1);
+        guard_handled_dialogs(&handled, vec![first.clone()]);
+        guard_handled_dialogs(&handled, vec!["b".repeat(MAX_DIALOG_SECRET_BYTES / 2 + 1)]);
+        accepted(&handled, "alert", &format!("Rejected {first}"));
+        let mut reply = success_response("1", json!({}));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"],
+            json!([{ "type": "alert", "withheld": true }]),
+            "{reply}"
+        );
+        assert!(lock_handled(&handled).secrets.is_empty());
+        guard_handled_dialogs(&handled, vec!["c".to_string()]);
+        assert!(lock_handled(&handled).secrets.is_empty());
     }
 
     /// A dialog's type is one of the names Chrome uses, and clients match on

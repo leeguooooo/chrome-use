@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::commands::gen_id;
-use crate::connection::send_command;
+use crate::connection::{internal, send_command};
 use crate::flags::Flags;
 
 /// An account's hash-only cookie fingerprint, from `cookie-use fingerprint`.
@@ -164,7 +164,7 @@ pub fn live_cookie_hashes(
         .flat_map(|d| [format!("https://{d}"), format!("https://www.{d}")])
         .collect();
     let cmd = json!({ "id": gen_id(), "action": "cookies_get", "urls": urls });
-    let resp = send_command(cmd, session)?;
+    let resp = send_command(internal(cmd), session)?;
     if !resp.success {
         return Err(resp
             .error

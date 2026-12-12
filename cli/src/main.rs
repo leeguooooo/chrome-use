@@ -1850,7 +1850,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     let marker_setting = native::position_marker::read_setting_from_environment();
     let marker_live = current.and_then(|_| {
         connection::send_command(
-            json!({ "id": commands::gen_id(), "action": "position_marker" }),
+            connection::internal(json!({ "id": commands::gen_id(), "action": "position_marker" })),
             session,
         )
         .ok()
@@ -4578,7 +4578,7 @@ fn main() {
             launch_cmd["downloadPath"] = json!(dp);
         }
 
-        let err = match send_command(launch_cmd, &flags.session) {
+        let err = match send_command(connection::internal(launch_cmd), &flags.session) {
             Ok(resp) if resp.success => None,
             Ok(resp) => Some(
                 resp.error
@@ -4677,7 +4677,7 @@ fn main() {
                 launch_cmd["downloadPath"] = json!(dp);
             }
 
-            let err = match send_command(launch_cmd, &flags.session) {
+            let err = match send_command(connection::internal(launch_cmd), &flags.session) {
                 Ok(resp) if resp.success => None,
                 Ok(resp) => Some(
                     resp.error
@@ -4711,7 +4711,7 @@ fn main() {
                 launch_cmd["colorScheme"] = json!(cs);
             }
 
-            let err = match send_command(launch_cmd, &flags.session) {
+            let err = match send_command(connection::internal(launch_cmd), &flags.session) {
                 Ok(resp) if resp.success => None,
                 Ok(resp) => Some(
                     resp.error
@@ -4856,7 +4856,7 @@ fn main() {
             launch_cmd["engine"] = json!(engine);
         }
 
-        match send_command(launch_cmd, &flags.session) {
+        match send_command(connection::internal(launch_cmd), &flags.session) {
             Ok(resp) if !resp.success => {
                 // Launch command failed (e.g., invalid state file, profile error)
                 let error_msg = resp

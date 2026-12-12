@@ -784,12 +784,12 @@ pub fn rename_session_group(session: &str, from: &str, to: &str) -> bool {
     if from == to {
         return true;
     }
-    let cmd = serde_json::json!({
+    let cmd = internal(serde_json::json!({
         "id": "session-name",
         "action": "renameGroup",
         "from": from,
         "to": to,
-    });
+    }));
     match send_command(cmd, session) {
         Ok(resp) => resp
             .data
@@ -2565,6 +2565,20 @@ pub(crate) fn timing_disabled(value: Option<&str>) -> bool {
     )
 }
 
+/// Mark `cmd` as one the CLI sends for itself and whose reply it does not
+/// show: the health probe, the connection set-up before a command, a poll. The
+/// daemon leaves the `alert` and `beforeunload` dialogs it accepted
+/// (`dialogsHandled`) for the reply to the next command, which the user reads.
+pub fn internal(mut cmd: Value) -> Value {
+    cmd["_internal"] = Value::Bool(true);
+    cmd
+}
+
+/// Whether `cmd` was marked by [`internal`].
+pub(crate) fn is_internal(cmd: &Value) -> bool {
+    cmd.get("_internal").and_then(Value::as_bool) == Some(true)
+}
+
 pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
     // Ownership guard (issue #89, ego-lite handoff model): a session handed off
     // to the user with `session handoff` is off-limits to the agent until
@@ -2774,6 +2788,12 @@ fn is_transient_error(error: &str) -> bool {
         || error.contains("os error 10054") // Connection reset by peer (Windows)
 }
 
+/// The command [`probe_daemon_healthy`] sends. Its reply is thrown away, so it
+/// is [`internal`].
+fn health_probe() -> Value {
+    internal(serde_json::json!({ "id": "probe", "action": "url" }))
+}
+
 /// Quick health probe of an existing session daemon: connect and send a
 /// lightweight `url` command with a short read timeout. Returns `true` only if
 /// the daemon answers within `timeout` — i.e. it's alive AND its browser is
@@ -2787,8 +2807,7 @@ pub fn probe_daemon_healthy(session: &str, timeout: Duration) -> bool {
     };
     stream.set_read_timeout(Some(timeout)).ok();
     stream.set_write_timeout(Some(Duration::from_secs(2))).ok();
-    let probe = serde_json::json!({ "id": "probe", "action": "url" });
-    let Ok(mut json_str) = serde_json::to_string(&probe) else {
+    let Ok(mut json_str) = serde_json::to_string(&health_probe()) else {
         return false;
     };
     json_str.push('\n');
@@ -3235,8 +3254,25 @@ fn await_reply(
 
 #[cfg(test)]
 mod tests {
-    use super::{client_read_budget, daemon_cdp_budget, panel_action_id, Response};
+    use super::{
+        client_read_budget, daemon_cdp_budget, health_probe, internal, is_internal,
+        panel_action_id, Response,
+    };
     use serde_json::json;
+
+    /// The health probe and the other commands the CLI sends for itself are
+    /// marked, so their replies leave the accepted dialogs for the next one.
+    #[test]
+    fn the_health_probe_is_an_internal_command() {
+        assert!(is_internal(&health_probe()));
+        assert!(is_internal(&internal(
+            json!({ "id": "x", "action": "launch" })
+        )));
+        assert!(!is_internal(&json!({ "id": "x", "action": "launch" })));
+        assert!(!is_internal(
+            &json!({ "id": "x", "action": "launch", "_internal": "yes" })
+        ));
+    }
 
     #[test]
     fn only_a_hyphenated_uuid_is_a_panel_action_id() {

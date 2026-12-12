@@ -686,7 +686,7 @@ fn remember_item(manager: Manager, host: &str, id: &str) {
 /// they cannot be read; the page's own host is never listed.
 fn sign_in_frame_hosts(flags: &Flags, page_host: &str) -> Vec<String> {
     let resp = crate::connection::send_command(
-        json!({ "id": crate::commands::gen_id(), "action": "frames" }),
+        crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "frames" })),
         &flags.session,
     );
     let frames = match resp {
@@ -760,7 +760,7 @@ fn prepare(
 ) -> Result<Prepared, String> {
     let tool = manager.find().ok_or(manager.missing())?;
     let resp = crate::connection::send_command(
-        json!({ "id": crate::commands::gen_id(), "action": "url" }),
+        crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "url" })),
         &flags.session,
     )?;
     let url = resp
@@ -1193,7 +1193,7 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
     .collect();
     // The sign-in page, to come back to when a submit's outcome is unknown.
     let login_page = crate::connection::send_command(
-        json!({ "id": crate::commands::gen_id(), "action": "url" }),
+        crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "url" })),
         &flags.session,
     )
     .ok()
@@ -1213,7 +1213,9 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
                     "login wall: the sign-in submit's outcome is unknown ({e}); trying once more"
                 );
                 let _ = crate::connection::send_command(
-                    json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": login_page }),
+                    crate::connection::internal(
+                        json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": login_page }),
+                    ),
                     &flags.session,
                 );
                 out["retried"] = json!(1);
@@ -1227,7 +1229,9 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
     out["ok"] = json!(true);
     if let Some(back) = wall["returnTo"].as_str() {
         let resp = crate::connection::send_command(
-            json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": back }),
+            crate::connection::internal(
+                json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": back }),
+            ),
             &flags.session,
         );
         match resp {
