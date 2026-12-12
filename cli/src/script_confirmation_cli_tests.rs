@@ -130,3 +130,85 @@ fn script_pending_confirmation_preserves_trace_and_cli_exit_codes() {
         }
     }
 }
+
+/// Text output of `script` lists the dialogs its reply reports, as the other
+/// commands' output does, whatever the script came to: a result, a failure,
+/// an invalid program or a pending approval.
+#[test]
+fn script_text_output_lists_the_handled_dialogs() {
+    const MODE: &str = "CHROME_USE_TEST_SCRIPT_DIALOG_MODE";
+    if std::env::var(MODE).is_ok() {
+        let flags = flags::parse_flags(&[
+            "--session".into(),
+            "script-fixture".into(),
+            "--debug".into(),
+        ]);
+        dispatch_script(
+            &flags,
+            json!({"id":"script","action":"script","program":[]}),
+        );
+        return;
+    }
+    for (mode, expected) in [("ok", 0), ("failed", 1), ("invalid", 2), ("pending", 3)] {
+        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let config = root.path().join("config.json");
+        std::fs::write(&config, "{}").unwrap();
+        let listener = UnixListener::bind(root.path().join("script-fixture.sock")).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let mut data = match mode {
+            "pending" => {
+                json!({"ok":false,"return":null,"confirmation_required":true,"confirmation_id":"native-gate","approval":"user","site":"fixture.test","category":"clipboard","description":"Use clipboard fallback"})
+            }
+            "failed" => json!({"ok":false,"return":null,"error":"assertion failed","logs":[]}),
+            _ => json!({"ok":true,"return":"ordinary result","logs":[]}),
+        };
+        data["dialogsHandled"] =
+            json!([{"type":"alert","message":"Saved","url":"https://fixture.test/"}]);
+        let reply = json!({
+            "success": mode != "invalid",
+            "data": data,
+            "error": if mode == "invalid" { json!("invalid program") } else { Value::Null },
+        });
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if std::time::Instant::now() > deadline {
+                            return;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    Err(error) => panic!("fake daemon accept failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            let mut raw = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut raw)
+                .unwrap();
+            writeln!(stream, "{reply}").unwrap();
+        });
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "script_confirmation_cli_tests::script_text_output_lists_the_handled_dialogs",
+                "--nocapture",
+            ])
+            .current_dir(root.path())
+            .env(MODE, mode)
+            .env("AGENT_BROWSER_CONFIG", config)
+            .env("AGENT_BROWSER_SOCKET_DIR", root.path())
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        server.join().unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{mode}: {stderr}");
+        assert!(
+            stderr.contains("alert dialog accepted: \"Saved\""),
+            "{mode}: {stderr}"
+        );
+    }
+}

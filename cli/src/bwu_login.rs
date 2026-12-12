@@ -686,7 +686,7 @@ fn remember_item(manager: Manager, host: &str, id: &str) {
 /// they cannot be read; the page's own host is never listed.
 fn sign_in_frame_hosts(flags: &Flags, page_host: &str) -> Vec<String> {
     let resp = crate::connection::send_command(
-        json!({ "id": crate::commands::gen_id(), "action": "frames" }),
+        crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "frames" })),
         &flags.session,
     );
     let frames = match resp {
@@ -760,7 +760,7 @@ fn prepare(
 ) -> Result<Prepared, String> {
     let tool = manager.find().ok_or(manager.missing())?;
     let resp = crate::connection::send_command(
-        json!({ "id": crate::commands::gen_id(), "action": "url" }),
+        crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "url" })),
         &flags.session,
     )?;
     let url = resp
@@ -1058,7 +1058,7 @@ fn run_login_phases(
     p: &Prepared,
     args: &[std::ffi::OsString],
 ) -> Result<crate::connection::Response, String> {
-    let first = login_response(p, args)?;
+    let mut first = login_response(p, args)?;
     if !p.defer_otp
         || !first.success
         || !first
@@ -1107,15 +1107,33 @@ fn run_login_phases(
             after["warning"] = json!(combined);
         }
     }
+    // Each phase's reply took the dialogs the page raised meanwhile: the one
+    // returned carries them all, the first phase's first.
+    let later = next.take_handled_dialogs();
+    next.add_handled_dialogs(first.take_handled_dialogs());
+    next.add_handled_dialogs(later);
     Ok(next)
 }
 
+/// Run auto-login's sign-in child. Nobody prints the child's reply, so the
+/// dialogs it reported (`dialogsHandled`) come back beside the outcome, for the
+/// caller to put on the reply the user reads.
+fn run_login_child(p: &Prepared, args: &[std::ffi::OsString]) -> (Result<(), String>, Vec<Value>) {
+    match run_login_phases(p, args) {
+        Ok(mut response) => {
+            let dialogs = response.take_handled_dialogs();
+            (login_child_outcome(p, &response), dialogs)
+        }
+        Err(e) => (Err(e), Vec::new()),
+    }
+}
+
 /// Auto-login must not navigate away from a pending human verification step.
-fn run_login_child(p: &Prepared, args: &[std::ffi::OsString]) -> Result<(), String> {
-    let response = run_login_phases(p, args)?;
+fn login_child_outcome(p: &Prepared, response: &crate::connection::Response) -> Result<(), String> {
     if !response.success {
         return Err(response
             .error
+            .clone()
             .unwrap_or_else(|| format!("auth login {} failed", p.manager.flag())));
     }
     if let Some(data) = response.data.as_ref() {
@@ -1193,15 +1211,19 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
     .collect();
     // The sign-in page, to come back to when a submit's outcome is unknown.
     let login_page = crate::connection::send_command(
-        json!({ "id": crate::commands::gen_id(), "action": "url" }),
+        crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "url" })),
         &flags.session,
     )
     .ok()
     .and_then(|r| r.data.and_then(|d| d["url"].as_str().map(str::to_string)));
     let mut attempt = 0;
+    // What the sign-in's replies reported, for the caller's reply.
+    let mut dialogs = Vec::new();
     loop {
         attempt += 1;
-        match run_login_child(&p, &args) {
+        let (outcome, reported) = run_login_child(&p, &args);
+        dialogs.extend(reported);
+        match outcome {
             Ok(()) => break,
             // #482: a step the tab detached under, or a submit the site was
             // not seen to take. Logging in again from the sign-in page is
@@ -1213,21 +1235,25 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
                     "login wall: the sign-in submit's outcome is unknown ({e}); trying once more"
                 );
                 let _ = crate::connection::send_command(
-                    json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": login_page }),
+                    crate::connection::internal(
+                        json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": login_page }),
+                    ),
                     &flags.session,
                 );
                 out["retried"] = json!(1);
             }
             Err(e) => {
                 out["error"] = json!(e);
-                return out;
+                return with_login_dialogs(out, dialogs);
             }
         }
     }
     out["ok"] = json!(true);
     if let Some(back) = wall["returnTo"].as_str() {
         let resp = crate::connection::send_command(
-            json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": back }),
+            crate::connection::internal(
+                json!({ "id": crate::commands::gen_id(), "action": "navigate", "url": back }),
+            ),
             &flags.session,
         );
         match resp {
@@ -1243,7 +1269,27 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
             Err(e) => out["returnError"] = json!(e),
         }
     }
+    with_login_dialogs(out, dialogs)
+}
+
+/// `out` with the dialogs auto-login's sign-in reported, when there are any.
+fn with_login_dialogs(mut out: Value, dialogs: Vec<Value>) -> Value {
+    if !dialogs.is_empty() {
+        out["dialogsHandled"] = Value::Array(dialogs);
+    }
     out
+}
+
+/// Take the dialogs auto-login's sign-in reported off [`auto_login`]'s result,
+/// for the reply the user reads.
+pub fn take_login_dialogs(auto: &mut Value) -> Vec<Value> {
+    match auto
+        .as_object_mut()
+        .and_then(|o| o.remove("dialogsHandled"))
+    {
+        Some(Value::Array(dialogs)) => dialogs,
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -1431,6 +1477,106 @@ mod tests {
 
     /// A mock bwu checks the actual subprocess boundary: passwords only in
     /// phase one, a freshly requested code only in phase two, and no retry.
+    /// A password manager whose `auth login` runs in two phases (a deferred
+    /// code): the first reply asks for the code, and the second signs in, or
+    /// fails when the folder's `scenario` file says `rejected`. Each reply that
+    /// succeeds reports a dialog.
+    #[cfg(unix)]
+    fn two_phase_login(dir: &std::path::Path) -> Prepared {
+        use std::os::unix::fs::PermissionsExt;
+        let bwu = dir.join("bwu");
+        std::fs::write(
+            &bwu,
+            r#"#!/usr/bin/env python3
+import json, pathlib, sys
+calls = pathlib.Path(__file__).with_name('calls')
+n = int(calls.read_text()) if calls.exists() else 0
+calls.write_text(str(n + 1))
+scenario = pathlib.Path(__file__).with_name('scenario').read_text()
+if n == 0:
+    print(json.dumps({'success': True, 'data': {'otp': 'deferred', 'needs': 'a verification code', 'filled': ['password'], 'dialogsHandled': [{'type': 'alert', 'message': 'Code sent'}]}, 'error': None}))
+elif scenario == 'accepted':
+    print(json.dumps({'success': True, 'data': {'otp': 'filled', 'filled': ['totp'], 'signedIn': True, 'dialogsHandled': [{'type': 'alert', 'message': 'Welcome'}]}, 'error': None}))
+else:
+    print(json.dumps({'success': False, 'data': None, 'error': 'the site rejected the code'}))
+    sys.exit(1)
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&bwu, std::fs::Permissions::from_mode(0o700)).unwrap();
+        Prepared {
+            manager: Manager::Bitwarden,
+            tool: bwu,
+            vault: None,
+            envs: vec!["CU_BWU_PW=bw:uuid#password".into()],
+            origin: "https://example.com".into(),
+            host: "example.com".into(),
+            id: "uuid".into(),
+            name: "example".into(),
+            custom: Vec::new(),
+            steps: None,
+            why: None,
+            defer_otp: true,
+        }
+    }
+
+    /// With a deferred code, `auth login` runs in two phases, and each phase's
+    /// reply took the dialogs raised meanwhile. The reply returned carries
+    /// both, the first phase's first, also when the code is rejected.
+    #[cfg(unix)]
+    #[test]
+    fn deferred_totp_keeps_the_dialogs_of_both_phases() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = two_phase_login(dir.path());
+        for (scenario, expected) in [
+            ("accepted", vec!["Code sent", "Welcome"]),
+            ("rejected", vec!["Code sent"]),
+        ] {
+            let _ = std::fs::remove_file(dir.path().join("calls"));
+            std::fs::write(dir.path().join("scenario"), scenario).unwrap();
+            let r = run_login_phases(&p, &["auth".into(), "login".into(), "--bwu".into()]).unwrap();
+            let messages: Vec<&str> = r
+                .data
+                .as_ref()
+                .and_then(|d| d["dialogsHandled"].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d["message"].as_str())
+                .collect();
+            assert_eq!(messages, expected, "{scenario}");
+        }
+    }
+
+    /// Nobody prints the reply of auto-login's sign-in child: the dialogs it
+    /// reported come back beside the outcome, signed in or not.
+    #[cfg(unix)]
+    #[test]
+    fn a_login_child_returns_the_dialogs_its_reply_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = two_phase_login(dir.path());
+        for (scenario, signed_in, expected) in [
+            ("accepted", true, vec!["Code sent", "Welcome"]),
+            ("rejected", false, vec!["Code sent"]),
+        ] {
+            let _ = std::fs::remove_file(dir.path().join("calls"));
+            std::fs::write(dir.path().join("scenario"), scenario).unwrap();
+            let (outcome, dialogs) =
+                run_login_child(&p, &["auth".into(), "login".into(), "--bwu".into()]);
+            assert_eq!(outcome.is_ok(), signed_in, "{scenario}: {outcome:?}");
+            let messages: Vec<&str> = dialogs
+                .iter()
+                .filter_map(|d| d["message"].as_str())
+                .collect();
+            assert_eq!(messages, expected, "{scenario}");
+        }
+        let mut auto = with_login_dialogs(
+            json!({ "ok": true }),
+            vec![json!({ "type": "alert", "message": "Welcome" })],
+        );
+        assert_eq!(take_login_dialogs(&mut auto).len(), 1);
+        assert_eq!(auto, json!({ "ok": true }));
+    }
+
     #[cfg(unix)]
     #[test]
     fn deferred_totp_reads_only_after_observed_challenge() {

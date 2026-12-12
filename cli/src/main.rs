@@ -1850,7 +1850,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     let marker_setting = native::position_marker::read_setting_from_environment();
     let marker_live = current.and_then(|_| {
         connection::send_command(
-            json!({ "id": commands::gen_id(), "action": "position_marker" }),
+            connection::internal(json!({ "id": commands::gen_id(), "action": "position_marker" })),
             session,
         )
         .ok()
@@ -4578,7 +4578,7 @@ fn main() {
             launch_cmd["downloadPath"] = json!(dp);
         }
 
-        let err = match send_command(launch_cmd, &flags.session) {
+        let err = match send_command(connection::internal(launch_cmd), &flags.session) {
             Ok(resp) if resp.success => None,
             Ok(resp) => Some(
                 resp.error
@@ -4677,7 +4677,7 @@ fn main() {
                 launch_cmd["downloadPath"] = json!(dp);
             }
 
-            let err = match send_command(launch_cmd, &flags.session) {
+            let err = match send_command(connection::internal(launch_cmd), &flags.session) {
                 Ok(resp) if resp.success => None,
                 Ok(resp) => Some(
                     resp.error
@@ -4711,7 +4711,7 @@ fn main() {
                 launch_cmd["colorScheme"] = json!(cs);
             }
 
-            let err = match send_command(launch_cmd, &flags.session) {
+            let err = match send_command(connection::internal(launch_cmd), &flags.session) {
                 Ok(resp) if resp.success => None,
                 Ok(resp) => Some(
                     resp.error
@@ -4856,7 +4856,7 @@ fn main() {
             launch_cmd["engine"] = json!(engine);
         }
 
-        match send_command(launch_cmd, &flags.session) {
+        match send_command(connection::internal(launch_cmd), &flags.session) {
             Ok(resp) if !resp.success => {
                 // Launch command failed (e.g., invalid state file, profile error)
                 let error_msg = resp
@@ -4974,7 +4974,11 @@ fn main() {
         .and_then(|v| v.as_str())
         .is_some_and(|a| a.starts_with("teach_"))
     {
-        exit(teach::run_cli(flags.json, &flags.session, cmd.clone()));
+        exit(teach::run_cli(
+            &OutputOptions::from_flags(&flags),
+            &flags.session,
+            cmd.clone(),
+        ));
     }
 
     // Handle single-pass `script`: load the JSON op-list (file arg or stdin), send
@@ -5013,7 +5017,9 @@ fn main() {
                 let session = flags.session.clone();
                 let mut navigate = |u: &str| -> Result<(), String> {
                     let r = connection::send_command(
-                        json!({ "id": commands::gen_id(), "action": "navigate", "url": u }),
+                        connection::internal(
+                            json!({ "id": commands::gen_id(), "action": "navigate", "url": u }),
+                        ),
                         &session,
                     )?;
                     if r.success {
@@ -5187,7 +5193,10 @@ fn main() {
                         if let Some(h) = wall.get("hint").and_then(|v| v.as_str()) {
                             eprintln!("{} {}", color::warning_indicator(), h);
                         }
-                        let auto = bwu_login::auto_login(&flags, &wall);
+                        let mut auto = bwu_login::auto_login(&flags, &wall);
+                        // Nobody prints the sign-in's own reply: its dialogs go
+                        // on this one.
+                        resp.add_handled_dialogs(bwu_login::take_login_dialogs(&mut auto));
                         match auto.get("error").and_then(|v| v.as_str()) {
                             Some(e) => eprintln!(
                                 "{} login wall: auto-login failed: {e}",
@@ -5467,6 +5476,12 @@ fn dispatch_script(flags: &Flags, cmd: serde_json::Value) {
     match send_command(cmd, &flags.session) {
         Ok(resp) => {
             let data = resp.data.clone().unwrap_or(serde_json::Value::Null);
+            // The branches below print the script's own fields; the dialogs the
+            // page raised go to stderr first, as for other commands. JSON
+            // output carries them in `data`.
+            if !flags.json {
+                output::print_handled_dialogs(&data, &OutputOptions::from_flags(flags));
+            }
             if resp.success && data["confirmation_required"] == true {
                 if flags.json {
                     println!("{}", serde_json::to_string(&data).unwrap_or_default());

@@ -392,7 +392,8 @@
 
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ When you need it</div>
-        Most flows never touch <code>dialog</code> — native <code>alert</code> is already auto-accepted. Only when a page pops a
+        Most flows never touch <code>dialog</code> — native <code>alert</code> is already auto-accepted, and the reply reports its
+        message under <code>dialogsHandled</code>. Only when a page pops a
         <code>confirm</code> ("Are you sure you want to delete?") or a <code>prompt</code> (asking for text) and blocks what follows do you
         use <code>dialog accept</code> / <code>dialog dismiss</code> to respond explicitly. The TLS client-certificate picker is a native
         window CDP cannot see: answer it with <code>dialog cert</code>, <code>dialog cert select</code> and

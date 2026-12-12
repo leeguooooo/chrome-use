@@ -1,12 +1,18 @@
 # Changelog
 
-## 1.5.308
+## 1.5.309
 
 <!-- release:start -->
 Works with extension ab-connect 0.5.113. No extension update is needed.
 
-Chrome profiles with both extension builds now use the enabled copy. On macOS, certificate selection ignores web pages with picker titles and requires confirmation that the requested row is selected before pressing OK.
+Opening about:blank first keeps one session tab. An explicit tab reference takes precedence over URL reuse (#953). The native host respects the update opt-out set during extension installation (#950). Automatically accepted alerts and beforeunload dialogs appear once in the command reply. Certificate picker actions now check the owning browser window and verify closure. The session guide explains how project tab groups work.
 <!-- release:end -->
+
+## 1.5.308
+
+Works with extension ab-connect 0.5.113. No extension update is needed.
+
+Chrome profiles with both extension builds now use the enabled copy. On macOS, certificate selection ignores web pages with picker titles and requires confirmation that the requested row is selected before pressing OK.
 
 ## 1.5.307
 

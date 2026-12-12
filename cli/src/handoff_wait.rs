@@ -20,7 +20,7 @@
 //! extension and, for text/selector conditions, one isolated-world check per
 //! tick — nothing the page can see.
 
-use crate::connection::{get_socket_dir, send_command};
+use crate::connection::{get_socket_dir, internal, send_command};
 use crate::ownership::{self, Owner};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -245,14 +245,17 @@ impl PageState {
 
 fn read_page(session: &str) -> Result<PageState, String> {
     let url = data_str(
-        send_command(json!({"id": "hw-url", "action": "url"}), session)?,
+        send_command(internal(json!({"id": "hw-url", "action": "url"})), session)?,
         "url",
     )?;
     // A failed title read must not look like a page change: keep the URL as
     // the only signal for that tick (`None` title compares as "unknown").
-    let title = send_command(json!({"id": "hw-title", "action": "title"}), session)
-        .and_then(|r| data_str(r, "title"))
-        .ok();
+    let title = send_command(
+        internal(json!({"id": "hw-title", "action": "title"})),
+        session,
+    )
+    .and_then(|r| data_str(r, "title"))
+    .ok();
     Ok(PageState { url, title })
 }
 
@@ -273,7 +276,11 @@ fn data_str(resp: crate::connection::Response, key: &str) -> Result<String, Stri
 /// handoff by it on a tab the session did not create: one the user lent it or
 /// one it adopted. Best effort.
 fn active_target(session: &str) -> Option<String> {
-    let resp = send_command(json!({"id": "hw-tab", "action": "tab_list"}), session).ok()?;
+    let resp = send_command(
+        internal(json!({"id": "hw-tab", "action": "tab_list"})),
+        session,
+    )
+    .ok()?;
     if !resp.success {
         return None;
     }
@@ -309,7 +316,7 @@ fn check_page_condition(session: &str, until: &Until) -> Result<bool, String> {
     let Some(cmd) = condition_command(until) else {
         return Ok(false);
     };
-    let resp = send_command(cmd, session)?;
+    let resp = send_command(internal(cmd), session)?;
     if resp.success {
         return Ok(true);
     }
@@ -453,7 +460,7 @@ pub fn run(session: &str, spec: &WaitSpec, on_handed_off: impl FnOnce()) -> Resu
             let b = read_page(session)?;
             // Prime the daemon's snapshot baseline so the report can diff.
             let _ = send_command(
-                json!({"id": "hw-snap0", "action": "snapshot", "interactive": true}),
+                internal(json!({"id": "hw-snap0", "action": "snapshot", "interactive": true})),
                 session,
             );
             b
@@ -579,12 +586,10 @@ fn change_report(session: &str, baseline: &PageState, diff: bool) -> Value {
         }
         out["navigated"] = json!(now.url != baseline.url);
     }
-    if let Ok(resp) = send_command(
-        // Diff only against the snapshot this run took; after a re-wait the
-        // daemon's diff base is the previous report, so send the full tree.
-        json!({"id": "hw-snap1", "action": "snapshot", "interactive": true, "diff": diff}),
-        session,
-    ) {
+    // Diff only against the snapshot this run took; after a re-wait the
+    // daemon's diff base is the previous report, so send the full tree.
+    let cmd = json!({"id": "hw-snap1", "action": "snapshot", "interactive": true, "diff": diff});
+    if let Ok(resp) = send_command(internal(cmd), session) {
         if let Some(d) = resp.data.filter(|_| resp.success) {
             out["snapshot"] = d.get("snapshot").cloned().unwrap_or(Value::Null);
             out["snapshotIsDiff"] = d.get("diffMode").cloned().unwrap_or(json!(false));

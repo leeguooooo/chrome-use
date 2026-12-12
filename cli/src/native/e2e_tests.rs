@@ -1344,6 +1344,248 @@ async fn e2e_click_confirm_returns_before_dialog_accept() {
     assert_success(&resp);
 }
 
+/// An alert is accepted by the dialog handler, and the click that raised it
+/// says so: the page's message is in `dialogsHandled`, once.
+#[tokio::test]
+#[ignore]
+async fn e2e_click_alert_reports_the_handled_dialog() {
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    let html = r#"<button id="pay" onclick="alert('Card declined'); document.title='after alert'">Pay</button>"#;
+    let url = format!("data:text/html;base64,{}", STANDARD.encode(html));
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    // The top-level path the daemon serves, where the report is attached.
+    let click = super::panel_action::execute_command_stamped(
+        &json!({ "id": "3", "action": "click", "selector": "#pay" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&click);
+    let handled = &get_data(&click)["dialogsHandled"];
+    assert_eq!(handled.as_array().map(Vec::len), Some(1), "{click}");
+    assert_eq!(handled[0]["type"], "alert");
+    assert_eq!(handled[0]["message"], "Card declined");
+    assert!(get_data(&click).get("dialog").is_none(), "{click}");
+    wait_for_evaluation(
+        &mut state,
+        "document.title === 'after alert'",
+        "the page did not go on after its alert",
+    )
+    .await;
+
+    let next = super::panel_action::execute_command_stamped(
+        &json!({ "id": "4", "action": "evaluate", "script": "1" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&next);
+    assert!(get_data(&next).get("dialogsHandled").is_none(), "{next}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
+
+/// A page can echo in an alert what `fill --from-env` typed. The reply that
+/// reports the alert masks the value there too, also when `confirm` runs the
+/// fill once a policy asked for approval.
+#[tokio::test]
+#[ignore]
+async fn e2e_fill_from_env_dialog_is_reported_masked() {
+    let page = r#"<input id="code" oninput="if (this.value === 'hunter2-x') alert('Code ' + this.value + ' rejected')">"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    // What the CLI sends for `fill #code --from-env CODE`.
+    let fill = |id: &str| {
+        json!({
+            "id": id,
+            "action": "fill",
+            "selector": "#code",
+            "value": "hunter2-x",
+            "secret": true
+        })
+    };
+    let masked = "Code <filled 9 chars> rejected";
+
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let reply = super::panel_action::execute_command_stamped(&fill("3"), &mut state).await;
+    assert_success(&reply);
+    assert_eq!(
+        get_data(&reply)["dialogsHandled"][0]["message"],
+        masked,
+        "{reply}"
+    );
+    assert!(!reply.to_string().contains("hunter2-x"), "{reply}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let policy = dir.path().join("policy.json");
+    std::fs::write(&policy, r#"{"confirm":["fill"]}"#).unwrap();
+    state.policy = Some(super::policy::ActionPolicy::load(policy.to_str().unwrap()).unwrap());
+    let resp = execute_command(
+        &json!({ "id": "4", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let asked = super::panel_action::execute_command_stamped(&fill("5"), &mut state).await;
+    assert_eq!(get_data(&asked)["confirmation_required"], true, "{asked}");
+    let reply = super::panel_action::execute_command_stamped(
+        &json!({ "id": "6", "action": "confirm", "confirmationId": "5" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&reply);
+    assert_eq!(
+        get_data(&reply)["dialogsHandled"][0]["message"],
+        masked,
+        "{reply}"
+    );
+    assert!(!reply.to_string().contains("hunter2-x"), "{reply}");
+    state.policy = None;
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
+/// The alert can come after the fill replied: a form that rejects the typed
+/// value when it is submitted. The reply to the submitting click masks the
+/// value as well.
+#[tokio::test]
+#[ignore]
+async fn e2e_submit_dialog_after_a_secret_fill_is_reported_masked() {
+    let page = r#"<input id="code"><button id="go" onclick="alert('Code ' + document.getElementById('code').value + ' rejected')">Go</button>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    // What the CLI sends for `fill #code --from-env CODE`.
+    let fill = super::panel_action::execute_command_stamped(
+        &json!({
+            "id": "3",
+            "action": "fill",
+            "selector": "#code",
+            "value": "hunter2-x",
+            "secret": true
+        }),
+        &mut state,
+    )
+    .await;
+    assert_success(&fill);
+    assert!(get_data(&fill).get("dialogsHandled").is_none(), "{fill}");
+
+    let click = super::panel_action::execute_command_stamped(
+        &json!({ "id": "4", "action": "click", "selector": "#go" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&click);
+    assert_eq!(
+        get_data(&click)["dialogsHandled"][0]["message"],
+        "Code <filled 9 chars> rejected",
+        "{click}"
+    );
+    assert!(!click.to_string().contains("hunter2-x"), "{click}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
+/// A password typed without `secret: true` stays out of an alert that quotes
+/// it later, whether `fill`, `type` or `keyboard type` put it in: each field
+/// is a password field, whose value `get value` masks too (#372).
+#[tokio::test]
+#[ignore]
+async fn e2e_a_password_typed_in_plain_is_masked_in_a_later_alert() {
+    let page = r#"<input id="a" type="password"><input id="b" type="password"><input id="c" type="password"><button id="go" onclick="alert('Rejected ' + ['a', 'b', 'c'].map(i => document.getElementById(i).value).join(' '))">Go</button>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let url = format!("http://127.0.0.1:{port}/");
+    let mut state = DaemonState::new();
+
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    for cmd in [
+        json!({ "id": "3", "action": "fill", "selector": "#a", "value": "hunter2-x" }),
+        json!({ "id": "4", "action": "type", "selector": "#b", "text": "hunter3-y" }),
+        json!({ "id": "5", "action": "click", "selector": "#c" }),
+        json!({ "id": "6", "action": "keyboard", "subaction": "type", "text": "hunter4-z" }),
+    ] {
+        let reply = super::panel_action::execute_command_stamped(&cmd, &mut state).await;
+        assert_success(&reply);
+        assert!(get_data(&reply).get("dialogsHandled").is_none(), "{reply}");
+    }
+
+    let click = super::panel_action::execute_command_stamped(
+        &json!({ "id": "7", "action": "click", "selector": "#go" }),
+        &mut state,
+    )
+    .await;
+    assert_success(&click);
+    assert_eq!(
+        get_data(&click)["dialogsHandled"][0]["message"],
+        "Rejected <filled 9 chars> <filled 9 chars> <filled 9 chars>",
+        "{click}"
+    );
+    for typed in ["hunter2-x", "hunter3-y", "hunter4-z"] {
+        assert!(!click.to_string().contains(typed), "{click}");
+    }
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
 /// Clicking a button INSIDE an iframe by `@ref` must deliver a TRUSTED activation
 /// (`event.isTrusted === true`), not a synthetic DOM `.click()`. Security-sensitive
 /// embedded forms (Google Payments' `保存`) reject `isTrusted:false` clicks, so an

@@ -536,6 +536,202 @@ pub struct PendingDialog {
     pub default_prompt: Option<String>,
 }
 
+/// An `alert` or `beforeunload` dialog that the dialog handler accepted by
+/// itself (`auto_dialog`). The page goes on as if a person had pressed OK, so
+/// the next reply lists it under `dialogsHandled`; without that the agent
+/// never learns what the page said, and a form that refused its input often
+/// says why only in an alert.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HandledDialog {
+    pub dialog_type: String,
+    pub message: String,
+    pub url: String,
+}
+
+impl HandledDialog {
+    /// The dialog as a reply reports it once the secrets the session typed
+    /// outgrew what it keeps for masking: its type only, since the message and
+    /// the URL could echo a value it can no longer mask.
+    fn to_withheld_json(&self) -> Value {
+        json!({ "type": self.dialog_type, "withheld": true })
+    }
+
+    /// The dialog as a reply reports it, with `secrets` masked in what the
+    /// page wrote: the message and the URL. The type is one of the names
+    /// Chrome uses and stays as it is; a short secret would otherwise turn
+    /// `alert` into a value no client knows.
+    fn to_masked_json(&self, secrets: &[String]) -> Value {
+        json!({
+            "type": self.dialog_type,
+            "message": super::sensitive::scrub_text(&self.message, secrets),
+            "url": super::sensitive::scrub_text(&self.url, secrets),
+        })
+    }
+}
+
+/// How many handled dialogs wait for the next reply. A page that keeps
+/// raising alerts while no command runs loses the oldest ones.
+const MAX_HANDLED_DIALOGS: usize = 20;
+
+/// The dialog the handler accepts for this event: an `alert` or
+/// `beforeunload` that opened. `confirm` and `prompt` wait for the agent.
+fn handled_dialog_from_event(event: &CdpEvent) -> Option<HandledDialog> {
+    if event.method != "Page.javascriptDialogOpening" {
+        return None;
+    }
+    let dialog_event =
+        serde_json::from_value::<JavascriptDialogOpeningEvent>(event.params.clone()).ok()?;
+    if !matches!(dialog_event.dialog_type.as_str(), "beforeunload" | "alert") {
+        return None;
+    }
+    Some(HandledDialog {
+        dialog_type: dialog_event.dialog_type,
+        message: dialog_event.message,
+        url: dialog_event.url,
+    })
+}
+
+/// The dialogs the handler accepted since the previous reply, how many
+/// acceptances Chrome has not answered yet, and the secrets the session's
+/// commands typed, which a reported dialog must not echo. Not `Debug`, so that
+/// the secrets cannot reach a log.
+#[derive(Default)]
+pub struct HandledDialogs {
+    accepted: Vec<HandledDialog>,
+    in_flight: usize,
+    secrets: Vec<String>,
+    /// The secrets outgrew `MAX_DIALOG_SECRET_BYTES` and were let go: from
+    /// then on a reported dialog carries its type only.
+    secrets_outgrown: bool,
+}
+
+fn lock_handled(
+    handled: &std::sync::Mutex<HandledDialogs>,
+) -> std::sync::MutexGuard<'_, HandledDialogs> {
+    handled
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// An acceptance the handler has asked Chrome for. Only `confirm`, once Chrome
+/// answered, puts the dialog on a reply; dropped without it (the request
+/// failed), the attempt reports nothing.
+struct Acceptance {
+    handled: Arc<std::sync::Mutex<HandledDialogs>>,
+    open: bool,
+}
+
+impl Acceptance {
+    fn begin(handled: &Arc<std::sync::Mutex<HandledDialogs>>) -> Self {
+        lock_handled(handled).in_flight += 1;
+        Acceptance {
+            handled: Arc::clone(handled),
+            open: true,
+        }
+    }
+
+    fn confirm(mut self, dialog: HandledDialog) {
+        let mut list = lock_handled(&self.handled);
+        if list.accepted.len() >= MAX_HANDLED_DIALOGS {
+            list.accepted.remove(0);
+        }
+        list.accepted.push(dialog);
+        list.in_flight = list.in_flight.saturating_sub(1);
+        self.open = false;
+    }
+}
+
+impl Drop for Acceptance {
+    fn drop(&mut self) {
+        if self.open {
+            let mut list = lock_handled(&self.handled);
+            list.in_flight = list.in_flight.saturating_sub(1);
+        }
+    }
+}
+
+/// How long a reply waits for an acceptance Chrome has not answered yet.
+/// Chrome answers a click that raised an alert only once the dialog closed, so
+/// by then that acceptance is moments from settled.
+const HANDLED_DIALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How much of what a session's commands typed it keeps for masking the
+/// dialogs it reports, in bytes. Dropping the oldest would let a later alert
+/// show it, so a session that types more reports dialogs without their text.
+const MAX_DIALOG_SECRET_BYTES: usize = 64 * 1024;
+
+/// Keep `secrets`, what a command types (`fill --from-env`, `auth login`),
+/// for every dialog the session reports from now on: a page can echo them in
+/// an alert at any time, also after a later command (a form that rejects the
+/// password on submit). Once they outgrow `MAX_DIALOG_SECRET_BYTES`, they are
+/// let go and the session withholds the message and URL of every dialog it
+/// reports from then on.
+fn guard_handled_dialogs(handled: &std::sync::Mutex<HandledDialogs>, secrets: Vec<String>) {
+    if secrets.is_empty() {
+        return;
+    }
+    let mut list = lock_handled(handled);
+    if list.secrets_outgrown {
+        return;
+    }
+    for secret in secrets.into_iter().filter(|s| !s.is_empty()) {
+        if !list.secrets.contains(&secret) {
+            list.secrets.push(secret);
+        }
+    }
+    if list.secrets.iter().map(String::len).sum::<usize>() > MAX_DIALOG_SECRET_BYTES {
+        list.secrets = Vec::new();
+        list.secrets_outgrown = true;
+    }
+}
+
+/// Keep `text`, typed into a card, password or one-time-code field, for
+/// masking the dialogs the session reports from now on, as `get value` and
+/// `snapshot` mask such a field's value (#372): a page can echo it in an
+/// alert, such as one that rejects the password on submit.
+fn guard_sensitive_input(handled: &std::sync::Mutex<HandledDialogs>, text: &str, sensitive: bool) {
+    if sensitive && !text.is_empty() {
+        guard_handled_dialogs(handled, vec![text.to_string()]);
+    }
+}
+
+/// Report the dialogs accepted since the previous reply on this one, as
+/// `data.dialogsHandled`, and forget them: each is reported once, with the
+/// session's secrets masked, or with its type only once those outgrew what
+/// the session keeps. Only the reply the client reads calls this
+/// (`DaemonState::report_handled_dialogs`); a command run inside another
+/// would take the report from it.
+async fn attach_handled_dialogs(resp: &mut Value, handled: &std::sync::Mutex<HandledDialogs>) {
+    let deadline = std::time::Instant::now() + HANDLED_DIALOG_WAIT;
+    let (taken, secrets, outgrown) = loop {
+        {
+            let mut list = lock_handled(handled);
+            if list.in_flight == 0 || std::time::Instant::now() >= deadline {
+                break (
+                    std::mem::take(&mut list.accepted),
+                    list.secrets.clone(),
+                    list.secrets_outgrown,
+                );
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    if taken.is_empty() {
+        return;
+    }
+    let list = taken
+        .iter()
+        .map(|dialog| {
+            if outgrown {
+                dialog.to_withheld_json()
+            } else {
+                dialog.to_masked_json(&secrets)
+            }
+        })
+        .collect();
+    insert_data_field(resp, "dialogsHandled", Value::Array(list));
+}
+
 fn pending_dialog_from_event(
     event: &CdpEvent,
     auto_dialog: bool,
@@ -914,6 +1110,9 @@ pub struct DaemonState {
     /// Background task that auto-accepts `alert` and `beforeunload` dialogs
     /// so they never block the agent.
     dialog_handler_task: Option<tokio::task::JoinHandle<()>>,
+    /// The dialogs that task accepted since the previous reply, reported on
+    /// the next one (`dialogsHandled`).
+    dialogs_handled: Arc<std::sync::Mutex<HandledDialogs>>,
     pub mouse_state: MouseState,
     /// Tracks the currently open JavaScript dialog (alert/confirm/prompt), if any.
     pub pending_dialog: Option<PendingDialog>,
@@ -1038,6 +1237,7 @@ impl DaemonState {
             proxy_credentials: Arc::new(RwLock::new(None)),
             fetch_handler_task: None,
             dialog_handler_task: None,
+            dialogs_handled: Arc::new(std::sync::Mutex::new(HandledDialogs::default())),
             mouse_state: MouseState::default(),
             pending_dialog: None,
             replaced_browser_pending: None,
@@ -1295,6 +1495,7 @@ impl DaemonState {
 
         let client = browser.client.clone();
         let mut rx = browser.client.subscribe();
+        let handled = Arc::clone(&self.dialogs_handled);
 
         self.dialog_handler_task = Some(tokio::spawn(async move {
             loop {
@@ -1312,8 +1513,13 @@ impl DaemonState {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("");
                             eprintln!("[auto-dismiss] {} dialog: {}", dialog_type, message);
+                            // Counted before the dialog closes: Chrome answers the
+                            // click that raised it only then, and that command's
+                            // reply waits for this acceptance to report it.
+                            let acceptance = handled_dialog_from_event(&event)
+                                .map(|dialog| (Acceptance::begin(&handled), dialog));
                             let sid = event.session_id.clone().unwrap_or_default();
-                            if let Err(e) = client
+                            match client
                                 .send_command(
                                     "Page.handleJavaScriptDialog",
                                     Some(json!({ "accept": true })),
@@ -1321,10 +1527,16 @@ impl DaemonState {
                                 )
                                 .await
                             {
-                                eprintln!(
+                                Ok(_) => {
+                                    if let Some((acceptance, dialog)) = acceptance {
+                                        acceptance.confirm(dialog);
+                                    }
+                                }
+                                // `acceptance` drops unconfirmed: not reported.
+                                Err(e) => eprintln!(
                                     "[auto-dismiss] failed to dismiss {} dialog: {}",
                                     dialog_type, e
-                                );
+                                ),
                             }
                         }
                     }
@@ -1334,6 +1546,12 @@ impl DaemonState {
                 }
             }
         }));
+    }
+
+    /// Put the `alert` and `beforeunload` dialogs the handler accepted since
+    /// the previous reply on `resp`, the reply to a top-level command.
+    pub(crate) async fn report_handled_dialogs(&self, resp: &mut Value) {
+        attach_handled_dialogs(resp, &self.dialogs_handled).await;
     }
 
     /// Update the stream server's CDP client slot when browser is set or cleared.
@@ -2226,6 +2444,9 @@ fn annotate_forced(response: &mut Value, note: &Value) {
 }
 
 pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
+    // Also for a command run inside another, as `confirm` runs the approved
+    // one: its alerts go out on the outer reply.
+    guard_handled_dialogs(&state.dialogs_handled, command_secrets(cmd));
     let outer_note = take_forced_note();
     let outer_recovery = super::first_tab::take_recovery();
     let mut response = Box::pin(execute_command_noted(cmd, state)).await;
@@ -2773,8 +2994,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     // `--tab <handle> --force`: act on a tab this session does not own (the
     // user's own, or another session's), named by a handle from
     // `tab list --all`. The tab is attached in place, never activated, and the
-    // command then runs on it as on any `--tab`; `navigate` (which ignores
-    // `--tab`) acts on it because it is now the session's tab. The result
+    // command then runs on it as on any explicit `--tab`. The result
     // records `forced: true` with the tab's title and url.
     let forced_cmd: Value;
     let cmd: &Value = if cmd.get("forceTab").and_then(Value::as_bool) == Some(true)
@@ -2895,8 +3115,6 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                 | "tab_list"
                 | "tab_adopt"
                 | "tab_inspect"
-                | "navigate"
-                | "launch"
         ) {
             let switch_res = {
                 if let Some(mgr) = state.browser.as_mut() {
@@ -3982,7 +4200,6 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             }
         }
     }
-
     if let Some(ref server) = state.stream_server {
         let duration_ms = cmd_start.elapsed().as_millis() as u64;
         let success = resp
@@ -5705,8 +5922,18 @@ async fn navigate_command(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     mgr.setup_pending = setup_pending;
     let reuse_tab = cmd["reuseTab"].as_bool() == Some(true);
     let new_tab_requested = cmd["newTab"].as_bool() == Some(true);
+    let explicit_tab = cmd
+        .get("tab")
+        .or_else(|| cmd.get("tabId"))
+        .and_then(Value::as_str)
+        .is_some();
     let relay_tab = if new_tab_requested {
         RelayOpenTab::Fresh
+    } else if explicit_tab {
+        // The command dispatcher already resolved this tab. Neither reuse a
+        // different tab at the URL nor replace an explicitly named blank.
+        mgr.keep_connect_scratch();
+        RelayOpenTab::Navigate
     } else if mgr.on_relay() {
         mgr.relay_tab_for_open(url, reuse_tab).await?
     } else {
@@ -5842,7 +6069,7 @@ async fn navigate_command(cmd: &Value, state: &mut DaemonState) -> Result<Value,
         return Ok(with_site_hint(switched, url));
     }
 
-    if reuse_tab && !mgr.on_relay() {
+    if reuse_tab && !explicit_tab && !mgr.on_relay() {
         if let Ok(Some(switched)) = mgr.reuse_tab_for_url(url).await {
             return Ok(with_site_hint(switched, url));
         }
@@ -10758,6 +10985,17 @@ async fn handle_fill(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
 
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
+    if state.auto_dialog {
+        let sensitive = Box::pin(super::element::is_element_sensitive(
+            &mgr.client,
+            &session_id,
+            &state.ref_map,
+            selector,
+            &state.iframe_sessions,
+        ))
+        .await;
+        guard_sensitive_input(&state.dialogs_handled, value, sensitive);
+    }
 
     // The form's Save/Submit before the edit, so we can tell afterwards
     // whether the page reacted to it at all (issue #358).
@@ -10969,6 +11207,10 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
             .get("text")
             .and_then(|v| v.as_str())
             .ok_or("Missing 'text' parameter")?;
+        if state.auto_dialog {
+            let sensitive = interaction::focused_field_is_sensitive(&mgr.client, &session_id).await;
+            guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+        }
         interaction::type_text_into_active_context(
             &mgr.client,
             &session_id,
@@ -10991,6 +11233,17 @@ async fn handle_type(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         .get("text")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'text' parameter")?;
+    if state.auto_dialog {
+        let sensitive = Box::pin(super::element::is_element_sensitive(
+            &mgr.client,
+            &session_id,
+            &state.ref_map,
+            selector,
+            &state.iframe_sessions,
+        ))
+        .await;
+        guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+    }
     let clear = cmd.get("clear").and_then(|v| v.as_bool()).unwrap_or(false);
     let delay = cmd.get("delay").and_then(|v| v.as_u64());
 
@@ -15659,6 +15912,11 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
                 .get("text")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing 'text' parameter")?;
+            if state.auto_dialog {
+                let sensitive =
+                    interaction::focused_field_is_sensitive(&mgr.client, &session_id).await;
+                guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+            }
             let key_events = cmd
                 .get("keyEvents")
                 .and_then(|v| v.as_bool())
@@ -15695,6 +15953,11 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
                 .get("text")
                 .and_then(|v| v.as_str())
                 .ok_or("Missing 'text' parameter")?;
+            if state.auto_dialog {
+                let sensitive =
+                    interaction::focused_field_is_sensitive(&mgr.client, &session_id).await;
+                guard_sensitive_input(&state.dialogs_handled, text, sensitive);
+            }
             mgr.client
                 .send_command(
                     "Input.insertText",
@@ -18473,9 +18736,7 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
     let mut out = super::sensitive::SECRET_COMMAND
         .scope(true, Box::pin(run))
         .await;
-    for secret in &secrets {
-        super::sensitive::scrub_value(&mut out, secret);
-    }
+    super::sensitive::scrub_value(&mut out, &secrets);
     out
 }
 
@@ -24896,6 +25157,12 @@ async fn handle_auth_login(cmd: &Value, state: &mut DaemonState) -> Result<Value
         .and_then(|v| v.as_str())
         .ok_or("Missing 'name'")?;
     let cred = auth::credentials_get_full(name)?;
+    // The command carries neither saved value, so `execute_command` could not
+    // register them; a page can echo them in an alert that the reply reports.
+    guard_handled_dialogs(
+        &state.dialogs_handled,
+        vec![cred.username.clone(), cred.password.clone()],
+    );
     if cred.url.is_empty() {
         return Err("Credential has no URL".to_string());
     }
@@ -27216,9 +27483,7 @@ async fn handle_confirm(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
             }),
         )
         .await;
-    for secret in &secrets {
-        super::sensitive::scrub_value(&mut result, secret);
-    }
+    super::sensitive::scrub_value(&mut result, &secrets);
     state.site_policy_cache = None;
     if result["success"] != true {
         return Err(result["error"]
@@ -31422,6 +31687,505 @@ mod tests {
         };
         assert!(pending_dialog_from_event(&alert, true, "session-a").is_none());
         assert!(pending_dialog_from_event(&alert, false, "session-a").is_some());
+    }
+
+    fn dialog_event(kind: &str, message: &str) -> CdpEvent {
+        CdpEvent {
+            method: "Page.javascriptDialogOpening".to_string(),
+            params: json!({
+                "url": "https://example.com/form",
+                "message": message,
+                "type": kind,
+                "defaultPrompt": null,
+            }),
+            session_id: Some("session-a".to_string()),
+            received_at: std::time::Instant::now(),
+        }
+    }
+
+    #[test]
+    fn handled_dialogs_are_alerts_and_beforeunload_only() {
+        let alert = handled_dialog_from_event(&dialog_event("alert", "Saved")).unwrap();
+        assert_eq!(alert.dialog_type, "alert");
+        assert_eq!(alert.message, "Saved");
+        assert_eq!(alert.url, "https://example.com/form");
+        assert!(handled_dialog_from_event(&dialog_event("beforeunload", "")).is_some());
+        // confirm and prompt wait for `dialog accept|dismiss`; nothing handled them.
+        assert!(handled_dialog_from_event(&dialog_event("confirm", "Delete it?")).is_none());
+        assert!(handled_dialog_from_event(&dialog_event("prompt", "Name?")).is_none());
+        let mut closed = dialog_event("alert", "Saved");
+        closed.method = "Page.javascriptDialogClosed".to_string();
+        assert!(handled_dialog_from_event(&closed).is_none());
+    }
+
+    fn accepted(handled: &Arc<std::sync::Mutex<HandledDialogs>>, kind: &str, message: &str) {
+        Acceptance::begin(handled)
+            .confirm(handled_dialog_from_event(&dialog_event(kind, message)).unwrap());
+    }
+
+    fn handled_dialogs() -> Arc<std::sync::Mutex<HandledDialogs>> {
+        Arc::new(std::sync::Mutex::new(HandledDialogs::default()))
+    }
+
+    #[tokio::test]
+    async fn a_handled_dialog_is_reported_once_on_the_next_reply() {
+        let handled = handled_dialogs();
+        accepted(&handled, "alert", "Card declined");
+        let mut click = success_response("1", json!({ "clicked": "#pay" }));
+        attach_handled_dialogs(&mut click, &handled).await;
+        assert_eq!(click["data"]["clicked"], "#pay");
+        assert_eq!(
+            click["data"]["dialogsHandled"],
+            json!([{ "type": "alert", "message": "Card declined", "url": "https://example.com/form" }])
+        );
+
+        let mut next = success_response("2", json!({ "result": 1 }));
+        attach_handled_dialogs(&mut next, &handled).await;
+        assert!(next["data"].get("dialogsHandled").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_handled_dialog_reaches_an_error_reply() {
+        let handled = handled_dialogs();
+        accepted(&handled, "alert", "Session expired");
+        let mut failed = json!({ "id": "3", "success": false, "error": "Element not found" });
+        attach_handled_dialogs(&mut failed, &handled).await;
+        assert_eq!(failed["error"], "Element not found");
+        assert_eq!(
+            failed["data"]["dialogsHandled"][0]["message"],
+            "Session expired"
+        );
+    }
+
+    #[test]
+    fn handled_dialogs_keep_the_newest_when_many_wait() {
+        let handled = handled_dialogs();
+        for i in 0..MAX_HANDLED_DIALOGS + 5 {
+            accepted(&handled, "alert", &i.to_string());
+        }
+        let list = handled.lock().unwrap();
+        assert_eq!(list.accepted.len(), MAX_HANDLED_DIALOGS);
+        assert_eq!(list.accepted.first().unwrap().message, "5");
+        assert_eq!(
+            list.accepted.last().unwrap().message,
+            (MAX_HANDLED_DIALOGS + 4).to_string()
+        );
+        assert_eq!(list.in_flight, 0);
+    }
+
+    /// Chrome did not accept the dialog (the request failed): nothing is
+    /// reported as accepted, and the reply does not wait for it.
+    #[tokio::test]
+    async fn a_dialog_chrome_did_not_accept_is_not_reported() {
+        let handled = handled_dialogs();
+        drop(Acceptance::begin(&handled));
+        let started = std::time::Instant::now();
+        let mut reply = success_response("1", json!({ "clicked": "#pay" }));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        assert!(reply["data"].get("dialogsHandled").is_none(), "{reply}");
+        assert!(started.elapsed() < HANDLED_DIALOG_WAIT);
+        assert_eq!(handled.lock().unwrap().in_flight, 0);
+    }
+
+    /// A reply built while Chrome has not answered an acceptance yet waits for
+    /// it, so the click that raised the alert reports it.
+    #[tokio::test]
+    async fn a_reply_waits_for_an_acceptance_in_progress() {
+        let handled = handled_dialogs();
+        let acceptance = Acceptance::begin(&handled);
+        let dialog = handled_dialog_from_event(&dialog_event("alert", "Card declined")).unwrap();
+        let answered = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            acceptance.confirm(dialog);
+        });
+        let mut click = success_response("1", json!({ "clicked": "#pay" }));
+        attach_handled_dialogs(&mut click, &handled).await;
+        answered.await.unwrap();
+        assert_eq!(
+            click["data"]["dialogsHandled"][0]["message"], "Card declined",
+            "{click}"
+        );
+    }
+
+    /// A command run inside another one (a script's `cu.eval`, a retried run,
+    /// an approved rerun) leaves the report to the reply the client reads.
+    #[tokio::test]
+    async fn an_inner_command_leaves_handled_dialogs_for_the_reply() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Saved");
+
+        let inner_path = har("inner");
+        let inner = execute_command(
+            &json!({ "id": "inner", "action": "har_stop", "path": inner_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(inner["success"], true, "{inner}");
+        assert!(inner["data"].get("dialogsHandled").is_none(), "{inner}");
+
+        let reply_path = har("reply");
+        let reply = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "reply", "action": "har_stop", "path": reply_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Saved",
+            "{reply}"
+        );
+        let _ = fs::remove_file(inner_path);
+        let _ = fs::remove_file(reply_path);
+    }
+
+    /// A page can echo in an alert what `fill --from-env` typed. The reply
+    /// that reports the alert masks the value there too.
+    #[tokio::test]
+    async fn a_handled_dialog_does_not_echo_the_commands_secret() {
+        let path = std::env::temp_dir()
+            .join(format!(
+                "chrome-use-dialogs-secret-{}.har",
+                unix_timestamp_millis()
+            ))
+            .to_string_lossy()
+            .to_string();
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Code hunter2-x rejected");
+
+        let reply = crate::native::panel_action::execute_command_stamped(
+            &json!({
+                "id": "secret",
+                "action": "har_stop",
+                "path": path,
+                "secret": true,
+                "value": "hunter2-x"
+            }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(reply["success"], true, "{reply}");
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Code <filled 9 chars> rejected",
+            "{reply}"
+        );
+        let _ = fs::remove_file(path);
+    }
+
+    /// The secret of a command run inside another one, as `confirm` runs the
+    /// approved command, is masked in what the outer reply reports.
+    #[tokio::test]
+    async fn a_handled_dialog_does_not_echo_an_inner_commands_secret() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Code hunter2-x rejected");
+
+        let inner_path = har("inner-secret");
+        let inner = execute_command(
+            &json!({
+                "id": "inner",
+                "action": "har_stop",
+                "path": inner_path,
+                "secret": true,
+                "value": "hunter2-x"
+            }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(inner["success"], true, "{inner}");
+
+        let reply_path = har("outer");
+        let reply = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "reply", "action": "har_stop", "path": reply_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Code <filled 9 chars> rejected",
+            "{reply}"
+        );
+        let _ = fs::remove_file(inner_path);
+        let _ = fs::remove_file(reply_path);
+    }
+
+    /// A secret inside another, such as a username inside the password, is
+    /// masked with the other in a reported dialog, whichever comes first.
+    #[tokio::test]
+    async fn a_handled_dialog_masks_overlapping_secrets_whatever_their_order() {
+        for (value, other) in [("alice", "alice-private-x"), ("alice-private-x", "alice")] {
+            let path = std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-overlap-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string();
+            let mut state = DaemonState::new();
+            accepted(
+                &state.dialogs_handled,
+                "alert",
+                "Password alice-private-x for alice",
+            );
+
+            let reply = crate::native::panel_action::execute_command_stamped(
+                &json!({
+                    "id": "overlap",
+                    "action": "har_stop",
+                    "path": path,
+                    "secret": true,
+                    "value": value,
+                    "secrets": [other]
+                }),
+                &mut state,
+            )
+            .await;
+            assert_eq!(
+                reply["data"]["dialogsHandled"][0]["message"],
+                "Password <filled 15 chars> for <filled 5 chars>",
+                "{reply}"
+            );
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// The same holds for the rest of a secret command's reply, here the HAR
+    /// path `har_stop` echoes.
+    #[tokio::test]
+    async fn a_reply_masks_overlapping_secrets_whatever_their_order() {
+        for (value, other) in [("alice", "alice-private-x"), ("alice-private-x", "alice")] {
+            let path = std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-{}-alice-private-x.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string();
+            let mut state = DaemonState::new();
+
+            let reply = crate::native::panel_action::execute_command_stamped(
+                &json!({
+                    "id": "overlap",
+                    "action": "har_stop",
+                    "path": path,
+                    "secret": true,
+                    "value": value,
+                    "secrets": [other]
+                }),
+                &mut state,
+            )
+            .await;
+            assert_eq!(reply["success"], true, "{reply}");
+            let shown = reply["data"]["path"].as_str().unwrap_or_default();
+            assert!(shown.ends_with("-<filled 15 chars>.har"), "{reply}");
+            let _ = fs::remove_file(path);
+        }
+    }
+
+    /// `auth login <name>` types a saved username and password that the
+    /// command does not carry. An alert that echoes them is masked as well,
+    /// here on the error a credential without a URL gets. Unix only: on
+    /// Windows the credential store does not follow `HOME`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_handled_dialog_does_not_echo_a_saved_password() {
+        let _auth = auth::AUTH_TEST_MUTEX
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let guard = crate::test_utils::EnvGuard::new(&["HOME", "AGENT_BROWSER_ENCRYPTION_KEY"]);
+        let home = std::env::temp_dir().join(format!(
+            "chrome-use-dialog-login-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        guard.set("HOME", home.to_str().unwrap());
+        guard.set("AGENT_BROWSER_ENCRYPTION_KEY", &"a".repeat(64));
+        auth::credentials_set("dialog-login", "alice", "alice-private-x", None).unwrap();
+        let mut state = DaemonState::new();
+        accepted(
+            &state.dialogs_handled,
+            "alert",
+            "Password alice-private-x for alice",
+        );
+
+        let err = handle_auth_login(&json!({ "name": "dialog-login" }), &mut state)
+            .await
+            .unwrap_err();
+        assert!(err.contains("no URL"), "{err}");
+        let mut reply = json!({ "success": false, "error": err });
+        state.report_handled_dialogs(&mut reply).await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"],
+            "Password <filled 15 chars> for <filled 5 chars>",
+            "{reply}"
+        );
+        drop(guard);
+        let _ = fs::remove_dir_all(home);
+    }
+
+    /// A page can echo a secret after the command that typed it replied, as a
+    /// form does that rejects the password on submit. The later reply masks
+    /// it as well.
+    #[tokio::test]
+    async fn a_later_reply_masks_the_secret_of_an_earlier_command() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        let typed_path = har("typed");
+        let typed = crate::native::panel_action::execute_command_stamped(
+            &json!({
+                "id": "typed",
+                "action": "har_stop",
+                "path": typed_path,
+                "secret": true,
+                "value": "hunter2-x"
+            }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(typed["success"], true, "{typed}");
+        assert!(typed["data"].get("dialogsHandled").is_none(), "{typed}");
+        accepted(&state.dialogs_handled, "alert", "Code hunter2-x rejected");
+
+        let later_path = har("later");
+        let later = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "later", "action": "har_stop", "path": later_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            later["data"]["dialogsHandled"][0]["message"], "Code <filled 9 chars> rejected",
+            "{later}"
+        );
+        let _ = fs::remove_file(typed_path);
+        let _ = fs::remove_file(later_path);
+    }
+
+    /// A secret typed again, or an empty one, adds nothing to what the
+    /// session keeps.
+    #[test]
+    fn a_secret_typed_again_is_kept_once() {
+        let handled = handled_dialogs();
+        guard_handled_dialogs(&handled, vec!["hunter2-x".to_string()]);
+        guard_handled_dialogs(&handled, vec!["hunter2-x".to_string(), String::new()]);
+        assert_eq!(
+            lock_handled(&handled).secrets,
+            vec!["hunter2-x".to_string()]
+        );
+    }
+
+    /// A command the client sends for itself (`_internal`: the health probe,
+    /// the connection set-up before a command, a poll) gets a reply nobody
+    /// reads, so the dialogs wait for the reply to the next command.
+    #[tokio::test]
+    async fn an_internal_command_leaves_handled_dialogs_for_the_next_reply() {
+        let har = |name: &str| {
+            std::env::temp_dir()
+                .join(format!(
+                    "chrome-use-dialogs-{name}-{}.har",
+                    unix_timestamp_millis()
+                ))
+                .to_string_lossy()
+                .to_string()
+        };
+        let mut state = DaemonState::new();
+        accepted(&state.dialogs_handled, "alert", "Saved");
+
+        let setup_path = har("setup");
+        let setup = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "setup", "action": "har_stop", "path": setup_path, "_internal": true }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(setup["success"], true, "{setup}");
+        assert!(setup["data"].get("dialogsHandled").is_none(), "{setup}");
+
+        let next_path = har("next");
+        let next = crate::native::panel_action::execute_command_stamped(
+            &json!({ "id": "next", "action": "har_stop", "path": next_path }),
+            &mut state,
+        )
+        .await;
+        assert_eq!(
+            next["data"]["dialogsHandled"][0]["message"], "Saved",
+            "{next}"
+        );
+        let _ = fs::remove_file(setup_path);
+        let _ = fs::remove_file(next_path);
+    }
+
+    /// A session keeps every secret its commands typed while they fit in what
+    /// it keeps, so an alert that quotes the first of many is still masked.
+    #[tokio::test]
+    async fn the_first_of_many_secrets_stays_masked() {
+        let handled = handled_dialogs();
+        for n in 0..25 {
+            guard_handled_dialogs(&handled, vec![format!("secret-{n:02}")]);
+        }
+        accepted(&handled, "alert", "Wrong code secret-00");
+        let mut reply = success_response("1", json!({}));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"][0]["message"], "Wrong code <filled 9 chars>",
+            "{reply}"
+        );
+    }
+
+    /// Once the secrets a session typed outgrow what it keeps, it can no longer
+    /// mask them all: a dialog it reports from then on carries its type only,
+    /// and the secrets are let go.
+    #[tokio::test]
+    async fn dialogs_are_withheld_once_the_secrets_outgrow_what_is_kept() {
+        let handled = handled_dialogs();
+        let first = "a".repeat(MAX_DIALOG_SECRET_BYTES / 2 + 1);
+        guard_handled_dialogs(&handled, vec![first.clone()]);
+        guard_handled_dialogs(&handled, vec!["b".repeat(MAX_DIALOG_SECRET_BYTES / 2 + 1)]);
+        accepted(&handled, "alert", &format!("Rejected {first}"));
+        let mut reply = success_response("1", json!({}));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        assert_eq!(
+            reply["data"]["dialogsHandled"],
+            json!([{ "type": "alert", "withheld": true }]),
+            "{reply}"
+        );
+        assert!(lock_handled(&handled).secrets.is_empty());
+        guard_handled_dialogs(&handled, vec!["c".to_string()]);
+        assert!(lock_handled(&handled).secrets.is_empty());
+    }
+
+    /// A dialog's type is one of the names Chrome uses, and clients match on
+    /// it. A short secret the session typed masks the message and the URL but
+    /// leaves the type as it is.
+    #[tokio::test]
+    async fn a_short_secret_leaves_the_dialog_type_intact() {
+        let handled = handled_dialogs();
+        guard_handled_dialogs(&handled, vec!["er".to_string()]);
+        accepted(&handled, "alert", "er");
+        let mut reply = success_response("1", json!({}));
+        attach_handled_dialogs(&mut reply, &handled).await;
+        let dialog = &reply["data"]["dialogsHandled"][0];
+        assert_eq!(dialog["type"], "alert", "{reply}");
+        assert_eq!(dialog["message"], "<filled 2 chars>", "{reply}");
     }
 
     #[tokio::test]

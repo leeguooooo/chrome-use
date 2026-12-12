@@ -86,3 +86,7 @@ On Linux with Docker and a cached `node:24-bookworm` image, run
 `sh scripts/test-pre-push-sandbox.sh` for isolated hook acceptance tests. It
 never downloads an image or dependencies, uses no network or host mounts, and
 tests temporary local Git pushes with a fake publisher as an unprivileged user.
+
+### Native host updates
+
+Run chrome-use extension install with CHROME_USE_NO_UPDATE_CHECK=1 to disable checks and upgrades in the native host started by Chrome. CHROME_USE_AUTO_UPGRADE=0 keeps checks only. Run extension install again without either opt-out to restore defaults. Doctor repairs preserve the saved choice.

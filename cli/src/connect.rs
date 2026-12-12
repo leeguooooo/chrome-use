@@ -501,6 +501,10 @@ fn run_install(args: &[String], json: bool) {
         report(json, false, &format!("install failed: {e}"));
         return;
     }
+    if let Err(e) = crate::upgrade::save_host_update_policy() {
+        report(json, false, &e);
+        return;
+    }
     let host_paths = host.unwrap_or_default();
 
     #[cfg(target_os = "windows")]
@@ -5781,10 +5785,7 @@ async fn nm_host_main() {
     // run a command: refresh the cached latest release, and start the
     // background upgrade when it is newer (it runs outside Chrome's process
     // tree, see `upgrade::start_background_upgrade`).
-    tokio::task::spawn_blocking(|| {
-        crate::upgrade::refresh_latest_if_due();
-        crate::upgrade::maybe_auto_upgrade_from_host();
-    });
+    tokio::task::spawn_blocking(crate::upgrade::update_from_host);
     let cli_on_disk = Arc::new(Mutex::new(OnDiskVersion::default()));
 
     // Extension → host frames.

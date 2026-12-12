@@ -2733,6 +2733,12 @@ fn in_page_jump_event(ev: &CdpEvent, session_id: &str, frame_id: &str) -> Option
     }
 }
 
+// Opening a blank destination must consume the connect-time scratch in
+// place. Creating another blank leaves both alive and invalidates t1 later.
+fn replace_connect_blank(relay: bool, scratch: bool, url: &str) -> bool {
+    relay && scratch && !crate::group_lifecycle::is_blank_url(url)
+}
+
 /// A tab address that is no page: none, an `about:` document (blank,
 /// srcdoc) or Chrome's error page (`chrome-error://chromewebdata/`).
 fn is_blank_or_error_url(url: &str) -> bool {
@@ -6753,7 +6759,8 @@ impl BrowserManager {
         let relay = self.agent_group().is_some();
         if referrer.is_none()
             && !self.setup_pending
-            && (self.navigate_opens_own_tab() || (relay && self.active_is_blank_scratch()))
+            && (self.navigate_opens_own_tab()
+                || replace_connect_blank(relay, self.active_is_blank_scratch(), url))
         {
             return self.open_own_tab_at(url, wait_until).await;
         }
@@ -13572,6 +13579,21 @@ mod relay_popup_tests {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn blank_destination_keeps_the_original_session_tab() {
+        assert!(!super::replace_connect_blank(true, true, "about:blank"));
+        assert!(!super::replace_connect_blank(
+            true,
+            false,
+            "https://example.com"
+        ));
+        assert!(super::replace_connect_blank(
+            true,
+            true,
+            "https://example.com"
+        ));
+    }
+
     #[test]
     fn untracked_absence_requires_exact_authoritative_identity() {
         let good = serde_json::json!({"tabPresenceVersion":1,"targetId":"OLD","tabId":null,"presence":"unknown","listed":false});

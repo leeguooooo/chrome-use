@@ -653,6 +653,8 @@
         默认自动接受 <code>alert</code> 与 <code>beforeunload</code>，避免阻塞代理；
         <code>confirm</code> 和 <code>prompt</code> 仍需显式处理。触发它们的 click 会立即返回待处理状态，
         因此同一会话可以继续执行下面的 dialog 命令。用 <code>--no-auto-dialog</code> 关闭自动处理行为。
+        每个被自动接受的对话框都会在触发它的命令的回复中（否则在下一个回复中）以 <code>dialogsHandled</code> 报告一次，
+        包含 <code>type</code>、<code>message</code> 和 <code>url</code>。
       </p>
       <div class="du-code">
         <div class="du-code-head">

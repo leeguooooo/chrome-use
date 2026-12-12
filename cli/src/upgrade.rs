@@ -407,6 +407,56 @@ pub fn maybe_notify_update() {
     refresh_latest_if_due();
 }
 
+/// Chrome starts the host outside the installing shell. Persist only explicit
+/// choices, never CI, daemon flags, credentials or arbitrary environment text.
+fn write_host_policy(dir: &Path, get: impl Fn(&str) -> Option<OsString>) -> std::io::Result<()> {
+    let disabled = [
+        "CHROME_USE_NO_UPDATE_CHECK",
+        "AGENT_BROWSER_NO_UPDATE_CHECK",
+        "USE_NO_UPDATE_CHECK",
+    ]
+    .iter()
+    .any(|key| get(key).is_some());
+    let upgrade = get("CHROME_USE_AUTO_UPGRADE");
+    let value = if disabled {
+        "disabled"
+    } else if !auto_upgrade_enabled_by(upgrade.as_deref().and_then(|v| v.to_str())) {
+        "check-only"
+    } else {
+        "default"
+    };
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(value.as_bytes())?;
+    file.persist(dir.join("host-update-policy"))
+        .map_err(|e| e.error)?;
+    Ok(())
+}
+
+pub fn save_host_update_policy() -> Result<(), String> {
+    let dir = dirs::home_dir().ok_or("no home dir")?.join(".chrome-use");
+    write_host_policy(&dir, |k| std::env::var_os(k)).map_err(|e| format!("host update policy: {e}"))
+}
+
+fn host_policy(dir: &Path) -> (bool, bool) {
+    match std::fs::read_to_string(dir.join("host-update-policy")) {
+        Ok(value) if value == "default" => (true, true),
+        Ok(value) if value == "check-only" => (true, false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (true, true),
+        _ => (false, false),
+    }
+}
+
+pub fn update_from_host() {
+    let Some(home) = dirs::home_dir() else { return };
+    let (check, upgrade) = host_policy(&home.join(".chrome-use"));
+    if check {
+        refresh_latest_if_due();
+    }
+    if upgrade {
+        maybe_auto_upgrade_from_host();
+    }
+}
+
 /// The native-messaging host's share of [`maybe_notify_update`]: start the
 /// background upgrade when the cached latest release is newer. Chrome starts
 /// the host whenever it starts, so this reaches people who never run a
@@ -1371,6 +1421,28 @@ fn take_over_panel() {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn host_policy_survives_a_clean_browser_environment() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path();
+        assert_eq!(host_policy(dir), (true, true));
+        for name in [
+            "CHROME_USE_NO_UPDATE_CHECK",
+            "AGENT_BROWSER_NO_UPDATE_CHECK",
+            "USE_NO_UPDATE_CHECK",
+        ] {
+            write_host_policy(dir, env_of(&[name])).unwrap();
+            assert_eq!(host_policy(dir), (false, false));
+        }
+        write_host_policy(dir, |k| {
+            (k == "CHROME_USE_AUTO_UPGRADE").then(|| "0".into())
+        })
+        .unwrap();
+        assert_eq!(host_policy(dir), (true, false));
+        write_host_policy(dir, env_of(&["CI", "AGENT_BROWSER_DAEMON", "CU_BWU_CHILD"])).unwrap();
+        assert_eq!(host_policy(dir), (true, true));
+    }
 
     fn env_of(vars: &[&str]) -> impl Fn(&str) -> Option<OsString> {
         let map: HashMap<String, OsString> = vars
