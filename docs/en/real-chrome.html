@@ -395,7 +395,8 @@
         outside it. It leaves out,
         wherever they are, the tabs another session still at work opened and those left for the user (with
         <code>keep</code>, for example), and a daemon started by <code>chrome-use adopt &lt;spec&gt;</code>
-        takes only the tab that names. Any other tab, such as the user's own, it reaches only through a
+        takes only the tab that names when it starts, though its later re-reads take tabs as above. Any other
+        tab, such as the user's own, it reaches only through a
         command aimed at that tab: <code>tab adopt</code> (below) attaches it, and
         <code>--tab &lt;handle&gt; --force</code> or <code>tab close &lt;handle&gt; --force</code>, meant for when
         the user asks for them, act on it in place. A tab a session adopted it can drive but not close;

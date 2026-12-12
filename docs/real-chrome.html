@@ -368,7 +368,7 @@
       <p>
         每个项目拿到<strong>自己的一个彩色 Chrome 标签组</strong> <code>✦ &lt;项目名&gt;</code>（项目是工作目录所在的 git 仓库，
         否则是工作目录；侧栏对话若有项目文件夹且该文件夹存在，就用它），默认每个连接的 <code>--session</code> 只驱动它自己的标签页——多个 agent 共享同一个真实浏览器，
-        用户自己的标签页永远不会被编组。会话在 daemon 启动时、以及每次重新读取标签时，会把记在它所在项目名下的标签页当作自己的拿走：组里的标签页，以及同项目别的会话收养的标签页（用户的也算；这些留在原处：已在组里的仍在组里，其余留在组外）；仍在工作的别的会话打开的标签页、留给用户的标签页（比如用 <code>keep</code> 留下的），不管在哪里都不拿；由 <code>chrome-use adopt &lt;spec&gt;</code> 启动的 daemon 只拿它指明的那个标签页。其他标签页（比如用户自己的），会话只有用针对那个标签页的命令才能碰：<code>tab adopt</code>（见下文）收养它，<code>--tab &lt;handle&gt; --force</code> 或 <code>tab close &lt;handle&gt; --force</code>（在用户要求时用）原地操作它。会话收养的标签页只能操作、不能关闭，要关闭得用 <code>tab close &lt;handle&gt; --force</code>。Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个组；一个窗口里也可能有这个项目的不止一个组，比如改名之后（见<a href="/sessions.html">会话与隔离</a>）。
+        用户自己的标签页永远不会被编组。会话在 daemon 启动时、以及每次重新读取标签时，会把记在它所在项目名下的标签页当作自己的拿走：组里的标签页，以及同项目别的会话收养的标签页（用户的也算；这些留在原处：已在组里的仍在组里，其余留在组外）；仍在工作的别的会话打开的标签页、留给用户的标签页（比如用 <code>keep</code> 留下的），不管在哪里都不拿；由 <code>chrome-use adopt &lt;spec&gt;</code> 启动的 daemon 启动时只拿它指明的那个标签页，之后重新读取标签时照上面的规则拿。其他标签页（比如用户自己的），会话只有用针对那个标签页的命令才能碰：<code>tab adopt</code>（见下文）收养它，<code>--tab &lt;handle&gt; --force</code> 或 <code>tab close &lt;handle&gt; --force</code>（在用户要求时用）原地操作它。会话收养的标签页只能操作、不能关闭，要关闭得用 <code>tab close &lt;handle&gt; --force</code>。Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个组；一个窗口里也可能有这个项目的不止一个组，比如改名之后（见<a href="/sessions.html">会话与隔离</a>）。
         CDP 驱动页面时不会移动用户的鼠标/键盘，所以不会跟他们抢控制权。
       </p>
 
