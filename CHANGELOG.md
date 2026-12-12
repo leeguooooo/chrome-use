@@ -1,12 +1,18 @@
 # Changelog
 
-## 1.5.309
+## 1.5.310
 
 <!-- release:start -->
 Works with extension ab-connect 0.5.113. No extension update is needed.
 
-Opening about:blank first keeps one session tab. An explicit tab reference takes precedence over URL reuse (#953). The native host respects the update opt-out set during extension installation (#950). Automatically accepted alerts and beforeunload dialogs appear once in the command reply. Certificate picker actions now check the owning browser window and verify closure. The session guide explains how project tab groups work.
+Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.
 <!-- release:end -->
+
+## 1.5.309
+
+Works with extension ab-connect 0.5.113. No extension update is needed.
+
+Opening about:blank first keeps one session tab. An explicit tab reference takes precedence over URL reuse (#953). The native host respects the update opt-out set during extension installation (#950). Automatically accepted alerts and beforeunload dialogs appear once in the command reply. Certificate picker actions now check the owning browser window and verify closure. The session guide explains how project tab groups work.
 
 ## 1.5.308
 

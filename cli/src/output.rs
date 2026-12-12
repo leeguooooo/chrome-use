@@ -5197,6 +5197,7 @@ the tab is still owned, inactive, untouched and blank. Dedicated windows skip
 this retry. See `open --help`.
 
 Every tab (`tab list --all`):
+  Unloaded tabs are checked without activation. Verified replacements retain the old tab ref.
   Lists the tabs of the whole connected profile by observation only: nothing is
   attached, activated, focused, moved or reloaded, and no page content is read.
   Even a fresh session starts no daemon and creates no window or tab.

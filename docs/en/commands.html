@@ -523,7 +523,7 @@
         tabs come first, then other sessions' by name, then the user's, each by window and tab position. At most 200
         rows (<code>--limit</code>, up to 1000); titles over 300 and urls over 2048 characters are cut, and the reply
         says what it left out. Urls are exactly as Chrome reports them and may carry session tokens.
-      </p>
+       Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.</p>
       <p>
         Acting on a tab the session does not own needs <code>--force</code>, and only when the user asked for that
         tab. <code>--tab &lt;handle&gt; --force &lt;command&gt;</code> runs any page command on it in place: it is

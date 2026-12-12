@@ -4256,7 +4256,9 @@ fn main() {
                 }
                 exit(1);
             }
-            connection::kill_stale_daemon(&flags.session);
+            // The worker can return while the old daemon is shutting down.
+            // SIGTERM would then close its tabs over the restored relay (#954).
+            // Give the running daemon the whole reconnect window first.
             connect::ensure_host_installed();
             // Reap native-messaging hosts left without their Chrome (it already
             // closed their port, so they are orphaned), so the extension worker
@@ -4333,6 +4335,12 @@ fn main() {
                     eprintln!("{} {message}", color::error_indicator());
                 }
                 exit(1);
+            }
+            if !connection::probe_daemon_healthy(&flags.session, std::time::Duration::from_secs(3))
+            {
+                if let Err(error) = connection::stop_daemon_for_recovery(&flags.session) {
+                    fail_command(&flags, &error);
+                }
             }
         }
     }

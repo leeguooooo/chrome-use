@@ -5330,6 +5330,25 @@ impl BrowserManager {
                 )
             })
             .collect();
+        // A query snapshot can lag a discard. Confirm unloaded tabs with
+        // tabs.get, which is passive and never wakes the renderer (#952).
+        let mut rows = rows;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        for (tab, row) in tabs.iter().filter(|t| t["id"].is_i64()).zip(&mut rows) {
+            if tab["status"] != "unloaded" || tab["discarded"] == true {
+                continue;
+            }
+            let read = self.chrome_call("tabs", "get", json!([tab["id"]]));
+            match tokio::time::timeout_at(deadline, read).await {
+                Ok(Ok(current)) if current["id"] == tab["id"] => {
+                    if let Some(discarded) = current["discarded"].as_bool() {
+                        row["discarded"] = json!(discarded);
+                    }
+                }
+                Err(_) => break,
+                _ => {}
+            }
+        }
         let mut out = bound_all_tabs(rows, limit, "relay:chrome.tabs.query");
         if state.is_none() {
             out["ownershipNote"] = json!(
@@ -10436,6 +10455,82 @@ impl BrowserManager {
         opened
     }
 
+    /// The extension follows Chrome's onReplaced chain and aliases the old
+    /// session to the replacement. Only transfer a ref when both the actual
+    /// tab id and target match a live, scoped page. Never guess by URL.
+    async fn reconcile_relay_aliases(&mut self, live: &HashSet<String>) -> Result<(), String> {
+        let missing: Vec<_> = self
+            .pages
+            .iter()
+            .filter(|p| {
+                !live.contains(&p.target_id)
+                    && relay_chrome_tab_id(&p.session_id).is_some()
+                    && !self.forced_targets.contains_key(&p.target_id)
+                    && (self.created_targets.contains(&p.target_id)
+                        || self.adopted_targets.contains(&p.target_id))
+            })
+            .map(|p| (p.tab_id, p.target_id.clone(), p.session_id.clone()))
+            .collect();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        for (tab_id, old, old_session) in missing {
+            let read = self.tab_inspect_by_id(tab_id);
+            let info = match tokio::time::timeout_at(deadline, read).await {
+                Ok(Ok(info)) => info,
+                Ok(Err(_)) => continue,
+                Err(_) => break,
+            };
+            let (Some(next), Some(chrome_id)) =
+                (info["targetId"].as_str(), info["chromeTabId"].as_i64())
+            else {
+                continue;
+            };
+            if !live.contains(next)
+                || info["sessionId"] != old_session
+                || chrome_id <= 0
+                || self.forced_targets.contains_key(next)
+                || is_disowned(next)
+            {
+                continue;
+            }
+            let Some(from) = self.pages.iter().position(|p| p.target_id == old) else {
+                continue;
+            };
+            let Some(to) = self.pages.iter().position(|p| {
+                p.target_id == next && relay_chrome_tab_id(&p.session_id) == Some(chrome_id)
+            }) else {
+                continue;
+            };
+            if !self.adopted_targets.contains(next) && !self.created_targets.contains(next) {
+                continue;
+            }
+            // Keep the old index, ref, label and pin. Only the Chrome-side
+            // identity and metadata change. Do not promote an adopted tab.
+            let mut replacement = self.pages[to].clone();
+            replacement.tab_id = tab_id;
+            replacement.label = self.pages[from].label.clone();
+            let was_active = self.active_page_index == from || self.active_page_index == to;
+            self.pages[from] = replacement;
+            self.pages.remove(to);
+            if was_active {
+                self.active_page_index = if to < from { from - 1 } else { from };
+            } else {
+                self.update_active_page_after_removal(to);
+            }
+            if self.active_target_id.as_deref() == Some(&old) {
+                self.active_target_id = Some(next.to_owned());
+            }
+            self.relay_target_misses.remove(&old);
+            self.dropped_chrome_tabs.remove(&old);
+            self.adopted_targets.remove(&old);
+            if self.created_targets.remove(&old) {
+                self.adopted_targets.remove(next);
+                self.created_targets.insert(next.to_owned());
+                self.persist_created_targets()?;
+            }
+        }
+        Ok(())
+    }
+
     pub async fn resync_targets(&mut self) -> Result<(), String> {
         self.client
             .send_command_typed::<_, Value>(
@@ -10509,6 +10604,10 @@ impl BrowserManager {
             if self.browser_process.is_some() || self.owned_targets().contains(&target.target_id) {
                 let _ = self.enable_domains(&attach_result.session_id).await;
             }
+        }
+
+        if on_relay && self.relay_scoped {
+            self.reconcile_relay_aliases(&live_ids).await?;
         }
 
         // Prune tabs that are gone. On a LAUNCHED browser a missing target really
@@ -17528,6 +17627,57 @@ mod acting_target_tests {
             url: format!("https://example.test/{tab_id}"),
             title: title.to_string(),
             target_type: "page".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn unloaded_tab_uses_passive_get_without_waking_the_page() {
+        let (url, log) = fake_cdp::start_with(|req| match req["params"]["method"].as_str() {
+            Some("query") => json!({"result":[{"id":7,"status":"unloaded","discarded":false}]}),
+            Some("get") => json!({"result":{"id":7,"discarded":true}}),
+            _ => json!({}),
+        })
+        .await;
+        let mgr = BrowserManager::for_test(&url, vec![]).await;
+        let result = mgr
+            .list_all_tabs_relay(5, &HashMap::new(), &HashMap::new())
+            .await
+            .unwrap();
+        assert_eq!(result["browserTabs"][0]["discarded"], true);
+        assert_eq!(log.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn relay_replacement_keeps_the_ref_and_only_accepts_matching_ids() {
+        for (reported, expected) in [(42, 1), (999, 2)] {
+            relay_for_test(true);
+            let (url, _) = fake_cdp::start_with(move |_| {
+                json!({
+                    "sessionId":"cb-tab-7","targetId":"T4","chromeTabId":reported
+                })
+            })
+            .await;
+            let mut old = page(3, "cb-tab-7", "old");
+            old.label = Some("notes".into());
+            let mut mgr =
+                BrowserManager::for_test(&url, vec![old, page(4, "cb-tab-42", "new")]).await;
+            mgr.created_targets.insert("T3".into());
+            mgr.adopted_targets.insert("T4".into());
+            mgr.reconcile_relay_aliases(&HashSet::from(["T4".into()]))
+                .await
+                .unwrap();
+            assert_eq!(mgr.pages.len(), expected);
+            if expected == 1 {
+                assert_eq!(mgr.active_tab_id(), Some(3));
+                assert_eq!(mgr.active_target_id().unwrap(), "T4");
+                assert_eq!(mgr.pages[0].label.as_deref(), Some("notes"));
+                assert!(mgr.created_targets.contains("T4"));
+                assert!(!mgr.created_targets.contains("T3"));
+            } else {
+                assert!(mgr.adopted_targets.contains("T4"));
+                assert!(!mgr.created_targets.contains("T4"));
+            }
+            relay_for_test(false);
         }
     }
 
