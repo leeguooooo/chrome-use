@@ -611,6 +611,11 @@ const REPLACEMENT_NOT_FOLLOWED: &str =
     "its old tab id and target are absent, but Chrome may have put another tab in its place (a \
      discarded tab gets a new id) that could not be followed, so it may still be open";
 
+/// Why `tab close` leaves the session's last tab alone.
+const LAST_TAB_CLOSE_REFUSED: &str =
+    "Cannot close the session's last tab on its own; run `chrome-use close` to end the session, \
+     which closes it and verifies it is gone";
+
 /// What became of a tab whose recorded identity (target and Chrome tab id)
 /// Chrome no longer has.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11876,11 +11881,7 @@ impl BrowserManager {
         if self.pages.len() <= 1 {
             // `tab close` routes this case to the session close path
             // (`tab_close_ends_session`); only a direct caller lands here.
-            return Err(
-                "Cannot close the session's last tab on its own; run `chrome-use close` to end \
-                 the session, which closes it and verifies it is gone"
-                    .to_string(),
-            );
+            return Err(LAST_TAB_CLOSE_REFUSED.to_string());
         }
 
         // A tab Chrome replaced is closed where it is now (the follow keeps
@@ -11894,6 +11895,11 @@ impl BrowserManager {
             )
             .await;
         let target_index = self.tab_close_index(tab_id)?;
+        // The follow's resync can prune the session's other tabs (one the
+        // relay stopped listing), which leaves this one the last.
+        if self.pages.len() <= 1 {
+            return Err(LAST_TAB_CLOSE_REFUSED.to_string());
+        }
         let page = &self.pages[target_index];
         let closed_tab_id = page.tab_id;
         let closed_ref = format_tab_id(closed_tab_id);
@@ -18197,6 +18203,30 @@ mod acting_target_tests {
         assert_eq!(c.asked, vec!["cb-tab-7"]);
         let left: Vec<&str> = mgr.pages.iter().map(|p| p.target_id.as_str()).collect();
         assert_eq!(left, vec!["T4"]);
+    }
+
+    /// `tab close` of a tab Chrome replaced, next to a tab the relay has not
+    /// listed for a while: the resync that takes the replacement in prunes
+    /// the other tab, which leaves the one being closed the session's last.
+    /// `tab close` refuses it then, as it refuses any last tab, and closes
+    /// nothing.
+    #[tokio::test]
+    async fn tab_close_refuses_once_the_follow_leaves_its_tab_the_last() {
+        relay_for_test(true);
+        let (url, chrome) = discard_fake("followed", false).await;
+        let mut mgr = discard_session(&url, true).await;
+        // Missed by enough relay reads, for long enough, that the next
+        // resync prunes it.
+        let since = std::time::Instant::now() - RELAY_PRUNE_GRACE;
+        mgr.relay_target_misses
+            .insert("T4".into(), (RELAY_PRUNE_MISSES - 1, since));
+        let closed = mgr.tab_close(Some(3)).await;
+        relay_for_test(false);
+        let error = closed.unwrap_err();
+        assert!(error.contains("last tab"), "{error}");
+        assert!(chrome.lock().unwrap().closed.is_empty());
+        let left: Vec<&str> = mgr.pages.iter().map(|p| p.target_id.as_str()).collect();
+        assert_eq!(left, vec!["DISCARD-NEW"]);
     }
 
     /// `tab list --all` once the extension has followed a replacement: the
