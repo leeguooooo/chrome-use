@@ -1957,6 +1957,14 @@ fn replaced_after_recovery_looked(error: &str) -> bool {
     lower.contains("stale sessionid") && lower.contains("recorded the replacement after")
 }
 
+/// What `to_ai_friendly_error` says for such an error. `classify_error` gives
+/// an error that starts with it `stale_target` with `retryable: true`; the same
+/// words elsewhere in an error, such as in a selector, do not count.
+pub(crate) const REPLACED_AFTER_LOOKUP: &str =
+    "Chrome replaced the tab this command was driving, and the replacement is still open; the \
+     relay learned of it only after this command looked for the tab, so nothing was sent to it. \
+     Run the command again.";
+
 /// The relay's reason when the session's tab is still open but could not be
 /// re-attached (#847), e.g. `it shows a chrome: page,
 /// which extensions may not debug`. `None` for every other error, including a
@@ -3255,10 +3263,7 @@ pub fn to_ai_friendly_error(error: &str) -> String {
         );
     }
     if replaced_after_recovery_looked(error) {
-        return "Chrome replaced the tab this command was driving, and the replacement is still \
-                open; the relay learned of it only after this command looked for the tab, so \
-                nothing was sent to it. Run the command again."
-            .to_string();
+        return REPLACED_AFTER_LOOKUP.to_string();
     }
     if is_stale_target_error(error) {
         return "the tab this command was driving is gone — it navigated across processes (e.g. \
@@ -16071,6 +16076,20 @@ mod tests {
         let envelope = crate::error_envelope::error_value(&m);
         assert_eq!(envelope["code"], "stale_target", "{envelope}");
         assert_eq!(envelope["retryable"], true, "{envelope}");
+        // Only an error that starts with the message is classified by it. A note
+        // the daemon appends keeps it a retryable stale target; the same text
+        // quoted in another error, such as a selector that matched nothing, does not.
+        let noted = crate::error_envelope::classify_error(&format!(
+            "{m}\nYou already ran `tab select t2` 3s ago and its liveness probe did not confirm it."
+        ));
+        assert_eq!((noted.code, noted.retryable), ("stale_target", true));
+        let quoted = crate::error_envelope::classify_error(&format!(
+            "No element matches selector: [data-x=\"{m}\"]"
+        ));
+        assert_eq!(
+            (quoted.code, quoted.retryable),
+            ("element_not_found", false)
+        );
     }
 
     #[test]
