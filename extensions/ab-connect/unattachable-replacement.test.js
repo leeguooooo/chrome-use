@@ -29,9 +29,11 @@ const STILL_OPEN = /is still open, but the debugger could not re-attach to it \(
 // target, after it looked for a replacement (onReplaced runs asynchronously).
 // `recordedAfter`: the record arrives only after recovery has given up, while the
 // relay reports the old tab gone to the host.
+// `sameTarget`: tab 42 kept tab 7's target (a prerender swap), so the target
+// search finds it.
 // `attachable`: attaching tab 42 succeeds; otherwise it fails, as for a tab
 // Chrome refuses to the debugger.
-function relay({ replacement = null, recorded = true, recordedLate = false, recordedAfter = false, attachable = false } = {}) {
+function relay({ replacement = null, recorded = true, recordedLate = false, recordedAfter = false, sameTarget = false, attachable = false } = {}) {
   const calls = []
   const context = {
     isAttachmentCleanup, isMissingTabError, followReplacement, forgetReplacement,
@@ -76,7 +78,7 @@ function relay({ replacement = null, recorded = true, recordedLate = false, reco
       debugger: {
         getTargets: async () => {
           if (recordedLate) context.replacedTabs.set(7, 42)
-          return replacement ? [{ id: 'T42', tabId: 42 }] : []
+          return replacement ? [{ id: sameTarget ? 'T7' : 'T42', tabId: 42 }] : []
         },
       },
     },
@@ -163,6 +165,16 @@ test('a replacement recorded after recovery gave up is named as open and untried
   })
   assert.deepEqual(r.did('attach'), [])
   assert.deepEqual(r.did('debugger'), [])
+})
+
+test('a replacement the target search tried counts as tried when its record arrives afterwards', async () => {
+  const r = relay({ replacement: { url: 'https://fixture.invalid/page', discarded: false }, recordedAfter: true, sameTarget: true })
+  await assert.rejects(r.command(), e => {
+    assert.equal(e.message.match(STILL_OPEN)?.[1], 'Chrome refused the re-attach or did not finish it')
+    assert.doesNotMatch(e.message, /Retry the command/)
+    return true
+  })
+  assert.ok(r.did('attach').some(([, id]) => id === 42), 'the target search attached tab 42')
 })
 
 test('a replaced tab whose replacement was closed too still reports that its tab is gone', async () => {

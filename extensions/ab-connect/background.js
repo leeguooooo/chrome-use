@@ -1497,6 +1497,7 @@ async function recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered
       }
       const t = targets && targets.find((x) => x.id === targetId && x.tabId != null);
       if (t && t.tabId != null) {
+        considered.add(t.tabId);
         const tab = await chrome.tabs.get(t.tabId).catch(() => null);
         if (reattachable(tab)) {
           beforeRecoveryTarget(t.tabId);
