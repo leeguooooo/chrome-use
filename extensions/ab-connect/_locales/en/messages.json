@@ -64,6 +64,7 @@
   "options_perm_managed_confirm": { "message": "Always ask on" },
   "options_perm_managed_agents": { "message": "Turned-off agents" },
   "options_perm_managed_actions": { "message": "Action policy" },
+  "options_perm_managed_close_restored": { "message": "Close restored agent tabs at browser start" },
   "bg_grant_action_title": {
     "message": "chrome-use: the agent can use this tab (conversation \"$TITLE$\"). Open the side panel to take it back.",
     "placeholders": {

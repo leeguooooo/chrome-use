@@ -64,6 +64,7 @@
   "options_perm_managed_confirm": { "message": "始终先问" },
   "options_perm_managed_agents": { "message": "已关闭的 agent" },
   "options_perm_managed_actions": { "message": "操作策略" },
+  "options_perm_managed_close_restored": { "message": "浏览器启动时关闭恢复的 agent 标签页" },
   "bg_grant_action_title": {
     "message": "chrome-use：agent 可以使用这个标签页（对话“$TITLE$”）。打开侧栏可收回。",
     "placeholders": {

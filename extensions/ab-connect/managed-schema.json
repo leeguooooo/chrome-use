@@ -36,6 +36,11 @@
       "type": "array",
       "items": { "type": "string" }
     },
+    "closeRestoredAgentTabs": {
+      "title": "Close restored agent tabs at browser start",
+      "description": "When true, the tabs of agent tab groups that Chrome restores with the last session are closed at browser start instead of being left open outside their group. Unset or false leaves them open.",
+      "type": "boolean"
+    },
     "actionPolicy": {
       "title": "Action policy",
       "description": "Same shape as a chrome-use --action-policy file, applied on top of the local one: deny refuses an action, confirm makes it wait for the user.",

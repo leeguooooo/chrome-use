@@ -166,7 +166,7 @@ test('the manifest declares the managed schema, and the schema covers every mana
   const manifest = JSON.parse(readFileSync(new URL('./manifest.json', import.meta.url)));
   assert.equal(manifest.storage.managed_schema, 'managed-schema.json');
   const schema = JSON.parse(readFileSync(new URL('./managed-schema.json', import.meta.url)));
-  assert.deepEqual(Object.keys(schema.properties).sort(), ['actionPolicy', 'allowedDomains', 'ask', 'blockedDomains', 'confirmDomains', 'disabledAgents', 'firstVisit', 'sensitiveSites']);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ['actionPolicy', 'allowedDomains', 'ask', 'blockedDomains', 'closeRestoredAgentTabs', 'confirmDomains', 'disabledAgents', 'firstVisit', 'sensitiveSites']);
   const all = Object.fromEntries(Object.keys(schema.properties).map(k => [k, schema.properties[k].type === 'boolean' ? true : schema.properties[k].type === 'object' ? { deny: ['upload'] } : ['download']]));
   assert.deepEqual(Object.keys(managedPolicy(all)).sort(), Object.keys(schema.properties).sort());
 });
