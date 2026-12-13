@@ -226,6 +226,13 @@
         <code>--session</code>），别用裸 <code>--cdp</code>。见 <a href="/real-chrome.html">真实 Chrome</a>。
       </div>
 
+      <div class="du-callout note">
+        <div class="du-callout-title">ℹ️ Chrome 重启之后</div>
+        Chrome 恢复上次会话时，退出时还开着的 agent 标签组会回来。扩展把其中的标签移出标签组（Chrome 保存的标签组也随之删除），标签留给用户；
+        会话不会收回它们，它的下一条命令会在新的标签组里新开一个标签。设置了托管策略 <code>closeRestoredAgentTabs</code>
+        时（见 <a href="/permissions.html#managed">权限</a>），扩展改为在浏览器启动时关闭这些标签。
+      </div>
+
       <h3>跨会话拿指定标签：targetId 收养</h3>
       <p>
         每个会话各自分配 <code>t&lt;N&gt;</code> 序号（同一个物理标签在 A 会话是 <code>t8</code>、

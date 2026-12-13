@@ -69,6 +69,13 @@ What happens without it:
 - `chrome-use tabs cleanup` does all of that now for every ended session and
   also clears groups left by older builds (`⬉`, `🤖` or a bare session id in
   the title). Only tabs an agent created are ever closed.
+- When Chrome restarts and restores its last session, the agent groups that
+  were open come back. The extension (0.5.81+) takes their tabs out of the
+  group and leaves them for the user; the session does not get them back, and
+  its next command opens a new tab in a new group. Where the managed policy
+  `closeRestoredAgentTabs` is set, the extension closes them at browser start
+  instead; `chrome-use extension state` reports the setting as
+  `closeRestoredAgentTabs` when the extension supports it.
 
 With ab-connect 0.5.50+, native-host disconnect schedules a first connection retry after 1 second.
 Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; a
