@@ -1949,6 +1949,14 @@ fn is_missing_tab_error(lower: &str) -> bool {
         || (lower.contains("target.attachtotarget") && lower.contains("no such target"))
 }
 
+/// Whether the relay says Chrome replaced the session's tab and recorded the
+/// replacement only after the relay's recovery looked for it. The replacement
+/// is open and was never tried, so the command can be sent again.
+fn replaced_after_recovery_looked(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("stale sessionid") && lower.contains("recorded the replacement after")
+}
+
 /// The relay's reason when the session's tab is still open but could not be
 /// re-attached (#847), e.g. `it shows a chrome: page,
 /// which extensions may not debug`. `None` for every other error, including a
@@ -3245,6 +3253,12 @@ pub fn to_ai_friendly_error(error: &str) -> String {
              re-attach the debugger to it ({reason}). The session did NOT silently retarget, \
              and nothing was sent to another tab. Run `tab new <url>` to continue in a new tab."
         );
+    }
+    if replaced_after_recovery_looked(error) {
+        return "Chrome replaced the tab this command was driving, and the replacement is still \
+                open; the relay learned of it only after this command looked for the tab, so \
+                nothing was sent to it. Run the command again."
+            .to_string();
     }
     if is_stale_target_error(error) {
         return "the tab this command was driving is gone — it navigated across processes (e.g. \
@@ -16030,6 +16044,28 @@ mod tests {
                 "{other}"
             );
         }
+    }
+
+    #[test]
+    fn stale_target_for_a_replacement_the_relay_had_not_seen_asks_for_a_retry() {
+        // Chrome records a replacement asynchronously; one recorded after the
+        // relay's recovery looked for the tab was never tried, so it is neither
+        // unattachable nor gone, and the command can simply be sent again.
+        let raw = "CDP error (Runtime.evaluate): stale sessionId cb-tab-7 for Runtime.evaluate: \
+                   its tab 7 was replaced by tab 42, which is still open; Chrome recorded the \
+                   replacement after this command's recovery looked for it, so nothing was sent \
+                   to it. Retry the command.";
+        assert!(
+            is_stale_target_error(raw),
+            "still a stale target for recovery paths"
+        );
+        assert_eq!(still_open_unattachable_reason(raw), None);
+        let m = to_ai_friendly_error(raw);
+        assert!(m.contains("still open"), "{m}");
+        assert!(m.contains("Run the command again"), "{m}");
+        assert!(!m.contains("is gone"), "{m}");
+        assert!(!m.contains("could not re-attach"), "{m}");
+        assert!(!m.contains("`tab new <url>`"), "{m}");
     }
 
     #[test]
