@@ -176,6 +176,15 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
             retryable: true,
         };
     }
+    // The CLI's own text for a replacement the relay learned of only after the
+    // command looked for its tab (`to_ai_friendly_error`). Nothing was sent to
+    // the replacement, so the command can run again, as the text says.
+    if lower.contains("the replacement is still open") {
+        return ErrorMetadata {
+            code: "stale_target",
+            retryable: true,
+        };
+    }
     if lower.contains("stale session")
         || lower.contains("stale target")
         || lower.contains("detached")

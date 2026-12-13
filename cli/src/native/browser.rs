@@ -16066,6 +16066,11 @@ mod tests {
         assert!(!m.contains("is gone"), "{m}");
         assert!(!m.contains("could not re-attach"), "{m}");
         assert!(!m.contains("`tab new <url>`"), "{m}");
+        // The envelope agrees with the text: a client that reads `retryable`
+        // sends the command again, as the message tells a person to.
+        let envelope = crate::error_envelope::error_value(&m);
+        assert_eq!(envelope["code"], "stale_target", "{envelope}");
+        assert_eq!(envelope["retryable"], true, "{envelope}");
     }
 
     #[test]
