@@ -8190,8 +8190,10 @@ impl BrowserManager {
             }
         }
         if !followed.is_empty() {
-            let _ = self.resync_targets().await;
-            // A replacement the resync could not take over is open elsewhere.
+            // Within the same deadline, so a relay that stops answering cannot
+            // use up the close's budget. A replacement the resync could not
+            // take over, or not by then, may still be open.
+            let _ = tokio::time::timeout_at(deadline, self.resync_targets()).await;
             unsure.extend(
                 followed
                     .into_iter()
@@ -17804,6 +17806,10 @@ pub(crate) mod fake_cdp {
         start_with_result(move |request| Ok(reply(request))).await
     }
 
+    /// What a handler of [`start_with_result`] returns for a request the
+    /// endpoint leaves unanswered, as a relay that has stalled.
+    pub(super) const NO_REPLY: &str = "(no reply)";
+
     pub(super) async fn start_with_result(
         reply: impl Fn(&Value) -> Result<Value, &'static str> + Send + Sync + 'static,
     ) -> (String, Log) {
@@ -17827,6 +17833,7 @@ pub(crate) mod fake_cdp {
                             .unwrap()
                             .push(req["method"].as_str().unwrap_or("").to_string());
                         let mut out = match reply(&req) {
+                            Err(NO_REPLY) => continue,
                             Ok(result) => json!({"id": req["id"], "result": result}),
                             Err(msg) => {
                                 json!({"id": req["id"], "error": {"code": -32000, "message": msg}})
@@ -17935,6 +17942,8 @@ mod acting_target_tests {
         asked: Vec<String>,
         /// How many `ABExt.tabPresence` reads were answered.
         presence_reads: usize,
+        /// A `Target.setDiscoverTargets` was left unanswered.
+        stalled: bool,
     }
 
     /// The relay of a session whose tab `t3` Chrome replaced with tab 42,
@@ -17946,8 +17955,9 @@ mod acting_target_tests {
     /// an error that proves nothing. After `followed`, `ABExt.inspectTab` can
     /// fail (`followed, inspect fails`) or name the old target (`followed,
     /// inspect names the old tab`, as the extension does for a tab it does
-    /// not have attached). With `unreadable`, the first presence read cannot
-    /// tell, as when Chrome's target registry cannot be read.
+    /// not have attached), and the relay can leave the resync unanswered
+    /// (`followed, resync stalls`). With `unreadable`, the first presence
+    /// read cannot tell, as when Chrome's target registry cannot be read.
     async fn discard_fake(
         answer: &'static str,
         second: bool,
@@ -18001,6 +18011,10 @@ mod acting_target_tests {
                         "still open" => return Err(STILL_OPEN),
                         _ => return Err("relay timeout"),
                     }
+                }
+                "Target.setDiscoverTargets" if answer == "followed, resync stalls" => {
+                    c.stalled = true;
+                    return Err(fake_cdp::NO_REPLY);
                 }
                 "Target.getTargets" => json!({ "targetInfos": targets }),
                 "ABExt.attachedTargets" => json!({ "targets": attached }),
@@ -18143,6 +18157,26 @@ mod acting_target_tests {
                 ("followed, inspect names the old tab", false, true),
             ]
         );
+    }
+
+    /// The relay stops answering while the session takes in a replacement
+    /// the extension followed: the follow still ends by its deadline, which
+    /// leaves the rest of the close's budget to the close, and the old tab
+    /// counts as one whose replacement may still be open.
+    #[tokio::test]
+    async fn the_follow_ends_by_its_deadline_when_the_resync_stalls() {
+        relay_for_test(true);
+        let (url, chrome) = discard_fake("followed, resync stalls", false).await;
+        let mut mgr = discard_session(&url, false).await;
+        let created = mgr.created_targets.clone();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+        let follow = mgr.follow_replaced_targets(&created, deadline);
+        let unsure = tokio::time::timeout(Duration::from_secs(6), follow).await;
+        relay_for_test(false);
+        let unsure = unsure.expect("the follow ran past its deadline");
+        assert!(chrome.lock().unwrap().stalled);
+        assert_eq!(unsure, HashSet::from(["DISCARD-OLD".to_string()]));
+        assert!(mgr.created_targets.contains("DISCARD-OLD"));
     }
 
     /// `tab close` of a tab Chrome replaced, next to one never replaced: the
