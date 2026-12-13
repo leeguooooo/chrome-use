@@ -599,6 +599,120 @@ async fn close_and_verify_targets_tracking(
     (verdicts, chrome_tabs)
 }
 
+/// How much of [`CLOSE_TOTAL_BUDGET`] `close` gives the extension to follow
+/// the tabs Chrome replaced, before it closes them. The extension waits up to
+/// 8 s for a discarded tab to reload before it attaches it, and keeps retrying
+/// a tab closed in the last 8 s for about 6 s before it answers that the tab
+/// is gone.
+const FOLLOW_REPLACED_BUDGET: Duration = Duration::from_secs(8);
+
+/// Why a tab whose old identity reads absent is not reported closed.
+const REPLACEMENT_NOT_FOLLOWED: &str =
+    "its old tab id and target are absent, but Chrome may have put another tab in its place (a \
+     discarded tab gets a new id) that could not be followed, so it may still be open";
+
+/// What became of a tab whose recorded identity (target and Chrome tab id)
+/// Chrome no longer has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Replacement {
+    /// Chrome replaced the tab (a discard gives it a new id and a new
+    /// target), and the extension followed it there.
+    Followed { target_id: String, tab_id: i64 },
+    /// There is no replacement: the tab was closed.
+    Gone,
+    /// Neither could be established; a replacement may be open.
+    Unknown,
+}
+
+/// Over the relay, what became of each tab in `tabs` (target id and the
+/// Chrome tab id it was recorded in) that Chrome no longer has under that
+/// identity; tabs still there get no entry. The extension keeps a record of
+/// the tabs Chrome replaced and follows one when a command names the old
+/// tab's session (reloading a discarded replacement in the background first,
+/// as it does for any command), but not on a read such as
+/// `ABExt.inspectTab`. So one command that changes nothing goes to each such
+/// session, then `ABExt.inspectTab` names the tab the session stands for now.
+/// A closed tab's session answers that its tab is gone, and an answer that
+/// names no other tab leaves the absence standing too: only a command or read
+/// that gets no answer in time leaves open whether a replacement exists.
+async fn follow_replaced_tabs(
+    client: &Arc<CdpClient>,
+    tabs: Vec<(String, i64)>,
+    deadline: tokio::time::Instant,
+) -> HashMap<String, Replacement> {
+    futures_util::stream::iter(tabs)
+        .map(|(target, tab)| async move {
+            let (presence, _) = read_tab_presence(client, &target, Some(tab), deadline).await;
+            if presence != TabPresence::Absent {
+                return None;
+            }
+            let session = format!("cb-tab-{tab}");
+            let sent = tokio::time::timeout_at(
+                deadline,
+                client.send_command_no_params("Page.getFrameTree", Some(&session)),
+            )
+            .await;
+            let outcome = match sent {
+                Ok(Ok(_)) => {
+                    let read = within_deadline(
+                        deadline,
+                        client.send_command_typed::<_, Value>(
+                            "ABExt.inspectTab",
+                            &json!({ "sessionId": session, "targetId": target }),
+                            None,
+                        ),
+                    )
+                    .await;
+                    let named = |info: &Value| match (
+                        info["targetId"].as_str(),
+                        info["chromeTabId"].as_i64(),
+                    ) {
+                        (Some(next), Some(id)) if next != target && id > 0 => {
+                            Some(Replacement::Followed {
+                                target_id: next.to_string(),
+                                tab_id: id,
+                            })
+                        }
+                        _ => None,
+                    };
+                    match read {
+                        Some(Ok(info)) => named(&info).unwrap_or(Replacement::Gone),
+                        Some(Err(_)) => Replacement::Gone,
+                        None => Replacement::Unknown,
+                    }
+                }
+                // The extension's stale-session answer either says the tab is
+                // gone or names a tab still open that it could not attach.
+                Ok(Err(error))
+                    if is_stale_target_error(&error) && !error.contains("is still open") =>
+                {
+                    Replacement::Gone
+                }
+                _ => Replacement::Unknown,
+            };
+            Some((target, outcome))
+        })
+        .buffer_unordered(CLOSE_VERIFY_CONCURRENCY)
+        .filter_map(|outcome| async move { outcome })
+        .collect()
+        .await
+}
+
+/// The absence of a tab's old identity is no verdict while a replacement of
+/// it may be open (`unsure`, from [`follow_replaced_tabs`]).
+fn keep_unfollowed_unverified(
+    verdicts: &mut HashMap<String, TabPresence>,
+    unsure: &HashSet<String>,
+) {
+    for target in unsure {
+        if let Some(verdict) = verdicts.get_mut(target) {
+            if *verdict == TabPresence::Absent {
+                *verdict = TabPresence::Unverified(REPLACEMENT_NOT_FOLLOWED.to_string());
+            }
+        }
+    }
+}
+
 /// Close the targets of a persisted ownership record over `client` and keep in
 /// the record only those not confirmed gone. Returns the closed ones' ids, or
 /// an error naming how many were left (still open or unverified). With
@@ -618,20 +732,42 @@ async fn close_recorded_targets(
     let mut chrome_tabs = crate::connection::created_target_chrome_tabs(session, endpoint);
     chrome_tabs.extend(known_tabs.iter().map(|(t, id)| (t.clone(), *id)));
     chrome_tabs.retain(|t, _| targets.contains(t));
+    // A tab Chrome replaced is closed where it is now, under the record.
+    let started = tokio::time::Instant::now();
+    let mut unsure = HashSet::new();
+    if on_relay {
+        let tabs: Vec<(String, i64)> = chrome_tabs.iter().map(|(t, id)| (t.clone(), *id)).collect();
+        let deadline = started + FOLLOW_REPLACED_BUDGET;
+        for (old, outcome) in follow_replaced_tabs(client, tabs, deadline).await {
+            match outcome {
+                Replacement::Followed { target_id, tab_id } => {
+                    targets.remove(&old);
+                    chrome_tabs.remove(&old);
+                    targets.insert(target_id.clone());
+                    chrome_tabs.insert(target_id, tab_id);
+                }
+                Replacement::Unknown => {
+                    unsure.insert(old);
+                }
+                Replacement::Gone => {}
+            }
+        }
+    }
     let inherited = if on_relay && dropped.is_some() {
         crate::connection::created_target_inherited(session, endpoint)
     } else {
         HashSet::new()
     };
-    let (verdicts, chrome_tabs) = close_and_verify_targets_tracking(
+    let (mut verdicts, chrome_tabs) = close_and_verify_targets_tracking(
         client,
         targets,
         chrome_tabs,
         on_relay,
-        CLOSE_TOTAL_BUDGET,
+        CLOSE_TOTAL_BUDGET.saturating_sub(started.elapsed()),
         &|_, _| {},
     )
     .await;
+    keep_unfollowed_unverified(&mut verdicts, &unsure);
     let total = targets.len();
     let mut closed = Vec::new();
     let mut open = 0usize;
@@ -5292,7 +5428,9 @@ impl BrowserManager {
             .await
             .ok();
         let holdings = RelayHoldings::from_state(state.as_ref());
+        let open: HashSet<i64> = tabs.iter().filter_map(|t| t["id"].as_i64()).collect();
         let mut held: HashMap<i64, HeldTab> = HashMap::new();
+        let mut replaced = Vec::new();
         for page in &self.pages {
             let chrome_tab = relay_chrome_tab_id(&page.session_id).or_else(|| {
                 holdings
@@ -5302,8 +5440,39 @@ impl BrowserManager {
                     .map(|(id, _)| *id)
             });
             if let Some(id) = chrome_tab {
+                if !open.contains(&id) && relay_chrome_tab_id(&page.session_id).is_some() {
+                    replaced.push(page);
+                }
                 held.insert(id, self.held_tab(page));
             }
+        }
+        // A page whose Chrome tab is gone may stand for the tab Chrome put in
+        // its place (a discard gives a tab a new id and a new target). Once
+        // the extension has followed it, `ABExt.inspectTab` on the page's
+        // session names that tab; it is a read, so nothing is attached,
+        // reloaded or activated. Until then the tab is listed by its group.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+        for page in replaced {
+            let read = self.tab_inspect_by_id(page.tab_id);
+            let info = match tokio::time::timeout_at(deadline, read).await {
+                Ok(Ok(info)) => info,
+                Ok(Err(_)) => continue,
+                Err(_) => break,
+            };
+            let (Some(id), Some(target)) =
+                (info["chromeTabId"].as_i64(), info["targetId"].as_str())
+            else {
+                continue;
+            };
+            if info["sessionId"] != page.session_id.as_str()
+                || !open.contains(&id)
+                || held.contains_key(&id)
+            {
+                continue;
+            }
+            let mut tab = self.held_tab(page);
+            tab.target_id = target.to_string();
+            held.insert(id, tab);
         }
         let rows: Vec<Value> = tabs
             .iter()
@@ -7876,8 +8045,15 @@ impl BrowserManager {
         if self.created_targets.is_empty() {
             return Ok(CloseReport::default());
         }
+        let started = tokio::time::Instant::now();
+        let created = self.created_targets.clone();
+        let unsure = self
+            .follow_replaced_targets(&created, started + FOLLOW_REPLACED_BUDGET)
+            .await;
         let targets = self.created_targets.clone();
-        let verdicts = self.close_and_verify(&targets).await;
+        let budget = CLOSE_TOTAL_BUDGET.saturating_sub(started.elapsed());
+        let mut verdicts = self.close_and_verify(&targets, budget).await;
+        keep_unfollowed_unverified(&mut verdicts, &unsure);
 
         let mut report = CloseReport {
             verified_by: Some(self.verification_source()),
@@ -7976,6 +8152,51 @@ impl BrowserManager {
             .collect()
     }
 
+    /// Over the relay, before closing `targets` (tabs this session created):
+    /// follow those Chrome replaced to their replacements by `deadline`, and
+    /// take each into the session's records in place of the old tab through
+    /// the alias check of `resync_targets`, keeping its ref. Returns the
+    /// targets that may still have an open replacement this session could not
+    /// take over, for which the absence of the old tab proves nothing.
+    async fn follow_replaced_targets(
+        &mut self,
+        targets: &HashSet<String>,
+        deadline: tokio::time::Instant,
+    ) -> HashSet<String> {
+        if !self.on_relay() {
+            return HashSet::new();
+        }
+        let tabs: Vec<(String, i64)> = self
+            .known_chrome_tabs()
+            .into_iter()
+            .filter(|(target, _)| targets.contains(target))
+            .collect();
+        if tabs.is_empty() {
+            return HashSet::new();
+        }
+        let mut unsure = HashSet::new();
+        let mut followed = Vec::new();
+        for (target, outcome) in follow_replaced_tabs(&self.client, tabs, deadline).await {
+            match outcome {
+                Replacement::Followed { .. } => followed.push(target),
+                Replacement::Unknown => {
+                    unsure.insert(target);
+                }
+                Replacement::Gone => {}
+            }
+        }
+        if !followed.is_empty() {
+            let _ = self.resync_targets().await;
+            // A replacement the resync could not take over is open elsewhere.
+            unsure.extend(
+                followed
+                    .into_iter()
+                    .filter(|target| self.created_targets.contains(target)),
+            );
+        }
+        unsure
+    }
+
     /// Which source `close_and_verify` reads tabs back from.
     fn verification_source(&self) -> &'static str {
         if self.on_relay() {
@@ -7986,22 +8207,20 @@ impl BrowserManager {
     }
 
     /// Close `targets` (the caller has checked they are this session's to
-    /// close) and read each back, under [`CLOSE_TOTAL_BUDGET`]. Seeds the
-    /// read-back with every Chrome tab id the session knows for them.
-    async fn close_and_verify(&self, targets: &HashSet<String>) -> HashMap<String, TabPresence> {
+    /// close) and read each back, under `budget` (what is left of
+    /// [`CLOSE_TOTAL_BUDGET`]). Seeds the read-back with every Chrome tab id
+    /// the session knows for them.
+    async fn close_and_verify(
+        &self,
+        targets: &HashSet<String>,
+        budget: Duration,
+    ) -> HashMap<String, TabPresence> {
         let chrome_tabs: HashMap<String, i64> = self
             .known_chrome_tabs()
             .into_iter()
             .filter(|(t, _)| targets.contains(t))
             .collect();
-        close_and_verify_targets(
-            &self.client,
-            targets,
-            chrome_tabs,
-            self.on_relay(),
-            CLOSE_TOTAL_BUDGET,
-        )
-        .await
+        close_and_verify_targets(&self.client, targets, chrome_tabs, self.on_relay(), budget).await
     }
 
     /// The relay Chrome tab id (`cb-tab-<id>`) each created tab was last seen
@@ -11658,14 +11877,27 @@ impl BrowserManager {
             );
         }
 
+        // A tab Chrome replaced is closed where it is now (the follow keeps
+        // its ref but can move its index).
+        let started = tokio::time::Instant::now();
+        let followed_target = self.pages[target_index].target_id.clone();
+        let unsure = self
+            .follow_replaced_targets(
+                &HashSet::from([followed_target]),
+                started + FOLLOW_REPLACED_BUDGET,
+            )
+            .await;
+        let target_index = self.tab_close_index(tab_id)?;
         let page = &self.pages[target_index];
         let closed_tab_id = page.tab_id;
         let closed_ref = format_tab_id(closed_tab_id);
         let closed_label = page.label.clone();
         let target_id = page.target_id.clone();
-        let verdicts = self
-            .close_and_verify(&HashSet::from([target_id.clone()]))
+        let budget = CLOSE_TOTAL_BUDGET.saturating_sub(started.elapsed());
+        let mut verdicts = self
+            .close_and_verify(&HashSet::from([target_id.clone()]), budget)
             .await;
+        keep_unfollowed_unverified(&mut verdicts, &unsure);
         let kept = |what: String| {
             format!(
                 "tab {closed_ref} was not closed: {what} (targetId {target_id}). It is still one \
@@ -17678,6 +17910,277 @@ mod acting_target_tests {
                 assert!(!mgr.created_targets.contains("T4"));
             }
             relay_for_test(false);
+        }
+    }
+
+    /// A page whose Chrome tab Chrome replaced (a discard gives the tab a new
+    /// id and a new target): session `cb-tab-7`, target `DISCARD-OLD`.
+    fn discarded_page() -> PageInfo {
+        let mut page = page(3, "cb-tab-7", "Doc");
+        page.target_id = "DISCARD-OLD".into();
+        page
+    }
+
+    /// What the fake extension behind [`discard_fake`] was asked.
+    #[derive(Default)]
+    struct DiscardChrome {
+        followed: bool,
+        /// Every `Target.closeTarget`.
+        closed: Vec<String>,
+        /// The sessions sent `Page.getFrameTree`.
+        asked: Vec<String>,
+    }
+
+    /// The relay of a session whose tab `t3` Chrome replaced with tab 42,
+    /// target `DISCARD-NEW`; with `second`, the session also has tab `t4`
+    /// (Chrome tab 43, target `T4`), which was never replaced. `answer` is
+    /// what the extension does with a command on the old session: `followed`
+    /// (it follows its record of the replacement), `gone` (no replacement:
+    /// the tab was closed), `still open` (it names a tab it cannot attach) or
+    /// an error that proves nothing.
+    async fn discard_fake(
+        answer: &'static str,
+        second: bool,
+    ) -> (String, Arc<std::sync::Mutex<DiscardChrome>>) {
+        const GONE: &str = "stale sessionId cb-tab-7 for Page.getFrameTree: its tab is gone \
+                            (closed, navigated across processes, or lost after an extension restart)";
+        const STILL_OPEN: &str = "stale sessionId cb-tab-7 for Page.getFrameTree: its tab 42 is \
+                                  still open, but the debugger could not re-attach to it (another \
+                                  debugger is attached). Nothing was sent to another tab.";
+        let chrome = Arc::new(std::sync::Mutex::new(DiscardChrome::default()));
+        let state = chrome.clone();
+        let (url, _) = fake_cdp::start_with_result(move |req| {
+            let mut c = state.lock().unwrap();
+            let target = req["params"]["targetId"].as_str().unwrap_or("").to_string();
+            let new_tab = c.followed && !c.closed.contains(&"DISCARD-NEW".to_string());
+            let other_tab = second && !c.closed.contains(&"T4".to_string());
+            let mut targets = Vec::new();
+            let mut attached = Vec::new();
+            let mut tabs = Vec::new();
+            for (open, id, tab) in [(new_tab, "DISCARD-NEW", 42), (other_tab, "T4", 43)] {
+                if open {
+                    targets.push(json!({ "targetId": id, "type": "page", "title": "Doc",
+                                         "url": format!("https://example.test/{tab}"), "attached": true }));
+                    attached.push(json!({ "targetId": id, "tabId": tab }));
+                    tabs.push(json!({ "id": tab }));
+                }
+            }
+            Ok(match req["method"].as_str().unwrap() {
+                "ABExt.tabPresence" => {
+                    let present = (target == "DISCARD-NEW" && new_tab) || (target == "T4" && other_tab);
+                    json!({
+                        "tabPresenceVersion": 1, "targetId": target, "tabId": req["params"]["tabId"],
+                        "presence": if present { "present" } else { "absent" }
+                    })
+                }
+                "Page.getFrameTree" => {
+                    c.asked.push(req["sessionId"].as_str().unwrap_or("").to_string());
+                    match answer {
+                        "followed" => {
+                            c.followed = true;
+                            json!({ "frameTree": {} })
+                        }
+                        "gone" => return Err(GONE),
+                        "still open" => return Err(STILL_OPEN),
+                        _ => return Err("relay timeout"),
+                    }
+                }
+                "Target.getTargets" => json!({ "targetInfos": targets }),
+                "ABExt.attachedTargets" => json!({ "targets": attached }),
+                "ABExt.call" => json!({ "result": tabs }),
+                "Target.attachToTarget" => json!({ "sessionId": "cb-tab-42" }),
+                "ABExt.inspectTab" => {
+                    let session = &req["params"]["sessionId"];
+                    let (id, tab) = if session == "cb-tab-43" { ("T4", 43) } else { ("DISCARD-NEW", 42) };
+                    json!({ "sessionId": session, "targetId": id, "chromeTabId": tab })
+                }
+                "Target.closeTarget" => {
+                    c.closed.push(target.clone());
+                    json!({ "success": target == "DISCARD-NEW" || target == "T4" })
+                }
+                _ => json!({}),
+            })
+        })
+        .await;
+        (url, chrome)
+    }
+
+    /// The session of [`discard_fake`], over the relay.
+    async fn discard_session(url: &str, second: bool) -> BrowserManager {
+        let mut pages = vec![discarded_page()];
+        if second {
+            pages.push(page(4, "cb-tab-43", "Other"));
+        }
+        let mut mgr = BrowserManager::for_test(url, pages).await;
+        mgr.relay_scoped = true;
+        mgr.created_targets.insert("DISCARD-OLD".into());
+        if second {
+            mgr.created_targets.insert("T4".into());
+        }
+        mgr
+    }
+
+    /// `close` of the session of [`discard_fake`]. Returns the report, the
+    /// targets Chrome was asked to close, the sessions a command was sent to,
+    /// and the manager.
+    async fn close_after_discard(
+        answer: &'static str,
+        second: bool,
+    ) -> (CloseReport, Vec<String>, Vec<String>, BrowserManager) {
+        relay_for_test(true);
+        let (url, chrome) = discard_fake(answer, second).await;
+        let mut mgr = discard_session(&url, second).await;
+        let report = mgr.close_verified().await.unwrap();
+        relay_for_test(false);
+        let c = chrome.lock().unwrap();
+        (report, c.closed.clone(), c.asked.clone(), mgr)
+    }
+
+    /// `close` after Chrome replaced a tab the session created, as its only
+    /// tab or beside one never replaced. The recorded tab and target are gone,
+    /// so reading them back proved nothing while the replacement stayed open.
+    /// A command on the old session makes the extension follow its record of
+    /// the replacement: `close` closes that tab under the session's ref, and
+    /// sends nothing to the tab never replaced. A tab closed by hand stays
+    /// closed.
+    #[tokio::test]
+    async fn close_follows_a_discarded_tab_to_its_replacement() {
+        for second in [false, true] {
+            let (report, closed, asked, _) = close_after_discard("followed", second).await;
+            assert!(report.is_complete(), "{}", report.to_json());
+            let reported: Vec<(&str, &str)> = report
+                .tabs_closed
+                .iter()
+                .map(|t| {
+                    (
+                        t["tabId"].as_str().unwrap_or_default(),
+                        t["targetId"].as_str().unwrap_or_default(),
+                    )
+                })
+                .collect();
+            assert!(reported.contains(&("t3", "DISCARD-NEW")), "{reported:?}");
+            assert!(closed.contains(&"DISCARD-NEW".to_string()), "{closed:?}");
+            if second {
+                assert!(reported.contains(&("t4", "T4")), "{reported:?}");
+                assert!(closed.contains(&"T4".to_string()), "{closed:?}");
+            }
+            assert_eq!(asked, vec!["cb-tab-7"], "second {second}");
+        }
+
+        let (report, _, _, _) = close_after_discard("gone", false).await;
+        assert!(report.is_complete(), "{}", report.to_json());
+        assert_eq!(report.tabs_closed[0]["targetId"], "DISCARD-OLD");
+    }
+
+    /// When the extension gives no answer that proves the tab gone, or names
+    /// a tab still open that it cannot attach, a replacement may still be
+    /// open: `close` keeps the tab and says it could not confirm it, instead
+    /// of reporting it closed.
+    #[tokio::test]
+    async fn close_does_not_report_an_unfollowed_replacement_closed() {
+        for answer in ["no answer", "still open"] {
+            let (report, _, _, mgr) = close_after_discard(answer, false).await;
+            assert!(!report.is_complete(), "{answer}: {}", report.to_json());
+            assert_eq!(report.unverified[0]["targetId"], "DISCARD-OLD", "{answer}");
+            assert!(mgr.created_targets.contains("DISCARD-OLD"), "{answer}");
+        }
+    }
+
+    /// `tab close` of a tab Chrome replaced, next to one never replaced: the
+    /// replacement is closed under the tab's ref, and the other tab is left
+    /// alone.
+    #[tokio::test]
+    async fn tab_close_follows_a_discarded_tab_to_its_replacement() {
+        relay_for_test(true);
+        let (url, chrome) = discard_fake("followed", true).await;
+        let mut mgr = discard_session(&url, true).await;
+        let closed = mgr.tab_close(Some(3)).await;
+        relay_for_test(false);
+        let closed = closed.unwrap();
+        assert_eq!(closed["tabId"], "t3", "{closed}");
+        assert_eq!(closed["verifiedAbsent"], true, "{closed}");
+        let c = chrome.lock().unwrap();
+        assert_eq!(c.closed, vec!["DISCARD-NEW"]);
+        assert_eq!(c.asked, vec!["cb-tab-7"]);
+        let left: Vec<&str> = mgr.pages.iter().map(|p| p.target_id.as_str()).collect();
+        assert_eq!(left, vec!["T4"]);
+    }
+
+    /// `tab list --all` once the extension has followed a replacement: the
+    /// tab is the session's, under its ref, not another session's needing
+    /// `--force`, as the session's only tab or beside another. Only a page
+    /// whose Chrome tab is gone is asked about.
+    #[tokio::test]
+    async fn all_tabs_name_a_followed_replacement_as_the_sessions_tab() {
+        for second in [false, true] {
+            relay_for_test(true);
+            let (url, log) = fake_cdp::start_with_result(move |req| {
+                let mut tabs = vec![json!({ "id": 42, "windowId": 1, "index": 0, "groupId": 5,
+                    "status": "complete", "discarded": false, "url": "https://example.test/3",
+                    "title": "Doc" })];
+                let mut attached = vec![json!({ "tabId": 42, "targetId": "DISCARD-NEW" })];
+                if second {
+                    tabs.push(json!({ "id": 43, "windowId": 1, "index": 1, "groupId": 5,
+                        "status": "complete", "discarded": false, "url": "https://example.test/4",
+                        "title": "Other" }));
+                    attached.push(json!({ "tabId": 43, "targetId": "T4" }));
+                }
+                Ok(match req["method"].as_str().unwrap() {
+                    "ABExt.call" => json!({ "result": tabs }),
+                    "ABExt.state" => json!({
+                        "ownedTabs": tabs.iter().map(|t| t["id"].clone()).collect::<Vec<_>>(),
+                        "groups": [{ "id": 5, "name": "✦ s1" }],
+                        "attachedTargets": attached
+                    }),
+                    "ABExt.inspectTab" => {
+                        assert_eq!(req["params"]["targetId"], "DISCARD-OLD");
+                        json!({ "sessionId": req["params"]["sessionId"], "targetId": "DISCARD-NEW",
+                                "chromeTabId": 42 })
+                    }
+                    other => panic!("unexpected {other}"),
+                })
+            })
+            .await;
+            let mut pages = vec![discarded_page()];
+            if second {
+                pages.push(page(4, "cb-tab-43", "Other"));
+            }
+            let mut mgr = BrowserManager::for_test(&url, pages).await;
+            mgr.created_targets.insert("DISCARD-OLD".into());
+            if second {
+                mgr.created_targets.insert("T4".into());
+            }
+            let result = mgr
+                .list_all_tabs_relay(5, &HashMap::new(), &HashMap::new())
+                .await
+                .unwrap();
+            relay_for_test(false);
+            let row = |id: i64| {
+                result["browserTabs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|r| r["chromeTabId"] == id)
+                    .unwrap()
+                    .clone()
+            };
+            let replaced = row(42);
+            assert_eq!(replaced["tabId"], "t3", "{replaced}");
+            assert_eq!(replaced["ownership"], "created");
+            assert_eq!(replaced["ownerLabel"], "this session");
+            assert!(replaced.get("needsForce").is_none(), "{replaced}");
+            assert_eq!(replaced["targetId"], "DISCARD-NEW");
+            if second {
+                assert_eq!(row(43)["tabId"], "t4");
+            }
+            assert_eq!(
+                log.lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|m| *m == "ABExt.inspectTab")
+                    .count(),
+                1
+            );
         }
     }
 

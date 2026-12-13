@@ -80,6 +80,13 @@ pub struct RelayState {
     /// Relay-global id of an in-flight target-creating command to its
     /// `agentGroup`, so the reply's `targetId` can be tagged with that group.
     pending_target_group: HashMap<i64, String>,
+    /// Relay-global id of an in-flight `ABExt.renameGroup` to its old and new
+    /// titles. The extension files every tab it announces under its Chrome
+    /// group's current title, so once it reports the group relabelled, the
+    /// clients and tabs filed under the old title move to the new one (see
+    /// [`RelayState::follow_group_rename`]). Kept when the asking client
+    /// disconnects: the group is relabelled either way.
+    pending_group_renames: HashMap<i64, (String, String)>,
     /// Sessions of OOPIF (cross-origin iframe) child targets the extension
     /// auto-attached (flat `Target.setAutoAttach`). Unlike the page-level
     /// `cb-tab-*` attaches (which the relay consumes to maintain `targets`),
@@ -399,6 +406,23 @@ impl RelayState {
                         }
                     }
                 }
+                // `session name` relabels a session's group through here. The
+                // extension trims both titles the same way.
+                if method == "ABExt.renameGroup" {
+                    let title = |key: &str| {
+                        params
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .map(str::trim)
+                            .filter(|t| !t.is_empty())
+                            .map(str::to_string)
+                    };
+                    if let (Some(from), Some(to)) = (title("from"), title("to")) {
+                        if from != to {
+                            self.pending_group_renames.insert(gid, (from, to));
+                        }
+                    }
+                }
                 let mut forward = json!({
                     "id": gid,
                     "method": "forwardCDPCommand",
@@ -482,6 +506,18 @@ impl RelayState {
                     .and_then(|t| t.as_str())
                 {
                     self.target_group.insert(tid.to_string(), g);
+                }
+            }
+            // A group the extension relabelled: only a reply that counts a
+            // relabelled group changed the title Chrome shows.
+            if let Some((from, to)) = gid.and_then(|g| self.pending_group_renames.remove(&g)) {
+                let renamed = msg
+                    .get("result")
+                    .and_then(|r| r.get("renamed"))
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                if renamed > 0 {
+                    self.follow_group_rename(&from, &to);
                 }
             }
             let (to, orig_id) = match gid.and_then(|g| self.pending.remove(&g)) {
@@ -726,6 +762,22 @@ impl RelayState {
         }
 
         vec![]
+    }
+
+    /// A Chrome group relabelled from `from` to `to`: the clients that
+    /// announced `from` and the tabs filed under it go with it. Without this
+    /// a tab the extension announces after the relabel (the replacement
+    /// Chrome gives a discarded tab) is filed under `to`, which no client of
+    /// the group is scoped to, and its session never sees it again.
+    fn follow_group_rename(&mut self, from: &str, to: &str) {
+        let groups = self
+            .client_groups
+            .values_mut()
+            .chain(self.target_group.values_mut())
+            .chain(self.pending_target_group.values_mut());
+        for group in groups.filter(|g| g.as_str() == from) {
+            *group = to.to_string();
+        }
     }
 
     /// Keep only the tab records the extension holds (`(targetId, sessionId)`
@@ -1418,6 +1470,57 @@ mod tests {
         // Each client sees ONLY its own group's tab — never the other agent's.
         assert_eq!(get_target_ids(&mut s, 1), vec!["ta"]);
         assert_eq!(get_target_ids(&mut s, 2), vec!["tb"]);
+    }
+
+    /// The extension files each tab it announces under its Chrome group's title.
+    /// After `session name` relabels the group, a tab announced from then on
+    /// (the replacement Chrome gives a discarded tab) must stay in the scope of
+    /// every client of that group, and the tabs filed before stay there too.
+    /// Cases: a relabelled group whose session has one tab, one whose session
+    /// has two, and a group the extension did not relabel (`renamed: 0`).
+    #[test]
+    fn a_relabelled_group_keeps_its_clients_and_tabs_together() {
+        for (renamed, own) in [(1, vec!["ta"]), (1, vec!["ta", "tz"]), (0, vec!["ta"])] {
+            let mut s = RelayState::new();
+            for (n, tid) in own.iter().enumerate() {
+                create_in_group(&mut s, 1, "✦ s1", tid, &format!("cb-tab-1{n}"));
+            }
+            // Another session of the same project group shares the title.
+            create_in_group(&mut s, 2, "✦ s1", "tb", "cb-tab-2");
+            create_in_group(&mut s, 3, "✦ other", "tc", "cb-tab-3");
+            let route = s.route_client_command(
+                1,
+                &json!({ "id": 5, "method": "ABExt.renameGroup",
+                         "params": { "from": "✦ s1", "to": "✦ named" } }),
+            );
+            let gid = match route {
+                ClientRoute::Forward(env) => env["id"].as_i64().unwrap(),
+                _ => panic!("renameGroup must forward to the extension"),
+            };
+            s.handle_ext_message(&json!({ "id": gid, "result": { "renamed": renamed } }), "");
+            // A replacement announced under the title Chrome shows now.
+            let title = if renamed > 0 { "✦ named" } else { "✦ s1" };
+            s.handle_ext_message(
+                &json!({ "method": "forwardCDPEvent", "params": {
+                    "method": "Target.attachedToTarget",
+                    "params": { "sessionId": "cb-tab-4", "targetInfo": {
+                        "targetId": "td", "type": "page", "url": "https://example.test/",
+                        "attached": true, "abGroup": title } } } }),
+                "",
+            );
+            let mut want = own.clone();
+            want.extend(["tb", "td"]);
+            want.sort();
+            for client in [1, 2] {
+                let mut seen = get_target_ids(&mut s, client);
+                seen.sort();
+                assert_eq!(
+                    seen, want,
+                    "client {client}, renamed {renamed}, own {own:?}"
+                );
+            }
+            assert_eq!(get_target_ids(&mut s, 3), vec!["tc"]);
+        }
     }
 
     #[test]

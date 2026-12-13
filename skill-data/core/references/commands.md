@@ -626,8 +626,11 @@ The whole close has one 15 s budget; a tab not confirmed by then stays
 confirmed gone) and `verifiedAbsent: true`. If any tab the session created is
 still open, or cannot be confirmed gone (`unverified`), it fails with
 `close incomplete` and names those tabs; the session, its daemon and its tab
-ownership are kept, so retry `close`. Do not chain `; close` after a failed
-step and read its exit code alone; read the error.
+ownership are kept, so retry `close`. A tab Chrome replaced (a discarded tab
+gets a new id and target) is followed first, within the same budget: the
+extension reloads it in the background and it is closed under its ref; one
+that cannot be followed stays `unverified`. Do not chain `; close` after a
+failed step and read its exit code alone; read the error.
 
 Tab ids are stable strings of the form `t1`, `t2`, `t3`. They're never reused
 within a session, so the same id keeps referring to the same tab across

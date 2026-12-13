@@ -115,3 +115,4 @@ at the end of the task. File it (`--submit --yes`) only once they agree,
 unless `report.auto` is set.
 
 Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.
+The ref follows once the extension has followed the replacement, which a command on that tab does; this holds after `session name` too. `tab list --all` lists a followed replacement under your ref. `close` and `tab close` follow a replaced tab before closing it (the extension reloads a discarded tab in the background first); one they cannot follow is reported `unverified` with `close incomplete`, not closed.
