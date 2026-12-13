@@ -586,7 +586,7 @@
         <code>close incomplete</code> and names those tabs; the session, its daemon and its tab ownership are kept, so
         retry <code>close</code>. A tab Chrome replaced (a discarded tab gets a new id and target) is followed first,
         within the same budget: the extension reloads it in the background and it is closed under its ref; one that
-        cannot be followed stays <code>unverified</code>.
+        cannot be followed stays <code>unverified</code>, unless the extension reports its tab gone.
       </p>
       <p>
         Native duplication requires real Chrome connected through the chrome-use extension. It restores the

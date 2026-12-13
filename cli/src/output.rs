@@ -4687,7 +4687,7 @@ the tabs, and keeps the session and its tab ownership: retry `close`.
 A tab Chrome replaced (a discarded tab gets a new id and target) is followed
 first, within the same budget: the extension reloads it in the background,
 and it is closed under its ref. One that cannot be followed is reported
-unverified, never closed.
+unverified, unless the extension reports its tab gone.
 
 Aliases: quit, exit
 

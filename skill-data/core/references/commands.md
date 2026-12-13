@@ -629,8 +629,9 @@ still open, or cannot be confirmed gone (`unverified`), it fails with
 ownership are kept, so retry `close`. A tab Chrome replaced (a discarded tab
 gets a new id and target) is followed first, within the same budget: the
 extension reloads it in the background and it is closed under its ref; one
-that cannot be followed stays `unverified`. Do not chain `; close` after a
-failed step and read its exit code alone; read the error.
+that cannot be followed stays `unverified`, unless the extension reports its
+tab gone. Do not chain `; close` after a failed step and read its exit code
+alone; read the error.
 
 Tab ids are stable strings of the form `t1`, `t2`, `t3`. They're never reused
 within a session, so the same id keeps referring to the same tab across
