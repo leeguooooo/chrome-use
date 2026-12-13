@@ -71,7 +71,7 @@ import {
 } from './reload-loop.js';
 import { targetInfoForTab } from './target-info.js';
 import { isMissingTabError, targetPresence } from './tab-presence.js';
-import { createRestoredTabsSetting, isAgentGroupTitle, ungroupRestoredAgentGroups } from './restored-groups.js';
+import { createRestoredTabsSetting, createStartupPasses, isAgentGroupTitle, ungroupRestoredAgentGroups } from './restored-groups.js';
 import {
   announceVerdict,
   createRemovedTabs,
@@ -325,6 +325,23 @@ try {
 // copy kept in storage.local; restored-groups.js says why.
 const restoredTabsSetting = createRestoredTabsSetting(chrome.storage);
 void restoredTabsSetting.refresh().catch(() => {});
+// The startup passes over restored agent groups (ungroupRestoredGroupsAfterStartup).
+// onInstalled after a Chrome update and onStartup can both ask in one launch:
+// one chain of passes serves both, and the passes run one at a time.
+const restoredGroupPasses = createStartupPasses({
+  delays: [2000, 10000, 30000],
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  pass: ms => restoredTabsSetting.enabled().then(closeTabs => ungroupRestoredAgentGroups({
+    // A tab an agent created in this browser run is owned before it is
+    // grouped; a restored tab is not (tab ids change across a restart).
+    groups: chrome.tabGroups, tabs: chrome.tabs, inUse: tabId => tabs.has(tabId) || ownedTabs.has(tabId),
+    closeTabs,
+  })).then(() => {
+    // By the last look Chrome has delivered the policy if there is one,
+    // so an answer without it now clears the copy.
+    if (ms === 30000) return restoredTabsSetting.refresh(true);
+  }),
+});
 try {
   chrome.storage.onChanged.addListener((changes, area) => { void restoredTabsSetting.changed(changes, area).catch(() => {}); });
 } catch {}
@@ -3185,22 +3202,10 @@ chrome.runtime.onStartup.addListener(() => {
 // A restored session brings agent groups back open, and Chrome saves a group
 // that is open when the browser quits (#692): take their tabs out, and close
 // them under the closeRestoredAgentTabs policy. Restore finishes after
-// startup, so look again a little later.
+// startup, so look again a little later: restoredGroupPasses, beside
+// restoredTabsSetting above.
 function ungroupRestoredGroupsAfterStartup() {
-  for (const ms of [2000, 10000, 30000]) {
-    setTimeout(() => {
-      void restoredTabsSetting.enabled().then(closeTabs => ungroupRestoredAgentGroups({
-        // A tab an agent created in this browser run is owned before it is
-        // grouped; a restored tab is not (tab ids change across a restart).
-        groups: chrome.tabGroups, tabs: chrome.tabs, inUse: tabId => tabs.has(tabId) || ownedTabs.has(tabId),
-        closeTabs,
-      })).then(() => {
-        // By the last look Chrome has delivered the policy if there is one,
-        // so an answer without it now clears the copy.
-        if (ms === 30000) return restoredTabsSetting.refresh(true);
-      }).catch(() => {});
-    }, ms);
-  }
+  restoredGroupPasses();
 }
 
 // ---- self-update ----------------------------------------------------------

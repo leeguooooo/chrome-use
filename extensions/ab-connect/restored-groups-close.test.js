@@ -8,6 +8,7 @@ import {
   closeRestoredCopyFrom,
   closeRestoredCopyFromChange,
   createRestoredTabsSetting,
+  createStartupPasses,
   ungroupRestoredAgentGroups,
 } from './restored-groups.js'
 import { managedPolicy } from './site-permissions.js'
@@ -106,6 +107,79 @@ test('when the open windows cannot be read, the tabs are kept, ungrouped', async
   assert.deepEqual(e.calls, [['ungroup', [10]]])
 })
 
+test('a tab a session takes while the open windows are read is not closed', async () => {
+  // ABExt.adoptByUrl can register an ungrouped tab before the pass removes it.
+  let adopted = false
+  const e = env({
+    groups: [{ id: 1, title: '✦ piggo' }],
+    tabs: [{ id: 5, groupId: -1 }, { id: 10, groupId: 1 }],
+    inUse: id => adopted && id === 10,
+  })
+  const query = e.tabs.query
+  e.tabs.query = async q => {
+    const rows = await query(q)
+    if (q.windowType === 'normal') adopted = true
+    return rows
+  }
+  assert.deepEqual(await ungroupRestoredAgentGroups(e), ['✦ piggo'])
+  assert.deepEqual(e.calls, [['ungroup', [10]]])
+  assert.deepEqual(e.open(), [5, 10])
+})
+
+// Timers that fire only when the test says so.
+function timers() {
+  const pending = []
+  return { pending, setTimer: (fn, ms) => { pending.push({ fn, ms }) }, fire: ms => pending.filter(p => p.ms === ms).forEach(p => p.fn()) }
+}
+
+test('one chain of startup passes per worker start, however often it is asked for', () => {
+  // onInstalled after a Chrome update and onStartup both ask in the same launch.
+  const t = timers()
+  const schedule = createStartupPasses({ delays: [2000, 10000, 30000], setTimer: t.setTimer, pass: async () => {} })
+  assert.equal(schedule(), true)
+  assert.equal(schedule(), false)
+  assert.deepEqual(t.pending.map(p => p.ms), [2000, 10000, 30000])
+})
+
+test('a startup pass starts only after the previous one finished', async () => {
+  const t = timers()
+  const log = []
+  let finishFirst
+  const schedule = createStartupPasses({
+    delays: [2000, 10000],
+    setTimer: t.setTimer,
+    pass: ms => {
+      log.push(`start ${ms}`)
+      if (ms === 2000) return new Promise(resolve => { finishFirst = () => { log.push('end 2000'); resolve() } })
+      log.push(`end ${ms}`)
+      return Promise.resolve()
+    },
+  })
+  schedule()
+  t.fire(2000)
+  t.fire(10000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(log, ['start 2000'])
+  finishFirst()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(log, ['start 2000', 'end 2000', 'start 10000', 'end 10000'])
+})
+
+test('a pass that fails does not stop the later passes', async () => {
+  const t = timers()
+  const log = []
+  const schedule = createStartupPasses({
+    delays: [2000, 10000],
+    setTimer: t.setTimer,
+    pass: async ms => { log.push(ms); if (ms === 2000) throw Error('no tab groups') },
+  })
+  schedule()
+  t.fire(2000)
+  t.fire(10000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(log, [2000, 10000])
+})
+
 test('the copy takes a policy value Chrome delivered, and an empty answer only once settled', () => {
   assert.equal(CLOSE_RESTORED_POLICY, 'closeRestoredAgentTabs')
   assert.equal(closeRestoredCopyFrom({ closeRestoredAgentTabs: true }, false), true)
@@ -181,13 +255,18 @@ test('the worker closes restored groups only when the copy says so, and reports 
   // Read at worker start, and followed through every change of the managed key.
   assert.match(background, /void restoredTabsSetting\.refresh\(\)/)
   assert.match(background, /restoredTabsSetting\.changed\(changes, area\)/)
-  const start = background.indexOf('function ungroupRestoredGroupsAfterStartup() {')
+  assert.match(background, /import \{[^}]*\bcreateStartupPasses\b[^}]*\} from '\.\/restored-groups\.js'/)
+  // One chain of passes for onInstalled and onStartup together, one pass at a time.
+  const start = background.indexOf('const restoredGroupPasses = createStartupPasses({')
   assert.ok(start >= 0)
-  const body = background.slice(start, background.indexOf('\n}\n', start))
+  const body = background.slice(start, background.indexOf('\n});\n', start))
+  assert.match(body, /delays: \[2000, 10000, 30000\]/)
   assert.match(body, /restoredTabsSetting\.enabled\(\)/)
   assert.match(body, /closeTabs,/)
   // After the last look the policy has arrived, so an answer without it clears the copy.
   assert.match(body, /restoredTabsSetting\.refresh\(true\)/)
+  const caller = background.slice(background.indexOf('function ungroupRestoredGroupsAfterStartup() {'))
+  assert.match(caller.slice(0, 200), /^function ungroupRestoredGroupsAfterStartup\(\) \{\n  restoredGroupPasses\(\);\n\}/)
   const state = background.slice(background.indexOf("if (method === 'ABExt.state') {"))
   assert.match(state.slice(0, 3000), /closeRestoredAgentTabs: await restoredTabsSetting\.enabled\(\)/)
 })

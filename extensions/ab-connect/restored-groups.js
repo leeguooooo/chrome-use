@@ -54,17 +54,44 @@ export async function ungroupRestoredAgentGroups(env) {
 // deletes the saved group only while their window stays open, and these may
 // be the last tabs of a window (remove-agent-tab.js). Closing every tab the
 // normal windows hold would end the browser, so then the tabs stay, ungrouped,
-// as without the policy. A failure leaves them ungrouped too.
+// as without the policy. A failure leaves them ungrouped too. A session can
+// take one of the tabs (ABExt.adoptByUrl) while the windows are read, so the
+// tabs are checked again just before they close.
 async function closeUngroupedTabs(env, ids) {
   let open = [];
   try { open = await env.tabs.query({ windowType: 'normal' }); } catch { return false; }
   if (!open.some(t => !ids.includes(t.id))) return false;
+  if (ids.some(id => env.inUse(id))) return false;
   try {
     await env.tabs.remove(ids);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * The startup passes. onInstalled (after a Chrome update) and onStartup can both
+ * ask for them in one launch; `schedule()` sets up one chain per worker start
+ * and returns false for every later call. `pass(ms)` runs `delays` ms after the
+ * first call, one pass at a time: a pass whose timer fires while the previous
+ * one still runs waits for it, so each sees what the earlier passes closed
+ * before it applies the last-window guard. A pass that fails does not stop the
+ * next. `setTimer` is setTimeout.
+ */
+export function createStartupPasses({ delays, setTimer, pass }) {
+  let scheduled = false;
+  let previous = Promise.resolve();
+  return function schedule() {
+    if (scheduled) return false;
+    scheduled = true;
+    for (const ms of delays) {
+      setTimer(() => {
+        previous = previous.then(() => pass(ms)).catch(() => {});
+      }, ms);
+    }
+    return true;
+  };
 }
 
 // The startup passes do not wait for chrome.storage.managed. On Chrome 158 it
