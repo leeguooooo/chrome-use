@@ -1403,10 +1403,10 @@ function isPermanentAttachError(e) {
 //
 // onReplaced records a replacement asynchronously, so one can arrive after the
 // recovery looked for it (the target search below waits up to ~6 s). Such a
-// replacement gets the same recovery once before the tab counts as lost, so
-// that nothing reports a replacement as unattachable without having tried it.
-async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}) {
-  const considered = new Set();
+// replacement gets the same recovery once before the tab counts as lost.
+// `considered` collects the replacements recovery looked at, so that the error
+// for a failed recovery names a replacement as unattachable only if it was one.
+async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}, considered = new Set()) {
   const recovered = await recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered);
   if (recovered != null) return recovered;
   const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
@@ -2325,12 +2325,13 @@ async function handleForwardCdpCommand(msg) {
     if (!browserNavigationReady && !tabs.has(tabId)) {
       const beforeRecoveryTarget = canUseBrowserNavigationFallback(method, params, childSid)
         ? id => guardTab(id, agentSession) : undefined;
-      const recovered = await recoverSessionTab(sessionId, beforeRecoveryTarget);
+      const considered = new Set();
+      const recovered = await recoverSessionTab(sessionId, beforeRecoveryTarget, considered);
       if (!recovered) {
         // A dead tab's host record goes now, so the next getTargets does not
         // list it and attaching to it fails (#519).
         await reportTabIfGone(tabId);
-        throw new Error(await staleSessionMessage(sessionId, method, tabId));
+        throw new Error(await staleSessionMessage(sessionId, method, tabId, considered));
       }
       tabId = recovered;
       guardTab(tabId, agentSession);
@@ -2698,8 +2699,9 @@ function reattachable(tab) {
 // in its place (a discard gives it a new id, kept in replacedTabs) when
 // recoverSessionTab could not attach it: "its tab is gone" would let a caller
 // count the session's tab closed while its replacement is open. Only the URL
-// scheme is named.
-async function staleSessionMessage(sessionId, method, tabId) {
+// scheme is named. A replacement that recovery did not consider (`considered`;
+// Chrome recorded it after recovery looked) is named as open and untried.
+async function staleSessionMessage(sessionId, method, tabId, considered = new Set()) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (tab && tab.id != null) {
     return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} is still open, but the ` +
@@ -2711,6 +2713,11 @@ async function staleSessionMessage(sessionId, method, tabId) {
   const replacement = replacementId !== tabId
     ? await chrome.tabs.get(replacementId).catch(() => null)
     : null;
+  if (replacement && replacement.id != null && !considered.has(replacementId)) {
+    return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} was replaced by tab ` +
+      `${replacementId}, which is still open; Chrome recorded the replacement after this ` +
+      `command's recovery looked for it, so nothing was sent to it. Retry the command.`;
+  }
   if (replacement && replacement.id != null) {
     return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} was replaced by tab ` +
       `${replacementId}, which is still open, but the debugger could not re-attach to it ` +
