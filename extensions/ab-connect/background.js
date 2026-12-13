@@ -2676,13 +2676,27 @@ function reattachable(tab) {
 // The error for a session whose tab could not be re-attached. A tab Chrome
 // still has is said to be open, with why the re-attach could not work when the
 // page shows it: "its tab is gone" for a tab that is still there sends the
-// agent looking for a closed tab (#847). Only the URL scheme is named.
+// agent looking for a closed tab (#847). The same holds for the tab Chrome put
+// in its place (a discard gives it a new id, kept in replacedTabs) when
+// recoverSessionTab could not attach it: "its tab is gone" would let a caller
+// count the session's tab closed while its replacement is open. Only the URL
+// scheme is named.
 async function staleSessionMessage(sessionId, method, tabId) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (tab && tab.id != null) {
     return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} is still open, but the ` +
       `debugger could not re-attach to it (${unattachableReason(tab)}). Nothing was sent to ` +
       `another tab.`;
+  }
+  await loadReplacedTabs();
+  const replacementId = followReplacement(replacedTabs, tabId);
+  const replacement = replacementId !== tabId
+    ? await chrome.tabs.get(replacementId).catch(() => null)
+    : null;
+  if (replacement && replacement.id != null) {
+    return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} was replaced by tab ` +
+      `${replacementId}, which is still open, but the debugger could not re-attach to it ` +
+      `(${unattachableReason(replacement)}). Nothing was sent to another tab.`;
   }
   return `stale sessionId ${sessionId} for ${method}: its tab is gone (closed, ` +
     `navigated across processes, or lost after an extension restart). ` +
