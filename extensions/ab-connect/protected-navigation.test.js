@@ -10,6 +10,7 @@ import { canUseBrowserNavigationFallback, navigateTabWithBrowserFallback } from 
 const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8')
 const part = (from, to) => source.slice(source.indexOf(from), source.indexOf(to, source.indexOf(from)))
 const staleMessageSource = source.match(/^const SKIP_URL = .*$/m)[0] + '\n' +
+  source.match(/^const BLANK_URL = .*$/m)[0] + '\n' +
   part('// The error for a session whose tab could not be re-attached.', '// Re-attach ONLY the tabs this extension owns')
 
 function fixture(failure, takenBack = false) {

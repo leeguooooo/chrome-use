@@ -102,6 +102,20 @@ test('a replacement on a page extensions may not debug is named with the kind of
   assert.deepEqual(r.did('debugger'), [])
 })
 
+test('a blank replacement the debugger could not attach gets Chrome as the reason, not a forbidden page', async () => {
+  // about:blank is the one about: page the debugger attaches to (`reattachable`), so
+  // recovery tries it, and a failure there is Chrome's.
+  for (const url of ['about:blank', 'about:blank#reset']) {
+    const r = relay({ replacement: { url, discarded: false } })
+    await assert.rejects(r.command(), e => {
+      assert.match(e.message, /its tab 7 was replaced by tab 42, which is still open/)
+      assert.equal(e.message.match(STILL_OPEN)?.[1], 'Chrome refused the re-attach or did not finish it', url)
+      return true
+    })
+    assert.deepEqual(r.did('attach'), [['attach', 42]], url)
+  }
+})
+
 test('a replaced tab whose replacement was closed too still reports that its tab is gone', async () => {
   const r = relay({ replacement: null })
   await assert.rejects(r.command(), e => {

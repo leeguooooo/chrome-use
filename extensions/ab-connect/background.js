@@ -2707,7 +2707,10 @@ function unattachableReason(tab) {
   const url = typeof tab?.url === 'string' && tab.url ? tab.url : String(tab?.pendingUrl || '');
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
   if (!scheme) return 'its page has no URL yet';
-  if (SKIP_URL.test(`${scheme}:`)) return `it shows a ${scheme}: page, which extensions may not debug`;
+  // about:blank is the one about: page the debugger attaches to (`reattachable`).
+  if (SKIP_URL.test(`${scheme}:`) && !BLANK_URL.test(url)) {
+    return `it shows a ${scheme}: page, which extensions may not debug`;
+  }
   return 'Chrome refused the re-attach or did not finish it';
 }
 
