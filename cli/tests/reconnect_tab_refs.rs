@@ -192,6 +192,24 @@ impl Fake {
                  a smaller screenshot)."
             )});
         }
+        // The extension answers a command on the session of a tab that is
+        // gone with its stale-session error. Target `T<n>` is Chrome tab `<n>`.
+        if let Some(tab) = req["sessionId"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("cb-tab-"))
+        {
+            if !b
+                .targets
+                .iter()
+                .any(|(t, _)| t.strip_prefix('T') == Some(tab))
+            {
+                return json!({"__error": format!(
+                    "stale sessionId cb-tab-{tab} for {method}: its tab is gone (closed, \
+                     navigated across processes, or lost after an extension restart). \
+                     Re-attach by re-opening your target URL before retrying."
+                )});
+            }
+        }
         match method {
             "ABExt.inspectTab" => {
                 let target = params["targetId"].as_str().unwrap_or_default();

@@ -626,15 +626,17 @@ enum Replacement {
 
 /// Over the relay, what became of each tab in `tabs` (target id and the
 /// Chrome tab id it was recorded in) that Chrome no longer has under that
-/// identity; tabs still there get no entry. The extension keeps a record of
-/// the tabs Chrome replaced and follows one when a command names the old
-/// tab's session (reloading a discarded replacement in the background first,
-/// as it does for any command), but not on a read such as
-/// `ABExt.inspectTab`. So one command that changes nothing goes to each such
-/// session, then `ABExt.inspectTab` names the tab the session stands for now.
-/// A closed tab's session answers that its tab is gone, and an answer that
-/// names no other tab leaves the absence standing too: only a command or read
-/// that gets no answer in time leaves open whether a replacement exists.
+/// identity; tabs still there get no entry, and a tab whose presence cannot
+/// be read is `Unknown`. The extension keeps a record of the tabs Chrome
+/// replaced and follows one when a command names the old tab's session
+/// (reloading a discarded replacement in the background first, as it does
+/// for any command), but not on a read such as `ABExt.inspectTab`. So one
+/// command that changes nothing goes to each such session, then
+/// `ABExt.inspectTab` names the tab the session stands for now. Only the
+/// extension's answer that the session's tab is gone leaves the absence
+/// standing. A command that goes through has reached a tab standing in for
+/// the old one, so unless `ABExt.inspectTab` then names that tab, the
+/// outcome is `Unknown`, as it is for any other answer, or none in time.
 async fn follow_replaced_tabs(
     client: &Arc<CdpClient>,
     tabs: Vec<(String, i64)>,
@@ -643,8 +645,11 @@ async fn follow_replaced_tabs(
     futures_util::stream::iter(tabs)
         .map(|(target, tab)| async move {
             let (presence, _) = read_tab_presence(client, &target, Some(tab), deadline).await;
-            if presence != TabPresence::Absent {
-                return None;
+            match presence {
+                TabPresence::Absent => {}
+                TabPresence::Present => return None,
+                // A read that cannot tell leaves open whether Chrome replaced the tab.
+                _ => return Some((target, Replacement::Unknown)),
             }
             let session = format!("cb-tab-{tab}");
             let sent = tokio::time::timeout_at(
@@ -676,9 +681,8 @@ async fn follow_replaced_tabs(
                         _ => None,
                     };
                     match read {
-                        Some(Ok(info)) => named(&info).unwrap_or(Replacement::Gone),
-                        Some(Err(_)) => Replacement::Gone,
-                        None => Replacement::Unknown,
+                        Some(Ok(info)) => named(&info).unwrap_or(Replacement::Unknown),
+                        _ => Replacement::Unknown,
                     }
                 }
                 // The extension's stale-session answer either says the tab is
@@ -17929,6 +17933,8 @@ mod acting_target_tests {
         closed: Vec<String>,
         /// The sessions sent `Page.getFrameTree`.
         asked: Vec<String>,
+        /// How many `ABExt.tabPresence` reads were answered.
+        presence_reads: usize,
     }
 
     /// The relay of a session whose tab `t3` Chrome replaced with tab 42,
@@ -17937,7 +17943,11 @@ mod acting_target_tests {
     /// what the extension does with a command on the old session: `followed`
     /// (it follows its record of the replacement), `gone` (no replacement:
     /// the tab was closed), `still open` (it names a tab it cannot attach) or
-    /// an error that proves nothing.
+    /// an error that proves nothing. After `followed`, `ABExt.inspectTab` can
+    /// fail (`followed, inspect fails`) or name the old target (`followed,
+    /// inspect names the old tab`, as the extension does for a tab it does
+    /// not have attached). With `unreadable`, the first presence read cannot
+    /// tell, as when Chrome's target registry cannot be read.
     async fn discard_fake(
         answer: &'static str,
         second: bool,
@@ -17967,6 +17977,13 @@ mod acting_target_tests {
             }
             Ok(match req["method"].as_str().unwrap() {
                 "ABExt.tabPresence" => {
+                    c.presence_reads += 1;
+                    if answer == "unreadable" && c.presence_reads == 1 {
+                        return Ok(json!({
+                            "tabPresenceVersion": 1, "targetId": target, "tabId": req["params"]["tabId"],
+                            "presence": "unknown", "error": "chrome.debugger.getTargets failed"
+                        }));
+                    }
                     let present = (target == "DISCARD-NEW" && new_tab) || (target == "T4" && other_tab);
                     json!({
                         "tabPresenceVersion": 1, "targetId": target, "tabId": req["params"]["tabId"],
@@ -17976,7 +17993,7 @@ mod acting_target_tests {
                 "Page.getFrameTree" => {
                     c.asked.push(req["sessionId"].as_str().unwrap_or("").to_string());
                     match answer {
-                        "followed" => {
+                        followed if followed.starts_with("followed") => {
                             c.followed = true;
                             json!({ "frameTree": {} })
                         }
@@ -17989,6 +18006,12 @@ mod acting_target_tests {
                 "ABExt.attachedTargets" => json!({ "targets": attached }),
                 "ABExt.call" => json!({ "result": tabs }),
                 "Target.attachToTarget" => json!({ "sessionId": "cb-tab-42" }),
+                "ABExt.inspectTab" if answer == "followed, inspect fails" => {
+                    return Err("inspectTab: Chrome tab 42 no longer exists");
+                }
+                "ABExt.inspectTab" if answer == "followed, inspect names the old tab" => {
+                    json!({ "sessionId": req["params"]["sessionId"], "targetId": "DISCARD-OLD", "chromeTabId": 42 })
+                }
                 "ABExt.inspectTab" => {
                     let session = &req["params"]["sessionId"];
                     let (id, tab) = if session == "cb-tab-43" { ("T4", 43) } else { ("DISCARD-NEW", 42) };
@@ -18084,6 +18107,42 @@ mod acting_target_tests {
             assert_eq!(report.unverified[0]["targetId"], "DISCARD-OLD", "{answer}");
             assert!(mgr.created_targets.contains("DISCARD-OLD"), "{answer}");
         }
+    }
+
+    /// When the first presence read cannot tell whether the old tab is still
+    /// there, nothing shows whether Chrome replaced it: a later read that
+    /// finds the old tab and target absent proves nothing either, so `close`
+    /// keeps the tab instead of reporting it closed.
+    #[tokio::test]
+    async fn close_keeps_a_tab_whose_first_presence_read_is_inconclusive() {
+        let (report, _, _, mgr) = close_after_discard("unreadable", false).await;
+        assert!(!report.is_complete(), "{}", report.to_json());
+        assert_eq!(report.unverified[0]["targetId"], "DISCARD-OLD");
+        assert!(mgr.created_targets.contains("DISCARD-OLD"));
+    }
+
+    /// Once the command on the old session has gone through, a tab stands in
+    /// for the old one. When `ABExt.inspectTab` then fails, or names no other
+    /// tab, that tab is open but unnamed: `close` keeps the old tab instead of
+    /// reporting it closed.
+    #[tokio::test]
+    async fn close_keeps_a_followed_tab_that_inspect_tab_does_not_name() {
+        let mut outcomes = Vec::new();
+        for answer in [
+            "followed, inspect fails",
+            "followed, inspect names the old tab",
+        ] {
+            let (report, _, _, mgr) = close_after_discard(answer, false).await;
+            let kept = mgr.created_targets.contains("DISCARD-OLD");
+            outcomes.push((answer, report.is_complete(), kept));
+        }
+        assert_eq!(
+            outcomes,
+            [
+                ("followed, inspect fails", false, true),
+                ("followed, inspect names the old tab", false, true),
+            ]
+        );
     }
 
     /// `tab close` of a tab Chrome replaced, next to one never replaced: the

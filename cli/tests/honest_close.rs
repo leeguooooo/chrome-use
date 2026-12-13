@@ -48,6 +48,8 @@ struct Browser {
     unlisted: HashSet<String>,
     /// Every `Target.closeTarget` received.
     close_requests: Vec<String>,
+    /// The target each session was attached to, by session id.
+    sessions: std::collections::HashMap<String, String>,
     /// CDP events sent before the next reply.
     events: Vec<Value>,
     /// Every `ABExt.call`, as `namespace.method` (#517).
@@ -195,6 +197,26 @@ impl Fake {
             );
             b.abext_calls.push(call);
         }
+        // The extension answers a command on the session of a tab that is
+        // gone with its stale-session error, unless the session's target lives
+        // on in another tab, which it then re-attaches.
+        let session = req["sessionId"].as_str().unwrap_or("");
+        if let Some(tab) = session
+            .strip_prefix("cb-tab-")
+            .and_then(|n| n.parse::<i64>().ok())
+        {
+            let moved = b
+                .sessions
+                .get(session)
+                .is_some_and(|target| b.tabs.iter().any(|(t, _, _)| t == target));
+            if b.relay && !moved && !b.tabs.iter().any(|(_, id, _)| *id == tab) {
+                return Err(format!(
+                    "stale sessionId {session} for {method}: its tab is gone (closed, navigated \
+                     across processes, or lost after an extension restart). Re-attach by \
+                     re-opening your target URL before retrying."
+                ));
+            }
+        }
         Ok(match method {
             // The profile has a window (#486 checks before a first tab).
             "ABExt.call" if params["namespace"] == "windows" && params["method"] == "getAll" => {
@@ -232,7 +254,9 @@ impl Fake {
                     .find(|(t, _, _)| t == id)
                     .map(|(_, tab, _)| *tab)
                     .unwrap_or(0);
-                json!({"sessionId": Self::session_of(b.relay, id, tab)})
+                let session = Self::session_of(b.relay, id, tab);
+                b.sessions.insert(session.clone(), id.to_string());
+                json!({"sessionId": session})
             }
             "Target.closeTarget" => {
                 let id = params["targetId"].as_str().unwrap_or("").to_string();
