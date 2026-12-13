@@ -25,8 +25,11 @@ const STILL_OPEN = /is still open, but the debugger could not re-attach to it \(
 
 // `replacement`: what Chrome reports for tab 42, or null when it is closed too.
 // `recorded`: whether the extension saw Chrome replace tab 7 with tab 42.
-// Attaching tab 42 always fails, as for a tab Chrome refuses to the debugger.
-function relay({ replacement = null, recorded = true } = {}) {
+// `recordedLate`: the record arrives only while recovery searches for tab 7's
+// target, after it looked for a replacement (onReplaced runs asynchronously).
+// `attachable`: attaching tab 42 succeeds; otherwise it fails, as for a tab
+// Chrome refuses to the debugger.
+function relay({ replacement = null, recorded = true, recordedLate = false, attachable = false } = {}) {
   const calls = []
   const context = {
     isAttachmentCleanup, isMissingTabError, followReplacement, forgetReplacement,
@@ -34,7 +37,7 @@ function relay({ replacement = null, recorded = true } = {}) {
     calls, console,
     tabs: new Map(), sessionToTab: new Map(), childSessionToTab: new Map(),
     sessionTargets: new Map([['cb-tab-7', 'T7']]),
-    replacedTabs: new Map(recorded ? [[7, 42]] : []), reloadStates: new Map(),
+    replacedTabs: new Map(recorded && !recordedLate ? [[7, 42]] : []), reloadStates: new Map(),
     resolveSessionTab: sid => (sid === 'cb-tab-7' ? 7 : null), tabIdFromSession: sid => (sid === 'cb-tab-7' ? 7 : null),
     tabForTarget: () => null, anyConnectedTab: () => null, guardTab() {},
     attachmentHealth: { recover: async () => false, navigationStarted() {} },
@@ -49,6 +52,10 @@ function relay({ replacement = null, recorded = true } = {}) {
     reportTabIfGone: async id => calls.push(['gone', id]),
     attachTab: async id => {
       calls.push(['attach', id])
+      if (attachable && id === 42) {
+        context.tabs.set(42, { attached: true, inflight: 0, lastActivity: 0 })
+        return
+      }
       throw new Error(`Cannot attach to the tab with id: ${id}`)
     },
     sendCdpToTab: async (id, method) => { calls.push(['debugger', id, method]); return { ok: true } },
@@ -61,7 +68,12 @@ function relay({ replacement = null, recorded = true } = {}) {
         },
       },
       // The old target went with the old tab; the replacement has its own.
-      debugger: { getTargets: async () => (replacement ? [{ id: 'T42', tabId: 42 }] : []) },
+      debugger: {
+        getTargets: async () => {
+          if (recordedLate) context.replacedTabs.set(7, 42)
+          return replacement ? [{ id: 'T42', tabId: 42 }] : []
+        },
+      },
     },
   }
   vm.createContext(context)
@@ -114,6 +126,25 @@ test('a blank replacement the debugger could not attach gets Chrome as the reaso
     })
     assert.deepEqual(r.did('attach'), [['attach', 42]], url)
   }
+})
+
+test('a replacement recorded while recovery runs is tried, and the command reaches it', async () => {
+  const r = relay({ replacement: { url: 'https://fixture.invalid/page', discarded: false }, recordedLate: true, attachable: true })
+  await r.command()
+  assert.deepEqual(r.did('attach'), [['attach', 42]])
+  assert.deepEqual(r.did('debugger'), [['debugger', 42, 'Page.getFrameTree']])
+  assert.equal(r.context.sessionToTab.get('cb-tab-7'), 42)
+})
+
+test('a replacement recorded while recovery runs is named as unattachable only after it was tried', async () => {
+  const r = relay({ replacement: { url: 'https://fixture.invalid/page', discarded: false }, recordedLate: true })
+  await assert.rejects(r.command(), e => {
+    assert.match(e.message, /its tab 7 was replaced by tab 42, which is still open/)
+    assert.equal(e.message.match(STILL_OPEN)?.[1], 'Chrome refused the re-attach or did not finish it')
+    return true
+  })
+  assert.deepEqual(r.did('attach'), [['attach', 42]], 'recovery tried tab 42 before the error named it')
+  assert.deepEqual(r.did('debugger'), [])
 })
 
 test('a replaced tab whose replacement was closed too still reports that its tab is gone', async () => {

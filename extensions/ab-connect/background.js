@@ -1400,7 +1400,24 @@ function isPermanentAttachError(e) {
 // across the transient window of a process swap (with a couple of short retries).
 // Returns the tabId on success, or null when the tab is genuinely gone
 // (closed / restricted). (issues #20.1, #23)
+//
+// onReplaced records a replacement asynchronously, so one can arrive after the
+// recovery looked for it (the target search below waits up to ~6 s). Such a
+// replacement gets the same recovery once before the tab counts as lost, so
+// that nothing reports a replacement as unattachable without having tried it.
 async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}) {
+  const considered = new Set();
+  const recovered = await recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered);
+  if (recovered != null) return recovered;
+  const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
+  if (tabId == null) return null;
+  await loadReplacedTabs();
+  const replacement = followReplacement(replacedTabs, tabId);
+  if (replacement === tabId || considered.has(replacement)) return null;
+  return recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered);
+}
+
+async function recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered) {
   const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
   // 1) Fast path: the encoded Chrome tabId still exists — re-attach it (covers
   //    the common renderer-process swap where the tabId is preserved, #23).
@@ -1433,6 +1450,7 @@ async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}) {
     await loadReplacedTabs();
     const replacement = followReplacement(replacedTabs, tabId);
     if (replacement !== tabId) {
+      considered.add(replacement);
       let tab = await chrome.tabs.get(replacement).catch(() => null);
       if (reattachable(tab)) beforeRecoveryTarget(replacement);
       if (reattachable(tab) && tab.discarded) {
