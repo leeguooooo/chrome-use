@@ -7,14 +7,17 @@
 // tabs out of the group deletes the saved group too. No tab is closed: what
 // stays is the user's to keep or close, like any tab chrome-use left for them.
 //
-// The managed policy `closeRestoredAgentTabs` changes the last part: the tabs
-// are closed once they are out of the group. It is meant for a browser an
-// agent works in unattended, where every restart would otherwise leave one
-// more agent tab among the person's tabs.
+// The setting `closeRestoredAgentTabs` changes the last part: the tabs are
+// closed once they are out of the group. It is meant for a browser an agent
+// works in unattended, where every restart would otherwise leave one more
+// agent tab among the person's tabs. The person turns it on in the options
+// page; a managed policy that sets it decides instead.
 
 /** The managed policy key, and the copy of it the worker keeps in chrome.storage.local. */
 export const CLOSE_RESTORED_POLICY = 'closeRestoredAgentTabs';
 export const CLOSE_RESTORED_COPY = 'ab_close_restored_agent_tabs';
+/** The person's choice in the options page (chrome.storage.sync), used while no policy sets it. */
+export const CLOSE_RESTORED_CHOICE = 'ab_close_restored_agent_tabs_choice';
 
 /** Whether a tab group title is one chrome-use gave an agent session's group
  * (`agent_group_title` in cli/src/group_lifecycle.rs). */
@@ -107,26 +110,34 @@ export function createStartupPasses({ delays, setTimer, pass }) {
 
 /**
  * The copy's next value after a read of chrome.storage.managed, or undefined
- * to keep it. An answer without the key clears the copy only when `settled`,
- * that is, read once Chrome has had time to deliver the policy.
+ * to keep it: the policy's boolean, or null for no policy. An answer without
+ * the key clears the copy only when `settled`, that is, read once Chrome has
+ * had time to deliver the policy.
  */
 export function closeRestoredCopyFrom(managed, settled) {
   const value = managed && typeof managed === 'object' ? managed[CLOSE_RESTORED_POLICY] : undefined;
   if (typeof value === 'boolean') return value;
-  return settled ? false : undefined;
+  return settled ? null : undefined;
 }
 
 /** The copy's next value after a chrome.storage.onChanged event, or undefined to keep it. */
 export function closeRestoredCopyFromChange(changes, area) {
   if (area !== 'managed' || !changes || !(CLOSE_RESTORED_POLICY in changes)) return undefined;
-  return changes[CLOSE_RESTORED_POLICY]?.newValue === true;
+  const value = changes[CLOSE_RESTORED_POLICY]?.newValue;
+  return typeof value === 'boolean' ? value : null;
+}
+
+/** Whether the passes close restored tabs: a policy the copy holds wins over the person's choice. */
+export function closeRestoredEnabled(copy, choice) {
+  return typeof copy === 'boolean' ? copy : choice === true;
 }
 
 /**
- * The worker's side of the policy. `storage` is chrome.storage (`local` and
- * `managed`). `refresh(settled)` reads the policy into the copy; a read that
- * fails or never answers changes nothing. `changed(changes, area)` follows
- * storage.onChanged. `enabled()` reads the copy: false when unset or unreadable.
+ * The worker's side of the setting. `storage` is chrome.storage (`local`,
+ * `managed` and `sync`). `refresh(settled)` reads the policy into the copy; a
+ * read that fails or never answers changes nothing. `changed(changes, area)`
+ * follows storage.onChanged. `enabled()` reads the copy and, while it holds
+ * no policy, the person's choice: false when neither is set or readable.
  */
 export function createRestoredTabsSetting(storage) {
   const save = value => (value === undefined ? undefined : storage.local.set({ [CLOSE_RESTORED_COPY]: value }));
@@ -140,11 +151,20 @@ export function createRestoredTabsSetting(storage) {
       await save(closeRestoredCopyFromChange(changes, area));
     },
     async enabled() {
+      let copy;
       try {
-        return (await storage.local.get(CLOSE_RESTORED_COPY))?.[CLOSE_RESTORED_COPY] === true;
+        copy = (await storage.local.get(CLOSE_RESTORED_COPY))?.[CLOSE_RESTORED_COPY];
       } catch {
         return false;
       }
+      if (typeof copy === 'boolean') return copy;
+      let choice;
+      try {
+        choice = (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE];
+      } catch {
+        return false;
+      }
+      return closeRestoredEnabled(copy, choice);
     },
   };
 }

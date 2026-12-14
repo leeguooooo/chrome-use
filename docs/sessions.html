@@ -229,7 +229,8 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Chrome 重启之后</div>
         Chrome 恢复上次会话时，退出时还开着的 agent 标签组会回来。扩展把其中的标签移出标签组（Chrome 保存的标签组也随之删除），标签留给用户；
-        会话不会收回它们，它的下一条命令会在新的标签组里新开一个标签。设置了托管策略 <code>closeRestoredAgentTabs</code>
+        会话不会收回它们，它的下一条命令会在新的标签组里新开一个标签。在扩展设置的「任务标签页」里打开
+        「关闭 Chrome 恢复的 agent 标签页」，或把托管策略 <code>closeRestoredAgentTabs</code> 设为 <code>true</code>
         时（见 <a href="/permissions.html#managed">权限</a>），扩展改为在浏览器启动时关闭这些标签。
       </div>
 

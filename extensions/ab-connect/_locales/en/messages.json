@@ -1230,6 +1230,15 @@
   "options_mute_task_tabs_hint": {
     "message": "Mute audio from new agent-created tabs and their popups. Tabs you open yourself keep their audio settings."
   },
+  "options_close_restored_name": {
+    "message": "Close agent tabs Chrome restores"
+  },
+  "options_close_restored_hint": {
+    "message": "When Chrome restores your last session, the agent tab groups that were open come back with it. Off: their tabs leave the group and stay open for you. On: they are closed at browser start, unless that would close the last window. Tabs you opened yourself are never closed."
+  },
+  "options_close_restored_locked": {
+    "message": "Your organization's policy sets this."
+  },
   "options_work_in_heading": {
     "message": "Side-panel agent"
   },

@@ -72,10 +72,12 @@ What happens without it:
 - When Chrome restarts and restores its last session, the agent groups that
   were open come back. The extension (0.5.81+) takes their tabs out of the
   group and leaves them for the user; the session does not get them back, and
-  its next command opens a new tab in a new group. Where the managed policy
-  `closeRestoredAgentTabs` is set, the extension closes them at browser start
-  instead; `chrome-use extension state` reports the setting as
-  `closeRestoredAgentTabs` when the extension supports it.
+  its next command opens a new tab in a new group. Where the extension's option
+  **Close agent tabs Chrome restores** is on, or the managed policy
+  `closeRestoredAgentTabs` is set to true (a set policy decides instead of the
+  option), the extension closes them at browser start instead;
+  `chrome-use extension state` reports the setting as `closeRestoredAgentTabs`
+  when the extension supports it.
 
 With ab-connect 0.5.50+, native-host disconnect schedules a first connection retry after 1 second.
 Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; a

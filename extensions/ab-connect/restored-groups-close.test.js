@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 
+import * as restoredGroups from './restored-groups.js'
 import {
   CLOSE_RESTORED_COPY,
   CLOSE_RESTORED_POLICY,
@@ -186,22 +187,93 @@ test('the copy takes a policy value Chrome delivered, and an empty answer only o
   assert.equal(closeRestoredCopyFrom({ closeRestoredAgentTabs: false }, false), false)
   // Right after the extension loads Chrome answers {} before the policy arrives.
   assert.equal(closeRestoredCopyFrom({}, false), undefined)
-  assert.equal(closeRestoredCopyFrom({}, true), false)
+  // Settled without the key: no policy (null), which leaves the setting to the options page.
+  assert.equal(closeRestoredCopyFrom({}, true), null)
   assert.equal(closeRestoredCopyFrom({ closeRestoredAgentTabs: 'yes' }, false), undefined)
-  assert.equal(closeRestoredCopyFrom(null, true), false)
+  assert.equal(closeRestoredCopyFrom(null, true), null)
 })
 
 test('the copy follows a change of the managed key, and nothing else', () => {
   assert.equal(closeRestoredCopyFromChange({ closeRestoredAgentTabs: { newValue: true } }, 'managed'), true)
-  assert.equal(closeRestoredCopyFromChange({ closeRestoredAgentTabs: { oldValue: true } }, 'managed'), false)
+  assert.equal(closeRestoredCopyFromChange({ closeRestoredAgentTabs: { newValue: false } }, 'managed'), false)
+  assert.equal(closeRestoredCopyFromChange({ closeRestoredAgentTabs: { oldValue: true } }, 'managed'), null)
   assert.equal(closeRestoredCopyFromChange({ closeRestoredAgentTabs: { newValue: true } }, 'local'), undefined)
   assert.equal(closeRestoredCopyFromChange({ disabledAgents: { newValue: ['opencode'] } }, 'managed'), undefined)
 })
 
-function storage(managed, local = {}) {
+function storage(managed, local = {}, sync = {}) {
   const area = data => ({ data, get: async k => (k in data ? { [k]: data[k] } : {}), set: async v => { Object.assign(data, v) } })
-  return { local: area(local), managed: typeof managed === 'function' ? { get: managed } : area(managed) }
+  return {
+    local: area(local),
+    managed: typeof managed === 'function' ? { get: managed } : area(managed),
+    sync: typeof sync === 'function' ? { get: sync } : area(sync),
+  }
 }
+
+// The options page's switch, where chrome-use keeps its other settings.
+const CHOICE = 'ab_close_restored_agent_tabs_choice'
+
+test('without a policy, the switch in the options page decides', async () => {
+  for (const choice of [true, false]) {
+    const s = storage({}, {}, { [CHOICE]: choice })
+    const setting = createRestoredTabsSetting(s)
+    await setting.refresh(true)
+    assert.equal(await setting.enabled(), choice)
+  }
+  // Before the first settled read the copy is unset, and the switch decides as well.
+  assert.equal(await createRestoredTabsSetting(storage({}, {}, { [CHOICE]: true })).enabled(), true)
+  assert.equal(await createRestoredTabsSetting(storage({}, {}, {})).enabled(), false)
+})
+
+test('a policy that is set decides, whatever the switch says', async () => {
+  for (const [policy, choice] of [[false, true], [true, false]]) {
+    const s = storage({ closeRestoredAgentTabs: policy }, {}, { [CHOICE]: choice })
+    const setting = createRestoredTabsSetting(s)
+    await setting.refresh()
+    assert.equal(await setting.enabled(), policy)
+  }
+})
+
+test('removing the policy hands the setting back to the switch', async () => {
+  const s = storage({ closeRestoredAgentTabs: false }, {}, { [CHOICE]: true })
+  const setting = createRestoredTabsSetting(s)
+  await setting.refresh()
+  assert.equal(await setting.enabled(), false)
+  await setting.changed({ closeRestoredAgentTabs: { oldValue: false } }, 'managed')
+  assert.equal(await setting.enabled(), true)
+})
+
+test('a switch that cannot be read counts as off', async () => {
+  const s = storage({}, {}, async () => { throw Error('no sync storage') })
+  const setting = createRestoredTabsSetting(s)
+  await setting.refresh(true)
+  assert.equal(await setting.enabled(), false)
+  const pinned = storage({ closeRestoredAgentTabs: true }, {}, async () => { throw Error('no sync storage') })
+  const pinnedSetting = createRestoredTabsSetting(pinned)
+  await pinnedSetting.refresh()
+  assert.equal(await pinnedSetting.enabled(), true, 'a policy needs no read of the switch')
+})
+
+test('the options page offers the switch, stores it beside the other settings and shows a policy instead', () => {
+  assert.equal(restoredGroups.CLOSE_RESTORED_CHOICE, CHOICE)
+  const html = readFileSync(new URL('./options.html', import.meta.url), 'utf8')
+  assert.match(html, /<input type="checkbox" id="optCloseRestored"/)
+  assert.match(html, /id="closeRestoredLocked" hidden data-i18n="options_close_restored_locked"/)
+  const options = readFileSync(new URL('./options.js', import.meta.url), 'utf8')
+  assert.match(options, /import \{[^}]*\bCLOSE_RESTORED_CHOICE\b[^}]*\} from '\.\/restored-groups\.js'/)
+  // The other settings of the page live in chrome.storage.sync, and so does this one.
+  assert.match(options, /function save\(patch\) \{\n  if \(hasChrome\) chrome\.storage\.sync\.set\(patch\)/)
+  assert.match(options, /optCloseRestored\.addEventListener\('change', \(\) => save\(\{ \[CLOSE_RESTORED_CHOICE\]: optCloseRestored\.checked \}\)\)/)
+  // A policy shows its own value, and the switch cannot be changed while it is set.
+  assert.match(options, /chrome\.storage\.managed\.get\(CLOSE_RESTORED_POLICY/)
+  assert.match(options, /optCloseRestored\.disabled = true/)
+  for (const locale of ['en', 'zh_CN']) {
+    const messages = JSON.parse(readFileSync(new URL(`./_locales/${locale}/messages.json`, import.meta.url), 'utf8'))
+    for (const key of ['options_close_restored_name', 'options_close_restored_hint', 'options_close_restored_locked']) {
+      assert.ok(messages[key]?.message, `${locale} has ${key}`)
+    }
+  }
+})
 
 test('the worker keeps the last policy value it saw in storage.local', async () => {
   const s = storage({ closeRestoredAgentTabs: true })

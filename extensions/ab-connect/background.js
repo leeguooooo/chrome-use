@@ -321,9 +321,10 @@ const sitePermissions = createSitePermissions({ storage: chrome.storage, notific
 try {
   chrome.storage.onChanged.addListener((_changes, area) => { if (area === 'managed') void sitePermissions.refreshManaged(); });
 } catch {}
-// closeRestoredAgentTabs (managed policy): close, rather than only ungroup, the
-// tabs of agent groups Chrome restores at startup. The startup passes read the
-// copy kept in storage.local; restored-groups.js says why.
+// closeRestoredAgentTabs (the options page's switch, or a managed policy, which
+// wins): close, rather than only ungroup, the tabs of agent groups Chrome
+// restores at startup. The startup passes read the policy's copy kept in
+// storage.local and the switch in storage.sync; restored-groups.js says why.
 const restoredTabsSetting = createRestoredTabsSetting(chrome.storage);
 void restoredTabsSetting.refresh().catch(() => {});
 // The startup passes over restored agent groups (ungroupRestoredGroupsAfterStartup).
@@ -2185,7 +2186,8 @@ async function handleForwardCdpCommand(msg) {
       notifyEnabled,
       idleDetachMs,
       // Whether the next browser start closes restored agent tabs (the
-      // closeRestoredAgentTabs policy, as the worker last read it).
+      // closeRestoredAgentTabs policy as the worker last read it, else the
+      // options page's switch).
       closeRestoredAgentTabs: await restoredTabsSetting.enabled(),
       // 0.5.92: the optional http(s) access menu-blur.js needs.
       siteAccess: await hasSiteAccess(chrome.permissions),

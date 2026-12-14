@@ -255,8 +255,9 @@
         <div class="du-callout-title">ℹ️ After Chrome restarts</div>
         When Chrome restores its last session, the agent tab groups that were open come back. The extension takes
         their tabs out of the group, which deletes the group Chrome saved, and leaves them for the user; the session
-        does not get them back, and its next command opens a new tab in a new group. Where the managed policy
-        <code>closeRestoredAgentTabs</code> is set (see <a href="/en/permissions.html#managed">Permissions</a>),
+        does not get them back, and its next command opens a new tab in a new group. Where
+        <b>Close agent tabs Chrome restores</b> is on in the extension's options (Task tabs), or the managed policy
+        <code>closeRestoredAgentTabs</code> is set to <code>true</code> (see <a href="/en/permissions.html#managed">Permissions</a>),
         the extension closes those tabs at browser start instead.
       </div>
 
