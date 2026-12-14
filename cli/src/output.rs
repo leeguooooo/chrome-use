@@ -4684,6 +4684,10 @@ relay through ab-connect 0.5.33+, otherwise Chrome's target list) and reports
 `tabsClosed` and `verifiedAbsent: true`. If a tab is still open, or cannot be
 confirmed gone within the 15 s budget, it fails with `close incomplete`, names
 the tabs, and keeps the session and its tab ownership: retry `close`.
+A tab Chrome replaced (a discarded tab gets a new id and target) is followed
+first, within the same budget: the extension reloads it in the background,
+and it is closed under its ref. One that cannot be followed is reported
+unverified, unless the extension reports its tab gone.
 
 Aliases: quit, exit
 
@@ -5198,6 +5202,8 @@ this retry. See `open --help`.
 
 Every tab (`tab list --all`):
   Unloaded tabs are checked without activation. Verified replacements retain the old tab ref.
+  A tab Chrome replaced is listed under the session's ref once the extension
+  has followed it, which a command on that tab makes it do.
   Lists the tabs of the whole connected profile by observation only: nothing is
   attached, activated, focused, moved or reloaded, and no page content is read.
   Even a fresh session starts no daemon and creates no window or tab.
@@ -5248,6 +5254,8 @@ External and extension-connected Chrome tab rows are marked `created`,
 can be selected. Adopted and foreign tabs cannot be closed by the session.
 
 `tab close` reads the tab back before reporting it closed (`verifiedAbsent`).
+A tab Chrome replaced (discarded) is followed to its replacement first, as
+with `close`.
 A tab still open, or not confirmed gone, fails and stays one of the session's
 tabs, with its close right: retry, or run `close`. On the session's last tab,
 `tab close` ends the session like `close` (`sessionClosed: true`). With no

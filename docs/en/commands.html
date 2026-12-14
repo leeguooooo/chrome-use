@@ -523,7 +523,8 @@
         tabs come first, then other sessions' by name, then the user's, each by window and tab position. At most 200
         rows (<code>--limit</code>, up to 1000); titles over 300 and urls over 2048 characters are cut, and the reply
         says what it left out. Urls are exactly as Chrome reports them and may carry session tokens.
-       Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.</p>
+       Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.
+       A replacement the extension has followed is listed under the session's ref.</p>
       <p>
         Acting on a tab the session does not own needs <code>--force</code>, and only when the user asked for that
         tab. <code>--tab &lt;handle&gt; --force &lt;command&gt;</code> runs any page command on it in place: it is
@@ -583,7 +584,9 @@
         <code>tabsClosed</code> (the tabs confirmed gone) and <code>verifiedAbsent: true</code>. If a tab the session
         created is still open, or cannot be confirmed gone (<code>unverified</code>), it fails with
         <code>close incomplete</code> and names those tabs; the session, its daemon and its tab ownership are kept, so
-        retry <code>close</code>.
+        retry <code>close</code>. A tab Chrome replaced (a discarded tab gets a new id and target) is followed first,
+        within the same budget: the extension reloads it in the background and it is closed under its ref; one that
+        cannot be followed stays <code>unverified</code>, unless the extension reports its tab gone.
       </p>
       <p>
         Native duplication requires real Chrome connected through the chrome-use extension. It restores the
