@@ -304,6 +304,30 @@ test('a pass reads the switch once: a read that fails leaves the decision in dou
   assert.equal(await createRestoredTabsSetting(storage({}, { [CLOSE_RESTORED_COPY]: true }, failing)).forPass(false), true)
 })
 
+test('a policy saved while the switch is read decides, not the copy read before it', async () => {
+  // The copy says no policy at the first read; the managed policy, set to false, is saved
+  // while the switch (on) is read, so the next read of the copy finds it.
+  const local = copies => {
+    const data = {}
+    let reads = 0
+    return {
+      data,
+      get: async () => copies[Math.min(reads++, copies.length - 1)],
+      set: async v => { Object.assign(data, v) },
+      remove: async () => {},
+    }
+  }
+  const setting = copies => createRestoredTabsSetting({
+    local: local(copies), managed: { get: async () => ({}) }, sync: { get: async () => ({ [CHOICE]: true }) },
+  })
+  const policySaved = [{ [CLOSE_RESTORED_COPY]: null }, { [CLOSE_RESTORED_COPY]: false }]
+  assert.equal(await setting(policySaved).forPass(false), false)
+  assert.equal(await setting(policySaved).enabled(), false)
+  // A copy that changed but holds no policy leaves an early pass in doubt.
+  const changed = [{ [EARLIER_COPY]: false }, { [CLOSE_RESTORED_COPY]: null }, { [CLOSE_RESTORED_COPY]: null }]
+  assert.equal(await setting(changed).forPass(false), true, 'decided on the copy that held still')
+})
+
 test("the first copy this version writes replaces an earlier version's", async () => {
   for (const [managed, settled, copy, enabled] of [[{}, true, null, true], [{ closeRestoredAgentTabs: false }, false, false, false]]) {
     const s = storage(managed, { [EARLIER_COPY]: false }, { [CHOICE]: true })
@@ -346,7 +370,7 @@ test('the options page offers the switch, stores it beside the other settings an
   assert.match(options, /save\(\{ \[CLOSE_RESTORED_CHOICE\]: optCloseRestored\.checked \}\)/)
   // A policy shows its own value and locks the switch, also when it changes
   // while the page is open (options-close-restored.test.js).
-  assert.match(options, /chrome\.storage\.managed\.get\(CLOSE_RESTORED_POLICY/)
+  assert.match(options, /chrome\.storage\.managed\??\.get\(CLOSE_RESTORED_POLICY/)
   for (const locale of ['en', 'zh_CN']) {
     const messages = JSON.parse(readFileSync(new URL(`./_locales/${locale}/messages.json`, import.meta.url), 'utf8'))
     for (const key of ['options_close_restored_name', 'options_close_restored_hint', 'options_close_restored_locked']) {

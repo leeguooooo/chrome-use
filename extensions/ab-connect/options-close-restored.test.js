@@ -49,10 +49,16 @@ test("the options page's switch follows a policy added, changed or removed while
     await settle();
     const box = byId.get('optCloseRestored'), locked = byId.get('closeRestoredLocked');
     const managedChange = changes => { for (const fn of changeListeners) fn(changes, 'managed'); };
+    const syncChange = changes => { for (const fn of changeListeners) fn(changes, 'sync'); };
     // Opened under a policy: its value, locked, whatever the person chose.
     assert.deepEqual([box.checked, box.disabled, locked.hidden], [false, true, false]);
-    // The policy is removed: the person's saved choice, which they can change again.
+    // The choice changes elsewhere (another options page, Chrome sync): the policy still shows.
+    syncChange({ ab_close_restored_agent_tabs_choice: { oldValue: true, newValue: false } });
+    assert.deepEqual([box.checked, box.disabled, locked.hidden], [false, true, false]);
+    // The policy is removed: the person's latest saved choice, which they can change again.
     managedChange({ closeRestoredAgentTabs: { oldValue: false } });
+    assert.deepEqual([box.checked, box.disabled, locked.hidden], [false, false, true]);
+    syncChange({ ab_close_restored_agent_tabs_choice: { oldValue: false, newValue: true } });
     assert.deepEqual([box.checked, box.disabled, locked.hidden], [true, false, true]);
     box.checked = false;
     for (const fn of box.listeners.change) fn();

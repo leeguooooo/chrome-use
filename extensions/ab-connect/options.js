@@ -20,7 +20,9 @@ const dot = el('dot'), statusLabel = el('statusLabel'), statusSub = el('statusSu
 const optWorkIn = el('optWorkIn'), optNotify = el('optNotify'), optTurnNotify = el('optTurnNotify'), optTurnSound = el('optTurnSound'), optCursor = el('optCursor'), optIdleSecs = el('optIdleSecs')
 const optMuteTaskTabs = el('optMuteTaskTabs')
 const optCloseRestored = el('optCloseRestored'), closeRestoredLocked = el('closeRestoredLocked')
+// The person's saved choice and the last managed answer the page saw.
 let closeRestoredChoice = false
+let closeRestoredManaged
 const optStealth = el('optStealth'), cursorCard = el('cursorCard'), cursorLocked = el('cursorLocked')
 const saved = el('saved')
 
@@ -91,7 +93,7 @@ loadSettings((s) => {
   optMuteTaskTabs.checked = s[MUTE_TASK_TABS] !== false
   closeRestoredChoice = s[CLOSE_RESTORED_CHOICE] === true
   renderCloseRestored()
-  followCloseRestoredPolicy()
+  followCloseRestored()
   optWorkIn.value = s.ab_work_in === 'window' ? 'window' : 'tab'
   optCursor.checked = !!s.ab_cursor
   optStealth.checked = s.ab_stealth !== false
@@ -110,23 +112,31 @@ optCloseRestored.addEventListener('change', () => {
 
 // A managed policy that sets closeRestoredAgentTabs decides instead of the
 // switch: show its value, and keep the person's choice for when it is removed.
-// A policy added, changed or removed while the page is open shows at once.
-function renderCloseRestored(managed) {
-  const view = closeRestoredSwitchView(managed, closeRestoredChoice)
+// A policy added, changed or removed while the page is open shows at once, and
+// so does a choice saved elsewhere (another options page, Chrome sync).
+function renderCloseRestored() {
+  const view = closeRestoredSwitchView(closeRestoredManaged, closeRestoredChoice)
   optCloseRestored.checked = view.checked
   optCloseRestored.disabled = view.locked
   closeRestoredLocked.hidden = !view.locked
 }
-function followCloseRestoredPolicy() {
-  if (!(hasChrome && chrome.storage.managed)) return
+function followCloseRestored() {
+  if (!hasChrome) return
   try {
-    chrome.storage.managed.get(CLOSE_RESTORED_POLICY, (managed) => {
-      if (!chrome.runtime.lastError) renderCloseRestored(managed)
+    chrome.storage.managed?.get(CLOSE_RESTORED_POLICY, (managed) => {
+      if (chrome.runtime.lastError) return
+      closeRestoredManaged = managed
+      renderCloseRestored()
     })
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'managed' && CLOSE_RESTORED_POLICY in changes) {
-        renderCloseRestored({ [CLOSE_RESTORED_POLICY]: changes[CLOSE_RESTORED_POLICY].newValue })
+        closeRestoredManaged = { [CLOSE_RESTORED_POLICY]: changes[CLOSE_RESTORED_POLICY].newValue }
+      } else if (area === 'sync' && CLOSE_RESTORED_CHOICE in changes) {
+        closeRestoredChoice = changes[CLOSE_RESTORED_CHOICE].newValue === true
+      } else {
+        return
       }
+      renderCloseRestored()
     })
   } catch {}
 }

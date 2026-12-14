@@ -166,26 +166,33 @@ export function closeRestoredSwitchView(managed, choice) {
  * for a later pass.
  */
 export function createRestoredTabsSetting(storage) {
-  // What a startup pass decides on, read once so that the check and the
-  // decision see the same values: `closeTabs`, or `wait` while the decision
+  const readCopy = async () => {
+    const stored = await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]);
+    return { copy: closeRestoredCopyIn(stored), earlierFalse: stored?.[CLOSE_RESTORED_EARLIER_COPY] === false };
+  };
+  // The copy and the switch as one decision sees them; a read that fails
+  // throws. A policy saved while the switch is read changes the copy, so the
+  // copy is read again after the switch: a decision never pairs an old copy
+  // with a newer switch. `changed` says the copy moved without a policy.
+  const readSetting = async () => {
+    const first = await readCopy();
+    if (typeof first.copy === 'boolean') return first;
+    const choice = (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE];
+    const again = await readCopy();
+    return { ...again, choice, changed: again.copy !== first.copy || again.earlierFalse !== first.earlierFalse };
+  };
+  // What a startup pass decides on: `closeTabs`, or `wait` while the decision
   // needs a value that is not known (see forPass).
   const passState = async () => {
-    let stored;
+    let read;
     try {
-      stored = await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]);
+      read = await readSetting();
     } catch {
       return { wait: true };
     }
-    const copy = closeRestoredCopyIn(stored);
-    if (typeof copy === 'boolean') return { closeTabs: copy };
-    let choice;
-    try {
-      choice = (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE];
-    } catch {
-      return { wait: true };
-    }
-    if (choice === true && copy === undefined && stored?.[CLOSE_RESTORED_EARLIER_COPY] === false) return { wait: true };
-    return { closeTabs: choice === true };
+    if (typeof read.copy === 'boolean') return { closeTabs: read.copy };
+    if (read.changed || (read.choice === true && read.copy === undefined && read.earlierFalse)) return { wait: true };
+    return { closeTabs: read.choice === true };
   };
   const save = async value => {
     if (value === undefined) return;
@@ -202,20 +209,13 @@ export function createRestoredTabsSetting(storage) {
       await save(closeRestoredCopyFromChange(changes, area));
     },
     async enabled() {
-      let copy;
+      let read;
       try {
-        copy = closeRestoredCopyIn(await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]));
+        read = await readSetting();
       } catch {
         return false;
       }
-      if (typeof copy === 'boolean') return copy;
-      let choice;
-      try {
-        choice = (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE];
-      } catch {
-        return false;
-      }
-      return closeRestoredEnabled(copy, choice);
+      return closeRestoredEnabled(read.copy, read.choice);
     },
     // After an update the copy can be an earlier version's false, which is
     // either no policy or a policy set to false. With the switch on, the pass
