@@ -284,6 +284,26 @@ test("with an earlier version's false and the switch on, a startup pass waits fo
   assert.deepEqual(reads, [], 'no policy read when nothing is in doubt')
 })
 
+test('a pass reads the switch once: a read that fails leaves the decision in doubt', async () => {
+  // The switch's first read fails and the next succeeds; the policy is set to false.
+  let syncReads = 0
+  const flaky = async key => {
+    syncReads += 1
+    if (syncReads === 1) throw Error('sync storage busy')
+    return { [CHOICE]: true }
+  }
+  const s = storage({ closeRestoredAgentTabs: false }, { [EARLIER_COPY]: false }, flaky)
+  assert.equal(await createRestoredTabsSetting(s).forPass(false), false, 'the policy, read before any tab closes')
+  // With no policy answer yet, a failed read of the switch waits; the last pass only ungroups.
+  const failing = async () => { throw Error('no sync storage') }
+  for (const local of [{ [EARLIER_COPY]: false }, { [CLOSE_RESTORED_COPY]: null }]) {
+    assert.equal(await createRestoredTabsSetting(storage({}, { ...local }, failing)).forPass(false), undefined)
+    assert.equal(await createRestoredTabsSetting(storage(async () => { throw Error('no managed storage') }, { ...local }, failing)).forPass(true), false)
+  }
+  // A policy the copy holds decides without the switch.
+  assert.equal(await createRestoredTabsSetting(storage({}, { [CLOSE_RESTORED_COPY]: true }, failing)).forPass(false), true)
+})
+
 test("the first copy this version writes replaces an earlier version's", async () => {
   for (const [managed, settled, copy, enabled] of [[{}, true, null, true], [{ closeRestoredAgentTabs: false }, false, false, false]]) {
     const s = storage(managed, { [EARLIER_COPY]: false }, { [CHOICE]: true })
