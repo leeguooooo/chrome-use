@@ -4171,7 +4171,9 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         }
     }
 
-    if ok {
+    // Inventory must stay passive. Even a location.href read for a hint
+    // revives Chrome's discarded replacement through the old session (#952).
+    if ok && action != "tab_list" {
         annotate_site_change(action, cmd, &mut resp, state).await;
         suggest_site_adapter(&mut resp, state);
         annotate_login_wall(action, cmd, &mut resp, state, url_before.as_deref()).await;
@@ -29674,6 +29676,36 @@ mod tests {
             Some("session-1")
         );
         assert_eq!(state.active_frame_id.as_deref(), Some("frame-1"));
+    }
+
+    #[tokio::test]
+    async fn tab_inventory_never_evaluates_the_pinned_renderer_for_hints() {
+        use crate::native::browser::{fake_cdp, relay_for_test, PageInfo};
+        use std::sync::Mutex;
+        relay_for_test(true);
+        let methods = Arc::new(Mutex::new(Vec::new()));
+        let seen = methods.clone();
+        let (endpoint, _) = fake_cdp::start_with(move |req| {
+            let method = req["method"].as_str().unwrap().to_owned();
+            seen.lock().unwrap().push(method.clone());
+            match method.as_str() {
+                "Target.getTargets" => json!({"targetInfos":[]}),
+                "ABExt.call" => json!({"result":[]}),
+                _ => json!({}),
+            }
+        }).await;
+        let page = PageInfo { tab_id: 3, label: None, target_id: "old".into(),
+            session_id: "cb-tab-7".into(), title: "fixture".into(),
+            url: "https://fixture.test".into(), target_type: "page".into() };
+        let mut state = DaemonState::new();
+        state.browser = Some(BrowserManager::for_test(&endpoint, vec![page]).await);
+        for all in [false, true] {
+            let response = execute_command(&json!({"id":"list","action":"tab_list","all":all,"full":true}), &mut state).await;
+            assert_eq!(response["success"], true, "{response}");
+        }
+        relay_for_test(false);
+        let log = methods.lock().unwrap();
+        assert!(!log.iter().any(|m| m == "Runtime.evaluate"), "{log:?}");
     }
 
     #[tokio::test]
