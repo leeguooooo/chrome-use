@@ -36,9 +36,13 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    if: github.repository == 'leeguooooo/chrome-use' && github.ref == 'refs/heads/main'
+    runs-on: ${{ vars.RELEASE_RUNNER == 'build' && fromJSON('["self-hosted","cu-build"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Verify the packaged zip matches the manifest
         run: |
           python3 - <<'PY'
