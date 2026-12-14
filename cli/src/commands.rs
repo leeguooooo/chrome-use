@@ -2534,6 +2534,18 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 message,
                 usage: "site <name>/<command> [args]",
             })?;
+            // Ke's city sites are separate origins. Navigate to the selected
+            // city before running the same-origin listing reader (#937).
+            let domain = if *spec == "ke/ershoufang" && domain == "ke.com" {
+                let city = inv.args["city"].as_str().unwrap_or("bj");
+                if !(2..=16).contains(&city.len()) || !city.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+                    return Err(ParseError::InvalidValue {
+                        message: "Expected a Ke city code such as dl".into(),
+                        usage: "site ke/ershoufang --city dl",
+                    });
+                }
+                format!("{city}.ke.com")
+            } else { domain };
             // Inject the family's shared `_helper` (e.g. twitter/_helper's
             // findGraphQLQueryId) so adapters that call it don't ReferenceError (#99).
             let family = spec.split('/').next().unwrap_or("");

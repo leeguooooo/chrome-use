@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.5.313
+## 1.5.314
 
 <!-- release:start -->
+### Bug Fixes
+
+**Ke listings (#937).** Sync the maintained ke/ershoufang adapter with chrome-use site update. City codes select the correct origin. Unverified results are withheld.
+
+**Panel and first-tab diagnostics (#914, #934).** Codex disconnects identify the last protocol stage. A lost window creation reply gets one bounded window count check, without replaying the command.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.313
+
 ### Bug Fixes
 
 **Tab listing after discard (#952).** With ab-connect 0.5.115, listings can report a replacement target under the original tab ref before the first command. This lookup does not reload the page or grant control of a new tab.
@@ -10,7 +23,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.311
 

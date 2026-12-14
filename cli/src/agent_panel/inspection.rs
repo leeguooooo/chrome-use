@@ -355,10 +355,11 @@ async fn protocol(probe: &mut OwnedProbe, codex: bool) -> Result<Value, String> 
     let mut page = 0u64;
     let mut cursors = HashSet::new();
     for _ in 0..128 {
-        let eof = if initialized {
-            METADATA_CLOSED
-        } else {
-            super::CODEX_STARTUP_CLOSED
+        let eof = match (initialized, account_done, catalog_done) {
+            (false, _, _) => super::CODEX_STARTUP_CLOSED,
+            (true, true, false) => "Codex app-server closed while waiting for model/list. Check the selected Codex executable and backend log.",
+            (true, false, true) => "Codex app-server closed while waiting for account/read. Check account status in the selected Codex CLI.",
+            _ => "Codex app-server closed after initialize while waiting for account/read and model/list. Check the backend log.",
         };
         let reply = read(&mut reader, &mut total, eof).await?;
         match reply["id"].as_u64() {

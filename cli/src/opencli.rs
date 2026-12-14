@@ -45,6 +45,7 @@ const RUNNER_JS: &str = include_str!("opencli_runner.mjs");
 /// ports carry chrome-use's fixes to `douyin/delete` (#508, #525), which used
 /// to be written over the installed package.
 pub const PORTED: &[&str] = &[
+    "ke/ershoufang",
     "douyin/delete",
     "douyin/update",
     "twitter/delete",
@@ -1427,6 +1428,7 @@ mod tests {
         ] {
             assert!(is_ported(spec), "{spec}");
         }
+        assert!(is_ported("ke/ershoufang"));
         assert!(!is_ported("douyin/videos"));
         // The rest of the upstream gemini pack still comes from OpenCLI.
         assert!(!is_ported("gemini/image"));

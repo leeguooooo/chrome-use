@@ -8612,6 +8612,13 @@ impl BrowserManager {
         &self.ws_url
     }
 
+    async fn first_tab_readback(&self, detail: &str) {
+        let answer = tokio::time::timeout(Duration::from_millis(750),
+            self.chrome_call("windows", "getAll", json!([{ "windowTypes": ["normal"] }])))
+            .await.ok().and_then(Result::ok);
+        first_tab::note_window_readback(detail, answer.as_ref());
+    }
+
     /// Ensures the browser has at least one page. If `pages` is empty, creates a new
     /// about:blank page and attaches to it.
     pub async fn ensure_page(&mut self) -> Result<(), String> {
@@ -8660,13 +8667,17 @@ impl BrowserManager {
             Ok(Ok(result)) => result.target_id,
             Ok(Err(error)) => {
                 if opens_window {
-                    first_tab::note_recovery(first_tab::window_opened_after(&error), &error);
+                    if let Some(opened) = first_tab::window_opened_after(&error) {
+                        first_tab::note_recovery(Some(opened), &error);
+                    } else {
+                        self.first_tab_readback(&error).await;
+                    }
                 }
                 return Err(first_tab::create_failure(&error));
             }
             Err(_) => {
                 if opens_window {
-                    first_tab::note_recovery(None, "no answer within the first-tab budget");
+                    self.first_tab_readback("no answer within the first-tab budget").await;
                 }
                 return Err(first_tab::create_failure(
                     "no answer within the first-tab budget",

@@ -487,6 +487,29 @@ struct ProtocolContext<'a> {
     process: Value,
 }
 
+fn codex_output_closed(requests: &HashMap<u64, String>, busy: bool, project: bool) -> String {
+    if requests.contains_key(&1) { return super::CODEX_STARTUP_CLOSED.into(); }
+    // Use a fixed vocabulary. Paths, protocol payloads and stderr can contain
+    // user data and must stay out of a panel error.
+    let stage = ["turn/start", "thread/resume", "thread/start", "model/list"]
+        .into_iter().find(|stage| requests.values().any(|method| method == stage))
+        .unwrap_or(if busy { "active turn" } else { "after initialize" });
+    let folder = if project { "selected project folder" } else { "private conversation folder" };
+    format!("Codex app-server output closed during {stage} ({folder}). An unfinished turn is unconfirmed. Check the backend log before resending. To change the working directory, choose a project folder in the conversation.")
+}
+
+#[test]
+fn codex_eof_identifies_stage_without_echoing_payloads() {
+    let mut requests = HashMap::from([(1, "initialize".to_string())]);
+    assert_eq!(codex_output_closed(&requests, false, false), super::CODEX_STARTUP_CLOSED);
+    requests.clear();
+    requests.insert(2, "thread/resume".into());
+    requests.insert(3, "private data".into());
+    let msg = codex_output_closed(&requests, true, true);
+    assert!(msg.contains("thread/resume") && msg.contains("selected project"));
+    assert!(!msg.contains("private data"));
+}
+
 async fn protocol(
     setup: &Setup,
     commands: &mut mpsc::Receiver<Command>,
@@ -550,7 +573,7 @@ async fn protocol(
             },
             read=bounded.read_until(b'\n',&mut bytes)=>{
                 let count=read.map_err(|_|"Cannot read backend output")?;if count==0 {
-                    if codex && requests.contains_key(&1) { return Err(super::CODEX_STARTUP_CLOSED.into()); }
+                    if codex { return Err(codex_output_closed(&requests, busy, setup.project.is_some())); }
                     return Err("Backend output closed; an unfinished turn is unconfirmed".into());
                 }
                 if bytes.len()>16*1024*1024 || !bytes.ends_with(b"\n") {return Err("Backend emitted an oversized or incomplete protocol line".into());}
