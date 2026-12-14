@@ -139,9 +139,9 @@ export function closeRestoredEnabled(copy, choice) {
 /**
  * The policy as the worker last saw it, from what chrome.storage.local holds:
  * the copy, else an earlier version's true. An earlier version's false can
- * mean no policy as well as a policy set to false, so it gives undefined:
- * `enabled()` then reports the switch, and a startup pass with the switch on
- * waits for the policy (`forPass`).
+ * mean no policy as well as a policy set to false, so it gives undefined, as
+ * no copy at all does: `enabled()` then reports the switch, and a startup pass
+ * with the switch on waits for the policy (`forPass`).
  */
 export function closeRestoredCopyIn(stored) {
   const copy = stored?.[CLOSE_RESTORED_COPY];
@@ -166,20 +166,18 @@ export function closeRestoredSwitchView(managed, choice) {
  * for a later pass.
  */
 export function createRestoredTabsSetting(storage) {
-  const readCopy = async () => {
-    const stored = await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]);
-    return { copy: closeRestoredCopyIn(stored), earlierFalse: stored?.[CLOSE_RESTORED_EARLIER_COPY] === false };
-  };
+  const readCopy = async () =>
+    closeRestoredCopyIn(await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]));
   // The copy and the switch as one decision sees them; a read that fails
   // throws. A policy saved while the switch is read changes the copy, so the
   // copy is read again after the switch: a decision never pairs an old copy
   // with a newer switch. `changed` says the copy moved without a policy.
   const readSetting = async () => {
     const first = await readCopy();
-    if (typeof first.copy === 'boolean') return first;
+    if (typeof first === 'boolean') return { copy: first };
     const choice = (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE];
-    const again = await readCopy();
-    return { ...again, choice, changed: again.copy !== first.copy || again.earlierFalse !== first.earlierFalse };
+    const copy = await readCopy();
+    return { copy, choice, changed: copy !== first };
   };
   // What a startup pass decides on: `closeTabs`, or `wait` while the decision
   // needs a value that is not known (see forPass).
@@ -191,7 +189,7 @@ export function createRestoredTabsSetting(storage) {
       return { wait: true };
     }
     if (typeof read.copy === 'boolean') return { closeTabs: read.copy };
-    if (read.changed || (read.choice === true && read.copy === undefined && read.earlierFalse)) return { wait: true };
+    if (read.changed || (read.choice === true && read.copy === undefined)) return { wait: true };
     return { closeTabs: read.choice === true };
   };
   const save = async value => {
@@ -217,14 +215,16 @@ export function createRestoredTabsSetting(storage) {
       }
       return closeRestoredEnabled(read.copy, read.choice);
     },
-    // After an update the copy can be an earlier version's false, which is
-    // either no policy or a policy set to false. With the switch on, the pass
-    // reads the policy first rather than close tabs a policy keeps; so it
-    // does when the copy or the switch cannot be read. Without an answer the
-    // early passes leave the groups as Chrome restored them, since ungrouped
-    // tabs cannot be found again to close; the last pass takes an empty answer
-    // for no policy and, if a read still fails, only ungroups. A read that
-    // never answers holds the passes, and the groups stay.
+    // Until this version has saved a copy, the policy is not known: there is
+    // no copy before the first settled read (after an install, or an update
+    // from a version that kept none), and an earlier version's false is either
+    // no policy or a policy set to false. With the switch on, the pass then
+    // reads the policy first rather than close tabs a policy keeps; so it does
+    // when the copy or the switch cannot be read. Without an answer the early
+    // passes leave the groups as Chrome restored them, since ungrouped tabs
+    // cannot be found again to close; the last pass takes an empty answer for
+    // no policy and, if a read still fails, only ungroups. A read that never
+    // answers holds the passes, and the groups stay.
     async forPass(last) {
       let state = await passState();
       if (state.wait) {

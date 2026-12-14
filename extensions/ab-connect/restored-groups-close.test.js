@@ -284,6 +284,25 @@ test("with an earlier version's false and the switch on, a startup pass waits fo
   assert.deepEqual(reads, [], 'no policy read when nothing is in doubt')
 })
 
+test('with no copy at all and the switch on, a startup pass waits for the policy as well', async () => {
+  // Before the first settled read there is no copy, as after an update from a version that kept
+  // none, while a synced switch can already be on and a policy set to false not yet read.
+  const reads = []
+  const managed = answer => async key => { reads.push(key); if (answer instanceof Error) throw answer; return answer }
+  const setting = (answer, local = {}, sync = { [CHOICE]: true }) =>
+    createRestoredTabsSetting(storage(managed(answer), local, sync))
+  assert.equal(await setting({ closeRestoredAgentTabs: false }).forPass(false), false)
+  assert.equal(await setting({}).forPass(false), undefined)
+  assert.equal(await setting({}).forPass(true), true)
+  assert.equal(await setting(new Error('no managed storage')).forPass(false), undefined)
+  assert.equal(await setting(new Error('no managed storage')).forPass(true), false)
+  // Nothing to wait for: the switch is off, or this version's copy says there is no policy.
+  reads.length = 0
+  assert.equal(await setting({}, {}, {}).forPass(false), false)
+  assert.equal(await setting({}, { [CLOSE_RESTORED_COPY]: null }).forPass(false), true)
+  assert.deepEqual(reads, [], 'no policy read when nothing is in doubt')
+})
+
 test('a pass reads the switch once: a read that fails leaves the decision in doubt', async () => {
   // The switch's first read fails and the next succeeds; the policy is set to false.
   let syncReads = 0
