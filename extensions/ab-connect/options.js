@@ -7,7 +7,7 @@
 import { t, applyI18n } from './i18n.js'
 import { SITE_ACCESS } from './site-access.js'
 import { MUTE_TASK_TABS } from './agent-tab-audio.js'
-import { CLOSE_RESTORED_CHOICE, CLOSE_RESTORED_POLICY } from './restored-groups.js'
+import { CLOSE_RESTORED_CHOICE, CLOSE_RESTORED_POLICY, closeRestoredSwitchView } from './restored-groups.js'
 
 applyI18n(document)
 
@@ -20,6 +20,7 @@ const dot = el('dot'), statusLabel = el('statusLabel'), statusSub = el('statusSu
 const optWorkIn = el('optWorkIn'), optNotify = el('optNotify'), optTurnNotify = el('optTurnNotify'), optTurnSound = el('optTurnSound'), optCursor = el('optCursor'), optIdleSecs = el('optIdleSecs')
 const optMuteTaskTabs = el('optMuteTaskTabs')
 const optCloseRestored = el('optCloseRestored'), closeRestoredLocked = el('closeRestoredLocked')
+let closeRestoredChoice = false
 const optStealth = el('optStealth'), cursorCard = el('cursorCard'), cursorLocked = el('cursorLocked')
 const saved = el('saved')
 
@@ -88,8 +89,9 @@ loadSettings((s) => {
   optTurnNotify.checked = s.ab_turn_notify !== false
   optTurnSound.checked = s.ab_turn_sound !== false
   optMuteTaskTabs.checked = s[MUTE_TASK_TABS] !== false
-  optCloseRestored.checked = s[CLOSE_RESTORED_CHOICE] === true
-  renderCloseRestoredPolicy()
+  closeRestoredChoice = s[CLOSE_RESTORED_CHOICE] === true
+  renderCloseRestored()
+  followCloseRestoredPolicy()
   optWorkIn.value = s.ab_work_in === 'window' ? 'window' : 'tab'
   optCursor.checked = !!s.ab_cursor
   optStealth.checked = s.ab_stealth !== false
@@ -101,20 +103,30 @@ optNotify.addEventListener('change', () => save({ ab_notify: optNotify.checked }
 optTurnNotify.addEventListener('change', () => save({ ab_turn_notify: optTurnNotify.checked }))
 optTurnSound.addEventListener('change', () => save({ ab_turn_sound: optTurnSound.checked }))
 optMuteTaskTabs.addEventListener('change', () => save({ [MUTE_TASK_TABS]: optMuteTaskTabs.checked }))
-optCloseRestored.addEventListener('change', () => save({ [CLOSE_RESTORED_CHOICE]: optCloseRestored.checked }))
+optCloseRestored.addEventListener('change', () => {
+  closeRestoredChoice = optCloseRestored.checked
+  save({ [CLOSE_RESTORED_CHOICE]: optCloseRestored.checked })
+})
 
 // A managed policy that sets closeRestoredAgentTabs decides instead of the
 // switch: show its value, and keep the person's choice for when it is removed.
-function renderCloseRestoredPolicy() {
+// A policy added, changed or removed while the page is open shows at once.
+function renderCloseRestored(managed) {
+  const view = closeRestoredSwitchView(managed, closeRestoredChoice)
+  optCloseRestored.checked = view.checked
+  optCloseRestored.disabled = view.locked
+  closeRestoredLocked.hidden = !view.locked
+}
+function followCloseRestoredPolicy() {
   if (!(hasChrome && chrome.storage.managed)) return
   try {
     chrome.storage.managed.get(CLOSE_RESTORED_POLICY, (managed) => {
-      if (chrome.runtime.lastError) return
-      const pinned = managed?.[CLOSE_RESTORED_POLICY]
-      if (typeof pinned !== 'boolean') return
-      optCloseRestored.checked = pinned
-      optCloseRestored.disabled = true
-      closeRestoredLocked.hidden = false
+      if (!chrome.runtime.lastError) renderCloseRestored(managed)
+    })
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'managed' && CLOSE_RESTORED_POLICY in changes) {
+        renderCloseRestored({ [CLOSE_RESTORED_POLICY]: changes[CLOSE_RESTORED_POLICY].newValue })
+      }
     })
   } catch {}
 }

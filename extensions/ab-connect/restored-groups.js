@@ -13,9 +13,13 @@
 // agent tab among the person's tabs. The person turns it on in the options
 // page; a managed policy that sets it decides instead.
 
-/** The managed policy key, and the copy of it the worker keeps in chrome.storage.local. */
+/** The managed policy key, and the copy of it the worker keeps in
+ * chrome.storage.local: the policy's boolean, or null for no policy. */
 export const CLOSE_RESTORED_POLICY = 'closeRestoredAgentTabs';
-export const CLOSE_RESTORED_COPY = 'ab_close_restored_agent_tabs';
+export const CLOSE_RESTORED_COPY = 'ab_close_restored_policy';
+/** Where versions before the options switch kept the copy. They wrote false
+ * there for no policy as well, so only its true tells what a policy set. */
+export const CLOSE_RESTORED_EARLIER_COPY = 'ab_close_restored_agent_tabs';
 /** The person's choice in the options page (chrome.storage.sync), used while no policy sets it. */
 export const CLOSE_RESTORED_CHOICE = 'ab_close_restored_agent_tabs_choice';
 
@@ -133,6 +137,24 @@ export function closeRestoredEnabled(copy, choice) {
 }
 
 /**
+ * The policy as the worker last saw it, from what chrome.storage.local holds:
+ * the copy, else an earlier version's true. An earlier version's false can
+ * mean no policy, so until the worker reads the policy the switch decides;
+ * the first pass after an update can run before that read.
+ */
+export function closeRestoredCopyIn(stored) {
+  const copy = stored?.[CLOSE_RESTORED_COPY];
+  if (copy !== undefined) return copy;
+  return stored?.[CLOSE_RESTORED_EARLIER_COPY] === true ? true : undefined;
+}
+
+/** What the options page's switch shows: a policy that sets the key, locked, else the person's choice. */
+export function closeRestoredSwitchView(managed, choice) {
+  const pinned = managed && typeof managed === 'object' ? managed[CLOSE_RESTORED_POLICY] : undefined;
+  return typeof pinned === 'boolean' ? { checked: pinned, locked: true } : { checked: choice === true, locked: false };
+}
+
+/**
  * The worker's side of the setting. `storage` is chrome.storage (`local`,
  * `managed` and `sync`). `refresh(settled)` reads the policy into the copy; a
  * read that fails or never answers changes nothing. `changed(changes, area)`
@@ -140,7 +162,11 @@ export function closeRestoredEnabled(copy, choice) {
  * no policy, the person's choice: false when neither is set or readable.
  */
 export function createRestoredTabsSetting(storage) {
-  const save = value => (value === undefined ? undefined : storage.local.set({ [CLOSE_RESTORED_COPY]: value }));
+  const save = async value => {
+    if (value === undefined) return;
+    await storage.local.set({ [CLOSE_RESTORED_COPY]: value });
+    await storage.local.remove(CLOSE_RESTORED_EARLIER_COPY);
+  };
   return {
     async refresh(settled = false) {
       let managed;
@@ -153,7 +179,7 @@ export function createRestoredTabsSetting(storage) {
     async enabled() {
       let copy;
       try {
-        copy = (await storage.local.get(CLOSE_RESTORED_COPY))?.[CLOSE_RESTORED_COPY];
+        copy = closeRestoredCopyIn(await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]));
       } catch {
         return false;
       }

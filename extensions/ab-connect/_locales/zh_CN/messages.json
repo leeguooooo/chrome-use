@@ -1234,7 +1234,7 @@
     "message": "关闭 Chrome 恢复的 agent 标签页"
   },
   "options_close_restored_hint": {
-    "message": "Chrome 恢复上次会话时，当时打开的 agent 标签组会一起回来。关闭：这些标签页移出分组，保留给你。开启：浏览器启动时关闭它们，除非这会关闭最后一个窗口。你自己打开的标签页从不关闭。"
+    "message": "Chrome 恢复上次会话时，当时打开的 agent 标签组会一起回来。关闭：这些标签页移出分组，保留给你。开启：浏览器启动时关闭这些分组里的标签页，除非这会关闭最后一个窗口。不在 agent 标签组里的标签页不会被关闭。"
   },
   "options_close_restored_locked": {
     "message": "此项由你所在组织的策略设定。"

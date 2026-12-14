@@ -202,7 +202,12 @@ test('the copy follows a change of the managed key, and nothing else', () => {
 })
 
 function storage(managed, local = {}, sync = {}) {
-  const area = data => ({ data, get: async k => (k in data ? { [k]: data[k] } : {}), set: async v => { Object.assign(data, v) } })
+  const area = data => ({
+    data,
+    get: async keys => Object.fromEntries([keys].flat().filter(k => k in data).map(k => [k, data[k]])),
+    set: async v => { Object.assign(data, v) },
+    remove: async keys => { for (const k of [keys].flat()) delete data[k] },
+  })
   return {
     local: area(local),
     managed: typeof managed === 'function' ? { get: managed } : area(managed),
@@ -243,6 +248,39 @@ test('removing the policy hands the setting back to the switch', async () => {
   assert.equal(await setting.enabled(), true)
 })
 
+// Versions before the options switch kept the copy under this key, and wrote
+// false there for no policy as well as for a policy set to false.
+const EARLIER_COPY = 'ab_close_restored_agent_tabs'
+
+test("after an update, an earlier version's false leaves the setting to the switch, and its true is a policy's", async () => {
+  // The first pass after an update can run before the worker has read the policy.
+  const unread = () => new Promise(() => {})
+  for (const [earlier, choice, expected] of [[false, true, true], [false, undefined, false], [true, false, true]]) {
+    const sync = choice === undefined ? {} : { [CHOICE]: choice }
+    const s = storage(unread, { [EARLIER_COPY]: earlier }, sync)
+    assert.equal(await createRestoredTabsSetting(s).enabled(), expected, `earlier ${earlier}, switch ${choice}`)
+  }
+})
+
+test("the first copy this version writes replaces an earlier version's", async () => {
+  for (const [managed, settled, copy, enabled] of [[{}, true, null, true], [{ closeRestoredAgentTabs: false }, false, false, false]]) {
+    const s = storage(managed, { [EARLIER_COPY]: false }, { [CHOICE]: true })
+    const setting = createRestoredTabsSetting(s)
+    await setting.refresh(settled)
+    assert.deepEqual(s.local.data, { [CLOSE_RESTORED_COPY]: copy })
+    assert.equal(await setting.enabled(), enabled)
+  }
+})
+
+test("the options page's switch shows a policy that is set, locked, and otherwise the person's choice", () => {
+  const { closeRestoredSwitchView } = restoredGroups
+  assert.deepEqual(closeRestoredSwitchView({ closeRestoredAgentTabs: false }, true), { checked: false, locked: true })
+  assert.deepEqual(closeRestoredSwitchView({ closeRestoredAgentTabs: true }, false), { checked: true, locked: true })
+  assert.deepEqual(closeRestoredSwitchView({}, true), { checked: true, locked: false })
+  assert.deepEqual(closeRestoredSwitchView({ closeRestoredAgentTabs: 'yes' }, undefined), { checked: false, locked: false })
+  assert.deepEqual(closeRestoredSwitchView(undefined, true), { checked: true, locked: false })
+})
+
 test('a switch that cannot be read counts as off', async () => {
   const s = storage({}, {}, async () => { throw Error('no sync storage') })
   const setting = createRestoredTabsSetting(s)
@@ -263,10 +301,10 @@ test('the options page offers the switch, stores it beside the other settings an
   assert.match(options, /import \{[^}]*\bCLOSE_RESTORED_CHOICE\b[^}]*\} from '\.\/restored-groups\.js'/)
   // The other settings of the page live in chrome.storage.sync, and so does this one.
   assert.match(options, /function save\(patch\) \{\n  if \(hasChrome\) chrome\.storage\.sync\.set\(patch\)/)
-  assert.match(options, /optCloseRestored\.addEventListener\('change', \(\) => save\(\{ \[CLOSE_RESTORED_CHOICE\]: optCloseRestored\.checked \}\)\)/)
-  // A policy shows its own value, and the switch cannot be changed while it is set.
+  assert.match(options, /save\(\{ \[CLOSE_RESTORED_CHOICE\]: optCloseRestored\.checked \}\)/)
+  // A policy shows its own value and locks the switch, also when it changes
+  // while the page is open (options-close-restored.test.js).
   assert.match(options, /chrome\.storage\.managed\.get\(CLOSE_RESTORED_POLICY/)
-  assert.match(options, /optCloseRestored\.disabled = true/)
   for (const locale of ['en', 'zh_CN']) {
     const messages = JSON.parse(readFileSync(new URL(`./_locales/${locale}/messages.json`, import.meta.url), 'utf8'))
     for (const key of ['options_close_restored_name', 'options_close_restored_hint', 'options_close_restored_locked']) {
