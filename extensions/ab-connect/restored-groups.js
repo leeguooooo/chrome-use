@@ -6,6 +6,15 @@
 // tabs no session owns any more (tab ids change across a restart). Taking its
 // tabs out of the group deletes the saved group too. No tab is closed: what
 // stays is the user's to keep or close, like any tab chrome-use left for them.
+//
+// The managed policy `closeRestoredAgentTabs` changes the last part: the tabs
+// are closed once they are out of the group. It is meant for a browser an
+// agent works in unattended, where every restart would otherwise leave one
+// more agent tab among the person's tabs.
+
+/** The managed policy key, and the copy of it the worker keeps in chrome.storage.local. */
+export const CLOSE_RESTORED_POLICY = 'closeRestoredAgentTabs';
+export const CLOSE_RESTORED_COPY = 'ab_close_restored_agent_tabs';
 
 /** Whether a tab group title is one chrome-use gave an agent session's group
  * (`agent_group_title` in cli/src/group_lifecycle.rs). */
@@ -19,8 +28,9 @@ export function isAgentGroupTitle(title) {
 /**
  * Ungroup the tabs of every open agent group. `env` supplies `groups.query`,
  * `tabs.query` and `tabs.ungroup` (chrome.tabGroups / chrome.tabs), and
- * `inUse(tabId)`: a tab a session already drives keeps its group. Returns the
- * titles of the groups it emptied.
+ * `inUse(tabId)`: a tab a session already drives keeps its group. With
+ * `closeTabs` true it also needs `tabs.remove`, and closes the tabs it took
+ * out of a group. Returns the titles of the groups it emptied.
  */
 export async function ungroupRestoredAgentGroups(env) {
   const emptied = [];
@@ -34,7 +44,105 @@ export async function ungroupRestoredAgentGroups(env) {
     try {
       await env.tabs.ungroup(tabs.map(t => t.id));
       emptied.push(group.title);
-    } catch {}
+    } catch { continue; }
+    if (env.closeTabs) await closeUngroupedTabs(env, tabs.map(t => t.id));
   }
   return emptied;
+}
+
+// The tabs leave their group before they close: closing a group's tabs
+// deletes the saved group only while their window stays open, and these may
+// be the last tabs of a window (remove-agent-tab.js). Closing every tab the
+// normal windows hold would end the browser, so then the tabs stay, ungrouped,
+// as without the policy. A failure leaves them ungrouped too. A session can
+// take one of the tabs (ABExt.adoptByUrl) while the windows are read, so the
+// tabs are checked again just before they close.
+async function closeUngroupedTabs(env, ids) {
+  let open = [];
+  try { open = await env.tabs.query({ windowType: 'normal' }); } catch { return false; }
+  if (!open.some(t => !ids.includes(t.id))) return false;
+  if (ids.some(id => env.inUse(id))) return false;
+  try {
+    await env.tabs.remove(ids);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The startup passes. onInstalled (after a Chrome update) and onStartup can both
+ * ask for them in one launch; `schedule()` sets up one chain per worker start
+ * and returns false for every later call. `pass(ms)` runs `delays` ms after the
+ * first call, one pass at a time: a pass whose timer fires while the previous
+ * one still runs waits for it, so each sees what the earlier passes closed
+ * before it applies the last-window guard. A pass that fails does not stop the
+ * next. `setTimer` is setTimeout.
+ */
+export function createStartupPasses({ delays, setTimer, pass }) {
+  let scheduled = false;
+  let previous = Promise.resolve();
+  return function schedule() {
+    if (scheduled) return false;
+    scheduled = true;
+    for (const ms of delays) {
+      setTimer(() => {
+        previous = previous.then(() => pass(ms)).catch(() => {});
+      }, ms);
+    }
+    return true;
+  };
+}
+
+// The startup passes do not wait for chrome.storage.managed. On Chrome 158 it
+// answered {} for about two seconds after the extension loaded, and only then
+// the policy, while the first pass runs at two seconds; Chromium also holds
+// managed reads until its policy service has initialized
+// (ManagedValueStoreCache). Waiting would delay the ungroup that runs without
+// the policy, so the worker keeps the last value it saw in
+// chrome.storage.local and the passes read that copy. A policy changed while
+// Chrome is not running can therefore take one more browser start to apply.
+
+/**
+ * The copy's next value after a read of chrome.storage.managed, or undefined
+ * to keep it. An answer without the key clears the copy only when `settled`,
+ * that is, read once Chrome has had time to deliver the policy.
+ */
+export function closeRestoredCopyFrom(managed, settled) {
+  const value = managed && typeof managed === 'object' ? managed[CLOSE_RESTORED_POLICY] : undefined;
+  if (typeof value === 'boolean') return value;
+  return settled ? false : undefined;
+}
+
+/** The copy's next value after a chrome.storage.onChanged event, or undefined to keep it. */
+export function closeRestoredCopyFromChange(changes, area) {
+  if (area !== 'managed' || !changes || !(CLOSE_RESTORED_POLICY in changes)) return undefined;
+  return changes[CLOSE_RESTORED_POLICY]?.newValue === true;
+}
+
+/**
+ * The worker's side of the policy. `storage` is chrome.storage (`local` and
+ * `managed`). `refresh(settled)` reads the policy into the copy; a read that
+ * fails or never answers changes nothing. `changed(changes, area)` follows
+ * storage.onChanged. `enabled()` reads the copy: false when unset or unreadable.
+ */
+export function createRestoredTabsSetting(storage) {
+  const save = value => (value === undefined ? undefined : storage.local.set({ [CLOSE_RESTORED_COPY]: value }));
+  return {
+    async refresh(settled = false) {
+      let managed;
+      try { managed = await storage.managed.get(CLOSE_RESTORED_POLICY); } catch { return; }
+      await save(closeRestoredCopyFrom(managed, settled));
+    },
+    async changed(changes, area) {
+      await save(closeRestoredCopyFromChange(changes, area));
+    },
+    async enabled() {
+      try {
+        return (await storage.local.get(CLOSE_RESTORED_COPY))?.[CLOSE_RESTORED_COPY] === true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }

@@ -7374,7 +7374,10 @@ Sessions:
   are grouped per project (git repository or working directory): when a
   project's last session idles out its tabs leave the group, so Chrome keeps
   no saved tab group for it, and the project's next session takes them over
-  and groups them again. `open` reuses the session's tab
+  and groups them again. When Chrome restores its last session, the extension
+  takes the restored agent tabs out of their group and leaves them for the
+  user, or closes them when the managed policy closeRestoredAgentTabs is set.
+  `open` reuses the session's tab
   already on a page; `open --new-tab` opens another.
   If a registered daemon loses its socket, the next command stops the unreachable
   process and starts a clean replacement for the same session automatically.

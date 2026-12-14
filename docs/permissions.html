@@ -144,6 +144,7 @@ Confirmation required:
       <p>扩展读取 <code>chrome.storage.managed</code>（manifest 里声明了 <code>managed-schema.json</code>）。管理员设置的值覆盖用户设置，选项页上显示为“已托管”且不能修改。</p>
       <table>
         <tr><th>键</th><th>作用</th></tr>
+        <tr><td><code>closeRestoredAgentTabs</code></td><td><code>true</code>：浏览器启动时关闭 Chrome 恢复的 agent 标签组里的标签，而不是把它们留着（见下文）</td></tr>
         <tr><td><code>allowedDomains</code></td><td>非空时，agent 只能在这些站点上操作</td></tr>
         <tr><td><code>blockedDomains</code></td><td>agent 不能在这些站点上操作</td></tr>
         <tr><td><code>confirmDomains</code></td><td>这些站点上每个操作都先问，用户的“始终允许”也不跳过</td></tr>
@@ -206,6 +207,7 @@ Confirmation required:
       </div>
 
       <p>扩展 ID 以你部署的版本为准：上面是自签名构建的 ID，Chrome 应用商店版本的 ID 不同。在 <code>chrome://policy</code> 里可以确认策略是否生效。</p>
+      <p><code>closeRestoredAgentTabs</code> 适合 agent 无人值守使用的浏览器。Chrome 恢复上次会话时，agent 标签组会一起回来；默认情况下扩展把其中的标签移出标签组（Chrome 保存的标签组也随之删除），标签留着。设为 <code>true</code> 后，扩展在浏览器启动时关闭这些标签，除非这样会关掉浏览器的最后一个窗口；仍在运行的会话正在操作的标签不受影响。Chrome 要在扩展启动几秒后才把策略交给它，所以扩展按它上次读到的值行事：Chrome 没运行时改的策略，可能要再启动一次浏览器才生效。<code>chrome-use extension state</code> 的 <code>closeRestoredAgentTabs</code> 字段是当前采用的值。</p>
 
       <h2 id="stealth">隐身模式下的行为</h2>
       <p>所有检查都在 CLI 守护进程里完成：站点来自命令里的 URL 或守护进程记录的当前页面地址，输入框是否敏感用 CDP 的 <code>DOM.describeNode</code> 读取属性，不在页面里执行任何脚本。批准界面在扩展自己的页面（侧栏、选项页、通知）里。页面看不到新的全局变量、DOM 节点、事件或请求，隐身模式不受影响。</p><!-- seo:footer --><nav class="du-static-footer" aria-label="更多"><a href="/">chrome-use</a> · <a href="/logged-in-browser.html">让 agent 用已登录 Chrome</a> · <a href="/debugger-banner-silence.html">静音调试提示条</a> · <a href="/privacy.html">隐私政策</a> · <a href="/mobile-privacy.html">手机 App 隐私政策</a> · <a href="https://github.com/leeguooooo/chrome-use">GitHub</a> · <a href="https://github.com/leeguooooo/chrome-use/releases">下载 / Releases</a> · <a href="https://iphone-use.leeguoo.com/">iphone-use（让 agent 操作 iPhone）</a> · <a href="https://blog.leeguoo.com">博客</a> · <a href="/en/permissions.html" hreflang="en">English</a></nav><!-- /seo:footer --></main>

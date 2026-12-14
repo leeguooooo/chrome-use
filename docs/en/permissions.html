@@ -144,6 +144,7 @@ Confirmation required:
       <p>The extension reads <code>chrome.storage.managed</code> (its manifest declares <code>managed-schema.json</code>). Values an administrator sets override the user's, and the options page shows them as "Managed" and read-only.</p>
       <table>
         <tr><th>Key</th><th>Effect</th></tr>
+        <tr><td><code>closeRestoredAgentTabs</code></td><td><code>true</code>: at browser start, close the tabs of agent groups Chrome restored instead of leaving them open (see below)</td></tr>
         <tr><td><code>allowedDomains</code></td><td>When not empty, agents may act only on these sites</td></tr>
         <tr><td><code>blockedDomains</code></td><td>Agents may not act on these sites</td></tr>
         <tr><td><code>confirmDomains</code></td><td>Every action on these sites asks, even after a user's "always allow"</td></tr>
@@ -206,6 +207,7 @@ Confirmation required:
       </div>
 
       <p>Use the extension id of the build you deploy: the one above is the self-signed build's id; the Chrome Web Store build has its own. <code>chrome://policy</code> shows whether the policy took effect.</p>
+      <p><code>closeRestoredAgentTabs</code> is for a browser an agent works in unattended. When Chrome restores its last session, agent tab groups come back with it; by default the extension takes their tabs out of the group, which deletes the group Chrome saved, and leaves them open. With <code>true</code> it closes them at browser start, unless that would close the browser's last window; tabs a running session already drives are never touched. Chrome delivers the policy to the extension only a few seconds after it starts, so the extension acts on the last value it read: a change made while Chrome is not running can take one more browser start to apply. <code>chrome-use extension state</code> reports the value in use as <code>closeRestoredAgentTabs</code>.</p>
 
       <h2 id="stealth">Under stealth mode</h2>
       <p>Every check runs in the CLI daemon. The site comes from the command's URL or the page address the daemon already tracks; whether a field is sensitive is read with CDP <code>DOM.describeNode</code>, so no script runs in the page. The approval UI lives in the extension's own pages (side panel, options page, notification). A page sees no new globals, DOM nodes, events or requests, and stealth mode is unaffected.</p><!-- seo:footer --><nav class="du-static-footer" aria-label="More"><a href="/en/">chrome-use</a> · <a href="/en/logged-in-browser.html">Use your logged-in Chrome from an agent</a> · <a href="/en/privacy.html">Privacy policy</a> · <a href="/mobile-privacy.html">Mobile app privacy policy</a> · <a href="https://github.com/leeguooooo/chrome-use">GitHub</a> · <a href="https://github.com/leeguooooo/chrome-use/releases">Releases</a> · <a href="https://iphone-use.leeguoo.com/en/">iphone-use (drive an iPhone)</a> · <a href="https://blog.leeguoo.com/en">Blog</a> · <a href="/permissions.html" hreflang="zh-Hans">中文</a></nav><!-- /seo:footer --></main>

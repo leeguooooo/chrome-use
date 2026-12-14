@@ -103,6 +103,9 @@ export function managedPolicy(raw) {
     out.actionPolicy = ap;
   }
   if (Array.isArray(m.disabledAgents)) out.disabledAgents = m.disabledAgents.filter(a => typeof a === 'string' && a).slice(0, 32);
+  // Read by the worker at browser start (restored-groups.js); kept here so the
+  // options page lists it with the other managed values.
+  if (typeof m.closeRestoredAgentTabs === 'boolean') out.closeRestoredAgentTabs = m.closeRestoredAgentTabs;
   return out;
 }
 

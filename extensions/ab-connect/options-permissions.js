@@ -25,6 +25,18 @@ export function historyLine(entry, tr = t) {
   return { when, host: entry.host || '', what, detail };
 }
 
+/** What the organization set, as `[message key, values]` rows for the managed list. */
+export function managedRows(managed) {
+  return [
+    ['options_perm_managed_allowed', managed.allowedDomains],
+    ['options_perm_managed_blocked', managed.blockedDomains],
+    ['options_perm_managed_confirm', managed.confirmDomains],
+    ['options_perm_managed_agents', managed.disabledAgents],
+    ['options_perm_managed_actions', managed.actionPolicy && [JSON.stringify(managed.actionPolicy)]],
+    ['options_perm_managed_close_restored', typeof managed.closeRestoredAgentTabs === 'boolean' && [String(managed.closeRestoredAgentTabs)]],
+  ].filter(([, v]) => Array.isArray(v) && v.length);
+}
+
 export function startPermissions({ document: doc, chrome }) {
   const el = id => doc.getElementById(id);
   const send = async msg => {
@@ -88,15 +100,9 @@ export function startPermissions({ document: doc, chrome }) {
     siteList(el('permAllowList'), store.allow, 'allow', store.allowKinds);
     siteList(el('permBlockList'), store.block, 'block');
 
-    const managedRows = [
-      ['options_perm_managed_allowed', managed.allowedDomains],
-      ['options_perm_managed_blocked', managed.blockedDomains],
-      ['options_perm_managed_confirm', managed.confirmDomains],
-      ['options_perm_managed_agents', managed.disabledAgents],
-      ['options_perm_managed_actions', managed.actionPolicy && [JSON.stringify(managed.actionPolicy)]],
-    ].filter(([, v]) => Array.isArray(v) && v.length);
-    el('permManagedRow').hidden = managedRows.length === 0;
-    el('permManagedList').replaceChildren(...managedRows.map(([key, values]) => {
+    const rows = managedRows(managed);
+    el('permManagedRow').hidden = rows.length === 0;
+    el('permManagedList').replaceChildren(...rows.map(([key, values]) => {
       const li = doc.createElement('li');
       const label = doc.createElement('span'); label.textContent = t(key);
       const value = doc.createElement('span'); value.className = 'grow mono'; value.textContent = values.join(', ');
