@@ -64,6 +64,7 @@ const CHECK_OPT_OUT_VARS: &[&str] = &[
     "CI",
     "CHROME_USE_NO_UPDATE_CHECK",
     "USE_NO_UPDATE_CHECK",
+    "USE_NO_AUTOUPDATE",
     "AGENT_BROWSER_NO_UPDATE_CHECK",
     "AGENT_BROWSER_DAEMON",
     "CU_BWU_CHILD",
@@ -414,6 +415,7 @@ fn write_host_policy(dir: &Path, get: impl Fn(&str) -> Option<OsString>) -> std:
         "CHROME_USE_NO_UPDATE_CHECK",
         "AGENT_BROWSER_NO_UPDATE_CHECK",
         "USE_NO_UPDATE_CHECK",
+        "USE_NO_AUTOUPDATE",
     ]
     .iter()
     .any(|key| get(key).is_some());
@@ -1431,6 +1433,7 @@ mod tests {
             "CHROME_USE_NO_UPDATE_CHECK",
             "AGENT_BROWSER_NO_UPDATE_CHECK",
             "USE_NO_UPDATE_CHECK",
+            "USE_NO_AUTOUPDATE",
         ] {
             write_host_policy(dir, env_of(&[name])).unwrap();
             assert_eq!(host_policy(dir), (false, false));
@@ -1569,6 +1572,7 @@ mod tests {
             "CI",
             "CHROME_USE_NO_UPDATE_CHECK",
             "USE_NO_UPDATE_CHECK",
+            "USE_NO_AUTOUPDATE",
             "AGENT_BROWSER_NO_UPDATE_CHECK",
             "AGENT_BROWSER_DAEMON",
             "CU_BWU_CHILD",

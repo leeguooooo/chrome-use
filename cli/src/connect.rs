@@ -4039,20 +4039,110 @@ fn report(json: bool, ok: bool, msg: &str) {
 
 // ---- native messaging host (`__nm-host`) ----------------------------------
 
-fn nm_log(line: &str) {
-    let path = dirs::home_dir()
-        .map(|h| h.join(".chrome-use").join("nm-host.log"))
-        .unwrap_or_else(|| PathBuf::from("/tmp/ab-nm-host.log"));
-    if let Some(p) = path.parent() {
-        let _ = std::fs::create_dir_all(p);
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&path)
+fn prepare_relay_dir(dir: &Path, managed: bool) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
     {
-        let _ = writeln!(f, "{line}");
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
     }
+    builder.create(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let handle = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(dir)?;
+        let meta = handle.metadata()?;
+        // SAFETY: geteuid has no arguments or preconditions.
+        if meta.uid() != unsafe { libc::geteuid() } || (!managed && meta.mode() & 0o022 != 0) {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        if managed && meta.mode() & 0o7777 != 0o700 {
+            handle.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = managed;
+    Ok(())
+}
+
+fn write_relay_endpoint(path: &Path, url: &str) -> std::io::Result<()> {
+    let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let managed = dirs::home_dir().is_some_and(|home| {
+        dir == home.join(".chrome-use") || dir == home.join(".agent-browser")
+    });
+    prepare_relay_dir(dir, managed)?;
+    // NamedTempFile creates a private inode before the first byte is written.
+    // Atomic replacement also avoids reusing an old link or permissive inode.
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(url.as_bytes())?;
+    file.persist(path).map_err(|e| e.error)?;
+    Ok(())
+}
+
+fn append_host_log(dir: &Path, line: &str) -> std::io::Result<()> {
+    prepare_relay_dir(dir, true)?;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let mut file = opts.open(dir.join("nm-host.log"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let meta = file.metadata()?;
+        // SAFETY: geteuid has no arguments or preconditions.
+        if !meta.is_file() || meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    writeln!(file, "{line}")
+}
+
+fn nm_log(line: &str) {
+    if let Some(home) = dirs::home_dir() {
+        let _ = append_host_log(&home.join(".chrome-use"), line);
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn relay_files_private_on_creation_and_upgrade() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("state");
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let public = |p: &Path| std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let log = dir.join("nm-host.log");
+    append_host_log(&dir, "start").unwrap();
+    assert_eq!((mode(&dir), mode(&log)), (0o700, 0o600));
+    public(&dir);
+    public(&log);
+    append_host_log(&dir, "restart").unwrap();
+    assert_eq!((mode(&dir), mode(&log)), (0o700, 0o600));
+    let other = root.path().join("other");
+    std::fs::write(&other, "untouched").unwrap();
+    for name in ["relay-cdp-url", "relay-cdp-url-profile"] {
+        let path = dir.join(name);
+        symlink(&other, &path).unwrap();
+        write_relay_endpoint(&path, "fixture").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        public(&path);
+        write_relay_endpoint(&path, "next").unwrap();
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "next");
+    }
+    std::fs::remove_file(&log).unwrap();
+    symlink(&other, log).unwrap();
+    assert!(append_host_log(&dir, "restart").is_err());
+    assert_eq!(std::fs::read_to_string(other).unwrap(), "untouched");
 }
 
 fn random_guid() -> String {
@@ -4083,7 +4173,7 @@ fn relay_url_path() -> PathBuf {
         }
         return crate::connection::config_home().join("relay-cdp-url");
     }
-    PathBuf::from("/tmp/ab-relay-cdp-url")
+    crate::connection::config_home().join("relay-cdp-url")
 }
 
 /// Scope native-host registration and discovery without changing HOME or the
@@ -5718,17 +5808,11 @@ async fn nm_host_main() {
     let guid = random_guid();
     let url = format!("ws://127.0.0.1:{port}/{guid}");
     let url_path = relay_url_path();
-    if let Some(p) = url_path.parent() {
-        let _ = std::fs::create_dir_all(p);
+    if write_relay_endpoint(&url_path, &url).is_err() {
+        nm_log("[nm-host] cannot publish private endpoint");
+        return;
     }
-    if std::fs::write(&url_path, &url).is_ok() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&url_path, std::fs::Permissions::from_mode(0o600));
-        }
-    }
-    nm_log(&format!("[nm-host] cdp endpoint {url}"));
+    nm_log("[nm-host] relay ready");
 
     let state = Arc::new(Mutex::new(RelayState::new()));
     let clients: ClientMap = Arc::new(Mutex::new(HashMap::new()));
@@ -5975,7 +6059,7 @@ async fn nm_host_main() {
                 let _ = std::fs::write(relay_ext_profile_path(), &rec);
                 // Stable per-profile endpoint so `--browser <id>` can pin to THIS
                 // profile regardless of who last clobbered the generic file.
-                let _ = std::fs::write(relay_url_path_for(id), &url);
+                let _ = write_relay_endpoint(&relay_url_path_for(id), &url);
                 // ...and the version alongside it, for the same reason: the
                 // generic file belongs to whoever said `hello` last, which is
                 // not necessarily the profile we drive (#319). Only here — the
@@ -6084,7 +6168,7 @@ async fn nm_host_main() {
     // to point to an active profile instead of breaking the relay for remaining profiles.
     let remaining = list_relay_profiles();
     if let Some((rem_id, rem_email, rem_ws)) = remaining.into_iter().next() {
-        let _ = std::fs::write(relay_url_path(), &rem_ws);
+        let _ = write_relay_endpoint(&relay_url_path(), &rem_ws);
         let rec = serde_json::json!({ "id": rem_id, "email": rem_email }).to_string();
         let _ = std::fs::write(relay_ext_profile_path(), &rec);
         if let Some(ver) = read_ext_version_file(relay_ext_version_path_for(&rem_id)) {

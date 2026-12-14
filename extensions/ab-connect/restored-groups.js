@@ -61,7 +61,9 @@ async function closeUngroupedTabs(env, ids) {
   let open = [];
   try { open = await env.tabs.query({ windowType: 'normal' }); } catch { return false; }
   if (!open.some(t => !ids.includes(t.id))) return false;
-  if (ids.some(id => env.inUse(id))) return false;
+  // A user may have regrouped or pinned a tab while ungroup was pending.
+  const current = new Map(open.map(tab => [tab.id, tab]));
+  if (ids.some(id => current.get(id)?.groupId !== -1 || current.get(id).pinned || env.inUse(id))) return false;
   try {
     await env.tabs.remove(ids);
     return true;

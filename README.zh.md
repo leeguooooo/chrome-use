@@ -158,7 +158,7 @@ npx skills add leeguooooo/chrome-use -g
 
 无论哪种方式，agent 都会拿到正确的用法和 `chrome-use` 的预授权 bash 权限；二进制缺失时 skill 会自动重跑上面对应平台的一行安装命令来修复。专项指南（`electron`、`slack`、`agentcore` 等）由二进制自己通过 `chrome-use skills get <name>` 提供，所以说明永远和已安装版本一致。
 
-执行 chrome-use extension install 时设置 CHROME_USE_NO_UPDATE_CHECK=1，Chrome 启动的原生宿主也会关闭检查和自动升级。只设置 CHROME_USE_AUTO_UPGRADE=0 则保留检查。清除这些变量后重新安装可恢复默认，doctor 修复会保留设置。
+执行 chrome-use extension install 时设置 USE_NO_AUTOUPDATE=1 或 CHROME_USE_NO_UPDATE_CHECK=1，Chrome 启动的原生宿主也会关闭检查和自动升级。只设置 CHROME_USE_AUTO_UPGRADE=0 则保留检查。清除这些变量后重新安装可恢复默认，doctor 修复会保留设置。
 
 升级二进制**不会**更新已经拷到 runner 里的 SKILL.md；那份副本在二进制之外。`chrome-use upgrade` 两样都管：先装最新的 GitHub Release，再逐个刷新找到的 skill 副本（Claude Code 插件、git checkout、安装脚本写入的目录；`npx skills add` 拷的副本会提示运行 `npx skills update chrome-use`）。`chrome-use upgrade --check`（或 `--json`）什么都不改，只报告当前版本、最新版本和 skill 装在哪；退出码 2 表示检查失败。其他命令，以及 Chrome 每次启动本机连接时，每天最多在后台检查一次；有新版本就在后台原地安装（下次运行生效），并刷新 skill 副本。设 `CHROME_USE_AUTO_UPGRADE=0` 可关掉自动安装，改为每次在 stderr 打一行提示；设 `CHROME_USE_NO_UPDATE_CHECK=1` 或全家通用的 `USE_NO_UPDATE_CHECK=1` 连检查一起关掉。装在没有写权限的位置（包管理器的路径）时不会替换，只提示要运行的命令。扩展的弹窗和侧边栏也会显示 CLI 是否过旧，带"更新 CLI"按钮，扩展自己有更新待装时同样会提示。只刷新 skill 用 `chrome-use skills update`（`refresh` / `install` 是同一个命令；加 `--project` 装到 `./` 而不是全局）。
 

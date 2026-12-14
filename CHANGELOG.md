@@ -1,12 +1,30 @@
 # Changelog
 
-## 1.5.310
+## 1.5.311
 
 <!-- release:start -->
+### Bug Fixes
+
+This release tightens local native host permissions. Upgrade the CLI and restart Chrome to replace existing native hosts.
+
+### Improvements
+
+Set USE_NO_AUTOUPDATE=1 to disable background updates for the CLI and at native host installation.
+
+Closing discarded tabs follows verified replacements. More commands report handled dialogs. Extension 0.5.114 adds clearer stale-session errors and an optional managed policy for restored agent tabs. The CLI security update works with 0.5.113.
+
+Related changes: #960, #962, #963, #964.
+
+### Contributors
+
+@DeMonkeyCoder and @leeguooooo
+<!-- release:end -->
+
+## 1.5.310
+
 Works with extension ab-connect 0.5.113. No extension update is needed.
 
 Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.
-<!-- release:end -->
 
 ## 1.5.309
 

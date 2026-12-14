@@ -270,3 +270,17 @@ test('the worker closes restored groups only when the copy says so, and reports 
   const state = background.slice(background.indexOf("if (method === 'ABExt.state') {"))
   assert.match(state.slice(0, 3000), /closeRestoredAgentTabs: await restoredTabsSetting\.enabled\(\)/)
 })
+
+test('a newly pinned or regrouped tab is left open', async () => {
+  for (const change of [{ pinned: true }, { groupId: 7 }]) {
+    const e = env({ groups: [{ id: 1, title: '✦ fixture' }], tabs: [{ id: 1, groupId: 1 }, { id: 2, groupId: -1 }] })
+    const query = e.tabs.query
+    e.tabs.query = async q => {
+      const tabs = await query(q)
+      if (q.windowType === 'normal') Object.assign(tabs[0], change)
+      return tabs
+    }
+    await ungroupRestoredAgentGroups(e)
+    assert.deepEqual(e.calls, [['ungroup', [1]]])
+  }
+})
