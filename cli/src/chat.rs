@@ -353,7 +353,7 @@ async fn run_chat_turn(
                 match tokio::time::timeout(tool_timeout, chat::execute_chat_tool(session, command))
                     .await
                 {
-                    Ok(r) => r,
+                    Ok(r) => r.text,
                     Err(_) => "Tool execution timed out after 60 seconds.".to_string(),
                 };
 

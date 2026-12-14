@@ -6,7 +6,7 @@
 // Invoked by `chrome-use site <site>/<cmd>` when no chrome-use adapter has
 // that name: node opencli_runner.mjs <request.json>
 // request: { pkgDir, clisDir?, chromeUse, session, site, name, modulePath, kwargs }
-// stdout: one JSON line { success, data | error, hint? }
+// stdout: one JSON line { success, data | error, hint?, dialogsHandled? }
 //
 // `node opencli_runner.mjs --list <request.json>` with { pkgDir, clisDir }
 // imports every adapter module under clisDir (a source the user added with
@@ -31,6 +31,12 @@ const { executePipeline } = await mod('pipeline/index.js');
 const { prepareCommandArgs } = await mod('execution.js');
 const { shouldUseBrowserSession } = await mod('capabilityRouting.js');
 
+// The alert and beforeunload dialogs chrome-use accepted by itself, as the
+// replies to this run's chrome-use calls reported them (`dialogsHandled`).
+// Nobody prints those replies, so the result carries them, failed or not.
+const dialogsHandled = [];
+const reportedDialogs = () => (dialogsHandled.length ? { dialogsHandled } : {});
+
 function cu(args, stdin) {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
@@ -46,9 +52,15 @@ function cu(args, stdin) {
       try { resp = JSON.parse(out.trim().split('\n').pop()); } catch (_) {
         return reject(new Error(`chrome-use ${args[0]}: ${(err || out).trim().slice(0, 500)}`));
       }
+      const reported = resp?.data?.dialogsHandled;
+      if (Array.isArray(reported)) dialogsHandled.push(...reported);
       if (!resp.success) return reject(new Error(`chrome-use ${args[0]}: ${resp.error}`));
       resolve(resp.data);
     });
+    // A chrome-use that exits before it reads its input (a quick failure)
+    // closes the pipe, and the write then fails with EPIPE. Unhandled, that
+    // error would end this process; the reply read on 'close' decides.
+    child.stdin.on('error', () => {});
     child.stdin.end(stdin ?? '');
   });
 }
@@ -244,8 +256,8 @@ try {
   } else {
     throw new Error(`opencli: ${req.site}/${req.name} has neither func nor pipeline`);
   }
-  emit({ success: true, data: result ?? null });
+  emit({ success: true, data: result ?? null, ...reportedDialogs() });
 } catch (e) {
-  emit({ success: false, error: e?.message || String(e), hint: e?.hint, code: e?.code });
+  emit({ success: false, error: e?.message || String(e), hint: e?.hint, code: e?.code, ...reportedDialogs() });
   process.exitCode = 1;
 }

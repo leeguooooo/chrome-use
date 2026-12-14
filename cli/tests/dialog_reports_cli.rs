@@ -1,6 +1,7 @@
 //! Dialog reports (`dialogsHandled`) on replies the CLI answers with output
 //! of its own, through the real binary and a stub daemon (no browser): the
-//! reply that asked for an interactive confirmation, and `teach stop`.
+//! reply that asked for an interactive confirmation, `teach stop`,
+//! `close --all`, a site command run through OpenCLI, and a `test` suite.
 #![cfg(unix)]
 mod common;
 use common::{text, Stub};
@@ -165,4 +166,314 @@ fn teach_stop_keeps_the_dialogs_its_reply_reported() {
         line_of(&printed, "alert dialog accepted: \"Saved\"").is_some(),
         "{text}"
     );
+}
+
+/// A `close` that reports an alert.
+fn closing(cmd: &Value) -> Value {
+    match cmd["action"].as_str() {
+        Some("close") => json!({ "success": true, "data": {
+            "closed": true,
+            "dialogsHandled": [alert("At close")],
+        } }),
+        _ => json!({ "success": true, "data": {} }),
+    }
+}
+
+/// [`closing`], but the close fails after the alert.
+fn failing_close(cmd: &Value) -> Value {
+    match cmd["action"].as_str() {
+        Some("close") => json!({
+            "success": false,
+            "error": "the browser did not answer",
+            "data": { "dialogsHandled": [alert("At close")] },
+        }),
+        _ => json!({ "success": true, "data": {} }),
+    }
+}
+
+/// `close --all` sends `close` to every session and prints a summary of its
+/// own. The daemon exits after its reply, so no later reply can report the
+/// dialogs that one took: the summary lists them with the session's name,
+/// whether the close worked or not, and text output prints them.
+#[test]
+fn close_all_reports_the_dialogs_of_the_sessions_it_closes() {
+    let replies: [(fn(&Value) -> Value, i32); 2] = [(closing, 0), (failing_close, 1)];
+    for (reply, code) in replies {
+        let stub = Stub::start_with("dialogs-close", reply);
+        // `close --all` closes the sessions whose daemon process is alive.
+        std::fs::write(
+            stub.sock_dir().join("dialogs-close.pid"),
+            std::process::id().to_string(),
+        )
+        .unwrap();
+        let out = stub.run(&["close", "--all"]);
+        let text = text(&out);
+        assert_eq!(out.status.code(), Some(code), "{text}");
+        let summary: Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {text}"));
+        let dialogs = &summary["data"]["dialogsHandled"];
+        assert_eq!(dialogs[0]["message"], "At close", "{text}");
+        assert_eq!(dialogs[0]["session"], "dialogs-close", "{text}");
+        let plain = stub
+            .command(&[])
+            .args(["--session", "dialogs-close", "close", "--all"])
+            .output()
+            .expect("run chrome-use");
+        assert!(
+            line_of(&plain, "alert dialog accepted: \"At close\"").is_some(),
+            "{}",
+            common::text(&plain)
+        );
+    }
+}
+
+/// The daemon for the OpenCLI tests: a chrome-use adapter run (`site`) that
+/// fails after an alert, and a `get url` that reports one.
+fn site_daemon(cmd: &Value) -> Value {
+    match cmd["action"].as_str() {
+        Some("site") => json!({
+            "success": false,
+            "error": "adapter failed",
+            "data": { "dialogsHandled": [alert("From the adapter")] },
+        }),
+        Some("url") => json!({ "success": true, "data": {
+            "url": "https://shop.test/",
+            "dialogsHandled": [alert("From get url")],
+        } }),
+        _ => json!({ "success": true, "data": {} }),
+    }
+}
+
+/// An OpenCLI package stand-in in `home`'s `~/.chrome-use/opencli`: the
+/// modules `opencli_runner.mjs` imports, a manifest, and the commands
+/// `t/run`, `t/broken`, `t/feed` and `t/big`. The first three read the tab's
+/// URL through chrome-use (`page.getCurrentUrl()`) twice: once before the
+/// command, to see whether it must navigate first, and once in it;
+/// `t/broken` then throws. `t/feed` also has a chrome-use adapter, whose
+/// failure falls back to OpenCLI's command. `t/big` evaluates a 4 MiB
+/// expression.
+fn fake_opencli(home: &std::path::Path) {
+    let pkg = home.join(".chrome-use/opencli/node_modules/@jackwener/opencli");
+    let files: [(&str, &str); 8] = [
+        (
+            "package.json",
+            r#"{ "name": "@jackwener/opencli", "version": "0.0.0", "type": "module" }"#,
+        ),
+        (
+            "dist/src/browser/base-page.js",
+            "export class BasePage {}\n",
+        ),
+        (
+            "dist/src/browser/utils.js",
+            "export const buildEvaluateExpression = (input) => String(input);\n",
+        ),
+        (
+            "dist/src/registry-api.js",
+            "const registry = new Map();\nexport const getRegistry = () => registry;\n",
+        ),
+        (
+            "dist/src/pipeline/index.js",
+            "export const executePipeline = async () => null;\n",
+        ),
+        (
+            "dist/src/execution.js",
+            "export const prepareCommandArgs = (cmd, kwargs) => kwargs;\n",
+        ),
+        (
+            "dist/src/capabilityRouting.js",
+            "export const shouldUseBrowserSession = () => true;\n",
+        ),
+        (
+            "clis/t/run.js",
+            r#"import { getRegistry } from '../../dist/src/registry-api.js';
+const base = { site: 't', domain: 'shop.test', navigateBefore: 'https://shop.test/' };
+const url = async (page) => ({ url: await page.getCurrentUrl() });
+getRegistry().set('t/run', { ...base, name: 'run', func: url });
+getRegistry().set('t/feed', { ...base, name: 'feed', func: url });
+getRegistry().set('t/broken', { ...base, name: 'broken', func: async (page) => {
+  await page.getCurrentUrl();
+  throw new Error('the page changed');
+} });
+getRegistry().set('t/big', { site: 't', name: 'big', func: async (page) => ({
+  result: await page.evaluate('x'.repeat(4 << 20)),
+}) });
+"#,
+        ),
+    ];
+    for (path, body) in files {
+        let file = pkg.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, body).unwrap();
+    }
+    let entry = |name: &str| {
+        json!({ "site": "t", "name": name, "access": "read", "domain": "shop.test",
+                "modulePath": "t/run.js", "args": [], "type": "js" })
+    };
+    std::fs::write(
+        pkg.join("cli-manifest.json"),
+        json!([entry("run"), entry("broken"), entry("feed")]).to_string(),
+    )
+    .unwrap();
+    let adapter = home.join(".chrome-use/sites/t/feed.js");
+    std::fs::create_dir_all(adapter.parent().unwrap()).unwrap();
+    std::fs::write(
+        adapter,
+        "/* @meta\n{ \"name\": \"t/feed\", \"domain\": \"shop.test\", \"args\": {}, \"readOnly\": true }\n*/\n\nasync function(args) {\n  return [];\n}\n",
+    )
+    .unwrap();
+}
+
+/// The messages of the dialogs a JSON reply reports.
+fn reported(reply: &Value) -> Vec<&str> {
+    reply["data"]["dialogsHandled"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["message"].as_str())
+        .collect()
+}
+
+/// A site command run through OpenCLI makes chrome-use calls of its own, and
+/// their replies take the dialogs the page raised: the command's output
+/// reports them, after it failed too, and after the dialogs of the
+/// chrome-use adapter it fell back from. Needs Node.js, as OpenCLI does.
+#[test]
+fn opencli_site_commands_report_the_dialogs_of_their_calls() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("node not found; skipping");
+        return;
+    }
+    let stub = Stub::start_with("dialogs-opencli", site_daemon);
+    fake_opencli(stub.home());
+    let quiet = [("AGENT_BROWSER_SITES_NO_AUTO_UPDATE", "1")];
+    for (spec, code, expected) in [
+        ("t/run", 0, vec!["From get url", "From get url"]),
+        ("t/broken", 1, vec!["From get url", "From get url"]),
+        (
+            "t/feed",
+            0,
+            vec!["From the adapter", "From get url", "From get url"],
+        ),
+    ] {
+        let out = stub.run_env(&["site", spec], &quiet);
+        let text = text(&out);
+        assert_eq!(out.status.code(), Some(code), "{spec}: {text}");
+        let reply: Value =
+            serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{spec}: {e}: {text}"));
+        assert_eq!(reported(&reply), expected, "{spec}: {text}");
+    }
+    let plain = stub
+        .command(&quiet)
+        .args(["--session", "dialogs-opencli", "site", "t/run"])
+        .output()
+        .expect("run chrome-use");
+    assert!(
+        line_of(&plain, "alert dialog accepted: \"From get url\"").is_some(),
+        "{}",
+        common::text(&plain)
+    );
+}
+
+/// The daemon for `chrome-use test`: `click #save` works after an alert,
+/// another click fails after one, and every other command works (the `eval`
+/// of an assert reads `true`).
+fn suite_daemon(cmd: &Value) -> Value {
+    match (cmd["action"].as_str(), cmd["selector"].as_str()) {
+        (Some("click"), Some("#save")) => json!({ "success": true, "data": {
+            "clicked": "#save",
+            "dialogsHandled": [alert("Saved")],
+        } }),
+        (Some("click"), _) => json!({
+            "success": false,
+            "error": "the page went away",
+            "data": { "dialogsHandled": [alert("Card declined")] },
+        }),
+        _ => json!({ "success": true, "data": { "result": true } }),
+    }
+}
+
+/// `chrome-use test` runs each step as a command of its own and prints only
+/// whether the case passed. It lists the dialogs each case's commands
+/// reported, for a case that passed and for one that failed.
+#[test]
+fn a_test_suite_lists_the_dialogs_of_each_case() {
+    let stub = Stub::start_with("dialogs-suite", suite_daemon);
+    let suite = stub.home().join("suite.yaml");
+    std::fs::write(
+        &suite,
+        "suite: dialogs\ncases:\n  - name: saves\n    steps:\n      - click: \"#save\"\n    assert:\n      - visible: \"#done\"\n  - name: pays\n    steps:\n      - click: \"#pay\"\n",
+    )
+    .unwrap();
+    let out = stub
+        .command(&[])
+        .args(["--session", "dialogs-suite", "--download-path"])
+        .arg(stub.home().join("artifacts"))
+        .arg("test")
+        .arg(&suite)
+        .output()
+        .expect("run chrome-use");
+    let text = text(&out);
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    for message in ["Saved", "Card declined"] {
+        assert!(
+            line_of(&out, &format!("alert dialog accepted: \"{message}\"")).is_some(),
+            "{message}: {text}"
+        );
+    }
+}
+
+/// The OpenCLI runner writes a call's input (an `eval` script) to the
+/// chrome-use it starts. A chrome-use that exits without reading it, as a
+/// quick failure does, closes the pipe: the runner still reads its reply
+/// instead of dying on the failed write (EPIPE).
+#[cfg(unix)]
+#[test]
+fn the_opencli_runner_outlives_a_call_that_leaves_its_input_unread() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("node not found; skipping");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    fake_opencli(dir.path());
+    let runner = dir.path().join("runner.mjs");
+    std::fs::write(&runner, include_str!("../src/opencli_runner.mjs")).unwrap();
+    let chrome_use = dir.path().join("chrome-use");
+    std::fs::write(
+        &chrome_use,
+        "#!/bin/sh\necho '{\"success\": true, \"data\": {\"result\": 7}}'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&chrome_use, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let request = dir.path().join("request.json");
+    let pkg = dir
+        .path()
+        .join(".chrome-use/opencli/node_modules/@jackwener/opencli");
+    std::fs::write(
+        &request,
+        json!({ "pkgDir": pkg, "chromeUse": chrome_use, "session": "s", "site": "t",
+                "name": "big", "modulePath": "t/run.js", "kwargs": {} })
+        .to_string(),
+    )
+    .unwrap();
+    let out = std::process::Command::new("node")
+        .arg(&runner)
+        .arg(&request)
+        .output()
+        .expect("run node");
+    let text = text(&out);
+    assert_eq!(out.status.code(), Some(0), "{text}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let reply: Value = serde_json::from_str(stdout.trim().lines().last().unwrap_or(""))
+        .unwrap_or_else(|e| panic!("{e}: {text}"));
+    assert_eq!(reply["success"], true, "{text}");
+    assert_eq!(reply["data"]["result"], 7, "{text}");
 }

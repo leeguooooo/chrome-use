@@ -395,6 +395,20 @@ pub fn fallback_reply(
     resp.add_handled_dialogs(dialogs);
 }
 
+/// Take the dialogs that the replies to an OpenCLI command's own chrome-use
+/// calls reported (`dialogsHandled`, beside `success` in the runner's
+/// envelope) off `env`. Nobody else prints those replies, so the output of
+/// the command the user ran carries them.
+pub fn take_dialogs(env: &mut Value) -> Vec<Value> {
+    match env
+        .as_object_mut()
+        .and_then(|fields| fields.remove("dialogsHandled"))
+    {
+        Some(Value::Array(dialogs)) => dialogs,
+        _ => Vec::new(),
+    }
+}
+
 /// Map CLI args onto the command's declared args: positional args fill the
 /// ones marked `positional` in order, `--key value` sets by name, and a bare
 /// `--flag` sets a boolean arg. Values stay strings; OpenCLI coerces them.
@@ -654,7 +668,8 @@ fn wait_with_deadline(
 const LIST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Run `site/name` through OpenCLI's runtime. Returns the runner's envelope:
-/// `{success, data}` or `{success: false, error, hint?}`.
+/// `{success, data}` or `{success: false, error, hint?}`, with the
+/// `dialogsHandled` its chrome-use calls reported ([`take_dialogs`]).
 pub fn run(spec: &str, entry: &Value, rest: &[String], session: &str) -> Value {
     let fail = |e: String| json!({ "success": false, "error": e });
     if !on_path("node") {

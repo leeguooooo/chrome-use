@@ -23,7 +23,9 @@
 //! ```
 
 use crate::flags::Flags;
-use serde_json::Value;
+use crate::output::OutputOptions;
+use serde_json::{json, Value};
+use std::cell::RefCell;
 use std::process::Command;
 use std::time::Instant;
 
@@ -124,7 +126,9 @@ pub fn run_test(suite_path: &str, flags: &Flags) -> i32 {
         base,
         artifacts_dir,
         session: session.clone(),
+        dialogs: RefCell::new(Vec::new()),
     };
+    let opts = OutputOptions::from_flags(flags);
 
     // --- setup (runs once) ---
     if let Some(setup) = suite.get("setup").and_then(|s| s.as_array()) {
@@ -134,10 +138,13 @@ pub fn run_test(suite_path: &str, flags: &Flags) -> i32 {
                 if owns_session {
                     runner.close();
                 }
+                runner.print_dialogs(&opts);
                 return 2;
             }
         }
     }
+
+    runner.print_dialogs(&opts);
 
     // --- cases ---
     println!("suite: {}  (session {})", suite_name, session);
@@ -154,6 +161,7 @@ pub fn run_test(suite_path: &str, flags: &Flags) -> i32 {
         match outcome {
             Ok(()) => {
                 passed += 1;
+                runner.print_dialogs(&opts);
                 println!("  {} {}  {:.1}s", ok(), name, secs);
             }
             Err(failure) => {
@@ -163,12 +171,14 @@ pub fn run_test(suite_path: &str, flags: &Flags) -> i32 {
                 if let Some(shot) = runner.capture_artifact(name) {
                     println!("      ↳ {}", shot);
                 }
+                runner.print_dialogs(&opts);
             }
         }
     }
 
     if owns_session {
         runner.close();
+        runner.print_dialogs(&opts);
     }
 
     println!(
@@ -189,6 +199,11 @@ struct Runner {
     base: Vec<String>,
     artifacts_dir: String,
     session: String,
+    /// The dialogs that the replies to the runner's commands reported
+    /// (`dialogsHandled`) since [`Runner::print_dialogs`] last printed them.
+    /// Each step is a command of its own and the runner prints none of its
+    /// replies, so it lists them with the case that ran the step.
+    dialogs: RefCell<Vec<Value>>,
 }
 
 impl Runner {
@@ -202,6 +217,9 @@ impl Runner {
             .map_err(|e| format!("spawning chrome-use: {}", e))?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         if let Ok(v) = serde_json::from_str::<Value>(stdout.trim()) {
+            if let Some(reported) = v["data"]["dialogsHandled"].as_array() {
+                self.dialogs.borrow_mut().extend(reported.iter().cloned());
+            }
             let success = v
                 .get("success")
                 .and_then(|b| b.as_bool())
@@ -224,6 +242,14 @@ impl Runner {
 
     fn close(&self) {
         let _ = self.cli(&["close".to_string()]);
+    }
+
+    /// Print the dialogs collected since the last call, as other commands
+    /// print a reply's (stderr, cut to `--max-output`, between the markers
+    /// with `--content-boundaries`).
+    fn print_dialogs(&self, opts: &OutputOptions) {
+        let dialogs = std::mem::take(&mut *self.dialogs.borrow_mut());
+        crate::output::print_handled_dialogs(&json!({ "dialogsHandled": dialogs }), opts);
     }
 
     /// `account: <id>` swaps a stored cookie-use login into this session. Used
