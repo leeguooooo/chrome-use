@@ -62,3 +62,19 @@ export function forgetReplacement(replaced, tabId) {
     tabId = next
   }
 }
+
+// Read only. Do not consume the chain: the next command still has to attach.
+export async function inspectReplacement(replaced, oldId, getTab, getTargets) {
+  if (!Number.isSafeInteger(oldId) || oldId <= 0) return null
+  const id = followReplacement(replaced, oldId)
+  if (id === oldId || replaced.has(id) || !Number.isSafeInteger(id) || id <= 0) return null
+  try {
+    const targets = (await getTargets()).filter(t => t.type === 'page' && t.tabId === id && t.id)
+    if (targets.length !== 1) return null
+    const tab = await getTab(id)
+    if (tab?.id !== id || followReplacement(replaced, oldId) !== id) return null
+    return { tabId: id, tab, replacementTarget: targets[0].id }
+  } catch {
+    return null
+  }
+}

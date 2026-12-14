@@ -4586,6 +4586,9 @@ pub struct BrowserManager {
     /// for `RELAY_PRUNE_MISSES` consecutive snapshots and at least three seconds; any snapshot that includes
     /// it resets the counter. Keyed by stable target_id.
     relay_target_misses: HashMap<String, (u32, std::time::Instant)>,
+    // Display-only replacements. Routing and deletion still use the original
+    // session until the scoped relay actually announces the new page.
+    listing_aliases: HashMap<String, (String, bool)>,
     /// Whether the relay accepted this session's group announcement and is
     /// therefore scoping `Target.getTargets` to our own tab group (issue #40).
     /// When true the daemon can safely adopt new targets again (follow-popup,
@@ -4834,6 +4837,7 @@ impl BrowserManager {
                 persisted_chrome_tabs: Default::default(),
                 active_target_id: None,
                 relay_target_misses: HashMap::new(),
+                listing_aliases: HashMap::new(),
                 relay_scoped: false,
                 next_tab_id: 1,
                 lost_tab_refs: Vec::new(),
@@ -4968,6 +4972,7 @@ impl BrowserManager {
             persisted_chrome_tabs: std::sync::Mutex::new(recorded_tabs),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
+            listing_aliases: HashMap::new(),
             relay_scoped: false,
             next_tab_id: 1,
             lost_tab_refs: Vec::new(),
@@ -5481,7 +5486,7 @@ impl BrowserManager {
         // reloaded or activated. Until then the tab is listed by its group.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
         for page in replaced {
-            let read = self.tab_inspect_by_id(page.tab_id);
+            let read = self.inspect_page(page.tab_id, true);
             let info = match tokio::time::timeout_at(deadline, read).await {
                 Ok(Ok(info)) => info,
                 Ok(Err(_)) => continue,
@@ -10198,6 +10203,7 @@ impl BrowserManager {
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
             relay_target_misses: HashMap::new(),
+            listing_aliases: HashMap::new(),
             relay_scoped: false,
             lost_tab_refs: Vec::new(),
             capture_console: false,
@@ -10246,6 +10252,10 @@ impl BrowserManager {
                         i == active
                     },
                 });
+                if let Some((target, discarded)) = self.listing_aliases.get(&p.target_id) {
+                    tab["targetId"] = json!(target);
+                    tab["discarded"] = json!(discarded);
+                }
                 if let Some(ownership) = tab_ownership(
                     self.browser_process.is_none(),
                     &p.target_id,
@@ -10722,7 +10732,7 @@ impl BrowserManager {
             .collect();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
         for (tab_id, old, old_session) in missing {
-            let read = self.tab_inspect_by_id(tab_id);
+            let read = self.inspect_page(tab_id, true);
             let info = match tokio::time::timeout_at(deadline, read).await {
                 Ok(Ok(info)) => info,
                 Ok(Err(_)) => continue,
@@ -10733,12 +10743,21 @@ impl BrowserManager {
             else {
                 continue;
             };
-            if !live.contains(next)
-                || info["sessionId"] != old_session
+            if info["sessionId"] != old_session
                 || chrome_id <= 0
                 || self.forced_targets.contains_key(next)
                 || is_disowned(next)
             {
+                continue;
+            }
+            if !live.contains(next) {
+                if info["replacedTargetId"].as_str() == Some(old.as_str())
+                    && !next.is_empty() && next != old
+                    && relay_chrome_tab_id(&old_session) != Some(chrome_id)
+                    && !self.pages.iter().any(|p| p.target_id == next)
+                {
+                    self.listing_aliases.insert(old, (next.to_owned(), info["discarded"] == true));
+                }
                 continue;
             }
             let Some(from) = self.pages.iter().position(|p| p.target_id == old) else {
@@ -10781,6 +10800,7 @@ impl BrowserManager {
     }
 
     pub async fn resync_targets(&mut self) -> Result<(), String> {
+        self.listing_aliases.clear();
         self.client
             .send_command_typed::<_, Value>(
                 "Target.setDiscoverTargets",
@@ -10799,7 +10819,7 @@ impl BrowserManager {
             .collect();
         // Not another session's tabs: the relay lists the whole group (#687).
         let live = self.without_leased_elsewhere(self.live_relay_targets(live).await);
-        let live_ids: HashSet<String> = live.iter().map(|t| t.target_id.clone()).collect();
+        let mut live_ids: HashSet<String> = live.iter().map(|t| t.target_id.clone()).collect();
         let on_relay = self.agent_group().is_some();
         if on_relay && self.relay_scoped {
             let target_ids: Vec<String> =
@@ -10857,6 +10877,7 @@ impl BrowserManager {
 
         if on_relay && self.relay_scoped {
             self.reconcile_relay_aliases(&live_ids).await?;
+            live_ids.extend(self.listing_aliases.keys().cloned());
         }
 
         // Prune tabs that are gone. On a LAUNCHED browser a missing target really
@@ -13039,6 +13060,10 @@ impl BrowserManager {
     }
 
     pub async fn tab_inspect_by_id(&self, tab_id: u32) -> Result<Value, String> {
+        self.inspect_page(tab_id, false).await
+    }
+
+    async fn inspect_page(&self, tab_id: u32, listing: bool) -> Result<Value, String> {
         let page = self
             .pages
             .iter()
@@ -13051,6 +13076,7 @@ impl BrowserManager {
                     "ABExt.inspectTab",
                     &json!({
                         "sessionId": page.session_id,
+                        "listing": listing,
                         "targetId": page.target_id,
                     }),
                     None,
@@ -13395,6 +13421,7 @@ async fn initialize_lightpanda_manager(
             persisted_chrome_tabs: Default::default(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
+            listing_aliases: HashMap::new(),
             relay_scoped: false,
             next_tab_id: 1,
             lost_tab_refs: Vec::new(),
@@ -17607,6 +17634,7 @@ mod relay_upload_tests {
             persisted_chrome_tabs: Default::default(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
+            listing_aliases: HashMap::new(),
             relay_scoped: false,
             next_tab_id: 1,
             lost_tab_refs: Vec::new(),
@@ -17954,6 +17982,27 @@ mod acting_target_tests {
             .unwrap();
         assert_eq!(result["browserTabs"][0]["discarded"], true);
         assert_eq!(log.lock().unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn passive_replacement_preserves_ref_before_first_command() {
+        relay_for_test(true);
+        let (url, _) = fake_cdp::start_with(move |req| {
+            assert_eq!(req["method"], "ABExt.inspectTab");
+            assert_eq!(req["params"]["listing"], true);
+            json!({"sessionId":"cb-tab-7","targetId":"T4","chromeTabId":42,
+                   "replacedTargetId":"T3","discarded":true})
+        }).await;
+        let mut mgr = BrowserManager::for_test(&url, vec![page(3, "cb-tab-7", "old")]).await;
+        mgr.created_targets.insert("T3".into());
+        mgr.reconcile_relay_aliases(&HashSet::new()).await.unwrap();
+        let rows = mgr.tab_list();
+        assert_eq!(rows[0]["tabId"], "t3");
+        assert_eq!(rows[0]["targetId"], "T4");
+        assert_eq!(rows[0]["discarded"], true);
+        assert!(mgr.created_targets.contains("T3"));
+        assert!(!mgr.created_targets.contains("T4"));
+        relay_for_test(false);
     }
 
     #[tokio::test]

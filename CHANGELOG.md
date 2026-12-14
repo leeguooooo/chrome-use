@@ -1,8 +1,19 @@
 # Changelog
 
-## 1.5.311
+## 1.5.312
 
 <!-- release:start -->
+### Bug Fixes
+
+**Tab listing after discard (#952).** With ab-connect 0.5.115, listings can report a replacement target under the original tab ref before the first command. This lookup does not reload the page or grant control of a new tab.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.311
+
 ### Bug Fixes
 
 This release tightens local native host permissions. Upgrade the CLI and restart Chrome to replace existing native hosts.
@@ -18,7 +29,6 @@ Related changes: #960, #962, #963, #964.
 ### Contributors
 
 @DeMonkeyCoder and @leeguooooo
-<!-- release:end -->
 
 ## 1.5.310
 

@@ -106,6 +106,7 @@ import { bindingsFrom, openTabPanel, panelTabKey, PANEL_TAB_PREFIX, tabForConver
 import { FrontTabGuard } from './front-tab-guard.js';
 import {
   followReplacement,
+  inspectReplacement,
   forgetReplacement,
   recordReplacement,
   reviveDiscardedTab,
@@ -2004,7 +2005,13 @@ async function handleForwardCdpCommand(msg) {
       tabForSession(requestedSession),
       tabIdFromSession(requestedSession),
     ];
-    const resolved = await resolveFirstLiveTab(candidates, (tabId) => chrome.tabs.get(tabId));
+    let resolved = await resolveFirstLiveTab(candidates, (tabId) => chrome.tabs.get(tabId));
+    if (!resolved && params?.listing === true && requestedTarget && requestedSession) {
+      await loadReplacedTabs();
+      resolved = await inspectReplacement(replacedTabs, tabIdFromSession(requestedSession),
+        id => chrome.tabs.get(id),
+        () => withRelayTimeout(chrome.debugger.getTargets(), 'replacement target registry'));
+    }
     if (!resolved) {
       const knownTabId = candidates.find((tabId) => tabId != null);
       if (knownTabId != null) {
@@ -2018,7 +2025,8 @@ async function handleForwardCdpCommand(msg) {
       relayHealth: getRelayHealth(),
       chromeTabId: tabId,
       sessionId: requestedSession || entry?.sessionId || null,
-      targetId: entry?.targetId || requestedTarget || null,
+      targetId: resolved.replacementTarget || entry?.targetId || requestedTarget || null,
+      ...(resolved.replacementTarget ? { replacedTargetId: requestedTarget } : {}),
       url: tab.url || tab.pendingUrl || '',
       committedUrl: tab.url || '',
       pendingUrl: tab.pendingUrl || '',
