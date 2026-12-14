@@ -230,8 +230,18 @@ jobs:
 
           # `--options runtime` is required for notarization. Verified locally
           # that the daemon still starts and drives a browser under it.
-          codesign --force --options runtime --timestamp \
-            -s "$APPLE_SIGN_IDENTITY" --keychain "$kc" "$bin"
+          # Newly imported intermediates can take time to reach the trust
+          # service on the private Mac. Retry only a chain resolution error.
+          for wait in 0 5 15; do
+            sleep "$wait"
+            if codesign --force --options runtime --timestamp \
+                -s "$APPLE_SIGN_IDENTITY" --keychain "$kc" "$bin" 2>"$RUNNER_TEMP/sign.log"; then
+              break
+            fi
+            cat "$RUNNER_TEMP/sign.log" >&2
+            grep -q 'unable to build chain' "$RUNNER_TEMP/sign.log" || exit 1
+            if [ "$wait" = 15 ]; then exit 1; fi
+          done
           codesign --verify --strict --verbose=2 "$bin"
 
           # The same binary as ChromeUse.app, signed as a bundle (see the
@@ -412,8 +422,18 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: List assets
-        run: ls -la dist
+      - name: Verify archives and build combined checksum manifest
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for asset in *.tar.gz *.dmg; do
+            test -s "$asset"
+            test -s "$asset.sha256"
+            read -r expected rest < "$asset.sha256"
+            printf '%s  %s\n' "$expected" "$asset"
+          done > SHA256SUMS
+          test "$(wc -l < SHA256SUMS)" -eq 9
+          shasum -a 256 -c SHA256SUMS
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -434,6 +454,7 @@ jobs:
             dist/*.tar.gz.sha256
             dist/*.dmg
             dist/*.dmg.sha256
+            dist/SHA256SUMS
           fail_on_unmatched_files: true
           body_path: release-notes.md
           append_body: false

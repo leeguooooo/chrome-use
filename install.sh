@@ -85,11 +85,11 @@ if curl -fsSL "$sha_url" -o "$tmp/pkg.sha256" 2>/dev/null; then
   elif command -v sha256sum >/dev/null 2>&1; then
     actual=$(sha256sum "$tmp/pkg.tar.gz" | awk '{print $1}')
   else
-    actual=""; info "no sha256 tool found, skipping verification"
+    err "a SHA-256 verifier is required"
   fi
-  [ -z "$actual" ] || [ "$expected" = "$actual" ] || err "checksum mismatch (expected $expected, got $actual)"
+  [ -n "$actual" ] && [ "$expected" = "$actual" ] || err "checksum mismatch (expected $expected, got $actual)"
 else
-  info "no .sha256 published, skipping verification"
+  err "cannot download the release checksum; nothing installed"
 fi
 
 tar -xzf "$tmp/pkg.tar.gz" -C "$tmp"
