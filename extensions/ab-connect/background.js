@@ -1425,7 +1425,24 @@ function isPermanentAttachError(e) {
 // across the transient window of a process swap (with a couple of short retries).
 // Returns the tabId on success, or null when the tab is genuinely gone
 // (closed / restricted). (issues #20.1, #23)
-async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}) {
+//
+// onReplaced records a replacement asynchronously, so one can arrive after the
+// recovery looked for it (the target search below waits up to ~6 s). Such a
+// replacement gets the same recovery once before the tab counts as lost.
+// `considered` collects the replacements recovery looked at, so that the error
+// for a failed recovery names a replacement as unattachable only if it was one.
+async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}, considered = new Set()) {
+  const recovered = await recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered);
+  if (recovered != null) return recovered;
+  const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
+  if (tabId == null) return null;
+  await loadReplacedTabs();
+  const replacement = followReplacement(replacedTabs, tabId);
+  if (replacement === tabId || considered.has(replacement)) return null;
+  return recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered);
+}
+
+async function recoverSessionTabOnce(sessionId, beforeRecoveryTarget, considered) {
   const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
   // 1) Fast path: the encoded Chrome tabId still exists — re-attach it (covers
   //    the common renderer-process swap where the tabId is preserved, #23).
@@ -1458,6 +1475,7 @@ async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}) {
     await loadReplacedTabs();
     const replacement = followReplacement(replacedTabs, tabId);
     if (replacement !== tabId) {
+      considered.add(replacement);
       let tab = await chrome.tabs.get(replacement).catch(() => null);
       if (reattachable(tab)) beforeRecoveryTarget(replacement);
       if (reattachable(tab) && tab.discarded) {
@@ -1504,6 +1522,7 @@ async function recoverSessionTab(sessionId, beforeRecoveryTarget = () => {}) {
       }
       const t = targets && targets.find((x) => x.id === targetId && x.tabId != null);
       if (t && t.tabId != null) {
+        considered.add(t.tabId);
         const tab = await chrome.tabs.get(t.tabId).catch(() => null);
         if (reattachable(tab)) {
           beforeRecoveryTarget(t.tabId);
@@ -2335,12 +2354,13 @@ async function handleForwardCdpCommand(msg) {
     if (!browserNavigationReady && !tabs.has(tabId)) {
       const beforeRecoveryTarget = canUseBrowserNavigationFallback(method, params, childSid)
         ? id => guardTab(id, agentSession) : undefined;
-      const recovered = await recoverSessionTab(sessionId, beforeRecoveryTarget);
+      const considered = new Set();
+      const recovered = await recoverSessionTab(sessionId, beforeRecoveryTarget, considered);
       if (!recovered) {
         // A dead tab's host record goes now, so the next getTargets does not
         // list it and attaching to it fails (#519).
         await reportTabIfGone(tabId);
-        throw new Error(await staleSessionMessage(sessionId, method, tabId));
+        throw new Error(await staleSessionMessage(sessionId, method, tabId, considered));
       }
       tabId = recovered;
       guardTab(tabId, agentSession);
@@ -2704,13 +2724,33 @@ function reattachable(tab) {
 // The error for a session whose tab could not be re-attached. A tab Chrome
 // still has is said to be open, with why the re-attach could not work when the
 // page shows it: "its tab is gone" for a tab that is still there sends the
-// agent looking for a closed tab (#847). Only the URL scheme is named.
-async function staleSessionMessage(sessionId, method, tabId) {
+// agent looking for a closed tab (#847). The same holds for the tab Chrome put
+// in its place (a discard gives it a new id, kept in replacedTabs) when
+// recoverSessionTab could not attach it: "its tab is gone" would let a caller
+// count the session's tab closed while its replacement is open. Only the URL
+// scheme is named. A replacement that recovery did not consider (`considered`;
+// Chrome recorded it after recovery looked) is named as open and untried.
+async function staleSessionMessage(sessionId, method, tabId, considered = new Set()) {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (tab && tab.id != null) {
     return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} is still open, but the ` +
       `debugger could not re-attach to it (${unattachableReason(tab)}). Nothing was sent to ` +
       `another tab.`;
+  }
+  await loadReplacedTabs();
+  const replacementId = followReplacement(replacedTabs, tabId);
+  const replacement = replacementId !== tabId
+    ? await chrome.tabs.get(replacementId).catch(() => null)
+    : null;
+  if (replacement && replacement.id != null && !considered.has(replacementId)) {
+    return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} was replaced by tab ` +
+      `${replacementId}, which is still open; Chrome recorded the replacement after this ` +
+      `command's recovery looked for it, so nothing was sent to it. Retry the command.`;
+  }
+  if (replacement && replacement.id != null) {
+    return `stale sessionId ${sessionId} for ${method}: its tab ${tabId} was replaced by tab ` +
+      `${replacementId}, which is still open, but the debugger could not re-attach to it ` +
+      `(${unattachableReason(replacement)}). Nothing was sent to another tab.`;
   }
   return `stale sessionId ${sessionId} for ${method}: its tab is gone (closed, ` +
     `navigated across processes, or lost after an extension restart). ` +
@@ -2721,7 +2761,10 @@ function unattachableReason(tab) {
   const url = typeof tab?.url === 'string' && tab.url ? tab.url : String(tab?.pendingUrl || '');
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
   if (!scheme) return 'its page has no URL yet';
-  if (SKIP_URL.test(`${scheme}:`)) return `it shows a ${scheme}: page, which extensions may not debug`;
+  // about:blank is the one about: page the debugger attaches to (`reattachable`).
+  if (SKIP_URL.test(`${scheme}:`) && !BLANK_URL.test(url)) {
+    return `it shows a ${scheme}: page, which extensions may not debug`;
+  }
   return 'Chrome refused the re-attach or did not finish it';
 }
 

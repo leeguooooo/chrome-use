@@ -170,6 +170,18 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
             retryable: false,
         };
     }
+    // The CLI's own message for a replacement the relay learned of only after
+    // the command looked for its tab. Nothing was sent to the replacement, so
+    // the command can run again, as the message says. Only an error that starts
+    // with the whole message counts, before the generic rules below: a note
+    // appended to it does not change its class, and the message quoted in
+    // another error, such as in a selector, does not take this class.
+    if message.starts_with(crate::native::browser::REPLACED_AFTER_LOOKUP) {
+        return ErrorMetadata {
+            code: "stale_target",
+            retryable: true,
+        };
+    }
     if lower.contains("timeout") || lower.contains("timed out") {
         return ErrorMetadata {
             code: "timeout",
