@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { shouldForwardEvent } from './cdp-event-filter.js';
-import { eventSessionsForTab } from './tab-replacement.js';
+import { aliasSessionsOfTab } from './tab-replacement.js';
 
 // Exercise the real event handler, including its routing and stale-tab guards.
 const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
@@ -19,7 +19,7 @@ function fixture({ denied = false } = {}) {
   vm.runInNewContext(source.slice(start, end), {
     chrome: { debugger: { onEvent: { addListener(fn) { handler = fn; } } } },
     whenReady: fn => fn(), tabs, childSessionToTab, shouldForwardEvent,
-    sessionToTab: new Map([['cb-tab-12', 12]]), eventSessionsForTab,
+    sessionToTab: new Map([['cb-tab-12', 12]]), aliasSessionsOfTab,
     postToHost: value => events.push(JSON.parse(JSON.stringify(value))),
     trackedDebuggerCommand: (target, method, params) => {
       calls.push(JSON.parse(JSON.stringify({ target, method, params })));

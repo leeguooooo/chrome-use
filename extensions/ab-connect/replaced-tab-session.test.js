@@ -173,17 +173,17 @@ test("another session's tab is not followed through a replacement it never had",
   assert.equal(await r.context.recoverSessionTab('cb-tab-9'), 9)
 })
 
-test("a followed replacement's events also reach the session that followed it", async () => {
+test("a followed replacement's events also reach the session that followed it, routed by the tab's own session", async () => {
   const r = await sessionOnTab7()
   await r.replace(7, 42)
   await r.context.recoverSessionTab('cb-tab-7')
   r.posted.length = 0
   await r.event({ tabId: 42 }, 'Page.loadEventFired', { timestamp: 1 })
-  assert.deepEqual(r.posted.map(m => [m.method, m.params.sessionId, m.params.method]), [
-    ['forwardCDPEvent', 'cb-tab-42', 'Page.loadEventFired'],
-    ['forwardCDPEvent', 'cb-tab-7', 'Page.loadEventFired'],
+  // The tab's own event as before, then a copy the host sends to this tab's group only.
+  assert.deepEqual(JSON.parse(JSON.stringify(r.posted)), [
+    { method: 'forwardCDPEvent', params: { sessionId: 'cb-tab-42', method: 'Page.loadEventFired', params: { timestamp: 1 } } },
+    { method: 'forwardCDPAliasEvent', params: { sessionId: 'cb-tab-7', tabSessionId: 'cb-tab-42', method: 'Page.loadEventFired', params: { timestamp: 1 } } },
   ])
-  assert.deepEqual(r.posted[1].params.params, { timestamp: 1 })
 })
 
 test("a child frame's event goes to its own session only", async () => {
@@ -192,11 +192,11 @@ test("a child frame's event goes to its own session only", async () => {
   await r.context.recoverSessionTab('cb-tab-7')
   r.posted.length = 0
   await r.event({ tabId: 42, sessionId: 'frame-1' }, 'Page.frameNavigated', {})
-  assert.deepEqual(r.posted.map(m => m.params.sessionId), ['frame-1'])
+  assert.deepEqual(r.posted.map(m => [m.method, m.params.sessionId]), [['forwardCDPEvent', 'frame-1']])
 })
 
 test('a tab nobody followed sends its events under its own session only', async () => {
   const r = await sessionOnTab7()
   await r.event({ tabId: 7 }, 'Page.loadEventFired', {})
-  assert.deepEqual(r.posted.map(m => m.params.sessionId), ['cb-tab-7'])
+  assert.deepEqual(r.posted.map(m => [m.method, m.params.sessionId]), [['forwardCDPEvent', 'cb-tab-7']])
 })

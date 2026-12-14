@@ -111,7 +111,7 @@ import {
   recordReplacement,
   reviveDiscardedTab,
   carryAliasedSessions,
-  eventSessionsForTab,
+  aliasSessionsOfTab,
 } from './tab-replacement.js';
 
 // The position marker's backstop (#850): clear a marker the daemon drew and
@@ -2971,15 +2971,19 @@ chrome.debugger.onEvent.addListener(
         childSessionToTab.delete(String(params.sessionId));
       }
       if (!shouldForwardEvent(method)) return;
-      // A child (OOPIF) session's event goes to that session alone. A tab's own
-      // event also goes to each session that followed this tab as a replacement.
-      const sessionIds = source.sessionId
-        ? [source.sessionId]
-        : eventSessionsForTab(sessionToTab, tabId, entry.sessionId);
-      for (const sessionId of sessionIds) {
+      postToHost({
+        method: 'forwardCDPEvent',
+        params: { sessionId: source.sessionId || entry.sessionId, method, params },
+      });
+      // A session that followed this tab as a replacement waits for the tab's
+      // events under its own id. The host routes each copy by the tab's own
+      // session, to that tab's group only; a host without forwardCDPAliasEvent
+      // drops it. A child frame's event stays with its own session.
+      if (source.sessionId) return;
+      for (const sessionId of aliasSessionsOfTab(sessionToTab, tabId, entry.sessionId)) {
         postToHost({
-          method: 'forwardCDPEvent',
-          params: { sessionId, method, params },
+          method: 'forwardCDPAliasEvent',
+          params: { sessionId, tabSessionId: entry.sessionId, method, params },
         });
       }
     })

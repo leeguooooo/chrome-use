@@ -72,14 +72,14 @@ export function carryAliasedSessions(sessionToTab, replaced, removed, added, lim
 }
 
 /**
- * The sessions a top-level debugger event of `tabId` belongs to: the tab's own
- * session first, then every session that followed this tab as a replacement
- * (an alias in `sessionToTab`). A daemon waits for events such as
- * Page.loadEventFired under the session it holds, which for a followed
- * replacement is the old tab's.
+ * The sessions that followed `tabId` as a replacement (aliases in
+ * `sessionToTab`), other than the tab's own. A daemon waits for events such
+ * as Page.loadEventFired under the session it holds, which for a followed
+ * replacement is the old tab's, so each of these gets a copy of the tab's
+ * top-level events.
  */
-export function eventSessionsForTab(sessionToTab, tabId, ownSessionId) {
-  const sessions = [ownSessionId]
+export function aliasSessionsOfTab(sessionToTab, tabId, ownSessionId) {
+  const sessions = []
   for (const [sessionId, mapped] of sessionToTab) {
     if (mapped === tabId && sessionId !== ownSessionId) sessions.push(sessionId)
   }
