@@ -53,6 +53,39 @@ export function recordReplacement(replaced, removed, added, limit = MAX_REMEMBER
   while (replaced.size > limit) replaced.delete(replaced.keys().next().value)
 }
 
+/**
+ * Chrome replaced `removed`, a tab some sessions already reach through an alias
+ * (they followed it as a replacement before). Record `added` as the next hop for
+ * each such session's own tab id, in place: detaching `removed` drops the alias,
+ * and the chain from the session's own tab was forgotten when it followed the
+ * first replacement, so without this the session's next command finds no tab.
+ * `sessionToTab` maps `cb-tab-<id>` sessions to the tab now serving them.
+ */
+export function carryAliasedSessions(sessionToTab, replaced, removed, added, limit = MAX_REMEMBERED) {
+  for (const [sessionId, tabId] of sessionToTab) {
+    if (tabId !== removed) continue
+    const own = /^cb-tab-(\d+)$/.exec(sessionId)
+    const ownTab = own ? Number(own[1]) : null
+    if (ownTab == null || ownTab === removed || ownTab === added) continue
+    recordReplacement(replaced, ownTab, added, limit)
+  }
+}
+
+/**
+ * The sessions a top-level debugger event of `tabId` belongs to: the tab's own
+ * session first, then every session that followed this tab as a replacement
+ * (an alias in `sessionToTab`). A daemon waits for events such as
+ * Page.loadEventFired under the session it holds, which for a followed
+ * replacement is the old tab's.
+ */
+export function eventSessionsForTab(sessionToTab, tabId, ownSessionId) {
+  const sessions = [ownSessionId]
+  for (const [sessionId, mapped] of sessionToTab) {
+    if (mapped === tabId && sessionId !== ownSessionId) sessions.push(sessionId)
+  }
+  return sessions
+}
+
 /** Forget the chain starting at `tabId` once a session has followed it. */
 export function forgetReplacement(replaced, tabId) {
   for (let i = 0; i < MAX_HOPS; i++) {

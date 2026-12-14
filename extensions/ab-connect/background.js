@@ -110,6 +110,8 @@ import {
   forgetReplacement,
   recordReplacement,
   reviveDiscardedTab,
+  carryAliasedSessions,
+  eventSessionsForTab,
 } from './tab-replacement.js';
 
 // The position marker's backstop (#850): clear a marker the daemon drew and
@@ -2969,10 +2971,17 @@ chrome.debugger.onEvent.addListener(
         childSessionToTab.delete(String(params.sessionId));
       }
       if (!shouldForwardEvent(method)) return;
-      postToHost({
-        method: 'forwardCDPEvent',
-        params: { sessionId: source.sessionId || entry.sessionId, method, params },
-      });
+      // A child (OOPIF) session's event goes to that session alone. A tab's own
+      // event also goes to each session that followed this tab as a replacement.
+      const sessionIds = source.sessionId
+        ? [source.sessionId]
+        : eventSessionsForTab(sessionToTab, tabId, entry.sessionId);
+      for (const sessionId of sessionIds) {
+        postToHost({
+          method: 'forwardCDPEvent',
+          params: { sessionId, method, params },
+        });
+      }
     })
 );
 
@@ -3111,6 +3120,8 @@ chrome.tabs.onReplaced.addListener(
       if (relayKnowsTab(removedTabId)) {
         await loadReplacedTabs();
         recordReplacement(replacedTabs, removedTabId, addedTabId);
+        // A session that followed removedTabId earlier follows this replacement too.
+        carryAliasedSessions(sessionToTab, replacedTabs, removedTabId, addedTabId);
         saveReplacedTabs();
       }
       // A confirmed agent pop-up stays one under its new id.
