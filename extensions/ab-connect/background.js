@@ -333,7 +333,7 @@ void restoredTabsSetting.refresh().catch(() => {});
 const restoredGroupPasses = createStartupPasses({
   delays: [2000, 10000, 30000],
   setTimer: (fn, ms) => setTimeout(fn, ms),
-  pass: ms => restoredTabsSetting.enabled().then(closeTabs => ungroupRestoredAgentGroups({
+  pass: ms => restoredTabsSetting.forPass(ms === 30000).then(closeTabs => closeTabs === undefined ? undefined : ungroupRestoredAgentGroups({
     // A tab an agent created in this browser run is owned before it is
     // grouped; a restored tab is not (tab ids change across a restart).
     groups: chrome.tabGroups, tabs: chrome.tabs, inUse: tabId => tabs.has(tabId) || ownedTabs.has(tabId),

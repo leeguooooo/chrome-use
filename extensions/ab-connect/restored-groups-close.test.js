@@ -262,6 +262,28 @@ test("after an update, an earlier version's false leaves the setting to the swit
   }
 })
 
+test("with an earlier version's false and the switch on, a startup pass waits for the policy", async () => {
+  const reads = []
+  const managed = answer => async key => { reads.push(key); if (answer instanceof Error) throw answer; return answer }
+  const setting = (answer, local = { [EARLIER_COPY]: false }, sync = { [CHOICE]: true }) =>
+    createRestoredTabsSetting(storage(managed(answer), local, sync))
+  // A policy set to false that the earlier version copied: read before any pass acts, it closes nothing.
+  assert.equal(await setting({ closeRestoredAgentTabs: false }).forPass(false), false)
+  // No answer yet: the early passes leave the groups alone, so their tabs stay findable.
+  assert.equal(await setting({}).forPass(false), undefined)
+  // The last pass takes an empty answer for no policy, and the switch decides.
+  assert.equal(await setting({}).forPass(true), true)
+  // A read that fails: the early passes wait, the last one only ungroups.
+  assert.equal(await setting(new Error('no managed storage')).forPass(false), undefined)
+  assert.equal(await setting(new Error('no managed storage')).forPass(true), false)
+  // Nothing to wait for: the switch is off, the copy is this version's, or the earlier copy says true.
+  reads.length = 0
+  assert.equal(await setting({}, { [EARLIER_COPY]: false }, {}).forPass(false), false)
+  assert.equal(await setting({}, { [CLOSE_RESTORED_COPY]: null, [EARLIER_COPY]: false }).forPass(false), true)
+  assert.equal(await setting({}, { [EARLIER_COPY]: true }, { [CHOICE]: false }).forPass(false), true)
+  assert.deepEqual(reads, [], 'no policy read when nothing is in doubt')
+})
+
 test("the first copy this version writes replaces an earlier version's", async () => {
   for (const [managed, settled, copy, enabled] of [[{}, true, null, true], [{ closeRestoredAgentTabs: false }, false, false, false]]) {
     const s = storage(managed, { [EARLIER_COPY]: false }, { [CHOICE]: true })
@@ -371,7 +393,9 @@ test('the worker closes restored groups only when the copy says so, and reports 
   assert.ok(start >= 0)
   const body = background.slice(start, background.indexOf('\n});\n', start))
   assert.match(body, /delays: \[2000, 10000, 30000\]/)
-  assert.match(body, /restoredTabsSetting\.enabled\(\)/)
+  // Each pass asks what to do, the last one as such; undefined leaves the groups alone.
+  assert.match(body, /restoredTabsSetting\.forPass\(ms === 30000\)/)
+  assert.match(body, /closeTabs === undefined \? undefined : ungroupRestoredAgentGroups\(/)
   assert.match(body, /closeTabs,/)
   // After the last look the policy has arrived, so an answer without it clears the copy.
   assert.match(body, /restoredTabsSetting\.refresh\(true\)/)

@@ -139,8 +139,9 @@ export function closeRestoredEnabled(copy, choice) {
 /**
  * The policy as the worker last saw it, from what chrome.storage.local holds:
  * the copy, else an earlier version's true. An earlier version's false can
- * mean no policy, so until the worker reads the policy the switch decides;
- * the first pass after an update can run before that read.
+ * mean no policy as well as a policy set to false, so it gives undefined:
+ * `enabled()` then reports the switch, and a startup pass with the switch on
+ * waits for the policy (`forPass`).
  */
 export function closeRestoredCopyIn(stored) {
   const copy = stored?.[CLOSE_RESTORED_COPY];
@@ -160,8 +161,21 @@ export function closeRestoredSwitchView(managed, choice) {
  * read that fails or never answers changes nothing. `changed(changes, area)`
  * follows storage.onChanged. `enabled()` reads the copy and, while it holds
  * no policy, the person's choice: false when neither is set or readable.
+ * `forPass(last)` is what a startup pass does: true closes the tabs of
+ * restored agent groups, false only ungroups them, undefined leaves the groups
+ * for a later pass.
  */
 export function createRestoredTabsSetting(storage) {
+  // An earlier version's false copy with the switch on: see forPass.
+  const inDoubt = async () => {
+    try {
+      const stored = await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]);
+      if (stored?.[CLOSE_RESTORED_COPY] !== undefined || stored?.[CLOSE_RESTORED_EARLIER_COPY] !== false) return false;
+      return (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE] === true;
+    } catch {
+      return false;
+    }
+  };
   const save = async value => {
     if (value === undefined) return;
     await storage.local.set({ [CLOSE_RESTORED_COPY]: value });
@@ -191,6 +205,19 @@ export function createRestoredTabsSetting(storage) {
         return false;
       }
       return closeRestoredEnabled(copy, choice);
+    },
+    // After an update the copy can be an earlier version's false, which is
+    // either no policy or a policy set to false. With the switch on, the pass
+    // reads the policy first rather than close tabs a policy keeps. Without an
+    // answer the early passes leave the groups as Chrome restored them, since
+    // ungrouped tabs cannot be found again to close; the last pass takes an
+    // empty answer for no policy and, if the read failed, only ungroups. A
+    // read that never answers holds the passes, and the groups stay.
+    async forPass(last) {
+      if (!(await inDoubt())) return this.enabled();
+      await this.refresh(last);
+      if (!(await inDoubt())) return this.enabled();
+      return last ? false : undefined;
     },
   };
 }
