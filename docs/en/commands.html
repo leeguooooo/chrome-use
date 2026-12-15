@@ -537,6 +537,15 @@
         handles need ab-connect 0.5.30+.
       </p>
       <p>If Chrome discarded every matching tab in the session, <code>open &lt;url&gt;</code> leaves those tabs in place, loads the URL in a new background tab and verifies its URL in the renderer. Older relays without <code>ABExt.inspectTab</code> can reuse an unloaded tab from their cached records.</p>
+      <h3 id="remote-chrome-inventory">List tabs in a hosted Chrome profile</h3>
+      <p>If you already have a running hosted Chrome, use its full browser-level WebSocket URL as <code>CDP_URL</code>.
+        Keep the path and query string intact. Treat the URL as a credential when it grants access.</p>
+      <pre><code>chrome-use --cdp "$CDP_URL" --json tab list --all</code></pre>
+      <p>Look for the title or URL of the tab you prepared. The JSON gives you its <code>targetId</code>.
+        Direct CDP inventory does not report which tab is active. The command leaves the browser running
+        and opens no tabs. Keep the tab URLs and command errors private when they contain credentials.</p>
+      <p>For example, the <a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser virtual browser guide</a>
+        explains how to create a browser-scoped CDP link for a saved Chrome profile.</p>
       <h3 id="diag-pages">Page diagnostics: <code>diag pages</code></h3>
       <p>Run <code>chrome-use diag pages --measure --json</code> to see measured JavaScript heap by owner, coverage and macOS memory pressure. Untested pages have unknown usage. Heap totals exclude other renderer memory.</p>
       <p>With ab-connect 0.5.119 and CLI 1.5.318, idle maintenance sleeps verified, untouched agent tabs after the session ends and 30 minutes of inactivity. Chrome keeps the tab and reloads it on return. In-page state can be lost. Set <code>AGENT_BROWSER_GROUP_CLEANUP_MS=0</code> before starting the daemon to opt out. Explicit close commands and manual <code>tabs cleanup</code> remain destructive.</p>
@@ -1033,7 +1042,7 @@ JS</code></pre>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--json</span> ...              <span class="du-cmt"># JSON output, easy to parse</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--headed</span> ...            <span class="du-cmt"># default and always on (stealth)</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--full</span> ...              <span class="du-cmt"># full-page screenshot (-f)</span>
-<span class="du-prompt">$</span> chrome-use <span class="du-flag">--cdp</span> <span class="du-str">&lt;port&gt;</span> ...        <span class="du-cmt"># connect over CDP</span>
+<span class="du-prompt">$</span> chrome-use <span class="du-flag">--cdp</span> <span class="du-str">&lt;port|url&gt;</span> ...        <span class="du-cmt"># connect over CDP</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">-p</span> <span class="du-str">&lt;provider&gt;</span> ...        <span class="du-cmt"># cloud browser provider (--provider)</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--proxy</span> <span class="du-str">&lt;url&gt;</span> ...       <span class="du-cmt"># use a proxy server</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--proxy-bypass</span> <span class="du-str">&lt;hosts&gt;</span>   <span class="du-cmt"># hosts that bypass the proxy</span>

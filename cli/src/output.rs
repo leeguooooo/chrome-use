@@ -7608,7 +7608,7 @@ Options:
                              "showPosition": true in ~/.chrome-use/config.json)
   --headed                   Always on (default). Headless is forbidden (bot-detection tell);
                              display-less servers can opt back in with AGENT_BROWSER_ALLOW_HEADLESS=1
-  --cdp <port>               Connect via CDP (Chrome DevTools Protocol)
+  --cdp <port|url>           Connect via CDP (Chrome DevTools Protocol)
                              For Moli, start `moli serve --host 127.0.0.1 --port 9222 --layout`.
   --browser <profile>        Pin this session to a Chrome profile: display name, a unique
                              name prefix, directory ("Profile 14"), email, or id

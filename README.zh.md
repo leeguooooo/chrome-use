@@ -321,6 +321,8 @@ $ chrome-use open https://github.com/my-org/repo
 
 独立无头任务可以用 `moli serve --host 127.0.0.1 --port 9222 --layout` 启动 Moli，再用 `chrome-use --cdp 9222 open <url>` 连接。在 macOS arm64 上，chrome-use 1.5.296 配合 Moli 1.1.29 已在两个本地页面通过导航、交互快照、填写、点击、截图和标签清理测试。
 
+如果云端 Chrome 已在运行，可以把完整的浏览器级 WebSocket 地址交给 `--cdp`。参见[云端 Chrome 标签查询示例](https://chrome-use.leeguoo.com/commands.html#remote-chrome-inventory)，确认连接的是预期浏览器，查询过程无需打开新标签。
+
 ## 用法
 
 用 `chrome-use diag pages --measure --json` 按归属查看已测页面的 JavaScript 堆、测量覆盖数和 macOS 内存压力。未测页面显示未知，堆大小只反映渲染进程的一部分内存。
