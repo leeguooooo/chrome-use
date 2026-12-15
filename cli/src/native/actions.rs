@@ -10364,7 +10364,9 @@ async fn handle_click(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
     // cross-site `target=_blank` link is opened by us in a background tab
     // instead; the guard is armed in the clicked element's frame.
     let may_open_links = mgr.click_may_open_links_itself();
-    let link_mode = popup_guard::LinkMode::from_env();
+    let requested_background = cmd["backgroundLink"] == true;
+    let link_mode = if requested_background { popup_guard::LinkMode::All }
+        else { popup_guard::LinkMode::from_env() };
     let popup_guard = if link_mode != popup_guard::LinkMode::Off
         && may_open_links
         && button == "left"
@@ -10387,6 +10389,9 @@ async fn handle_click(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
             &state.iframe_sessions,
         )
         .await;
+        if requested_background && link_urls.is_empty() {
+            return Err("No click sent: --background-link requires a link with an href.".into());
+        }
         let bound_ws = mgr.ws_url().to_string();
         let (cb_skip, sid) = (state.cb_skip, state.session_id.clone());
         let refuse = |url: &str| {
@@ -10405,6 +10410,10 @@ async fn handle_click(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
     } else {
         None
     };
+
+    if requested_background && popup_guard.is_none() {
+        return Err("No click sent: --background-link requires a session-created relay tab and an available link guard.".into());
+    }
 
     // Chrome raises itself over the user's app when the page opens a tab
     // (#468): note which app is in front now, so it can be put back.

@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.5.315
+## 1.5.316
 
 <!-- release:start -->
+### Improvements
+
+**Background links (#908).** Use `click @e2 --background-link --follow` for an eligible same-site link. Native click behavior remains the default.
+
+**First tab recovery (#934).** With ab-connect 0.5.117, a lost reply can be recovered from the exact creation receipt without creating another tab. A changed or ambiguous tab stays unconfirmed.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.315
+
 ### Bug Fixes
 
 **Repeated tab replacement (#966).** With ab-connect 0.5.116, a session follows a tab through a second discard and receives the replacement's events in the original group.
@@ -14,7 +27,6 @@
 ### Contributors
 
 @DeMonkeyCoder and @leeguooooo
-<!-- release:end -->
 
 ## 1.5.314
 

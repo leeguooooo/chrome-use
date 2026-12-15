@@ -3263,7 +3263,9 @@ Examples:
             r##"
 chrome-use click - Click an element or a coordinate
 
-Usage: chrome-use click <selector> [--new-tab] [--allow-dom]
+Usage: chrome-use click <selector> [--new-tab | --background-link] [--allow-dom]
+  --background-link   Use background link handling for this click, including same-site links.
+                      Requires an agent-created relay tab. Site handlers may still open windows.
        chrome-use click <x> <y> | <x>,<y> | --coords <x>,<y>
 
 Clicks on the specified element. The selector can be a CSS selector,

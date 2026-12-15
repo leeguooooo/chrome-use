@@ -78,6 +78,7 @@ import {
   relayTargetsMessage,
   tabGoneEvent,
 } from './relay-records.js';
+import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
 import { createTaskTabAudio, shouldMuteTaskTabs } from './agent-tab-audio.js';
 import { createAttachmentHealth, isAttachmentCleanup, markTimedOut, sendTabCommand } from './tab-command.js';
@@ -372,6 +373,7 @@ const hostConnection = new HostConnectionState();
 const hostReconnect = new HostReconnectScheduler({ retry: () => connectHost() });
 /** tabId -> { sessionId, targetId } */
 const tabs = new Map();
+const firstTabReceipts = creationReceipts();
 /** tabId -> reload history, retained across debugger/process re-attachments. */
 const reloadStates = new Map();
 /** Tab ids Chrome reported removed or replaced. Late work for one (an attach
@@ -1997,6 +1999,10 @@ async function handleForwardCdpCommand(msg) {
     });
   }
 
+  if (method === 'ABExt.firstTabReceipt') {
+    return firstTabReceipts.read(params?.creationId, agentSession, id => chrome.tabs.get(id),
+      (id, target) => ownedTabs.has(id) && !tabGrants.get(id) && tabs.get(id)?.targetId === target);
+  }
   if (method === 'ABExt.inspectTab') {
     const requestedSession = String(params?.sessionId || '');
     const requestedTarget = String(params?.targetId || '');
@@ -2271,6 +2277,9 @@ async function handleForwardCdpCommand(msg) {
         permanent: isPermanentAttachError,
       });
       if (blankCreation) blankCreation.targetId = t.targetId;
+      if (params?.creationId && url === 'about:blank') {
+        firstTabReceipts.remember(params.creationId, agentSession, tab.id, t.targetId);
+      }
       return { targetId: t.targetId };
     } finally {
       creatingTabGroups.delete(tab.id);

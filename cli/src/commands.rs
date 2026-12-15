@@ -1003,6 +1003,10 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
         // === Core Actions ===
         "click" => {
             let new_tab = rest.contains(&"--new-tab");
+            let background_link = rest.contains(&"--background-link");
+            if background_link && new_tab {
+                return Err(ParseError::InvalidValue { message: "Choose --background-link or --new-tab".into(), usage: "click <selector> --background-link" });
+            }
             // `--follow`: if the click opens a new tab, switch the active tab to
             // it (default reports the opened tab but stays put) (issue #24-A).
             let follow = rest.contains(&"--follow");
@@ -1017,6 +1021,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 .filter(|a| !a.starts_with("--"))
                 .collect();
             if let Some((x, y)) = parse_coords(&coord_args) {
+                if background_link {
+                    return Err(ParseError::InvalidValue { message: "--background-link requires an element".into(), usage: "click <selector> --background-link" });
+                }
                 let mut cmd = json!({ "id": id, "action": "click", "x": x, "y": y });
                 // A point can be a `target=_blank` link too: `--follow` used
                 // to be dropped here, so the click never looked for its tab.
@@ -1051,6 +1058,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 });
             }
             let mut cmd = json!({ "id": id, "action": "click", "selector": sel });
+            if background_link { cmd["backgroundLink"] = json!(true); }
             // `--allow-dom`: if the target is covered, click it through the DOM
             // (isTrusted=false) instead of refusing.
             if rest.contains(&"--allow-dom") {
@@ -7614,6 +7622,16 @@ mod tests {
         assert_eq!(cmd["x"], 449.0);
         assert_eq!(cmd["y"], 320.0);
         assert!(cmd.get("selector").is_none());
+    }
+
+    #[test]
+    fn background_link_is_per_selector_and_keeps_follow() {
+        let c = parse_command(&args("click @e1 --background-link --follow"), &default_flags()).unwrap();
+        assert_eq!(c["backgroundLink"], true);
+        assert_eq!(c["follow"], true);
+        for raw in ["click 15 42 --background-link", "click @e1 --background-link --new-tab"] {
+            assert!(parse_command(&args(raw), &default_flags()).is_err());
+        }
     }
 
     #[test]

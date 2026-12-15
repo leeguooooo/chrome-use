@@ -138,6 +138,7 @@ Place the opt-in after the required text/selector, as the last option; `--` ends
 
 ```bash
 chrome-use click @e1           # Click
+chrome-use click @e1 --background-link --follow # per-click same-site background handling, can change sign-in behavior
 chrome-use click @e1 --new-tab # Click and open in new tab
 chrome-use dblclick @e1        # Double-click
 chrome-use focus @e1           # Focus element

@@ -8649,39 +8649,52 @@ impl BrowserManager {
         } else {
             self.dedicated_window()
         };
-        let created = tokio::time::timeout_at(
-            work,
-            self.client.send_command_typed::<_, CreateTargetResult>(
-                "Target.createTarget",
-                &CreateTargetParams {
-                    url: "about:blank".to_string(),
-                    agent_group,
-                    background: None,
-                    dedicated_window,
-                },
-                None,
-            ),
-        )
-        .await;
+        let mut params = serde_json::to_value(CreateTargetParams {
+            url: "about:blank".to_owned(), agent_group, background: None, dedicated_window,
+        }).map_err(|e| e.to_string())?;
+        let creation_id = self.via_relay().then(|| uuid::Uuid::new_v4().simple().to_string());
+        if let Some(id) = &creation_id {
+            params["creationId"] = json!(id);
+        }
+        // Leave time to verify a late acknowledgement and finish setup, without
+        // borrowing any of the ten seconds reserved for cleanup.
+        let create_by = if creation_id.is_some() { work - Duration::from_secs(3) } else { work };
+        let created = tokio::time::timeout_at(create_by,
+            self.client.send_command_typed::<_, CreateTargetResult>("Target.createTarget", &params, None),
+        ).await.unwrap_or_else(|_| Err("no answer within the first-tab budget".into()));
         let target_id = match created {
-            Ok(Ok(result)) => result.target_id,
-            Ok(Err(error)) => {
-                if opens_window {
-                    if let Some(opened) = first_tab::window_opened_after(&error) {
-                        first_tab::note_recovery(Some(opened), &error);
-                    } else {
-                        self.first_tab_readback(&error).await;
+            Ok(result) => result.target_id,
+            Err(error) => {
+                let opened = first_tab::window_opened_after(&error);
+                let mut recovered = None;
+                if let (Some(id), None) = (creation_id, opened) {
+                    for delay in [0, 200, 400] {
+                        tokio::time::sleep(Duration::from_millis(delay)).await;
+                        let check = self.client.send_command("ABExt.firstTabReceipt",
+                            Some(json!({"creationId": id})), None);
+                        match tokio::time::timeout(Duration::from_millis(300), check).await {
+                            Ok(Ok(reply)) => {
+                                if let Some(tid) = reply["targetId"].as_str().filter(|t| !t.is_empty()) {
+                                    recovered = Some(tid.to_owned());
+                                    break;
+                                }
+                            }
+                            _ => break,
+                        }
                     }
                 }
-                return Err(first_tab::create_failure(&error));
-            }
-            Err(_) => {
-                if opens_window {
-                    self.first_tab_readback("no answer within the first-tab budget").await;
+                if let Some(tid) = recovered {
+                    tid
+                } else {
+                    if opens_window {
+                        if let Some(value) = opened {
+                            first_tab::note_recovery(Some(value), &error);
+                        } else {
+                            self.first_tab_readback(&error).await;
+                        }
+                    }
+                    return Err(first_tab::create_failure(&error));
                 }
-                return Err(first_tab::create_failure(
-                    "no answer within the first-tab budget",
-                ));
             }
         };
         if opens_window {
