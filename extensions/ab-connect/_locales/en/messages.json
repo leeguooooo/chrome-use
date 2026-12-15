@@ -2387,6 +2387,18 @@
   "panel_recovery_alive": {
     "message": "The old agent process is still running."
   },
+  "panel_writer_busy": {
+    "message": "Another Codex window is using this conversation. No message was sent. Release the conversation there and resend here, or continue from saved history in a separate copy."
+  },
+  "panel_writer_legacy": {
+    "message": "Codex could not resume this conversation. Another window may be using it. You can continue from saved history without closing the original."
+  },
+  "panel_writer_copy": {
+    "message": "Continue in a separate copy"
+  },
+  "panel_writer_context": {
+    "message": "The first message will start an independent Codex thread from saved history. Failed messages are not replayed."
+  },
   "panel_recovery_continue": {
     "message": "Continue in a new conversation"
   },

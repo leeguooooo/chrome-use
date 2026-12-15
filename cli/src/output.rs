@@ -7499,6 +7499,8 @@ Setup:
                              Missing initial addresses are reported, never guessed.
                              Delete conversation requires confirmation; stop first.
                              Deletion reports saved page address cleanup failures.
+                             Busy Codex threads can continue in a separate copy.
+                             Failed messages are never replayed by the copy.
                              Agent panel chats, configuration writes, skills, images,
                              options and schedules support macOS/Linux/Windows.
                              Legacy read-only Windows hosts require a CLI upgrade.

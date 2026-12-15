@@ -255,6 +255,8 @@ function normalUrl(url) { try { const parsed = new URL(url); parsed.hash = ''; r
 // note and keep the original text available as a collapsed detail.
 export function readableError(text) {
   const raw = String(text);
+  if (raw.startsWith('[codex_thread_busy]')) return { text: t('panel_writer_busy') };
+  if (raw === 'Backend refused thread/resume; its protocol error was not treated as success') return { text: t('panel_writer_legacy') };
   try {
     const parsed = JSON.parse(raw.slice(raw.indexOf('{')));
     const message = parsed?.error?.message || parsed?.message || (typeof parsed?.error === 'string' ? parsed.error : '');

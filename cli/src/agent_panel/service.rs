@@ -1816,6 +1816,7 @@ impl Engine {
                     },
                 );
                 let chat = self.chat(id)?;
+                chat.fork_from = None;
                 chat.session_id = notice.data["sessionId"].as_str().map(String::from);
                 chat.model = notice.data["model"].as_str().map(String::from);
             }
@@ -3615,6 +3616,7 @@ fn start<'a>(
             profile,
             browser_session: format!("panel-{id}"),
             backend_session: chat.session_id,
+            fork_from: chat.fork_from,
             previous_model: chat.model,
             model: chat.requested_model,
             options: chat.options,

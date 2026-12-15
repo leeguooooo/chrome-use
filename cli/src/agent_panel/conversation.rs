@@ -319,6 +319,8 @@ pub(super) struct Conversation {
     pub phase: Phase,
     pub generation: u64,
     pub session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_from: Option<String>,
     pub model: Option<String>,
     pub requested_model: Option<String>,
     #[serde(default)]
@@ -389,6 +391,7 @@ impl Conversation {
             phase: Phase::Idle,
             generation: 0,
             session_id: None,
+            fork_from: None,
             model: None,
             requested_model: model,
             options: ModelOptions::default(),

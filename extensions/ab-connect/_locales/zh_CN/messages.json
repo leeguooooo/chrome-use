@@ -2387,6 +2387,18 @@
   "panel_recovery_alive": {
     "message": "旧的 agent 进程仍在运行。"
   },
+  "panel_writer_busy": {
+    "message": "另一个 Codex 窗口正在使用此会话，本次消息未发送。请在原窗口释放会话后重新发送，也可以从已有历史创建独立副本。"
+  },
+  "panel_writer_legacy": {
+    "message": "Codex 未能恢复会话，可能有其他窗口正在使用。可以从已有历史创建副本，原会话会保留。"
+  },
+  "panel_writer_copy": {
+    "message": "从历史创建独立副本"
+  },
+  "panel_writer_context": {
+    "message": "发送第一条消息时会从已保存的历史创建独立的 Codex 会话。之前失败的消息不会自动重发。"
+  },
   "panel_recovery_continue": {
     "message": "在新会话中继续"
   },

@@ -846,7 +846,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     const context = timeline.recovery.context;
     if (!context || forkView) return;
     forkView = element('section', undefined, 'turn-banner');
-    forkView.append(element('p', t('panel_fork_context')));
+    forkView.append(element('p', t(context.writerCopy ? 'panel_writer_context' : 'panel_fork_context')));
     if (typeof context.fromConversationId === 'string') forkView.append(button(t('panel_open_earlier_conversation'), async () => { await list(); select(context.fromConversationId); }));
     nodes.transcript.insertBefore(forkView, nodes.transcript.children[0] || null);
   }
@@ -1076,12 +1076,22 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   function renderRecovery(card, turn) {
     const unknown = turn.outcome === 'unknown' || (conversation?.phase === 'recoveryRequired' && conversation?.activeMessageId === turn.messageId);
-    const show = panelSupport?.recovery && (unknown || turn.forkedTo);
+    const latest = timeline.turnOrder.at(-1) === turn.messageId;
+    const busy = typeof turn.error === 'string' && turn.error.startsWith('[codex_thread_busy]');
+    const legacy = turn.error === 'Backend refused thread/resume; its protocol error was not treated as success';
+    const copyable = conversation?.agentId === 'codex' && conversation.phase === 'failed' &&
+      latest && turn.outcome === 'failed' && (busy || legacy);
+    const show = panelSupport?.recovery && (unknown || turn.forkedTo || copyable);
     const review = card.review;
     section(card, 'recovery', { show: Boolean(show), forkedTo: turn.forkedTo, review, phase: conversation?.phase }, () => {
       if (!show) return [];
       const block = element('section', undefined, 'recovery-block');
       if (turn.forkedTo) { block.append(element('p', t('panel_recovery_forked')), button(t('panel_open_new_conversation'), async () => { await list(); select(turn.forkedTo); })); return [block]; }
+      if (copyable) {
+        if (!turn.notes.length) block.append(element('p', t(busy ? 'panel_writer_busy' : 'panel_writer_legacy')));
+        block.append(button(t('panel_writer_copy'), () => recoveryFork(), 'primary'));
+        return [block];
+      }
       block.append(element('p', t('panel_recovery_unknown')));
       const actions = element('div', undefined, 'actions');
       actions.append(button(t('panel_recovery_review'), () => recoveryReview(card)));

@@ -10,6 +10,32 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 
+pub(super) const WRITER_BUSY: &str = "[codex_thread_busy] Another Codex window is using this conversation. No message sent. Release it there and resend, or continue in a separate copy.";
+pub(super) const LEGACY_RESUME: &str =
+    "Backend refused thread/resume; its protocol error was not treated as success";
+
+fn writer_busy(method: &str, error: &Value, session: Option<&str>) -> bool {
+    method == "thread/resume"
+        && error["code"] == -32600
+        && session.is_some_and(|id| {
+            error["message"].as_str()
+                == Some(format!("thread {id} already has an active writer").as_str())
+        })
+}
+
+#[test]
+fn writer_conflicts_are_bound_to_the_refused_resume_only() {
+    let error = json!({"code":-32600,"message":"thread abc already has an active writer"});
+    assert!(writer_busy("thread/resume", &error, Some("abc")));
+    assert!(!writer_busy("turn/start", &error, Some("abc")));
+    assert!(!writer_busy("thread/resume", &error, Some("other")));
+    assert!(!writer_busy(
+        "thread/resume",
+        &json!({"code":-32600,"message":"other"}),
+        Some("abc")
+    ));
+}
+
 pub(super) struct Setup {
     pub agent_id: String,
     pub executable: PathBuf,
@@ -25,6 +51,7 @@ pub(super) struct Setup {
     pub profile: String,
     pub browser_session: String,
     pub backend_session: Option<String>,
+    pub fork_from: Option<String>,
     pub model: Option<String>,
     pub previous_model: Option<String>,
     pub options: ModelOptions,
@@ -530,6 +557,8 @@ async fn protocol(
     let mut default_effort_thread: Option<(String, Value, String)> = None;
     let mut model_pages = 0usize;
     let mut session = setup.backend_session.clone();
+    let mut resume_retries = 0;
+    let fork_from = setup.fork_from.as_deref().filter(|_| session.is_none() && codex);
     let mut turn: Option<String> = None;
     let mut queued: Option<Message> = None;
     let mut ready = false;
@@ -604,7 +633,20 @@ async fn protocol(
                         }
                     } else if let Some(id)=value["id"].as_u64() {
                         if let Some(method)=requests.remove(&id) {
-                            if value.get("error").is_some() {return Err(format!("Backend refused {method}; its protocol error was not treated as success"));}
+                            if writer_busy(&method, &value["error"], session.as_deref()) && !ready && !busy {
+                                // Retry the handshake only. No turn has been dispatched.
+                                if resume_retries >= 2 { return Err(WRITER_BUSY.into()); }
+                                resume_retries += 1;
+                                tokio::time::sleep(Duration::from_millis(400 * resume_retries)).await;
+                                next_id += 1;
+                                requests.insert(next_id, "config/read".into());
+                                write(stdin,json!({"id":next_id,"method":"config/read","params":{"includeLayers":false}})).await?;
+                                continue;
+                            }
+                            if value.get("error").is_some() {
+                                if method == "thread/resume" {return Err("Codex could not resume this conversation. No message sent. Check that the original conversation is available.".into());}
+                                return Err(format!("Backend refused {method}; its protocol error was not treated as success"));
+                            }
                             if method=="initialize" {
                                 backend_version=codex_version(&value["result"]);
                                 write(stdin,json!({"method":"initialized"})).await?;next_id+=1;
@@ -617,9 +659,9 @@ async fn protocol(
                                 }
                                 servers.insert("chrome_use".into(),codex_browser_server(setup,&browser_env));
                                 next_id+=1;
-                                let method=if session.is_some(){"thread/resume"}else{"thread/start"};
+                                let method=if session.is_some(){"thread/resume"}else if fork_from.is_some(){"thread/fork"}else{"thread/start"};
                                 let mut params=json!({"cwd":setup.process_directory(),"approvalPolicy":codex_approval_policy(setup.full_access),"sandbox":setup.options.sandbox("codex",setup.full_access),"developerInstructions":prompt,"config":{"web_search":"disabled","features":{"apps":false,"goals":false,"multi_agent":false,"image_generation":false},"mcp_servers":servers}});
-                                if let Some(s)=&session {params["threadId"]=s.clone().into();params["excludeTurns"]=true.into();}
+                                if let Some(s)=session.as_deref().or(fork_from) {params["threadId"]=s.into();params["excludeTurns"]=true.into();}
                                 if let Some(model)=&setup.model {params["model"]=model.clone().into();}
                                 if let Some(effort)=&setup.options.effort {params["config"]["model_reasoning_effort"]=effort.clone().into();}
                                 else if session.is_some() {
@@ -648,8 +690,8 @@ async fn protocol(
                                 } else if let Some(cursor)=value["result"]["nextCursor"].as_str().filter(|c|c.len()<=1024 && model_pages<8) {
                                     default_effort_thread=Some((method,params,wanted));next_id+=1;requests.insert(next_id,"model/list".into());write(stdin,json!({"id":next_id,"method":"model/list","params":{"limit":100,"cursor":cursor}})).await?;
                                 } else {return Err("The CLI catalog does not identify this model's default effort; choose an explicit effort".into());}
-                            }else if method=="thread/start"||method=="thread/resume" {
-                                let returned=value["result"]["thread"]["id"].as_str().ok_or("Backend thread has no identity")?.to_string();if session.as_ref().is_some_and(|s|s!=&returned){return Err("Backend resumed a different conversation".into());}session=Some(returned.clone());ready=true;events.send(notice("ready",ready_data(json!({"sessionId":returned,"model":value["result"]["model"],"pid":pid,"backendVersion":backend_version,"resumable":true}),&process))).await.map_err(|_|"Event consumer closed")?;
+                            }else if method=="thread/start"||method=="thread/resume"||method=="thread/fork" {
+                                let returned=value["result"]["thread"]["id"].as_str().ok_or("Backend thread has no identity")?.to_string();if (method=="thread/fork" && value["result"]["thread"]["forkedFromId"].as_str()!=fork_from) || returned.is_empty() || fork_from==Some(returned.as_str()) || session.as_ref().is_some_and(|s|s!=&returned){return Err("Backend did not confirm a distinct fork or the requested conversation".into());}session=Some(returned.clone());ready=true;events.send(notice("ready",ready_data(json!({"sessionId":returned,"model":value["result"]["model"],"pid":pid,"backendVersion":backend_version,"resumable":true}),&process))).await.map_err(|_|"Event consumer closed")?;
                                 if queued.is_some(){send_turn(true,&setup.workspace,stdin,&mut next_id,&mut requests,&session,&mut queued).await?;busy=true;}
                             }else if method=="turn/start" {if let Some(id)=value["result"]["turn"]["id"].as_str(){turn=Some(id.into());}}
                         }
@@ -1386,6 +1428,7 @@ mod tests {
             profile: "default".into(),
             browser_session: "panel-test".into(),
             backend_session: None,
+            fork_from: None,
             model: None,
             previous_model: None,
             options: ModelOptions {

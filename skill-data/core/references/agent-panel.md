@@ -86,3 +86,7 @@ Upgrade legacy Windows hosts that advertise readOnly. Windows uses owned
 process jobs and protected private-file ACLs; administrator access is unnecessary.
 
 `mobile serve --bind IP:PORT` waits with exponential backoff (1–60s) if the selected IP is unavailable. Waiting is not readiness. It never broadens the bind address; after a network change, update the bind and phone endpoint explicitly. Other bind errors fail immediately.
+
+## Codex writer conflicts
+
+If another Codex window is writing to the conversation, the panel retries only the resume handshake twice. Release the original there and resend, or choose **Continue in a separate copy**. Your next message forks saved Codex history into a new thread. No failed message is replayed, and the original stays open.

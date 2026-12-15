@@ -1327,17 +1327,30 @@ pub(super) async fn recovery_dispatch(
             )
         }
         "conversationRecoveryFork" => {
-            if view.phase != Phase::RecoveryRequired {
-                return Err(
-                    "Only a conversation that needs recovery can be continued elsewhere".into(),
-                );
+            let writer_copy = view.phase == Phase::Failed
+                && matches!(
+                    view.last_error.as_deref(),
+                    Some(backend::WRITER_BUSY | backend::LEGACY_RESUME)
+                )
+                && view
+                    .events
+                    .iter()
+                    .rev()
+                    .find(|ev| ev.kind == "exited")
+                    .is_some_and(|ev| {
+                        ev.data["processExitConfirmed"] == true
+                            && ev.data["error"].as_str() == view.last_error.as_deref()
+                            && ev.data["messageId"].as_str() == view.message_id.as_deref()
+                    });
+            if !writer_copy && view.phase != Phase::RecoveryRequired {
+                return Err("Only a conversation that needs recovery can be continued elsewhere".into());
             }
-            if probed.state != recovery::ProcessState::Exited {
+            if !writer_copy && probed.state != recovery::ProcessState::Exited {
                 return Err("The old agent process is not proven to have exited".into());
             }
             let message = view.message_id.clone().unwrap_or_default();
             let last = view.events.last().map_or(0, |ev| ev.sequence);
-            let context = recovery::recovery_context(&view.events, id, &message, last);
+            let mut context = recovery::recovery_context(&view.events, id, &message, last);
             let mut e = engine.lock().await;
             let original = e.chat(id)?.clone();
             let mut fork = Conversation::new(
@@ -1345,6 +1358,31 @@ pub(super) async fn recovery_dispatch(
                 original.requested_model.clone(),
                 original.executable.clone(),
             )?;
+            if writer_copy {
+                if original.agent_id != "codex"
+                    || original.phase != Phase::Failed
+                    || original.last_error != view.last_error
+                    || original.active.is_some()
+                    || e.jobs.contains_key(id)
+                    || e.turns.contains_key(id)
+                    || e.last_sequence(id) != last
+                    || view
+                        .events
+                        .iter()
+                        .any(|ev| ev.kind == "recoveryForked" && ev.data["messageId"] == message)
+                {
+                    return Err("The conversation changed. Refresh before making a copy.".into());
+                }
+                fork.fork_from = Some(
+                    original
+                        .session_id
+                        .clone()
+                        .filter(|s| !s.is_empty())
+                        .ok_or("Missing source thread")?,
+                );
+                context["writerCopy"] = json!(true);
+                context["outcome"] = json!("failed");
+            }
             fork.options = original.options.clone();
             fork.full_access = original.full_access;
             fork.site = original.site.clone();
@@ -1404,6 +1442,7 @@ pub(super) async fn progress_tick(engine: &Arc<Mutex<Engine>>) -> Result<(), Str
 pub(super) fn fork_preface(store: &Store, id: &str) -> Option<String> {
     let events = store.events_from(id, 1).ok()?;
     let context = events.iter().find(|e| e.kind == "recoveryContext")?;
+    if context.data["writerCopy"] == true { return None; }
     Some(recovery::fork_preface(&context.data))
 }
 
@@ -2481,6 +2520,41 @@ mod tests {
         chat.edit_queued(&message.id, &message.text, replacement)
             .unwrap();
         assert!(chat.queue[0].record);
+    }
+
+    #[tokio::test]
+    async fn writer_conflict_forks_only_on_request_without_replaying_messages() {
+        for reason in [backend::WRITER_BUSY, backend::LEGACY_RESUME] {
+            let c = chat_with("codex", false).await;
+            let message = c.send("never replay this", false).await;
+            {
+                let mut e = c.engine.lock().await;
+                e.chat(&c.id).unwrap().session_id = Some("original".into());
+            }
+            c.notice("exited",json!({"error":reason,"processExitConfirmed":true,"processStarted":true,"messageId":message})).await;
+            let params = json!({"conversationId":c.id});
+            let result = c
+                .op("conversationRecoveryFork", params.clone())
+                .await
+                .unwrap();
+            let id = result["conversation"]["id"].as_str().unwrap();
+            assert_ne!(id, c.id);
+            {
+                let mut e = c.engine.lock().await;
+                let fork = e.chat(id).unwrap();
+                assert_eq!(fork.fork_from.as_deref(), Some("original"));
+                assert!(
+                    fork.session_id.is_none() && fork.queue.is_empty() && fork.active.is_none()
+                );
+                assert!(!e.jobs.contains_key(id));
+                assert!(fork_preface(&e.store, id).is_none());
+                assert_eq!(
+                    e.chat(&c.id).unwrap().session_id.as_deref(),
+                    Some("original")
+                );
+            }
+            assert!(c.op("conversationRecoveryFork", params).await.is_err());
+        }
     }
 
     #[cfg(unix)]

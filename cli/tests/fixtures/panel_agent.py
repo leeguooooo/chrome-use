@@ -203,6 +203,12 @@ for line in sys.stdin:
             emit({"id":message["id"],"result":{"data":data,"nextCursor":"page-two" if page is None else None}})
         elif method == "config/read":
             emit({"id": message["id"], "result": {"config": {"mcp_servers": {"other_browser": {"command": "never-executed"}}}}})
+        elif method == "thread/fork":
+            assert os.environ.get("PANEL_FIXTURE_BUSY")
+            assert message["params"]["threadId"] == session
+            original = session
+            session = "synthetic-fork"
+            emit({"id":message["id"], "result":{"thread":{"id":session,"forkedFromId":original},"model":"synthetic-codex-model"}})
         elif method in ("thread/start", "thread/resume"):
             assert not inspection, "Metadata inspection started a conversation"
             params = message["params"]
@@ -216,6 +222,9 @@ for line in sys.stdin:
                 if os.environ.get("PANEL_FIXTURE_UUID_SESSION"):
                     session = params["threadId"]
                 assert params["threadId"] == session
+                if os.environ.get("PANEL_FIXTURE_BUSY"):
+                    emit({"id":message["id"],"error":{"code":-32600,"message":f"thread {session} already has an active writer"}})
+                    continue
             policy = f'{params.get("approvalPolicy")}/{params.get("sandbox")}'
             emit({"id": message["id"], "result": {"thread": {"id": session}, "model": "synthetic-codex-model"}})
         elif method == "turn/start":

@@ -391,3 +391,19 @@ test('the flat view also leaves queued messages to the queue area', async () => 
   assert.match(shown(), /queued follow-up/);
   f.panel.close();
 });
+
+test('only the last failed Codex resume offers a copy, never termination or automatic send', async () => {
+  for (const error of ['[codex_thread_busy] busy', 'Backend refused thread/resume; its protocol error was not treated as success', 'not related']) {
+    const conversation = {...turnsJournal.conversation, agentId:'codex',phase:'failed',control:'stopped',activeMessageId:null};
+    const events = ['old','last'].flatMap((messageId,i)=>[
+      {sequence:i*3+1,kind:'user',data:{messageId,text:'hello'}},
+      {sequence:i*3+2,kind:'turnStarted',data:{messageId,generation:i+1}},
+      {sequence:i*3+3,kind:'turnEnded',data:{messageId,outcome:'failed',error}},
+    ]);
+    const f = await panel({conversation,events});
+    const copies = buttons(f.transcript).filter(b=>b.textContent==='Continue in a separate copy');
+    assert.equal(copies.length,error==='not related'?0:1);
+    assert.ok(!f.calls.some(r=>['conversationSend','conversationRecoveryFork','conversationRecoveryTerminate'].includes(r.operation)));
+    f.panel.close();
+  }
+});

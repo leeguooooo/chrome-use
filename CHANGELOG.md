@@ -1,8 +1,19 @@
 # Changelog
 
-## 1.5.318
+## 1.5.319
 
 <!-- release:start -->
+### Fixes
+
+**Codex panel recovery.** If another Codex window is writing to the conversation, the panel retries only the resume handshake twice. Release the original there and resend, or choose **Continue in a separate copy**. Your next message forks saved Codex history into a new thread. No failed message is replayed, and the original stays open. Requires ab-connect 0.5.120 and the updated host.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.318
+
 ### Improvements
 
 **Sleep without closing.** Idle maintenance now discards verified background tabs in place. Use `tabs sleep preview` to inspect duplicate candidates, `apply` for one pass or `on` for periodic checks in this profile. Requires ab-connect 0.5.119.
@@ -12,7 +23,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.317
 

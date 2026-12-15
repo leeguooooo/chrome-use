@@ -117,6 +117,9 @@ fn frames(host: &mut Host) -> mpsc::Receiver<Result<Value, String>> {
     rx
 }
 
+// These panel-only fixtures assert that panel traffic never dispatches a
+// browser command. Disable the independent periodic tab sweep on each host,
+// which can otherwise interleave an inventory request under memory pressure.
 fn panel_reply(
     host: &mut Host,
     rx: &mpsc::Receiver<Result<Value, String>>,
@@ -166,6 +169,7 @@ fn configuration_preview_apply_and_restore_use_only_isolated_fixture_settings() 
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CLAUDE_CONFIG_DIR", &agent_dir)
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .stdin(Stdio::piped())
@@ -393,6 +397,7 @@ fn both_cli_protocols_keep_conversations_alive_across_native_host_disconnects() 
             Command::new(test_binary())
                 .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
                 .env("CHROME_USE_RELAY_DIR", registry.path())
+                .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
                 .env("CHROME_USE_NO_UPDATE_CHECK", "1")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
@@ -997,6 +1002,7 @@ fn discovery_and_errors_are_correlated_without_entering_browser_dispatch() {
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1163,6 +1169,7 @@ fn upgrade_refuses_busy_old_service_and_replaces_it_only_after_owned_idle_shutdo
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1227,6 +1234,7 @@ fn deleting_a_conversation_stops_its_agent_and_leaves_siblings_intact() {
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("AGENT_BROWSER_SOCKET_DIR", &sockets)
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .env("CODEX_HOME", codex_home.path())
@@ -1393,6 +1401,7 @@ fn full_access_conversations_run_without_prompts_and_can_be_switched_mid_request
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1529,6 +1538,7 @@ fn opencode_acp_streams_tools_approvals_stop_resume_queue_and_delete() {
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1758,6 +1768,7 @@ fn pi_conversations_use_rpc_mode_browser_only_tools_and_their_own_session_id() {
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .env("PI_CODING_AGENT_DIR", registry.path().join("pi-home"))
             .env("PANEL_FIXTURE_PI_EXTRA_MODELS", "300")
@@ -1898,6 +1909,7 @@ fn codex_app_server_startup_failure_identifies_the_protocol_for_chat_and_inspect
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .env("PANEL_FIXTURE_CLOSE_CODEX_INIT", "1")
             .env("PANEL_FIXTURE_CAPTURE", &proof)
@@ -1959,6 +1971,7 @@ fn a_slow_cli_model_check_is_answered_instead_of_dropping_the_connection() {
         Command::new(test_binary())
             .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
             .env("CHROME_USE_RELAY_DIR", registry.path())
+            .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
             .env("CHROME_USE_NO_UPDATE_CHECK", "1")
             .env("PANEL_FIXTURE_SLOW_ACP", "1")
             .stdin(Stdio::piped())
@@ -1993,6 +2006,124 @@ fn a_slow_cli_model_check_is_answered_instead_of_dropping_the_connection() {
 
 #[test]
 #[cfg(any(unix, windows))]
+fn codex_writer_conflict_requires_explicit_fork_and_never_replays() {
+    let _case = native_case();
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
+    let registry = tempfile::tempdir().unwrap();
+    let profile = "native-writer-fixture";
+    let mut cleanup = ServiceFixture {
+        root: registry.path().into(),
+        profile: profile.into(),
+        chats: vec![],
+    };
+    let home = registry.path().join("home");
+    let bin = home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let fixture = fixture_program(registry.path());
+    #[cfg(unix)]
+    symlink(&fixture, bin.join("codex")).unwrap();
+    #[cfg(windows)]
+    std::fs::copy(&fixture, bin.join("codex.cmd")).unwrap();
+    let proof = registry.path().join("protocol.jsonl");
+    let spawn = || {
+        Host(
+            Command::new(test_binary())
+                .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
+                .env("CHROME_USE_RELAY_DIR", registry.path())
+                .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
+                .env("CHROME_USE_NO_UPDATE_CHECK", "1")
+                .env("HOME", &home)
+                .env("USERPROFILE", &home)
+                .env("CODEX_HOME", home.join(".codex"))
+                .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+                .env(
+                    "PATH",
+                    std::env::join_paths(std::iter::once(bin.clone()).chain(
+                        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+                    ))
+                    .unwrap(),
+                )
+                .env("PANEL_FIXTURE_CAPTURE", &proof)
+                .env("PANEL_FIXTURE_BUSY", "1")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let mut host = spawn();
+    let rx = frames(&mut host);
+    send(
+        &mut host,
+        json!({"method":"hello","version":"fixture","profileId":profile}),
+    );
+    let call = |host: &mut Host, operation: &str, params: Value| -> Value {
+        let reply = panel_reply(host, &rx, operation, operation, params);
+        assert!(
+            reply.get("error").is_none(),
+            "{operation}: {}",
+            reply["error"]
+        );
+        reply["result"].clone()
+    };
+    let created = call(
+        &mut host,
+        "conversationCreate",
+        json!({"agentId":"codex","executable":fixture,"options":{"effort":"high"}}),
+    );
+    let id = created["conversation"]["id"].as_str().unwrap().to_owned();
+    cleanup.chats.push(id.clone());
+    let send_text = |host: &mut Host, id: &str, text: &str| {
+        call(
+            host,
+            "conversationSend",
+            json!({"conversationId":id,"messageId":uuid::Uuid::new_v4().to_string(),"text":text}),
+        );
+    };
+    send_text(&mut host, &id, "first");
+    conversation_poll(&mut host, &rx, &id, "idle");
+    call(
+        &mut host,
+        "conversationSetOptions",
+        json!({"conversationId":id,"options":{"effort":"low"}}),
+    );
+    send_text(&mut host, &id, "never-replay");
+    let failed = conversation_poll(&mut host, &rx, &id, "failed");
+    assert!(failed["conversation"]["lastError"]
+        .as_str()
+        .unwrap()
+        .contains("codex_thread_busy"));
+    let copy = call(
+        &mut host,
+        "conversationRecoveryFork",
+        json!({"conversationId":id}),
+    );
+    let new_id = copy["conversation"]["id"].as_str().unwrap().to_owned();
+    cleanup.chats.push(new_id.clone());
+    assert_ne!(id, new_id);
+    send_text(&mut host, &new_id, "intentional");
+    conversation_poll(&mut host, &rx, &new_id, "idle");
+    let log = std::fs::read_to_string(proof).unwrap();
+    let calls: Vec<Value> = log
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let count = |method: &str| {
+        calls
+            .iter()
+            .filter(|v| v["message"]["method"] == method)
+            .count()
+    };
+    assert_eq!(count("thread/resume"), 3);
+    assert_eq!(count("thread/fork"), 1);
+    assert_eq!(count("turn/start"), 2);
+    assert!(!log.contains("never-replay"));
+}
+
+#[test]
+#[cfg(any(unix, windows))]
 fn panel_rich_messages_options_and_schedules_reach_the_real_native_service() {
     let _case = native_case();
     use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -2019,6 +2150,7 @@ fn panel_rich_messages_options_and_schedules_reach_the_real_native_service() {
             Command::new(test_binary())
                 .args(["__nm-host", "chrome-extension://agent-panel-fixture/"])
                 .env("CHROME_USE_RELAY_DIR", registry.path())
+                .env("AGENT_BROWSER_GROUP_CLEANUP_MS", "0")
                 .env("CHROME_USE_NO_UPDATE_CHECK", "1")
                 .env("HOME", &home)
                 .env("USERPROFILE", &home)

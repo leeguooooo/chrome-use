@@ -206,6 +206,8 @@ Codex 走 app-server 协议，Claude Code 走 stream-json，OpenCode 走 ACP，P
 
 在 /resume 选择器中，更换 agent 或修改搜索内容会立即清除旧选项。Enter 只选择当前列表中的会话；加载中、列表不可用或结果为空时不会打开或继续会话。更换 agent、修改搜索或关闭选择器也会清除旧确认框，旧的继续请求返回后不会打开之前的会话；已发给主机的请求仍可能完成，等待期间可以选择新的结果。
 
+如果另一个 Codex 窗口正在使用此会话，面板只重试两次恢复请求。可在原窗口释放会话后重新发送，或选择**从历史创建独立副本**。下一次发送消息时，Codex 会从已保存的历史创建新会话。不会重放失败消息，也不会关闭原会话。
+
 `/resume` 可以接着用你在终端里开始的 Claude Code、Codex、OpenCode 或 Pi 会话；新会话也可以在项目文件夹中工作，网站可以记住它的项目。详见[继续终端里的会话](https://chrome-use.leeguoo.com/agent-panel.html#resume)和[项目文件夹](https://chrome-use.leeguoo.com/agent-panel.html#project)。
 
 Chrome 替换已记录的初始网页标签页时，会话会跟随替换后的标签页，不会重复打开。已保存的初始网址和最终网址仍分别保留。
