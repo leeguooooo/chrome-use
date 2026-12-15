@@ -540,6 +540,42 @@ impl RelayState {
             return vec![RelayOut::ToClient { to, msg: out }];
         }
 
+        // A copy of a tab's event for a session that followed the tab as the
+        // replacement of a tab Chrome discarded (ab-connect aliases the old
+        // tab's `cb-tab-*` session to it). The relay drops the old session's
+        // record with its tab, so the copy is routed by the tab's own session
+        // (`tabSessionId`): to that tab's group, never to every client, and
+        // dropped when the group is unknown. The tab's own event, forwarded
+        // as `forwardCDPEvent`, keeps the relay's records; a copy changes
+        // none, and a tab-level child target, which the relay keeps as state
+        // and does not forward, is not forwarded as a copy either.
+        if msg.get("method").and_then(|m| m.as_str()) == Some("forwardCDPAliasEvent") {
+            let p = msg.get("params").cloned().unwrap_or_else(|| json!({}));
+            let (Some(session_id), Some(tab_session), Some(inner_method)) = (
+                p.get("sessionId").and_then(Value::as_str),
+                p.get("tabSessionId").and_then(Value::as_str),
+                p.get("method").and_then(Value::as_str),
+            ) else {
+                return vec![];
+            };
+            let inner_params = p.get("params").cloned().unwrap_or_else(|| json!({}));
+            if inner_method == "Target.attachedToTarget"
+                && inner_params
+                    .pointer("/targetInfo/type")
+                    .and_then(Value::as_str)
+                    != Some("iframe")
+            {
+                return vec![];
+            }
+            let Some(group) = self.group_for_session(Some(tab_session)) else {
+                return vec![];
+            };
+            return vec![RelayOut::GroupEvent {
+                group,
+                msg: json!({ "method": inner_method, "params": inner_params, "sessionId": session_id }),
+            }];
+        }
+
         // CDP event forwarded from a tab.
         if msg.get("method").and_then(|m| m.as_str()) == Some("forwardCDPEvent") {
             let p = msg.get("params").cloned().unwrap_or_else(|| json!({}));
@@ -1248,6 +1284,107 @@ mod tests {
         assert!(s.oopif_parents.is_empty());
         assert!(s.oopif_sessions.is_empty());
         assert!(s.group_for_session(Some("child")).is_none());
+    }
+
+    // ab-connect copies a tab's event to each session that followed the tab
+    // as the replacement of the tab Chrome discarded (`cb-tab-7` aliased to
+    // the replacement's own `cb-tab-42`). The relay holds no record of the
+    // old session once its tab is gone, so a copy must be routed by the
+    // replacement's own session and never fanned out.
+    fn alias_event(session: &str, tab_session: &str, method: &str, params: Value) -> Value {
+        json!({"method":"forwardCDPAliasEvent","params":{
+            "sessionId":session,"tabSessionId":tab_session,"method":method,"params":params}})
+    }
+
+    #[test]
+    fn an_alias_copy_reaches_only_the_group_of_the_replacement() {
+        let mut s = RelayState::new();
+        create_in_group(&mut s, 1, "a", "T42", "cb-tab-42");
+        create_in_group(&mut s, 2, "b", "T9", "cb-tab-9");
+        let out = s.handle_ext_message(
+            &alias_event(
+                "cb-tab-7",
+                "cb-tab-42",
+                "Page.loadEventFired",
+                json!({"timestamp":1.0}),
+            ),
+            "",
+        );
+        assert_eq!(
+            out,
+            vec![RelayOut::GroupEvent {
+                group: "a".into(),
+                msg: json!({"sessionId":"cb-tab-7","method":"Page.loadEventFired",
+                    "params":{"timestamp":1.0}})
+            }]
+        );
+        assert_eq!(s.excluded_clients_for_group("a"), HashSet::from([2]));
+    }
+
+    #[test]
+    fn an_alias_copy_of_a_tab_whose_group_is_unknown_is_dropped() {
+        let mut s = RelayState::new();
+        s.seed_target("T42", "cb-tab-42");
+        for tab_session in ["cb-tab-42", "cb-tab-99"] {
+            let msg = alias_event(
+                "cb-tab-7",
+                tab_session,
+                "Network.requestWillBeSent",
+                json!({}),
+            );
+            assert_eq!(s.handle_ext_message(&msg, ""), vec![], "{tab_session}");
+        }
+        let incomplete = json!({"method":"forwardCDPAliasEvent","params":{
+            "sessionId":"cb-tab-7","method":"Page.loadEventFired","params":{}}});
+        assert_eq!(s.handle_ext_message(&incomplete, ""), vec![]);
+    }
+
+    #[test]
+    fn an_alias_copy_changes_no_relay_record() {
+        let mut s = RelayState::new();
+        create_in_group(&mut s, 1, "a", "T42", "cb-tab-42");
+        let frame = json!({"sessionId":"child","targetInfo":{"targetId":"I1","type":"iframe"}});
+        s.handle_ext_message(
+            &json!({"method":"forwardCDPEvent","params":{
+                "sessionId":"cb-tab-42","method":"Target.attachedToTarget","params":frame}}),
+            "",
+        );
+        let out = s.handle_ext_message(
+            &alias_event(
+                "cb-tab-7",
+                "cb-tab-42",
+                "Target.attachedToTarget",
+                frame.clone(),
+            ),
+            "",
+        );
+        assert!(
+            matches!(&out[..], [RelayOut::GroupEvent { group, msg }]
+                if group == "a" && msg["sessionId"] == "cb-tab-7"),
+            "{out:?}"
+        );
+        assert_eq!(
+            s.oopif_parents.get("child").map(String::as_str),
+            Some("cb-tab-42")
+        );
+        let worker = json!({"sessionId":"w1","targetInfo":{"targetId":"W1","type":"worker"}});
+        let out = s.handle_ext_message(
+            &alias_event("cb-tab-7", "cb-tab-42", "Target.attachedToTarget", worker),
+            "",
+        );
+        assert_eq!(
+            out,
+            vec![],
+            "a tab-level child target is relay state, never forwarded"
+        );
+        assert!(!s.targets.contains_key("W1"));
+        let navigated = json!({"frame":{"id":"F","url":"https://fixture.invalid/next"}});
+        s.handle_ext_message(
+            &alias_event("cb-tab-7", "cb-tab-42", "Page.frameNavigated", navigated),
+            "",
+        );
+        assert_eq!(s.targets["T42"].target_info["url"], "about:blank");
+        assert!(s.group_for_session(Some("cb-tab-7")).is_none());
     }
 
     #[test]

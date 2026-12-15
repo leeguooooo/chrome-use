@@ -26,6 +26,7 @@ use tokio::sync::oneshot;
 
 use super::actions::DaemonState;
 use super::cdp::client::CdpClient;
+use super::cdp::types::CdpEvent;
 
 /// A recording in progress.
 pub struct Recording {
@@ -226,6 +227,9 @@ async fn run(
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                     Err(_) => break,
                 };
+                if ends_recording(&ev, &sid) {
+                    break;
+                }
                 if ev.session_id.as_deref() != Some(sid.as_str()) {
                     continue;
                 }
@@ -268,7 +272,6 @@ async fn run(
                     "Page.navigatedWithinDocument" if p["frameId"].as_str() == Some(frame.as_str()) => {
                         push(&events, json!({"t": "nav", "url": p["url"], "sameDocument": true}), doc);
                     }
-                    "Inspector.detached" | "Target.detachedFromTarget" => break,
                     _ => {}
                 }
             }
@@ -280,6 +283,18 @@ async fn run(
         }
     }
     teardown(&client, &sid, &world, &binding).await;
+}
+
+/// Whether `ev` ends the recording of session `sid`: the session's own detach,
+/// which CDP reports with that session in its params, or `Inspector.detached`
+/// on it. An iframe's or a worker's detach also arrives under `sid`, with the
+/// child's session in its params, and leaves the recording running.
+fn ends_recording(ev: &CdpEvent, sid: &str) -> bool {
+    match ev.method.as_str() {
+        "Inspector.detached" => ev.session_id.as_deref() == Some(sid),
+        "Target.detachedFromTarget" => ev.params["sessionId"].as_str() == Some(sid),
+        _ => false,
+    }
 }
 
 /// `teach_start {name?}`
@@ -404,4 +419,53 @@ pub async fn handle_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         out["warning"] = json!("the recorder did not confirm its cleanup within 8s; reload the page to be sure no listener is left");
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(method: &str, params: Value, session: Option<&str>) -> CdpEvent {
+        CdpEvent {
+            method: method.to_string(),
+            params,
+            session_id: session.map(str::to_string),
+            received_at: std::time::Instant::now(),
+        }
+    }
+
+    // A tab followed as the replacement of another reports its child targets'
+    // detaches under the session that followed it, as its own tab does.
+    #[test]
+    fn a_child_target_detaching_leaves_the_recording_running() {
+        for child in ["iframe-session", "worker-session"] {
+            let detach = event(
+                "Target.detachedFromTarget",
+                json!({ "sessionId": child }),
+                Some("cb-tab-7"),
+            );
+            assert!(!ends_recording(&detach, "cb-tab-7"), "{child}");
+        }
+    }
+
+    #[test]
+    fn the_recorded_session_detaching_ends_the_recording() {
+        // CDP reports a session's own detach on the browser's session.
+        let own = event(
+            "Target.detachedFromTarget",
+            json!({ "sessionId": "cb-tab-7" }),
+            None,
+        );
+        assert!(ends_recording(&own, "cb-tab-7"));
+        let inspector = event("Inspector.detached", json!({}), Some("cb-tab-7"));
+        assert!(ends_recording(&inspector, "cb-tab-7"));
+        let other = event(
+            "Target.detachedFromTarget",
+            json!({ "sessionId": "cb-tab-9" }),
+            None,
+        );
+        assert!(!ends_recording(&other, "cb-tab-7"));
+        let other_inspector = event("Inspector.detached", json!({}), Some("cb-tab-9"));
+        assert!(!ends_recording(&other_inspector, "cb-tab-7"));
+    }
 }
