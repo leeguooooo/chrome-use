@@ -1,8 +1,23 @@
 # Changelog
 
-## 1.5.314
+## 1.5.315
 
 <!-- release:start -->
+### Bug Fixes
+
+**Repeated tab replacement (#966).** With ab-connect 0.5.116, a session follows a tab through a second discard and receives the replacement's events in the original group.
+
+### New Features
+
+**Restored tabs (#967).** The extension options can close restored agent tabs at startup. The switch defaults to off and respects managed policy.
+
+### Contributors
+
+@DeMonkeyCoder and @leeguooooo
+<!-- release:end -->
+
+## 1.5.314
+
 ### Bug Fixes
 
 **Ke listings (#937).** Sync the maintained ke/ershoufang adapter with chrome-use site update. City codes select the correct origin. Unverified results are withheld.
@@ -12,7 +27,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.313
 
