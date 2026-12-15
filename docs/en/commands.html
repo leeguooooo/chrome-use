@@ -542,8 +542,12 @@
         Keep the path and query string intact. Treat the URL as a credential when it grants access.</p>
       <pre><code>chrome-use --cdp "$CDP_URL" --json tab list --all</code></pre>
       <p>Look for the title or URL of the tab you prepared. The JSON gives you its <code>targetId</code>.
-        Direct CDP inventory does not report which tab is active. The command leaves the browser running
-        and opens no tabs. Keep the tab URLs and command errors private when they contain credentials.</p>
+        Direct CDP inventory leaves the browser running and reports tab metadata without an active-tab marker.
+        This one-off check reads the endpoint you supplied. Later commands without <code>--cdp</code> still use
+        the session's configured browser.</p>
+      <p>Local connection diagnostics can record the full endpoint, including its query string. Keep the log,
+        command output and tab URLs private. If you shared a log that contains an access URL, revoke the URL
+        in your browser provider's settings and issue a new one.</p>
       <p>For example, the <a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser virtual browser guide</a>
         explains how to create a browser-scoped CDP link for a saved Chrome profile.</p>
       <h3 id="diag-pages">Page diagnostics: <code>diag pages</code></h3>

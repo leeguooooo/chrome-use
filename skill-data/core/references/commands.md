@@ -510,8 +510,9 @@ attached, activated, focused, moved or reloaded, and no page content is read.
 For a running hosted Chrome, pass the full browser-level WebSocket URL:
 `chrome-use --cdp "$CDP_URL" --json tab list --all`. Keep the URL's path
 and query intact. Use a known title or URL to confirm the profile. Direct CDP
-does not report which tab is active. Keep access URLs and any output that
-contains them private.
+returns tab metadata without an active-tab marker. The one-off check leaves the
+session's configured browser in place. Local connection logs can store the full
+URL. Keep logs and tab output private, and revoke any access URLs that were shared.
 
 ab-connect 0.5.48 also exposes a guarded native grouping capability to Thermo.
 It is not a general chrome-use command and does not loosen foreign-tab rules:

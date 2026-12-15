@@ -524,8 +524,10 @@
         请保留完整路径和查询参数。如果持有该 URL 就能连接，把它当作凭据保管。</p>
       <pre><code>chrome-use --cdp "$CDP_URL" --json tab list --all</code></pre>
       <p>按标题或网址找到你提前打开的标签页，JSON 中的 <code>targetId</code> 就是它的标识。
-        直接连接 CDP 时不会返回哪个标签页处于活动状态。查询只读取标签页信息，浏览器继续运行。
-        标签网址和报错如果含有凭据，请勿公开。</p>
+        直接连接 CDP 时只读取标签页信息，浏览器继续运行，结果里没有活动标签标记。
+        本次查询只读取指定地址。后续命令省略 <code>--cdp</code> 时，仍使用会话原先配置的浏览器。</p>
+      <p>本地连接日志可能保存带查询参数的完整地址。请妥善保管日志、命令输出和标签网址。
+        如果已经共享含访问地址的日志，请在浏览器服务的设置中撤销旧地址并重新生成。</p>
       <p>例如，<a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser 虚拟浏览器指南</a>说明了如何为已保存的
         Chrome 配置创建仅适用于该浏览器的 CDP 链接。</p>
       <h3 id="diag-pages">页面诊断：<code>diag pages</code></h3>
