@@ -7,14 +7,21 @@
 // tabs out of the group deletes the saved group too. No tab is closed: what
 // stays is the user's to keep or close, like any tab chrome-use left for them.
 //
-// The managed policy `closeRestoredAgentTabs` changes the last part: the tabs
-// are closed once they are out of the group. It is meant for a browser an
-// agent works in unattended, where every restart would otherwise leave one
-// more agent tab among the person's tabs.
+// The setting `closeRestoredAgentTabs` changes the last part: the tabs are
+// closed once they are out of the group. It is meant for a browser an agent
+// works in unattended, where every restart would otherwise leave one more
+// agent tab among the person's tabs. The person turns it on in the options
+// page; a managed policy that sets it decides instead.
 
-/** The managed policy key, and the copy of it the worker keeps in chrome.storage.local. */
+/** The managed policy key, and the copy of it the worker keeps in
+ * chrome.storage.local: the policy's boolean, or null for no policy. */
 export const CLOSE_RESTORED_POLICY = 'closeRestoredAgentTabs';
-export const CLOSE_RESTORED_COPY = 'ab_close_restored_agent_tabs';
+export const CLOSE_RESTORED_COPY = 'ab_close_restored_policy';
+/** Where versions before the options switch kept the copy. They wrote false
+ * there for no policy as well, so only its true tells what a policy set. */
+export const CLOSE_RESTORED_EARLIER_COPY = 'ab_close_restored_agent_tabs';
+/** The person's choice in the options page (chrome.storage.sync), used while no policy sets it. */
+export const CLOSE_RESTORED_CHOICE = 'ab_close_restored_agent_tabs_choice';
 
 /** Whether a tab group title is one chrome-use gave an agent session's group
  * (`agent_group_title` in cli/src/group_lifecycle.rs). */
@@ -107,29 +114,89 @@ export function createStartupPasses({ delays, setTimer, pass }) {
 
 /**
  * The copy's next value after a read of chrome.storage.managed, or undefined
- * to keep it. An answer without the key clears the copy only when `settled`,
- * that is, read once Chrome has had time to deliver the policy.
+ * to keep it: the policy's boolean, or null for no policy. An answer without
+ * the key clears the copy only when `settled`, that is, read once Chrome has
+ * had time to deliver the policy.
  */
 export function closeRestoredCopyFrom(managed, settled) {
   const value = managed && typeof managed === 'object' ? managed[CLOSE_RESTORED_POLICY] : undefined;
   if (typeof value === 'boolean') return value;
-  return settled ? false : undefined;
+  return settled ? null : undefined;
 }
 
 /** The copy's next value after a chrome.storage.onChanged event, or undefined to keep it. */
 export function closeRestoredCopyFromChange(changes, area) {
   if (area !== 'managed' || !changes || !(CLOSE_RESTORED_POLICY in changes)) return undefined;
-  return changes[CLOSE_RESTORED_POLICY]?.newValue === true;
+  const value = changes[CLOSE_RESTORED_POLICY]?.newValue;
+  return typeof value === 'boolean' ? value : null;
+}
+
+/** Whether the passes close restored tabs: a policy the copy holds wins over the person's choice. */
+export function closeRestoredEnabled(copy, choice) {
+  return typeof copy === 'boolean' ? copy : choice === true;
 }
 
 /**
- * The worker's side of the policy. `storage` is chrome.storage (`local` and
- * `managed`). `refresh(settled)` reads the policy into the copy; a read that
- * fails or never answers changes nothing. `changed(changes, area)` follows
- * storage.onChanged. `enabled()` reads the copy: false when unset or unreadable.
+ * The policy as the worker last saw it, from what chrome.storage.local holds:
+ * the copy, else an earlier version's true. An earlier version's false can
+ * mean no policy as well as a policy set to false, so it gives undefined, as
+ * no copy at all does: `enabled()` then reports the switch, and a startup pass
+ * with the switch on waits for the policy (`forPass`).
+ */
+export function closeRestoredCopyIn(stored) {
+  const copy = stored?.[CLOSE_RESTORED_COPY];
+  if (copy !== undefined) return copy;
+  return stored?.[CLOSE_RESTORED_EARLIER_COPY] === true ? true : undefined;
+}
+
+/** What the options page's switch shows: a policy that sets the key, locked, else the person's choice. */
+export function closeRestoredSwitchView(managed, choice) {
+  const pinned = managed && typeof managed === 'object' ? managed[CLOSE_RESTORED_POLICY] : undefined;
+  return typeof pinned === 'boolean' ? { checked: pinned, locked: true } : { checked: choice === true, locked: false };
+}
+
+/**
+ * The worker's side of the setting. `storage` is chrome.storage (`local`,
+ * `managed` and `sync`). `refresh(settled)` reads the policy into the copy; a
+ * read that fails or never answers changes nothing. `changed(changes, area)`
+ * follows storage.onChanged. `enabled()` reads the copy and, while it holds
+ * no policy, the person's choice: false when neither is set or readable.
+ * `forPass(last)` is what a startup pass does: true closes the tabs of
+ * restored agent groups, false only ungroups them, undefined leaves the groups
+ * for a later pass.
  */
 export function createRestoredTabsSetting(storage) {
-  const save = value => (value === undefined ? undefined : storage.local.set({ [CLOSE_RESTORED_COPY]: value }));
+  const readCopy = async () =>
+    closeRestoredCopyIn(await storage.local.get([CLOSE_RESTORED_COPY, CLOSE_RESTORED_EARLIER_COPY]));
+  // The copy and the switch as one decision sees them; a read that fails
+  // throws. A policy saved while the switch is read changes the copy, so the
+  // copy is read again after the switch: a decision never pairs an old copy
+  // with a newer switch. `changed` says the copy moved without a policy.
+  const readSetting = async () => {
+    const first = await readCopy();
+    if (typeof first === 'boolean') return { copy: first };
+    const choice = (await storage.sync?.get(CLOSE_RESTORED_CHOICE))?.[CLOSE_RESTORED_CHOICE];
+    const copy = await readCopy();
+    return { copy, choice, changed: copy !== first };
+  };
+  // What a startup pass decides on: `closeTabs`, or `wait` while the decision
+  // needs a value that is not known (see forPass).
+  const passState = async () => {
+    let read;
+    try {
+      read = await readSetting();
+    } catch {
+      return { wait: true };
+    }
+    if (typeof read.copy === 'boolean') return { closeTabs: read.copy };
+    if (read.changed || (read.choice === true && read.copy === undefined)) return { wait: true };
+    return { closeTabs: read.choice === true };
+  };
+  const save = async value => {
+    if (value === undefined) return;
+    await storage.local.set({ [CLOSE_RESTORED_COPY]: value });
+    await storage.local.remove(CLOSE_RESTORED_EARLIER_COPY);
+  };
   return {
     async refresh(settled = false) {
       let managed;
@@ -140,11 +207,32 @@ export function createRestoredTabsSetting(storage) {
       await save(closeRestoredCopyFromChange(changes, area));
     },
     async enabled() {
+      let read;
       try {
-        return (await storage.local.get(CLOSE_RESTORED_COPY))?.[CLOSE_RESTORED_COPY] === true;
+        read = await readSetting();
       } catch {
         return false;
       }
+      return closeRestoredEnabled(read.copy, read.choice);
+    },
+    // Until this version has saved a copy, the policy is not known: there is
+    // no copy before the first settled read (after an install, or an update
+    // from a version that kept none), and an earlier version's false is either
+    // no policy or a policy set to false. With the switch on, the pass then
+    // reads the policy first rather than close tabs a policy keeps; so it does
+    // when the copy or the switch cannot be read. Without an answer the early
+    // passes leave the groups as Chrome restored them, since ungrouped tabs
+    // cannot be found again to close; the last pass takes an empty answer for
+    // no policy and, if a read still fails, only ungroups. A read that never
+    // answers holds the passes, and the groups stay.
+    async forPass(last) {
+      let state = await passState();
+      if (state.wait) {
+        await this.refresh(last);
+        state = await passState();
+      }
+      if (!state.wait) return state.closeTabs;
+      return last ? false : undefined;
     },
   };
 }

@@ -169,6 +169,14 @@
       </div>
       <label class="toggle"><input type="checkbox" id="optMuteTaskTabs" aria-labelledby="muteTaskTabsLabel" aria-describedby="muteTaskTabsHint" /><span class="track"></span><span class="knob"></span></label>
     </div>
+    <div class="row">
+      <div class="grow">
+        <div class="name" id="closeRestoredLabel" data-i18n="options_close_restored_name">Close agent tabs Chrome restores</div>
+        <div class="hint" id="closeRestoredHint" data-i18n="options_close_restored_hint">When Chrome restores your last session, the agent tab groups that were open come back with it. Off: their tabs leave the group and stay open for you. On: the tabs in those groups are closed at browser start, unless that would close the last window. Tabs outside agent groups are not closed.</div>
+        <div class="hint" id="closeRestoredLocked" hidden data-i18n="options_close_restored_locked">Your organization's policy sets this.</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="optCloseRestored" aria-labelledby="closeRestoredLabel" aria-describedby="closeRestoredHint" /><span class="track"></span><span class="knob"></span></label>
+    </div>
   </section>
 
   <!-- Where side-panel agents work -->
