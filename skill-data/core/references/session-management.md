@@ -48,14 +48,8 @@ What happens without it:
 
 - The daemon exits after 10 idle minutes but leaves its tabs open, so the next
   command of the same session picks them up again.
-- Once a session's daemon is gone and it has been idle for 30 minutes
-  (`AGENT_BROWSER_GROUP_CLEANUP_MS`, `0` turns this off), the next new session
-  on the machine closes its tabs in the background. A tab the user is looking
-  at, or has switched to (extension 0.5.77+), is left for them, ungrouped and
-  recorded as kept.
-- A tab the session opened and never loaded a page into (still `about:blank`
-  or the new tab page) closes when the session idles out, and the cleanup
-  closes such tabs of an ended session at once. It never counts as the user's.
+- With extension 0.5.118 and the updated native host, each connected profile checks ended sessions every five minutes. On macOS the host samples pressure every minute and checks sooner during warning or critical pressure. The default idle threshold stays at 30 minutes. Automatic cleanup requires a verified, untouched background tab created in the current worker. Activating a tab protects it. A worker restart drops automatic cleanup permission for older tabs. Set `AGENT_BROWSER_GROUP_CLEANUP_MS=0` before starting the daemon to opt out for new tabs. Explicit `tabs cleanup` is broader.
+
 - When the last session working in a project's group idles out, the group is
   collapsed in the user's window at once; its tabs wait there for the
   project's next session, or for the 30-minute cleanup.

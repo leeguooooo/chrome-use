@@ -255,7 +255,7 @@ impl Marker {
         let worker = Worker {
             link,
             shared,
-            tx,
+            tx: tx.downgrade(),
             read_setting,
             metrics: HashMap::new(),
             page_sessions: HashMap::new(),
@@ -465,7 +465,9 @@ struct Drawn {
 struct Worker {
     link: Arc<dyn Link>,
     shared: Arc<Mutex<Shared>>,
-    tx: mpsc::UnboundedSender<Msg>,
+    // The worker owns the receiver and a transport link. Never let an
+    // expiry timer or the worker itself keep that receiver alive.
+    tx: mpsc::WeakUnboundedSender<Msg>,
     read_setting: fn() -> (bool, Source),
     metrics: HashMap<String, Metrics>,
     /// Whether each session is a top-level page (`Target.getTargetInfo`).
@@ -748,7 +750,9 @@ impl Worker {
         let tx = self.tx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(EXPIRE_AFTER).await;
-            let _ = tx.send(Msg::Expire { generation });
+            if let Some(tx) = tx.upgrade() {
+                let _ = tx.send(Msg::Expire { generation });
+            }
         });
     }
 

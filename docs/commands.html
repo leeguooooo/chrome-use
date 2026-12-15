@@ -520,6 +520,8 @@
       </p>
       <p>如果会话里与网址匹配的标签都已被 Chrome 回收，<code>open &lt;url&gt;</code> 会保留原标签，在新后台标签里加载网址，并从新标签读取页面地址。缺少 <code>ABExt.inspectTab</code> 的旧扩展仍可能根据缓存复用已回收的标签。</p>
       <h3 id="diag-pages">页面诊断：<code>diag pages</code></h3>
+      <p>用 <code>chrome-use diag pages --measure --json</code> 按归属查看已测页面的 JavaScript 堆、测量覆盖数和 macOS 内存压力。未测页面显示未知，堆大小只反映渲染进程的一部分内存。</p>
+      <p>升级到扩展 0.5.118 和新版原生宿主后，每个已连接配置每 5 分钟检查一次已结束的会话。macOS 每分钟采样系统压力，出现警告或严重压力时会提前检查，默认仍须闲置满 30 分钟。只自动关闭当前扩展进程能确认由会话创建、始终在后台且无人接手的标签。切换到该页就会取消自动清理资格，扩展进程重启后旧标签也会保留。启动会话前设置 <code>AGENT_BROWSER_GROUP_CLEANUP_MS=0</code> 可为新建标签关闭自动清理。手动执行 <code>tabs cleanup</code> 的范围更广。</p>
       <div class="du-code">
         <pre><code><span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--json</span>                       <span class="du-cmt"># 全部页面、归属、过期 relay 记录、扩展版本（不 attach 任何东西）</span>
 <span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--measure</span> <span class="du-flag">--json</span>             <span class="du-cmt"># 加上已 attach 页面的堆、节点、监听器数</span>

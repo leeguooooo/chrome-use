@@ -1580,10 +1580,10 @@ fn close_with_saved_rights_closes_them_in_the_bound_profile_only() {
     held_rights_case(true);
 }
 
-/// A tab the session opened and never loaded a page into is closed when the
-/// session idles out, record and all: nothing is left in the user's window.
+/// The legacy relay has no untouched-creation receipt. A blank URL cannot
+/// stand in for it. Explicit close still needs the preserved ownership record.
 #[test]
-fn idle_exit_closes_tabs_never_loaded() {
+fn idle_exit_preserves_unverified_blank_until_explicit_close() {
     let (fake, url) = Fake::start(true);
     let cli = Cli::new("hc-blank-idle", &url, true);
     let idle = [("AGENT_BROWSER_IDLE_TIMEOUT_MS", "1500")];
@@ -1594,6 +1594,11 @@ fn idle_exit_closes_tabs_never_loaded() {
         cli.wait_no_daemon(Duration::from_secs(30)),
         "daemon did not idle out"
     );
+    assert_eq!(fake.open_targets(), vec!["T1".to_string()]);
+    assert!(fake.close_requests().is_empty());
+    assert!(cli.record_path().exists());
+    let result = cli.run(&["close"], &[]);
+    assert_eq!(result["success"], true, "{result}");
     assert!(fake.open_targets().is_empty(), "{:?}", fake.open_targets());
     assert!(!cli.record_path().exists(), "record left for a closed tab");
 }

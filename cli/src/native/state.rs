@@ -119,6 +119,7 @@ async fn collect_storage_via_temp_target(
         .send_command_typed(
             "Target.createTarget",
             &CreateTargetParams {
+                auto_cleanup_ms: None,
                 url: "about:blank".to_string(),
                 // Transient internal target (storage collection), never grouped.
                 // Follows the session's window choice: in the background agent

@@ -152,6 +152,8 @@ pub struct SetDiscoverTargetsParams {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateTargetParams {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_cleanup_ms: Option<u64>,
     pub url: String,
     /// Non-CDP hint consumed only by the `ab-connect` extension: the Chrome
     /// tab-group name to drop the new tab into (per-session grouping on the

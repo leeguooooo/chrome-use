@@ -305,7 +305,7 @@ pub async fn run_daemon(session: &str) {
 }
 
 /// What an idle daemon does before it exits: a launched browser is closed,
-/// an external one keeps its tabs (blank ones excepted) and its group is
+/// an external one keeps its tabs for guarded cleanup and its group is
 /// dissolved when no other session of the project is live. Returns whether
 /// the daemon may exit: `false` while the user holds the session.
 ///
@@ -342,10 +342,6 @@ async fn idle_cleanup(
             let _ = mgr.close().await;
             mark_browser_reaped(&session_id, idle_timeout_ms.unwrap_or_default());
             closed = true;
-        } else {
-            // A tab the session opened and never loaded anything into is
-            // clutter: it goes now, not with the sweep.
-            let _ = tokio::time::timeout(Duration::from_secs(5), mgr.close_blank_own_tabs()).await;
         }
         if !arrived()
             && mgr.is_cdp_connection()

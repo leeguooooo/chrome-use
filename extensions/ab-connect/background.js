@@ -78,6 +78,7 @@ import {
   relayTargetsMessage,
   tabGoneEvent,
 } from './relay-records.js';
+import { idleTabs } from './idle-tabs.js';
 import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
 import { createTaskTabAudio, shouldMuteTaskTabs } from './agent-tab-audio.js';
@@ -373,6 +374,7 @@ const hostConnection = new HostConnectionState();
 const hostReconnect = new HostReconnectScheduler({ retry: () => connectHost() });
 /** tabId -> { sessionId, targetId } */
 const tabs = new Map();
+const idleLeases = idleTabs(chrome.tabs);
 const firstTabReceipts = creationReceipts();
 /** tabId -> reload history, retained across debugger/process re-attachments. */
 const reloadStates = new Map();
@@ -725,6 +727,7 @@ async function markOwned(tabId) {
 }
 
 async function unmarkOwned(tabId) {
+  idleLeases.forget(tabId);
   blankTargetRecovery.forget(tabId);
   await loadOwnedTabs();
   if (ownedTabs.delete(tabId)) persistOwnedTabs();
@@ -1999,6 +2002,16 @@ async function handleForwardCdpCommand(msg) {
     });
   }
 
+  if (method === 'ABExt.idleCandidates') return { entries: idleLeases.candidates() };
+  if (method === 'ABExt.closeIdle') {
+    await Promise.all([loadOwnedTabs(), userTouchedLoaded]);
+    return idleLeases.close(params, {
+      targets: () => chrome.debugger.getTargets(),
+      owned: id => ownedTabs.has(id) && !tabGrants.get(id) && !userTouched.list().includes(id),
+      get: id => chrome.tabs.get(id), remove: id => chrome.tabs.remove(id),
+      all: () => chrome.tabs.query({}),
+    });
+  }
   if (method === 'ABExt.firstTabReceipt') {
     return firstTabReceipts.read(params?.creationId, agentSession, id => chrome.tabs.get(id),
       (id, target) => ownedTabs.has(id) && !tabGrants.get(id) && tabs.get(id)?.targetId === target);
@@ -2255,6 +2268,7 @@ async function handleForwardCdpCommand(msg) {
       : await chrome.tabs.create({ url, active: false });
     if (!tab || !tab.id) throw new Error('createTarget: no tab id');
     // Preserve Chrome's direct navigation and mute the new tab when Chrome returns it.
+    const recordIdle = !dedicated && params?.autoCleanupMs ? idleLeases.begin(tab, agentSession, params?.autoCleanupMs) : null;
     if (!dedicated) startMute?.(tab);
     // The dedicated-window queue may return an old create() snapshot after a
     // user activation or navigation. Only the direct create() reply can confer recovery.
@@ -2276,6 +2290,7 @@ async function handleForwardCdpCommand(msg) {
         wait: ms => new Promise(r => setTimeout(r, ms)),
         permanent: isPermanentAttachError,
       });
+      recordIdle?.(t.targetId);
       if (blankCreation) blankCreation.targetId = t.targetId;
       if (params?.creationId && url === 'about:blank') {
         firstTabReceipts.remember(params.creationId, agentSession, tab.id, t.targetId);

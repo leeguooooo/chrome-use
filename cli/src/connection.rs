@@ -962,6 +962,34 @@ fn browser_sha256(endpoint: &str) -> Option<String> {
         .map(|profile_id| endpoint_sha256(&format!("relay-profile:{profile_id}")))
 }
 
+/// Automatic cleanup requires a direct, current-endpoint creation record.
+/// A surviving profile, inherited tab, or absent Chrome tab id is insufficient.
+pub(crate) struct IdleRecord {
+    pub targets: HashSet<String>,
+    pub eligible: BTreeMap<String, i64>,
+}
+
+pub(crate) fn idle_record(session: &str, endpoint: &str) -> Option<IdleRecord> {
+    let record = read_created_target_registry(session)?;
+    if record.endpoint_sha256 != endpoint_sha256(endpoint)
+        || get_kept_tabs_path(session).try_exists().ok()?
+    {
+        return None;
+    }
+    let claimed = targets_claimed_by_other_sessions(session).ok()?;
+    let targets: HashSet<_> = record.target_ids.into_iter().collect();
+    let eligible = record
+        .chrome_tab_ids
+        .into_iter()
+        .filter(|(target, _)| {
+            targets.contains(target)
+                && !record.inherited_target_ids.contains(target)
+                && !claimed.contains(target)
+        })
+        .collect();
+    Some(IdleRecord { targets, eligible })
+}
+
 fn read_created_target_registry(session: &str) -> Option<CreatedTargetRegistry> {
     fs::read_to_string(get_created_targets_path(session))
         .ok()
@@ -3890,6 +3918,27 @@ mod tests {
         contender
             .try_lock()
             .expect("lock must be free once the first holder is dropped");
+    }
+
+    #[test]
+    fn idle_cleanup_needs_direct_unique_creation_and_exact_endpoint() {
+        let (_guard, _dir) = socket_dir_for_test();
+        let endpoint = "ws://test-only";
+        let mut record = registry(endpoint, None, &["a", "b", "c", "d"]);
+        record.chrome_tab_ids = BTreeMap::from([("a".into(), 1), ("b".into(), 2), ("c".into(), 3)]);
+        record.inherited_target_ids.insert("b".into());
+        fs::write(
+            get_created_targets_path("ended"),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+        write_created_targets("other", endpoint, &ids(&["c"])).unwrap();
+        assert!(idle_record("ended", "ws://other").is_none());
+        let idle = idle_record("ended", endpoint).unwrap();
+        assert_eq!(idle.targets.len(), 4);
+        assert_eq!(idle.eligible, BTreeMap::from([("a".into(), 1)]));
+        fs::write(get_kept_tabs_path("ended"), "unreadable").unwrap();
+        assert!(idle_record("ended", endpoint).is_none());
     }
 
     #[test]

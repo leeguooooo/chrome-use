@@ -1782,6 +1782,7 @@ pub fn not_connected_doc(
             "self": 0, "otherSessions": 0, "user": 0,
             "measured": 0, "skipped": 0, "failed": 0,
         },
+        "memory": memory_summary(&[]),
         "pages": [],
         "omitted": { "pages": 0, "titlesCut": 0, "urlsCut": 0, "workerSites": 0, "note": null },
         "workers": null,
@@ -1933,6 +1934,7 @@ fn build_doc(
             "skipped": skipped,
             "failed": failed_n,
         },
+        "memory": memory_summary(&rows),
         "pages": rows,
         "omitted": {
             "pages": omitted_pages,
@@ -1970,7 +1972,74 @@ fn short(text: &str, max: usize) -> String {
     }
 }
 
+pub(crate) fn memory_pressure() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        let mut level = 0i32;
+        let mut len = std::mem::size_of_val(&level);
+        // SAFETY: read one kernel integer into a correctly sized stack slot.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                c"kern.memorystatus_vm_pressure_level".as_ptr(),
+                (&mut level as *mut i32).cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc == 0 && len == 4 {
+            return match level {
+                1 => "normal",
+                2 => "warning",
+                4 => "critical",
+                _ => "unknown",
+            };
+        }
+    }
+    "unknown"
+}
+
+fn memory_summary(rows: &[Value]) -> Value {
+    let mut groups = BTreeMap::new();
+    for row in rows {
+        let key = (
+            row["owner"]["kind"].as_str().unwrap_or("unknown"),
+            row["owner"]["session"].as_str(),
+        );
+        let (tabs, discarded, measured, bytes) = groups.entry(key).or_insert((0, 0, 0, 0u64));
+        *tabs += 1;
+        if row["discarded"] == true {
+            *discarded += 1;
+        }
+        if let Some(used) = row["metrics"]["JSHeapUsedSize"].as_u64() {
+            *measured += 1;
+            *bytes = bytes.saturating_add(used);
+        }
+    }
+    let owners: Vec<_> = groups.into_iter().map(|((kind,session),(tabs,discarded,measured,bytes))|
+        json!({"kind":kind,"session":session,"tabs":tabs,"discarded":discarded,"measured":measured,
+            "jsHeapUsedBytes":(measured > 0).then_some(bytes)})).collect();
+    json!({"pressure":memory_pressure(),"scope":"shownPages","owners":owners})
+}
+
 fn print_text(doc: &Value) {
+    if let Some(owners) = doc["memory"]["owners"].as_array() {
+        println!(
+            "Host pressure {} · measured page JS heap only",
+            doc["memory"]["pressure"].as_str().unwrap_or("unknown")
+        );
+        for row in owners {
+            println!(
+                "  {} {}: {}/{} measured, {} bytes, {} discarded",
+                row["kind"].as_str().unwrap_or("?"),
+                row["session"].as_str().unwrap_or(""),
+                row["measured"],
+                row["tabs"],
+                row["jsHeapUsedBytes"],
+                row["discarded"]
+            );
+        }
+    }
     let s = |v: &Value| v.as_str().unwrap_or("").to_string();
     let conn = &doc["connection"];
     let ext = &doc["extension"];
@@ -2763,6 +2832,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn heap_totals_keep_unknowns_and_sessions_separate() {
+        let rows = [
+            json!({"owner":{"kind":"session","session":"a"},"metrics":{"JSHeapUsedSize":17}}),
+            json!({"owner":{"kind":"session","session":"a"},"metrics":{"JSHeapUsedSize":5}}),
+            json!({"owner":{"kind":"session","session":"b"},"discarded":true}),
+            json!({"owner":{"kind":"user"}}),
+        ];
+        let report = memory_summary(&rows);
+        let owners = report["owners"].as_array().unwrap();
+        assert_eq!(owners.len(), 3);
+        assert_eq!(owners[0]["jsHeapUsedBytes"], 22);
+        assert_eq!(owners[0]["measured"], 2);
+        assert_eq!(owners[1]["discarded"], 1);
+        assert!(owners[1]["jsHeapUsedBytes"].is_null());
+        assert!(owners[2]["jsHeapUsedBytes"].is_null());
+    }
+
     /// The schema-1 keys a reader may rely on. Adding keys is fine; removing
     /// or renaming one breaks readers and needs schema 2.
     #[test]
@@ -2890,6 +2977,7 @@ mod tests {
         assert_eq!(down["exitReason"], "not_connected");
         assert_eq!(down["connection"]["state"], "not_connected");
         assert_eq!(down["pages"], json!([]));
+        assert_eq!(down["memory"]["owners"], json!([]));
     }
 
     #[test]

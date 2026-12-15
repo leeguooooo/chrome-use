@@ -12,11 +12,9 @@
 //!   ([`join_project_group`]). A session holds a lease on the tabs it opened;
 //!   the lease ends with its daemon, and the project's next session takes
 //!   those tabs over instead of opening another group.
-//! - **Sweep.** Sessions whose daemon has exited and that saw no command for
-//!   [`cleanup_idle`] get their tabs closed ([`sweep`]). A tab the user is
-//!   looking at, or has switched to, is left for them instead: ungrouped and
-//!   recorded as kept. Every new daemon starts one in the background
-//!   ([`maybe_spawn_auto_sweep`]); `tabs cleanup` runs one at once.
+//! - **Sweep.** Periodic native-host checks and daemon startup both use
+//!   [`guarded_sweep`]. Only an exact, untouched creation can be closed.
+//!   Explicit manual cleanup uses the broader historical inventory.
 //! - **`done`**, in the daemon: the agent ends its task, keeping what the user
 //!   needs and closing the rest (see `handle_done` in actions.rs).
 //!
@@ -750,6 +748,91 @@ fn recorded_sessions() -> Vec<String> {
     sessions
 }
 
+pub fn cleanup_hint(relay: bool) -> Option<u64> {
+    cleanup_idle()
+        .filter(|_| relay)
+        .map(|d| d.as_millis() as u64)
+}
+
+/// Each native host talks only to its own extension. Do not guess from
+/// titles, groups, blank URLs or a historically matching profile.
+pub async fn guarded_sweep(endpoint: &str, idle: Duration) -> Result<SweepReport, String> {
+    let mut report = SweepReport::default();
+    let client = CdpClient::connect_with_headers(
+        endpoint,
+        Some(vec![("x-chrome-use-diagnostic".into(), "1".into())]),
+    )
+    .await?;
+    let reply = call(&client, "ABExt.idleCandidates", json!({})).await?;
+    let Some(entries) = reply["entries"].as_array() else {
+        return Ok(report);
+    };
+    if entries.is_empty() {
+        return Ok(report);
+    }
+    let sessions = recorded_sessions();
+    let mut batches = std::collections::BTreeMap::new();
+    for entry in entries {
+        let (Some(session), Some(target), Some(tab), Some(ms)) = (
+            entry["session"].as_str(),
+            entry["target"].as_str(),
+            entry["tabId"].as_i64(),
+            entry["idleMs"].as_u64(),
+        ) else {
+            continue;
+        };
+        if ms > 0 && sessions.iter().any(|s| s == session) {
+            batches
+                .entry(session)
+                .or_insert_with(Vec::new)
+                .push((target, tab, ms));
+        }
+    }
+    for (session, batch) in batches {
+        let Some(_lock) = crate::connection::try_lock_session_lifecycle(session) else {
+            continue;
+        };
+        let Some(last) = last_activity(session) else {
+            continue;
+        };
+        if lease_held(session) || group_has_other_live_session(session) {
+            continue;
+        }
+        let Some(mut record) = crate::connection::idle_record(session, endpoint) else {
+            continue;
+        };
+        let mut changed = false;
+        for (target, tab, ms) in batch {
+            if !idle_enough(
+                Some(last),
+                Some(idle.max(Duration::from_millis(ms))),
+                SystemTime::now(),
+            ) || record.eligible.get(target) != Some(&tab)
+            {
+                continue;
+            }
+            if last_activity(session) != Some(last) || lease_held(session) {
+                break;
+            }
+            let request =
+                json!({"session":session,"target":target,"tabId":tab,"last":millis(last)});
+            match call(&client, "ABExt.closeIdle", request).await {
+                Ok(reply) if reply["closed"] == true => {
+                    record.targets.remove(target);
+                    changed = true;
+                    report.closed.push(json!({"session":session,"tabId":tab}));
+                }
+                Err(_) => break,
+                _ => {}
+            }
+        }
+        if changed && last_activity(session) == Some(last) {
+            crate::connection::write_created_targets(session, endpoint, &record.targets)?;
+        }
+    }
+    Ok(report)
+}
+
 /// Close the tabs of exited, idle sessions on the browser at `endpoint` (an
 /// extension relay), leaving the ones the user has to them, then the agent
 /// groups no record explains. Never touches a session whose daemon is
@@ -761,6 +844,9 @@ pub async fn sweep(endpoint: &str, opts: SweepOptions) -> Result<SweepReport, St
              is not connected that way"
                 .to_string(),
         );
+    }
+    if let Some(idle) = opts.idle {
+        return guarded_sweep(endpoint, idle).await;
     }
     let browser = Browser::read(endpoint).await?;
     let mut report = SweepReport::default();

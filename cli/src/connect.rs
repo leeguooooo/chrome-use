@@ -5813,6 +5813,31 @@ async fn nm_host_main() {
         return;
     }
     nm_log("[nm-host] relay ready");
+    let maintenance_endpoint = url.clone();
+    tokio::spawn(async move {
+        let mut previous = "normal";
+        let mut ticks = 0;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let level = crate::diag::memory_pressure();
+            if level != previous && level != "unknown" {
+                nm_log(&format!("[nm-host] memory pressure {level}"));
+                previous = level;
+            }
+            ticks += 1;
+            if ticks < 5 && !matches!(level, "warning" | "critical") {
+                continue;
+            }
+            ticks = 0;
+            if let Some(idle) = crate::group_lifecycle::cleanup_idle() {
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    crate::group_lifecycle::guarded_sweep(&maintenance_endpoint, idle),
+                )
+                .await;
+            }
+        }
+    });
 
     let state = Arc::new(Mutex::new(RelayState::new()));
     let clients: ClientMap = Arc::new(Mutex::new(HashMap::new()));

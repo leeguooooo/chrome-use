@@ -139,6 +139,15 @@ pub struct CdpClient {
     _keepalive_handle: tokio::task::JoinHandle<()>,
 }
 
+// Dropping a JoinHandle detaches the task. In a long-lived native host a
+// passive inventory would otherwise keep both socket halves alive indefinitely.
+impl Drop for CdpClient {
+    fn drop(&mut self) {
+        self._reader_handle.abort();
+        self._keepalive_handle.abort();
+    }
+}
+
 /// Flat budget for an ordinary CDP round trip.
 pub(crate) const CDP_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Extra budget per byte of a size-proportional payload. `Input.insertText`
@@ -1034,6 +1043,27 @@ mod tests {
 mod malformed_reply_tests {
     use super::*;
     use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn dropping_passive_client_releases_connection_without_peer_shutdown() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let peer = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            while let Some(Ok(frame)) = ws.next().await {
+                if frame.is_close() {
+                    break;
+                }
+            }
+        });
+        let client = CdpClient::connect(&url).await.unwrap();
+        let sink = Arc::downgrade(&client.ws_tx);
+        drop(client);
+        tokio::time::timeout(std::time::Duration::from_secs(2), peer)
+            .await.expect("idle client kept its socket alive").unwrap();
+        assert!(sink.upgrade().is_none());
+    }
 
     #[tokio::test]
     async fn disconnected_commands_fail_promptly_and_failed_writes_leave_no_pending_requests() {

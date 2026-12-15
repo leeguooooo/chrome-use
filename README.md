@@ -373,6 +373,11 @@ For standalone headless tasks, start Moli with `moli serve --host 127.0.0.1 --po
 
 ## Usage
 
+Run `chrome-use diag pages --measure --json` to see measured JavaScript heap by owner, coverage and macOS memory pressure. Untested pages have unknown usage. Heap totals exclude other renderer memory.
+
+With extension 0.5.118 and the updated native host, each connected profile checks ended sessions every five minutes. On macOS the host samples pressure every minute and checks sooner during warning or critical pressure. The default idle threshold stays at 30 minutes. Automatic cleanup requires a verified, untouched background tab created in the current worker. Activating a tab protects it. A worker restart drops automatic cleanup permission for older tabs. Set `AGENT_BROWSER_GROUP_CLEANUP_MS=0` before starting the daemon to opt out for new tabs. Explicit `tabs cleanup` is broader.
+
+
 After cross-site navigation or reconnecting, page reads use the current document. If the page keeps changing while its private reading context is being recreated, the read fails explicitly; observe the page again before acting.
 
 `chrome-use mobile serve --bind IP:17345` waits with exponential backoff (1–60 seconds) when that IP is unavailable. It keeps the exact address and reports readiness only after listening succeeds. Update `--bind` and the phone endpoint after changing networks; it never switches to all interfaces automatically. Other bind errors fail immediately.

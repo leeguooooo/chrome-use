@@ -6087,6 +6087,9 @@ the number of stale relay records, the extension version and whether it is
 behind the published one (with the update / reload hint doctor gives), the
 driving profile and the relay connection state.
 
+Memory groups measured JS heap by owner with coverage and discarded counts.
+Host pressure is sampled on macOS. Unknown measurements stay null.
+
 Without --measure nothing is attached, activated or read: the default never
 attaches to anything.
 
@@ -6746,11 +6749,10 @@ Decide yourself; do not ask the user which tabs to keep. Keep a page the user
 asked to see, a result they will act on, or a logged-in page left for them to
 finish. Close searches, sources, intermediate steps and anything else.
 
-Sessions that end without `done` are swept up: once a session's daemon has
-exited and it has been idle for 30 minutes (AGENT_BROWSER_GROUP_CLEANUP_MS,
-0 turns it off), its tabs are closed, except a tab the user is looking at or
-has switched to, which is left for them. `chrome-use tabs cleanup` does that
-for every ended session now.
+Automatic cleanup checks each connected profile every five minutes with
+extension 0.5.118. Only verified untouched background tabs of ended sessions
+are eligible after 30 minutes idle (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
+Manual `chrome-use tabs cleanup` checks all ended sessions immediately.
 
 Examples:
   chrome-use done
@@ -7378,9 +7380,9 @@ Sessions:
   AGENT_BROWSER_IDLE_TIMEOUT_MS overrides, 0 disables. A launched browser closes
   then; tabs in your own Chrome stay open so the session can pick them up again.
   End a task with `done [--keep <tab>]`: the kept tabs stay for the user, the
-  rest close. Tabs of a session that ended without it are closed once it has
-  been idle 30 min (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables), except tabs
-  the user is looking at or switched to; `tabs cleanup` does it now. Tabs
+  rest close. Untouched, verified background tabs of ended sessions become
+  eligible after 30 idle minutes (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
+  Manual `tabs cleanup` checks all ended sessions immediately. Tabs
   are grouped per project (git repository or working directory): when a
   project's last session idles out its tabs leave the group, so Chrome keeps
   no saved tab group for it, and the project's next session takes them over

@@ -1,8 +1,23 @@
 # Changelog
 
-## 1.5.316
+## 1.5.317
 
 <!-- release:start -->
+### Improvements
+
+**Safer idle cleanup.** Each native host checks its own profile periodically. Automatic closure requires matching creation and ownership records and an untouched background tab in extension 0.5.118. Uncertain cases stay open.
+
+**Memory diagnostics.** `diag pages --measure` summarizes measured JS heap by owner and reports host memory pressure. On macOS, the native host logs pressure transitions without page details.
+
+**Connection cleanup.** Release diagnostic connections and their background tasks when the client is dropped.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.316
+
 ### Improvements
 
 **Background links (#908).** Use `click @e2 --background-link --follow` for an eligible same-site link. Native click behavior remains the default.
@@ -12,7 +27,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.315
 

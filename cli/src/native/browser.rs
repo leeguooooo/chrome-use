@@ -8650,6 +8650,7 @@ impl BrowserManager {
             self.dedicated_window()
         };
         let mut params = serde_json::to_value(CreateTargetParams {
+            auto_cleanup_ms: crate::group_lifecycle::cleanup_hint(self.via_relay()),
             url: "about:blank".to_owned(), agent_group, background: None, dedicated_window,
         }).map_err(|e| e.to_string())?;
         let creation_id = self.via_relay().then(|| uuid::Uuid::new_v4().simple().to_string());
@@ -11196,19 +11197,6 @@ impl BrowserManager {
         ok
     }
 
-    /// Close every tab this session opened that is still blank (relay only):
-    /// the first tab a session opens on connect, when nothing was ever
-    /// loaded into it. Left open it would hold the session's group in the
-    /// user's window with nothing in it. Urls are re-read first, so a tab that
-    /// did get a page is never taken for blank.
-    pub async fn close_blank_own_tabs(&mut self) {
-        if self.agent_group().is_none() {
-            return;
-        }
-        let _ = self.resync_targets().await;
-        self.close_leftover_blank_scratch("").await;
-    }
-
     /// Take the agent's tabs out of this session's tab group (relay only), so
     /// the group goes away. Chrome keeps a group that is still open when its
     /// window closes or the browser quits as a saved tab group, and no
@@ -11480,6 +11468,7 @@ impl BrowserManager {
             .send_command_typed(
                 "Target.createTarget",
                 &CreateTargetParams {
+                    auto_cleanup_ms: crate::group_lifecycle::cleanup_hint(self.via_relay()),
                     url: target_url.to_string(),
                     agent_group,
                     background: Some(true),

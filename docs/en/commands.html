@@ -538,6 +538,8 @@
       </p>
       <p>If Chrome discarded every matching tab in the session, <code>open &lt;url&gt;</code> leaves those tabs in place, loads the URL in a new background tab and verifies its URL in the renderer. Older relays without <code>ABExt.inspectTab</code> can reuse an unloaded tab from their cached records.</p>
       <h3 id="diag-pages">Page diagnostics: <code>diag pages</code></h3>
+      <p>Run <code>chrome-use diag pages --measure --json</code> to see measured JavaScript heap by owner, coverage and macOS memory pressure. Untested pages have unknown usage. Heap totals exclude other renderer memory.</p>
+      <p>With extension 0.5.118 and the updated native host, each connected profile checks ended sessions every five minutes. On macOS the host samples pressure every minute and checks sooner during warning or critical pressure. The default idle threshold stays at 30 minutes. Automatic cleanup requires a verified, untouched background tab created in the current worker. Activating a tab protects it. A worker restart drops automatic cleanup permission for older tabs. Set <code>AGENT_BROWSER_GROUP_CLEANUP_MS=0</code> before starting the daemon to opt out for new tabs. Explicit <code>tabs cleanup</code> is broader.</p>
       <div class="du-code">
         <pre><code><span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--json</span>                       <span class="du-cmt"># every page, owner, stale relay records, extension version (attaches nothing)</span>
 <span class="du-prompt">$</span> chrome-use diag pages <span class="du-flag">--measure</span> <span class="du-flag">--json</span>             <span class="du-cmt"># + heap / nodes / listeners of pages already attached</span>

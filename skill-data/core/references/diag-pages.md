@@ -6,6 +6,10 @@ prints one JSON object. This page is the contract for programs that read it
 never removed, renamed or given another meaning. A change that would break a
 reader of this page gets `"schema": 2`. Check `schema` first.
 
+## Memory by owner
+
+On a connected report, `memory.owners` groups shown pages by owner kind and session. Each row has `tabs`, `discarded`, `measured` and `jsHeapUsedBytes`. Only measured heaps contribute. No measurements gives null. Each row in `pages` still carries its own metrics. These numbers do not include full renderer footprints, GPU allocations or system swap. `memory.pressure` is the local host's macOS pressure at report time (normal, warning or critical), or unknown where unavailable. The native host logs changes without page details.
+
 ## What a run touches
 
 | Options | Attaches | Reads |
