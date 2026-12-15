@@ -48,7 +48,9 @@ What happens without it:
 
 - The daemon exits after 10 idle minutes but leaves its tabs open, so the next
   command of the same session picks them up again.
-- With extension 0.5.118 and the updated native host, each connected profile checks ended sessions every five minutes. On macOS the host samples pressure every minute and checks sooner during warning or critical pressure. The default idle threshold stays at 30 minutes. Automatic cleanup requires a verified, untouched background tab created in the current worker. Activating a tab protects it. A worker restart drops automatic cleanup permission for older tabs. Set `AGENT_BROWSER_GROUP_CLEANUP_MS=0` before starting the daemon to opt out for new tabs. Explicit `tabs cleanup` is broader.
+With ab-connect 0.5.119 and CLI 1.5.318, idle maintenance sleeps verified, untouched agent tabs after the session ends and 30 minutes of inactivity. Chrome keeps the tab and reloads it on return. In-page state can be lost. Set `AGENT_BROWSER_GROUP_CLEANUP_MS=0` before starting the daemon to opt out. Explicit close commands and manual `tabs cleanup` remain destructive.
+
+Use `chrome-use tabs sleep preview` for exact duplicates in one window, `apply` to sleep eligible copies once, or `on` / `off` to toggle the five-minute check in this profile. Each pass checks up to 12 candidates idle for at least an hour, preserving a loaded copy. Active, pinned, audible, grouped, protected and editable pages are skipped. Missing site permission skips the page. A repeated `open` can reuse the session's current loaded background document at the same URL. Use `--new-tab` for a separate copy.
 
 - When the last session working in a project's group idles out, the group is
   collapsed in the user's window at once; its tabs wait there for the

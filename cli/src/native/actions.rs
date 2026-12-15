@@ -5937,7 +5937,10 @@ async fn navigate_command(cmd: &Value, state: &mut DaemonState) -> Result<Value,
         mgr.keep_connect_scratch();
         RelayOpenTab::Navigate
     } else if mgr.on_relay() {
-        mgr.relay_tab_for_open(url, reuse_tab).await?
+        let matched = mgr.relay_tab_for_open(url, reuse_tab).await?;
+        if matches!(matched, RelayOpenTab::Switch(_)) && cmd["headers"].as_object().is_some_and(|h| !h.is_empty()) {
+            RelayOpenTab::Fresh
+        } else { matched }
     } else {
         RelayOpenTab::Navigate
     };

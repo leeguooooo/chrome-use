@@ -191,3 +191,7 @@ tabs a chrome-use session drives); their heaps are read only with `--force`.
 On direct CDP a measured page's dedicated workers are found and measured on
 its private session; other workers (shared, service) need `--force`. `workers`
 is `null` only when the run could not connect.
+
+### Background-only samples
+
+`diag pages --measure --force --background-only` requires the relay and extension 0.5.119. Measurement skips active tabs, unknown foreground state, protected tabs and existing attachments. It does not sample workers. The debugger banner may appear. The report marks `options.backgroundOnly`.

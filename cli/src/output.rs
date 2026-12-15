@@ -6093,6 +6093,7 @@ Host pressure is sampled on macOS. Unknown measurements stay null.
 Without --measure nothing is attached, activated or read: the default never
 attaches to anything.
 
+  --background-only  Skip active or protected pages and workers (relay only).
   --measure          Per page: JSHeapUsedSize, JSHeapTotalSize, Nodes,
                      JSEventListeners, Documents (Performance.getMetrics), and
                      workers per site (Runtime.getHeapUsage). Measured as they
@@ -6750,9 +6751,10 @@ asked to see, a result they will act on, or a logged-in page left for them to
 finish. Close searches, sources, intermediate steps and anything else.
 
 Automatic cleanup checks each connected profile every five minutes with
-extension 0.5.118. Only verified untouched background tabs of ended sessions
-are eligible after 30 minutes idle (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
-Manual `chrome-use tabs cleanup` checks all ended sessions immediately.
+extension 0.5.119. Only verified untouched background tabs of ended sessions
+are eligible for sleep after 30 minutes idle (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
+Use `chrome-use tabs sleep preview|apply|on|off` for duplicate background pages.
+Manual `chrome-use tabs cleanup` closes tabs of ended sessions immediately.
 
 Examples:
   chrome-use done
@@ -7520,7 +7522,8 @@ Setup:
                              idle timeout). Needs ab-connect 0.5.25+.
   upgrade [--check|--json]   Upgrade the CLI and installed skills
   doctor [--fix]             Diagnose install; auto-clean stale files
-  diag pages [--measure] [--watch <s>] [--force]
+  tabs sleep [preview|apply|on|off]  Sleep duplicate background tabs without closing
+  diag pages [--background-only] [--measure] [--watch <s>] [--force]
                              Read-only page report for leak hunting (JSON schema 1):
                              every page, owner, stale relay records, extension version;
                              --measure adds heap/nodes/listeners, --watch leak classes

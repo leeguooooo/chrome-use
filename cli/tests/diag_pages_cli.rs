@@ -81,7 +81,7 @@ struct Browser {
 struct Fake(Arc<Mutex<Browser>>);
 
 fn is_attach(method: &str) -> bool {
-    matches!(method, "Target.attachToTarget" | "ABExt.attachTabById")
+    matches!(method, "Target.attachToTarget" | "ABExt.attachTabById" | "ABExt.attachBackground")
 }
 
 fn is_activation(method: &str, params: &Value) -> bool {
@@ -149,7 +149,7 @@ impl Fake {
     fn chrome_tab_json(t: &Tab) -> Value {
         json!({"id": t.chrome_id, "windowId": t.window, "index": t.index, "active": t.active,
                "pinned": false, "incognito": false, "discarded": t.discarded, "audible": false,
-               "groupId": -1, "title": t.title, "url": t.url})
+               "highlighted": t.active, "status": "complete", "groupId": -1, "title": t.title, "url": t.url})
     }
 
     /// The tab a page session names, and whether it is attached.
@@ -257,7 +257,7 @@ impl Fake {
                         _ => json!({"result": null}),
                     }
                 }
-                "ABExt.attachTabById" if relay => {
+                "ABExt.attachTabById" | "ABExt.attachBackground" if relay => {
                     let id = params["chromeTabId"].as_i64().unwrap_or(-1);
                     let Some(t) = b.tabs.iter_mut().find(|t| t.chrome_id == id) else {
                         return Err(format!("attachTabById: Chrome tab {id} does not exist"));
@@ -563,6 +563,21 @@ fn relay_env(url: &str) -> Env {
     env.session_record("s1", &["MINE"], false);
     env.session_record("alpha", &["OTHER"], true);
     env
+}
+
+#[test]
+fn background_only_never_attaches_to_active_discarded_or_busy_pages() {
+    let (fake, url) = Fake::start(relay_profile());
+    let env = relay_env(&url);
+    let (doc, _) = env.diag(&["--measure", "--force", "--background-only"]);
+    assert_eq!(doc["options"]["backgroundOnly"], true);
+    assert_eq!(page(&doc, "chrome-tab:102")["measure"]["status"], "measured");
+    for id in [50, 60, 101, 201] {
+        assert!(page(&doc, &format!("chrome-tab:{id}"))["metrics"].is_null());
+    }
+    assert!(!fake.tab("UDOCS").attached);
+    assert_eq!(fake.log().iter().filter(|(m, _, _)| is_attach(m)).count(), 1);
+    no_activation(&fake, "background monitor");
 }
 
 #[test]

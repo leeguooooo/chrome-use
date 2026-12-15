@@ -1,4 +1,4 @@
-// A worker restart loses permission to auto-close. Never reconstruct it from
+// A worker restart loses permission to auto-sleep. Never reconstruct it from
 // a group, URL, title, borrowed tab, replacement, or persisted id alone.
 export function idleTabs(events) {
   const leases = new Map()
@@ -24,24 +24,29 @@ export function idleTabs(events) {
   function candidates() {
     return [...leases.values()].filter(l => l.target).map(l => ({ ...l }))
   }
-  async function close(request, api) {
+  async function sleep(request, api) {
     const id = request?.tabId
     const lease = leases.get(id)
     if (!lease?.target || request.session !== lease.session || request.target !== lease.target) return {}
     const targets = await api.targets()
     if (!targets.some(t => t.tabId === id && t.id === lease.target && t.type === 'page')) return {}
-    const tab = await api.get(id)
-    if (leases.get(id) !== lease || !api.owned(id) || tab?.id !== id ||
+    const eligible = tab => !(leases.get(id) !== lease || !api.owned(id) || tab?.id !== id ||
         tab.windowId !== lease.windowId || tab.active !== false || tab.pinned !== false ||
-        tab.audible !== false || tab.incognito !== false || tab.discarded || tab.pendingUrl ||
+        tab.autoDiscardable !== true || tab.audible !== false || tab.incognito !== false || tab.discarded || tab.pendingUrl ||
         tab.status !== 'complete' || tab.groupId !== -1 || tab.highlighted !== false ||
         !Number.isFinite(tab.lastAccessed) || !Number.isFinite(request.last) ||
-        tab.lastAccessed > request.last) return {}
+        tab.lastAccessed > request.last)
+    const before = await api.get(id)
+    if (!eligible(before)) return {}
+    // A live debugger can make a background page report foreground focus.
+    // Release only this ended session's attachment and recheck after every wait.
+    await api.release(id)
+    if (!eligible(await api.get(id)) || !await api.safe(id)) return {}
+    const final = await api.get(id)
+    if (!eligible(final) || final.url !== before.url) return {}
     forget(id)
-    await api.remove(id)
-    // No retry on an ambiguous outcome.
-    const remaining = await api.all()
-    return { closed: !remaining.some(t => t.id === id) }
+    const after = await api.discard(id)
+    return { slept: after?.discarded === true, tabId: after?.id }
   }
-  return { begin, forget, candidates, close }
+  return { begin, forget, candidates, sleep }
 }

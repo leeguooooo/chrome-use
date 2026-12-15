@@ -13,7 +13,7 @@
 //!   the lease ends with its daemon, and the project's next session takes
 //!   those tabs over instead of opening another group.
 //! - **Sweep.** Periodic native-host checks and daemon startup both use
-//!   [`guarded_sweep`]. Only an exact, untouched creation can be closed.
+//!   [`guarded_sweep`]. Only an exact, untouched creation can be put to sleep.
 //!   Explicit manual cleanup uses the broader historical inventory.
 //! - **`done`**, in the daemon: the agent ends its task, keeping what the user
 //!   needs and closing the rest (see `handle_done` in actions.rs).
@@ -586,6 +586,7 @@ pub fn idle_enough(last: Option<SystemTime>, idle: Option<Duration>, now: System
 /// What a sweep did, for `tabs cleanup` and the log.
 #[derive(Debug, Default)]
 pub struct SweepReport {
+    pub slept: Vec<Value>,
     pub ungrouped: Vec<Value>,
     pub closed: Vec<Value>,
     pub left_for_user: Vec<Value>,
@@ -598,6 +599,7 @@ impl SweepReport {
         json!({
             "ungrouped": self.ungrouped,
             "closed": self.closed,
+            "slept": self.slept,
             "leftForUser": self.left_for_user,
             "skipped": self.skipped,
             "errors": self.errors,
@@ -798,16 +800,16 @@ pub async fn guarded_sweep(endpoint: &str, idle: Duration) -> Result<SweepReport
         if lease_held(session) || group_has_other_live_session(session) {
             continue;
         }
-        let Some(mut record) = crate::connection::idle_record(session, endpoint) else {
+        let Some(record) = crate::connection::idle_record(session, endpoint) else {
             continue;
         };
-        let mut changed = false;
         for (target, tab, ms) in batch {
             if !idle_enough(
                 Some(last),
                 Some(idle.max(Duration::from_millis(ms))),
                 SystemTime::now(),
-            ) || record.eligible.get(target) != Some(&tab)
+            ) || !record.targets.contains(target)
+                || record.eligible.get(target) != Some(&tab)
             {
                 continue;
             }
@@ -816,18 +818,13 @@ pub async fn guarded_sweep(endpoint: &str, idle: Duration) -> Result<SweepReport
             }
             let request =
                 json!({"session":session,"target":target,"tabId":tab,"last":millis(last)});
-            match call(&client, "ABExt.closeIdle", request).await {
-                Ok(reply) if reply["closed"] == true => {
-                    record.targets.remove(target);
-                    changed = true;
-                    report.closed.push(json!({"session":session,"tabId":tab}));
+            match call(&client, "ABExt.sleepIdle", request).await {
+                Ok(reply) if reply["slept"] == true => {
+                    report.slept.push(json!({"session":session,"tabId":reply["tabId"]}));
                 }
                 Err(_) => break,
                 _ => {}
             }
-        }
-        if changed && last_activity(session) == Some(last) {
-            crate::connection::write_created_targets(session, endpoint, &record.targets)?;
         }
     }
     Ok(report)

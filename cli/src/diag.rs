@@ -101,6 +101,7 @@ pub const USAGE: &str =
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiagOptions {
+    pub background_only: bool,
     pub measure: bool,
     pub force: bool,
     pub watch: Option<u64>,
@@ -122,6 +123,7 @@ pub fn parse_args(args: &[String]) -> Result<DiagOptions, String> {
         None => return Err("diag needs a subcommand: `diag pages`".to_string()),
     }
     let mut opts = DiagOptions {
+        background_only: false,
         measure: false,
         force: false,
         watch: None,
@@ -139,6 +141,7 @@ pub fn parse_args(args: &[String]) -> Result<DiagOptions, String> {
                 .ok_or_else(|| format!("{name} needs a value"))
         };
         match flag {
+            "--background-only" => opts.background_only = true,
             "--measure" => opts.measure = true,
             "--force" => opts.force = true,
             "--watch" => {
@@ -1038,14 +1041,27 @@ async fn sample_relay(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
                 .or_else(|| tab.get("pendingUrl").and_then(Value::as_str))
                 .unwrap_or("")
                 .to_string();
-            let plan = plan_relay(
-                opts.measure,
-                opts.force,
-                &owner,
-                attached,
-                discarded == Some(true),
-                can_release,
-            );
+            let plan = if opts.background_only
+                && (active != Some(false)
+                    || discarded != Some(false)
+                    || tab["audible"] != false
+                    || tab["pinned"] != false
+                    || tab["highlighted"] != false
+                    || tab["status"] != "complete"
+                    || attached
+                    || other_live_session(&owner))
+            {
+                skip("protected", "active, in use or unknown state")
+            } else {
+                plan_relay(
+                    opts.measure,
+                    opts.force,
+                    &owner,
+                    attached,
+                    discarded == Some(true),
+                    can_release,
+                )
+            };
             Some(PageObs {
                 handle: crate::native::browser::chrome_tab_handle(id),
                 target_id: holdings.attached.get(&id).cloned(),
@@ -1078,7 +1094,7 @@ async fn sample_relay(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
         let results: Vec<(usize, Outcome, Option<Value>)> =
             stream::iter(pages.iter().enumerate().map(|(i, p)| (i, p.clone())))
                 .map(|(i, p)| async move {
-                    let (outcome, audit) = measure_relay_page(client, &p).await;
+                    let (outcome, audit) = measure_relay_page(client, &p, opts.background_only).await;
                     (i, outcome, audit)
                 })
                 .buffer_unordered(MEASURE_CONCURRENCY)
@@ -1113,7 +1129,7 @@ async fn sample_relay(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
              extension holds them); none are held now"
                 .to_string(),
         )
-    } else if opts.measure && opts.force {
+    } else if opts.measure && opts.force && !opts.background_only {
         for w in workers.iter_mut() {
             let session = call(
                 client,
@@ -1159,7 +1175,11 @@ async fn sample_relay(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
 
 /// Measure one relay page by its plan. Returns the outcome and, for a forced
 /// attach, the audit row (what was attached and how it was released).
-async fn measure_relay_page(client: &CdpClient, p: &PageObs) -> (Outcome, Option<Value>) {
+async fn measure_relay_page(
+    client: &CdpClient,
+    p: &PageObs,
+    background: bool,
+) -> (Outcome, Option<Value>) {
     let Some(chrome_tab) = p.chrome_tab_id else {
         return (
             Outcome::Skipped {
@@ -1194,7 +1214,11 @@ async fn measure_relay_page(client: &CdpClient, p: &PageObs) -> (Outcome, Option
         Plan::ForcedAttach => {
             let attach = call(
                 client,
-                "ABExt.attachTabById",
+                if background {
+                    "ABExt.attachBackground"
+                } else {
+                    "ABExt.attachTabById"
+                },
                 json!({ "chromeTabId": chrome_tab }),
                 None,
             )
@@ -1334,7 +1358,11 @@ async fn sample_cdp(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
                 )
             };
             let attached = t.attached.unwrap_or(false);
-            let plan = plan_cdp(opts.measure, opts.force, &owner, attached);
+            let plan = if opts.background_only {
+                skip("protected", "active state unavailable")
+            } else {
+                plan_cdp(opts.measure, opts.force, &owner, attached)
+            };
             PageObs {
                 handle: t.target_id.clone(),
                 target_id: Some(t.target_id.clone()),
@@ -1399,7 +1427,7 @@ async fn sample_cdp(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
     }
     // Shared and service workers not reached through a measured page: their
     // heap only with --force (private sessions, detached right after).
-    if opts.measure && opts.force {
+    if opts.measure && opts.force && !opts.background_only {
         for w in workers.iter_mut().filter(|w| w.heap.is_none()) {
             let Ok(att) = call(
                 client,
@@ -1730,6 +1758,7 @@ fn now_ms() -> u64 {
 
 fn options_json(opts: &DiagOptions) -> Value {
     json!({
+        "backgroundOnly": opts.background_only,
         "measure": opts.measure,
         "force": opts.force,
         "watchSeconds": opts.watch,
@@ -2314,6 +2343,36 @@ pub fn cleanup_tab_groups(flags: &Flags, auto: bool) -> Result<Value, String> {
     })
 }
 
+pub fn sleep_duplicates(flags: &Flags, action: &str) -> Result<Value, String> {
+    if !matches!(action, "preview" | "apply" | "on" | "off") {
+        return Err("usage: tabs sleep [preview|apply|on|off]".into());
+    }
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?
+        .block_on(async {
+            let endpoint = resolve_endpoint(flags).await.map_err(|e| match e {
+                Unresolved::NotConnected(message) | Unresolved::Invalid(message) => message,
+            })?;
+            if !endpoint.relay {
+                return Err("tabs sleep requires the Chrome extension".into());
+            }
+            let client = CdpClient::connect_with_headers(
+                &endpoint.ws,
+                Some(vec![("x-chrome-use-diagnostic".into(), "1".into())]),
+            )
+            .await?;
+            client
+                .send_command(
+                    "ABExt.sleepDuplicates",
+                    Some(json!({"action":action})),
+                    None,
+                )
+                .await
+        })
+}
+
 /// `chrome-use diag <args>`; returns the exit code.
 pub fn run(args: &[String], flags: &Flags) -> i32 {
     let opts = match parse_args(args) {
@@ -2508,6 +2567,7 @@ mod tests {
         assert_eq!(
             o,
             DiagOptions {
+                background_only: false,
                 measure: false,
                 force: false,
                 watch: None,

@@ -11008,6 +11008,10 @@ impl BrowserManager {
         for (_, is_active, page) in candidates {
             match self.tab_inspect_by_id(page.tab_id).await {
                 Ok(tab) => {
+                    if tab["active"] == true || tab["userSelected"] == true {
+                        needs_fresh = true;
+                        continue;
+                    }
                     let current = tab["committedUrl"].as_str().or(tab["url"].as_str());
                     let matches_tab = tab["targetId"].as_str() == Some(page.target_id.as_str())
                         && tab["chromeTabId"]
@@ -11016,6 +11020,20 @@ impl BrowserManager {
                     let changing_page = tab["pendingUrl"]
                         .as_str()
                         .is_some_and(|pending| !pending.is_empty() && rank(pending).is_none());
+                    if matches_tab
+                        && is_active
+                        && self.created_targets.contains(&page.target_id)
+                        && current == Some(url)
+                        && tab["status"] == "complete"
+                        && tab["discarded"] == false
+                        && tab["active"] == false
+                        && tab["userSelected"] == false
+                        && tab["pendingUrl"] == ""
+                        && !self.setup_pending
+                        && (url.starts_with("https://") || url.starts_with("http://"))
+                    {
+                        return Ok(RelayOpenTab::Switch(page.tab_id));
+                    }
                     if !matches_tab
                         || current.and_then(rank).is_none()
                         || changing_page

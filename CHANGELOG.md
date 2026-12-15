@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.5.317
+## 1.5.318
 
 <!-- release:start -->
+### Improvements
+
+**Sleep without closing.** Idle maintenance now discards verified background tabs in place. Use `tabs sleep preview` to inspect duplicate candidates, `apply` for one pass or `on` for periodic checks in this profile. Requires ab-connect 0.5.119.
+
+**Reuse.** A repeated open of the same loaded background URL in the same session can keep its document. Explicit new tabs remain independent.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.317
+
 ### Improvements
 
 **Safer idle cleanup.** Each native host checks its own profile periodically. Automatic closure requires matching creation and ownership records and an untouched background tab in extension 0.5.118. Uncertain cases stay open.
@@ -14,7 +27,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.316
 

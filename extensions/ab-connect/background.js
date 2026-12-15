@@ -78,6 +78,7 @@ import {
   relayTargetsMessage,
   tabGoneEvent,
 } from './relay-records.js';
+import { safeToSleep, sleepDuplicates } from './tab-sleep.js';
 import { idleTabs } from './idle-tabs.js';
 import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
@@ -374,6 +375,38 @@ const hostConnection = new HostConnectionState();
 const hostReconnect = new HostReconnectScheduler({ retry: () => connectHost() });
 /** tabId -> { sessionId, targetId } */
 const tabs = new Map();
+async function sleepSafe(id) {
+  const result = await chrome.scripting.executeScript({
+    target: { tabId: id }, world: 'ISOLATED', func: safeToSleep,
+  }).catch(() => [])
+  return result.length === 1 && result[0].result === true
+}
+
+let checkingDuplicates = false;
+async function duplicateSleep(action) {
+  const key = 'ab_sleep_duplicates';
+  if (action === 'on' || action === 'off') {
+    await chrome.storage.local.set({ [key]: action === 'on' });
+    return { enabled: action === 'on' };
+  }
+  const enabled = (await chrome.storage.local.get(key))[key] === true;
+  if (action === 'timer' && !enabled) return { enabled };
+  if (!['timer','preview','apply'].includes(action)) throw new Error('invalid sleep action');
+  if (checkingDuplicates) throw new Error('duplicate check busy');
+  checkingDuplicates = true;
+  try {
+    await Promise.all([loadOwnedTabs(), loadAgentPopups(), userTouchedLoaded]);
+    const attached = new Set((await chrome.debugger.getTargets()).filter(t => t.attached).map(t => t.tabId));
+    const result = await sleepDuplicates({
+      list: () => chrome.tabs.query({}), safe: sleepSafe,
+      protectedTab: id => attached.has(id) || tabs.has(id) || ownedTabs.has(id) ||
+        agentPopups.has(id) || tabGrants.get(id) || userTouched.list().includes(id),
+      discard: id => chrome.tabs.discard(id),
+    }, action !== 'preview');
+    return { enabled, ...result };
+  } finally { checkingDuplicates = false; }
+}
+
 const idleLeases = idleTabs(chrome.tabs);
 const firstTabReceipts = creationReceipts();
 /** tabId -> reload history, retained across debugger/process re-attachments. */
@@ -1763,6 +1796,16 @@ async function handleForwardCdpCommand(msg) {
   // Attach exactly one tab by Chrome tab id (#456): a pop-up the session's own
   // tab opened. No URL lookup, so no other tab can be attached in its place.
   // Not persisted into ownedTabs, like the onCreated pop-up path.
+  if (method === 'ABExt.attachBackground') {
+    const id = params?.chromeTabId;
+    const tab = await chrome.tabs.get(id);
+    if (tab.active !== false || tab.discarded !== false || tab.pinned !== false ||
+        tab.highlighted !== false || tab.audible !== false || tab.incognito !== false ||
+        tab.status !== 'complete' || tab.pendingUrl || tabGrants.get(id) || tabs.has(id) ||
+        !eligible(tab)) return { attached: false };
+    const entry = await attachTab(id);
+    return { attached: true, targetId: entry.targetId };
+  }
   if (method === 'ABExt.attachTabById') {
     const result = await attachTabById(params, {
       getTab: (tabId) => chrome.tabs.get(tabId),
@@ -2003,13 +2046,14 @@ async function handleForwardCdpCommand(msg) {
   }
 
   if (method === 'ABExt.idleCandidates') return { entries: idleLeases.candidates() };
-  if (method === 'ABExt.closeIdle') {
+  if (method === 'ABExt.sleepDuplicates') return duplicateSleep(params?.action);
+  if (method === 'ABExt.closeIdle' || method === 'ABExt.sleepIdle') {
     await Promise.all([loadOwnedTabs(), userTouchedLoaded]);
-    return idleLeases.close(params, {
+    return idleLeases.sleep(params, {
       targets: () => chrome.debugger.getTargets(),
       owned: id => ownedTabs.has(id) && !tabGrants.get(id) && !userTouched.list().includes(id),
-      get: id => chrome.tabs.get(id), remove: id => chrome.tabs.remove(id),
-      all: () => chrome.tabs.query({}),
+      get: id => chrome.tabs.get(id), safe: sleepSafe, discard: id => chrome.tabs.discard(id),
+      release: id => softDetachTab(id, tabs.get(id), 'idle'),
     });
   }
   if (method === 'ABExt.firstTabReceipt') {
@@ -2059,6 +2103,7 @@ async function handleForwardCdpCommand(msg) {
       muted: tab.mutedInfo?.muted === true,
       discarded: Boolean(tab.discarded),
       frozen: Boolean(tab.frozen),
+      userSelected: userTouched.list().includes(tabId),
       debuggerAttached: Boolean(entry && entry.attached !== false),
       windowId: tab.windowId,
     };
@@ -2700,7 +2745,7 @@ function softDetachTab(tabId, entry, reason) {
   if (reason === 'user') entry.userDetached = true;
   for (const [sid, tid] of childSessionToTab.entries())
     if (tid === tabId) childSessionToTab.delete(sid);
-  if (reason !== 'user') chrome.debugger.detach({ tabId }).catch(() => {});
+  if (reason !== 'user') return chrome.debugger.detach({ tabId }).catch(() => {});
 }
 
 async function sweepIdleTabs() {
@@ -3709,6 +3754,10 @@ function scheduleKeepalivePing() {
 // reconnect the host link and restart the heartbeat. NOTE: chrome.alarms clamps
 // sub-minute periods (effective floor ~30s+), so the alarm alone can't outpace the
 // 30s idle-kill — that's why the 20s ping above is the real keeper, not this.
+chrome.alarms.create('sleep-duplicates', { periodInMinutes: 5 });
+chrome.alarms.onAlarm.addListener(a => {
+  if (a.name === 'sleep-duplicates') void duplicateSleep('timer').catch(() => {});
+});
 chrome.alarms.create('keepalive', { periodInMinutes: 0.4 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name !== 'keepalive') return;

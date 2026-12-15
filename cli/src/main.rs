@@ -3941,6 +3941,22 @@ fn main() {
         return;
     }
 
+    if matches!(clean.first().map(String::as_str), Some("tab" | "tabs"))
+        && clean.get(1).is_some_and(|s| s == "sleep")
+    {
+        if clean.len() > 3 {
+            fail_command(&flags, "usage: tabs sleep [preview|apply|on|off]");
+        }
+        match diag::sleep_duplicates(
+            &flags,
+            clean.get(2).map(String::as_str).unwrap_or("preview"),
+        ) {
+            Ok(data) => print_json_value(json!({"success":true,"data":data})),
+            Err(e) => fail_command(&flags, &e),
+        }
+        return;
+    }
+
     // `tabs cleanup`: close ended sessions' tab groups now. Passive like
     // `tab list --all`: no daemon is started for it.
     if matches!(
