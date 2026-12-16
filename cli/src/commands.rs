@@ -1734,8 +1734,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
 
         // === Wait ===
         "wait" => {
-            // `--timeout <ms>` applies to every form below. `--fn` and `--load`
-            // used to drop it, so they always ran the 25 s default.
+            // `--timeout <ms>` applies to every condition wait below (numeric
+            // `wait <ms>` is a fixed sleep). `--fn` and `--load` used to drop
+            // it, so they always ran the 25 s default.
             let timeout_ms = rest
                 .iter()
                 .position(|&s| s == "--timeout")

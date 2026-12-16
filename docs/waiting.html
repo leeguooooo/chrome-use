@@ -119,7 +119,7 @@
         <div class="du-callout-title">⚠️ 少用裸 wait 2000</div>
         除了调试，别用固定毫秒的 <code>wait 2000</code>——它让脚本又慢又脆。
         超时默认 25 秒，所以等一个真实条件不会白等太久，但会在条件满足的<strong>那一刻</strong>就继续。
-        <code>--timeout &lt;ms&gt;</code> 可为任何形式的 <code>wait</code> 设置其他超时。
+        <code>--timeout &lt;ms&gt;</code> 可为所有基于条件的 <code>wait</code> 设置其他超时（数字形式 <code>wait &lt;ms&gt;</code> 始终按位置参数固定等待）。
       </div>
 
       <hr class="du-divider" />

@@ -32,7 +32,8 @@ After any page-changing action, pick one:
 
 Avoid bare `wait 2000` except when debugging — it makes scripts slow and
 flaky. Timeouts default to 25 seconds; `--timeout <ms>` sets another for any
-form (`wait --load load --timeout 40000`).
+condition-based wait (`wait --load load --timeout 40000`), while numeric
+`wait <ms>` always sleeps for its positional duration.
 
 **Do not sleep before reading the page.** `snapshot` and `--observe` wait by
 themselves: before capturing they wait for the DOM to stop mutating, for finite

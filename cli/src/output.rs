@@ -4118,7 +4118,7 @@ Modes:
   --download [path]    Wait for a download to complete (optionally save to path)
 
 Options:
-  --timeout <ms>       Deadline for any mode above (default 25000)
+  --timeout <ms>       Deadline for condition waits (default 25000; <ms> is a fixed sleep)
   <selector> --hidden  Wait until the element is hidden
   <selector> --gone    Wait until the element is removed (also --detached)
 

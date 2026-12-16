@@ -111,6 +111,35 @@ pub fn is_reserved_global_flag(name: &str) -> bool {
         || GLOBAL_BOOL_FLAGS.contains(&dashed.as_str())
 }
 
+/// Number of raw tokens to skip if `args[i]` starts a global flag (and its
+/// attached value or `--force` companion), or `0` if `args[i]` is not a global
+/// flag. Shared by `clean_args` and `wait_state_flag_misuse` so both locate
+/// the subcommand the same way.
+fn global_flag_span(args: &[String], i: usize) -> usize {
+    let arg = &args[i];
+    // `--tab <handle> --force` / `--force --tab <handle>`: this `--force`
+    // belongs to `--tab` (see `Flags::tab_force`).
+    if arg == "--tab" && args.get(i + 2).map(String::as_str) == Some("--force") {
+        return 3;
+    }
+    if arg == "--force" && args.get(i + 1).map(String::as_str) == Some("--tab") {
+        return 1;
+    }
+    if GLOBAL_FLAGS_WITH_VALUE.contains(&arg.as_str()) {
+        return if i + 1 < args.len() { 2 } else { 1 };
+    }
+    if GLOBAL_BOOL_FLAGS.contains(&arg.as_str()) {
+        if args
+            .get(i + 1)
+            .is_some_and(|v| matches!(v.as_str(), "true" | "false"))
+        {
+            return 2;
+        }
+        return 1;
+    }
+    0
+}
+
 /// `--state` written after the `wait` subcommand (before any `--`). It reads
 /// like a wait condition (`wait "#spinner" --state hidden`), but `--state` is
 /// the global storage-state flag: it took `hidden` as a file path, and `wait`
@@ -118,20 +147,40 @@ pub fn is_reserved_global_flag(name: &str) -> bool {
 /// session it launched, it restarted the browser to load that "file" instead).
 /// Returns the refusal to print, before anything reaches the daemon.
 pub fn wait_state_flag_misuse(args: &[String]) -> Option<String> {
-    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
-    if clean_args(&args[..end]).first().map(String::as_str) != Some("wait") {
-        return None;
+    let mut i = 0;
+    let mut wait_at = None;
+    while i < args.len() {
+        if args[i] == "--" {
+            return None;
+        }
+        let span = global_flag_span(args, i);
+        if span > 0 {
+            i += span;
+            continue;
+        }
+        if args[i] == "wait" {
+            wait_at = Some(i);
+        }
+        break;
     }
-    let wait_at = args[..end].iter().position(|a| a == "wait")?;
-    let flag = args[wait_at + 1..end]
-        .iter()
-        .find(|a| *a == "--state" || a.starts_with("--state="))?;
-    Some(format!(
-        "`{flag}` is not a `wait` option: it is the global storage-state flag. Wait for an \
-         element to hide with `wait <selector> --hidden`, to leave the page with `wait \
-         <selector> --gone`, or for a load state with `wait --load \
-         <load|domcontentloaded|networkidle>`"
-    ))
+    let mut j = wait_at? + 1;
+    while j < args.len() {
+        let arg = &args[j];
+        if arg == "--" {
+            break;
+        }
+        if arg == "--state" || arg.starts_with("--state=") {
+            return Some(format!(
+                "`{arg}` is not a `wait` option: it is the global storage-state flag. Wait for an \
+                 element to hide with `wait <selector> --hidden`, to leave the page with `wait \
+                 <selector> --gone`, or for a load state with `wait --load \
+                 <load|domcontentloaded|networkidle>`"
+            ));
+        }
+        let span = global_flag_span(args, j);
+        j += if span > 0 { span } else { 1 };
+    }
+    None
 }
 
 /// Parse idle timeout from user-friendly format.
@@ -1645,16 +1694,9 @@ pub fn parse_flags(args: &[String]) -> Flags {
 
 pub fn clean_args(args: &[String]) -> Vec<String> {
     let mut result = Vec::new();
-    let mut skip_next = false;
-
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
-        if skip_next {
-            skip_next = false;
-            i += 1;
-            continue;
-        }
         // `--` is the standard end-of-options marker: drop it and forward every
         // remaining arg verbatim, so a site adapter can receive `--key value`
         // overrides that would otherwise be swallowed by a global flag of the
@@ -1672,28 +1714,9 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
             result.extend(args[i + 1..].iter().cloned());
             break;
         }
-        // `--tab <handle> --force` / `--force --tab <handle>`: this `--force`
-        // belongs to `--tab` (see `Flags::tab_force`).
-        if arg == "--tab" && args.get(i + 2).map(String::as_str) == Some("--force") {
-            i += 3;
-            continue;
-        }
-        if arg == "--force" && args.get(i + 1).map(String::as_str) == Some("--tab") {
-            i += 1;
-            continue;
-        }
-        if GLOBAL_FLAGS_WITH_VALUE.contains(&arg.as_str()) {
-            skip_next = true;
-            i += 1;
-            continue;
-        }
-        if GLOBAL_BOOL_FLAGS.contains(&arg.as_str()) {
-            if let Some(v) = args.get(i + 1) {
-                if matches!(v.as_str(), "true" | "false") {
-                    i += 1;
-                }
-            }
-            i += 1;
+        let span = global_flag_span(args, i);
+        if span > 0 {
+            i += span;
             continue;
         }
         result.push(arg.clone());
@@ -1717,6 +1740,8 @@ mod tests {
             "wait #spinner --state hidden",
             "wait @e5 --state detached",
             "--session s wait --state=visible",
+            "--session wait wait #spinner --state hidden",
+            "--state auth.json wait --session s --state hidden",
             "wait --state networkidle",
             "wait #save --state hidden --timeout 5000",
         ] {
@@ -1728,6 +1753,9 @@ mod tests {
         for line in [
             "--state s.json open https://x.test",
             "--state s.json wait 1000",
+            "--session wait --state auth.json wait 1000",
+            "--tab wait --force --state auth.json wait 1000",
+            "wait --session --state 1000",
             "wait #spinner --hidden",
             "wait --load networkidle",
             "site demo/pr-list -- --state closed",
