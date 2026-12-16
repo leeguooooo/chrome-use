@@ -623,10 +623,25 @@ fn stamp_command_flags(result: &mut Value, flags: &Flags) {
     // Inject AGENT_BROWSER_DEFAULT_TIMEOUT into any wait-family command that
     // doesn't already carry an explicit timeout. Centralised here so that new
     // wait variants automatically inherit the default without per-variant wiring.
-    if let Some(action) = result.get("action").and_then(|a| a.as_str()) {
-        if action.starts_with("wait") && result.get("timeout").is_none() {
+    let is_wait = result
+        .get("action")
+        .and_then(|a| a.as_str())
+        .is_some_and(|action| action.starts_with("wait"));
+    if is_wait {
+        if result.get("timeout").is_none() {
             if let Some(t) = flags.default_timeout {
                 result["timeout"] = json!(t);
+            }
+        }
+        // A wait may outlast the socket read's default budget (the daemon's
+        // 30 s plus a margin): give the read room past the wait's own timeout,
+        // so the daemon's answer (success or "timed out") is what arrives.
+        if result.get("timeout_ms").is_none() {
+            if let Some(t) = result.get("timeout").and_then(|v| v.as_u64()) {
+                let read_ms = t.saturating_add(10_000);
+                if read_ms > 30_000 {
+                    result["timeout_ms"] = json!(read_ms);
+                }
             }
         }
     }
@@ -1719,6 +1734,21 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
 
         // === Wait ===
         "wait" => {
+            // `--timeout <ms>` applies to every condition wait below (numeric
+            // `wait <ms>` is a fixed sleep). `--fn` and `--load` used to drop
+            // it, so they always ran the 25 s default.
+            let timeout_ms = rest
+                .iter()
+                .position(|&s| s == "--timeout")
+                .and_then(|idx| rest.get(idx + 1))
+                .and_then(|s| s.parse::<u64>().ok());
+            let with_timeout = |mut cmd: Value| {
+                if let Some(ms) = timeout_ms {
+                    cmd["timeout"] = json!(ms);
+                }
+                cmd
+            };
+
             // Check for --url flag: wait --url "**/dashboard" [--timeout ms]
             if let Some(idx) = rest.iter().position(|&s| s == "--url" || s == "-u") {
                 let url = rest
@@ -1735,15 +1765,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                         usage: "wait --url <pattern>",
                     });
                 }
-                let mut cmd = json!({ "id": id, "action": "waitforurl", "url": url });
-                // Parse --timeout (without it the default applies — and a
-                // non-matching pattern would otherwise wait the full default).
-                if let Some(t_idx) = rest.iter().position(|&s| s == "--timeout") {
-                    if let Some(ms) = rest.get(t_idx + 1).and_then(|s| s.parse::<u64>().ok()) {
-                        cmd["timeout"] = json!(ms);
-                    }
-                }
-                return Ok(cmd);
+                return Ok(with_timeout(
+                    json!({ "id": id, "action": "waitforurl", "url": url }),
+                ));
             }
 
             // Check for --load flag: wait --load networkidle
@@ -1754,7 +1778,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                         context: "wait --load".to_string(),
                         usage: "wait --load <state>",
                     })?;
-                return Ok(json!({ "id": id, "action": "waitforloadstate", "state": state }));
+                return Ok(with_timeout(
+                    json!({ "id": id, "action": "waitforloadstate", "state": state }),
+                ));
             }
 
             // Check for --fn flag: wait --fn "window.ready === true"
@@ -1765,7 +1791,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                         context: "wait --fn".to_string(),
                         usage: "wait --fn <expression>",
                     })?;
-                return Ok(json!({ "id": id, "action": "waitforfunction", "expression": expr }));
+                return Ok(with_timeout(
+                    json!({ "id": id, "action": "waitforfunction", "expression": expr }),
+                ));
             }
 
             // Check for --text flag: wait --text "Welcome" [--timeout ms]
@@ -1776,13 +1804,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                         context: "wait --text".to_string(),
                         usage: "wait --text <text>",
                     })?;
-                let mut cmd = json!({ "id": id, "action": "wait", "text": text });
-                if let Some(t_idx) = rest.iter().position(|&s| s == "--timeout") {
-                    if let Some(Ok(ms)) = rest.get(t_idx + 1).map(|s| s.parse::<u64>()) {
-                        cmd["timeout"] = json!(ms);
-                    }
-                }
-                return Ok(cmd);
+                return Ok(with_timeout(
+                    json!({ "id": id, "action": "wait", "text": text }),
+                ));
             }
 
             // Check for --download flag: wait --download [path] [--timeout ms]
@@ -1798,15 +1822,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                         cmd["path"] = json!(path);
                     }
                 }
-                // Check for optional timeout
-                if let Some(idx) = rest.iter().position(|&s| s == "--timeout") {
-                    if let Some(timeout_str) = rest.get(idx + 1) {
-                        if let Ok(timeout) = timeout_str.parse::<u64>() {
-                            cmd["timeout"] = json!(timeout);
-                        }
-                    }
-                }
-                return Ok(cmd);
+                return Ok(with_timeout(cmd));
             }
 
             // --gone / --hidden: wait for an element to leave the DOM or
@@ -1830,11 +1846,6 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 .enumerate()
                 .find(|&(i, &s)| !s.starts_with("--") && (i == 0 || rest[i - 1] != "--timeout"))
                 .map(|(_, s)| s);
-            let timeout_ms = rest
-                .iter()
-                .position(|&s| s == "--timeout")
-                .and_then(|idx| rest.get(idx + 1))
-                .and_then(|s| s.parse::<u64>().ok());
 
             if let Some(arg) = positional {
                 if let Ok(timeout) = arg.parse::<u64>() {
@@ -1844,10 +1855,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     if let Some(state) = state_override {
                         cmd["state"] = json!(state);
                     }
-                    if let Some(t) = timeout_ms {
-                        cmd["timeout"] = json!(t);
-                    }
-                    Ok(cmd)
+                    Ok(with_timeout(cmd))
                 }
             } else {
                 Err(ParseError::MissingArguments {
@@ -8790,6 +8798,50 @@ mod tests {
         let cmd = parse_command(&args("wait --load networkidle"), &default_flags()).unwrap();
         assert_eq!(cmd["action"], "waitforloadstate");
         assert_eq!(cmd["state"], "networkidle");
+    }
+
+    #[test]
+    fn test_wait_timeout_reaches_every_form() {
+        // `--fn` and `--load` dropped `--timeout` and always ran the 25 s default.
+        for (line, action) in [
+            ("wait --fn window.ready --timeout 2000", "waitforfunction"),
+            ("wait --load load --timeout 2000", "waitforloadstate"),
+            ("wait --timeout 2000 --load networkidle", "waitforloadstate"),
+            ("wait --url **/done --timeout 2000", "waitforurl"),
+            ("wait --text Welcome --timeout 2000", "wait"),
+            ("wait --download --timeout 2000", "waitfordownload"),
+            ("wait #save --timeout 2000", "wait"),
+        ] {
+            let cmd = parse_command(&args(line), &default_flags()).unwrap();
+            assert_eq!(cmd["action"], action, "{line}");
+            assert_eq!(cmd["timeout"], 2000, "{line}");
+            // A short wait keeps the default socket read budget.
+            assert!(cmd.get("timeout_ms").is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn test_wait_long_timeout_gives_the_socket_read_room() {
+        // A wait past the default read budget must not be cut off by the CLI
+        // before the daemon answers.
+        for line in [
+            "wait --fn window.ready --timeout 55000",
+            "wait --load load --timeout 55000",
+            "wait --url **/done --timeout 55000",
+            "wait #save --timeout 55000",
+            "wait 55000",
+        ] {
+            let cmd = parse_command(&args(line), &default_flags()).unwrap();
+            assert_eq!(cmd["timeout"], 55000, "{line}");
+            assert_eq!(cmd["timeout_ms"], 65000, "{line}");
+        }
+        let cmd = parse_command(
+            &args("wait --load load"),
+            &flags_with_default_timeout(40000),
+        )
+        .unwrap();
+        assert_eq!(cmd["timeout"], 40000);
+        assert_eq!(cmd["timeout_ms"], 50000);
     }
 
     #[test]

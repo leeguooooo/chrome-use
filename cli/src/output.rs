@@ -4117,14 +4117,16 @@ Modes:
                        its own it says nothing about the connection
   --download [path]    Wait for a download to complete (optionally save to path)
 
-Download Options (with --download):
-  --timeout <ms>       Timeout in milliseconds for download to start
+Options:
+  --timeout <ms>       Deadline for condition waits (default 25000; <ms> is a fixed sleep)
+  <selector> --hidden  Wait until the element is hidden
+  <selector> --gone    Wait until the element is removed (also --detached)
 
 Wait for text to disappear:
-  Use --fn or --state hidden to wait for text or elements to go away:
+  Use --fn, --hidden or --gone to wait for text or elements to go away:
   wait --fn "!document.body.innerText.includes('Loading...')"
-  wait "#spinner" --state hidden
-  wait @e5 --state detached
+  wait "#spinner" --hidden
+  wait @e5 --gone
 
 Global Options:
   --json               Output as JSON
