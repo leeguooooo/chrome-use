@@ -348,6 +348,17 @@ impl ParseError {
     }
 }
 
+/// `upload`'s file path as Chrome must get it: absolute. A relative path is
+/// joined to `cwd`; anything else is returned as given.
+pub fn resolve_upload_path(file: &str, cwd: Option<&std::path::Path>) -> String {
+    match cwd {
+        Some(dir) if std::path::Path::new(file).is_relative() => {
+            dir.join(file).to_string_lossy().into_owned()
+        }
+        _ => file.to_string(),
+    }
+}
+
 pub fn gen_id() -> String {
     format!(
         "r{}",
@@ -1347,7 +1358,14 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 context: "upload".to_string(),
                 usage: "upload <selector> <files...>",
             })?;
-            Ok(json!({ "id": id, "action": "upload", "selector": sel, "files": &rest[1..] }))
+            // A relative path is the caller's: the daemon and Chrome run in
+            // another directory, so resolve it here.
+            let cwd = std::env::current_dir().ok();
+            let files: Vec<String> = rest[1..]
+                .iter()
+                .map(|f| resolve_upload_path(f, cwd.as_deref()))
+                .collect();
+            Ok(json!({ "id": id, "action": "upload", "selector": sel, "files": files }))
         }
         "solve-slider" | "solve_slider" => {
             // Optional retry count: `solve-slider [retries]` (default 3).
@@ -6436,6 +6454,25 @@ fn parse_teach(rest: &[&str], id: &str) -> Result<Value, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_resolves_a_relative_path_against_the_callers_directory() {
+        let cwd = std::env::current_dir().unwrap();
+        let abs = cwd.join("a.pdf").to_string_lossy().into_owned();
+        let line = vec![
+            "upload".to_string(),
+            "#doc".to_string(),
+            "report.txt".to_string(),
+            abs.clone(),
+        ];
+        let cmd = parse_command(&line, &default_flags()).unwrap();
+        assert_eq!(
+            cmd["files"],
+            json!([cwd.join("report.txt").to_string_lossy(), abs])
+        );
+        assert_eq!(resolve_upload_path(&abs, Some(&cwd.join("w"))), abs);
+        assert_eq!(resolve_upload_path("r.txt", None), "r.txt");
+    }
 
     #[test]
     fn dialog_cert_parses_list_select_and_dismiss() {

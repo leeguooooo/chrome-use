@@ -229,6 +229,62 @@ pub async fn click_reporting(
     // clicking it through the DOM.
     refuse_covered: bool,
 ) -> Result<ClickOutcome, String> {
+    let first = click_reporting_once(
+        client,
+        session_id,
+        ref_map,
+        selector_or_ref,
+        button,
+        click_count,
+        iframe_sessions,
+        refuse_covered,
+    )
+    .await;
+    let Err(error) = first else {
+        return first;
+    };
+    if !click_stopped_safely_to_retry(&error) {
+        return Err(error);
+    }
+    // Nothing reached the page: the target moved away from the point for a
+    // moment (a layout shift, a re-render, a toast sliding past). Try once
+    // more after a short, jittered pause, as a person would click again.
+    let pause = 200 + super::humanize::next_seed() % 200;
+    tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
+    click_reporting_once(
+        client,
+        session_id,
+        ref_map,
+        selector_or_ref,
+        button,
+        click_count,
+        iframe_sessions,
+        refuse_covered,
+    )
+    .await
+    .map_err(|again| format!("{again} (retried once after: {error})"))
+}
+
+/// A click failure that is safe to repeat: the guard stopped it before any
+/// mouse button was sent because the target no longer owned the click point.
+/// Not when the document changed, or the outcome is unknown.
+pub(crate) fn click_stopped_safely_to_retry(error: &str) -> bool {
+    error.starts_with("click stopped before press:")
+        && error.contains("original target no longer owns the click point")
+        && error.contains("no mouse button was sent")
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn click_reporting_once(
+    client: &CdpClient,
+    session_id: &str,
+    ref_map: &RefMap,
+    selector_or_ref: &str,
+    button: &str,
+    click_count: i32,
+    iframe_sessions: &HashMap<String, String>,
+    refuse_covered: bool,
+) -> Result<ClickOutcome, String> {
     // AGENT_BROWSER_CLICK_MODE: "" (default) = coordinate click; a target that
     // something else covers is refused, other coordinate failures fall back to
     // the DOM; "dom-fallback" (= `click --allow-dom`) = also DOM-dispatch a
@@ -4902,6 +4958,9 @@ pub async fn select_option(
         )
         .await?;
     let mut fallback: Option<String> = None;
+    // The option type-ahead was asked to reach (value, label), for the
+    // read-back after the setter fallback.
+    let mut planned: Option<(String, String)> = None;
     if let Some(plan) = resp.pointer("/result/value/plan").cloned() {
         let index = plan.get("index").and_then(Value::as_i64);
         if index.is_some() && index == plan.get("selected").and_then(Value::as_i64) {
@@ -4920,7 +4979,17 @@ pub async fn select_option(
                     warning: None,
                 })
             }
-            Err(reason) => fallback = Some(reason),
+            Err(reason) => {
+                fallback = Some(reason);
+                planned = plan.get("value").and_then(Value::as_str).map(|v| {
+                    let label = plan
+                        .get("index")
+                        .and_then(Value::as_u64)
+                        .and_then(|i| plan.get("labels")?.get(i as usize)?.as_str())
+                        .unwrap_or(v);
+                    (v.to_string(), label.to_string())
+                });
+            }
         }
         resp = client
             .send_command_typed::<_, Value>(
@@ -5003,6 +5072,30 @@ pub async fn select_option(
         ));
     }
 
+    // The setter fallback runs after trusted type-ahead already moved the
+    // <select> (and fired a trusted change) to another option. A framework
+    // that keeps its own state can ignore the synthetic events and render that
+    // option back on its next turn: "United Arab Emirates" came out as "U.S.
+    // Outlying Islands" with `⚠ Done`. Read the control back in a later
+    // evaluation, after such a re-render, and fail unless it shows the option
+    // asked for.
+    if let (Some(_), Some((want_value, want_label))) = (&fallback, &planned) {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        const SHOWN: &str = r#"function() {
+            if (!this.isConnected) return null;
+            const o = this.options[this.selectedIndex];
+            return { value: this.value, label: o ? (o.label || o.text || "").trim() : "" };
+        }"#;
+        let shown = call_on(client, &effective_session_id, &object_id, SHOWN)
+            .await
+            .ok()
+            .and_then(|r| r.result.value)
+            .unwrap_or(Value::Null);
+        if let Some(error) = select_readback_error(want_value, want_label, &shown) {
+            return Err(error);
+        }
+    }
+
     let custom = result.and_then(|v| v.get("kind")).and_then(|v| v.as_str()) == Some("custom");
     Ok(SelectOutcome {
         engine: if custom { "custom" } else { "setter" },
@@ -5014,6 +5107,29 @@ pub async fn select_option(
             )
         }),
     })
+}
+
+/// Why a `select` that fell back to the value setter did not end on the option
+/// asked for, read from the live control (`{value, label}`, or null when the
+/// element was replaced). `None` when it shows that option.
+fn select_readback_error(want_value: &str, want_label: &str, shown: &Value) -> Option<String> {
+    let Some(value) = shown.get("value").and_then(Value::as_str) else {
+        return Some(format!(
+            "select_unconfirmed: trusted type-ahead did not reach \"{want_label}\", the value \
+             setter was used instead, and the page then replaced the <select>, so whether it \
+             kept \"{want_label}\" is unknown. Run `snapshot` and check the field before going on"
+        ));
+    };
+    if value == want_value {
+        return None;
+    }
+    let label = shown.get("label").and_then(Value::as_str).unwrap_or(value);
+    Some(format!(
+        "select_wrong_option: asked for \"{want_label}\", but the field shows \"{label}\": \
+         trusted type-ahead stopped on that option (the page saw it), and the page ignored the \
+         value-setter fallback. Nothing was confirmed; choose it another way (`click` the field, \
+         then the option, or `pick`)"
+    ))
 }
 
 pub async fn check(
@@ -8516,3 +8632,46 @@ mod monaco_clipboard_tests;
 #[cfg(test)]
 #[path = "click_header_wheel_tests.rs"]
 mod click_header_wheel_tests;
+
+#[cfg(test)]
+mod select_readback_tests {
+    use super::select_readback_error;
+    use serde_json::json;
+
+    #[test]
+    fn select_fallback_fails_when_the_field_shows_another_option() {
+        let shown = json!({ "value": "UM", "label": "U.S. Outlying Islands" });
+        let e = select_readback_error("AE", "United Arab Emirates", &shown).unwrap();
+        assert!(e.starts_with("select_wrong_option:"), "{e}");
+        assert!(e.contains("U.S. Outlying Islands"), "{e}");
+        let e = select_readback_error("AE", "United Arab Emirates", &json!(null)).unwrap();
+        assert!(e.starts_with("select_unconfirmed:"), "{e}");
+        let ok = json!({ "value": "AE", "label": "United Arab Emirates" });
+        assert_eq!(
+            select_readback_error("AE", "United Arab Emirates", &ok),
+            None
+        );
+    }
+}
+
+#[cfg(test)]
+mod click_retry_tests {
+    use super::click_stopped_safely_to_retry;
+
+    #[test]
+    fn only_a_click_stopped_before_any_button_was_sent_is_retried() {
+        assert!(click_stopped_safely_to_retry(
+            "click stopped before press: original target no longer owns the click point; no \
+             mouse button was sent. Observe the page before trying again."
+        ));
+        for no in [
+            "click stopped before press: the original document changed or could not be \
+             confirmed; no mouse button was sent",
+            "action_outcome_unknown: click header recovery stopped after input was attempted \
+             (x). Chrome may still be handling it; no mouse button was sent.",
+            "Ref e9 is occluded by DIV at the click point",
+        ] {
+            assert!(!click_stopped_safely_to_retry(no), "{no}");
+        }
+    }
+}

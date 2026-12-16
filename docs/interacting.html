@@ -123,6 +123,7 @@
       <h2>点击与指针</h2>
       <p><code>dblclick</code> 使用两次真实指针点击，并核验目标收到双击事件。目标被遮挡、禁用，或 frame 存在变换、跨源坐标无法可靠映射时会拒绝，不使用合成事件回退。第一次点击后目标变化时停止第二次点击。JSON 包含 <code>dispatch: "pointer"</code> 和 <code>verified</code>，无法确认事件送达时附带警告。操作中断或结果未确认时，请先检查页面再重试。双击不支持 <code>AGENT_BROWSER_CLICK_MODE=dom</code>。</p>
       <p>语义点击被遮挡时，错误会给出遮挡元素的标签、id/class 和截断文本。点击点检测无法确认目标时直接失败，不猜测遮挡来源，也不派发输入。</p>
+      <p>目标在按下前离开了点击点（尚未发送鼠标按键）而被拦下的点击，会在短暂停顿后自动重试一次。<code>click</code>、<code>dblclick</code>、<code>press</code>、<code>focus</code> 和 <code>tap</code> 会拒绝快照标为 <code>[hidden]</code> 的 ref（<code>hidden_target</code>），因为用户看不到它；藏在自定义样式标签下的复选框、单选框和开关仍可操作。</p>
       <p>
         最常用的一组动词，都作用在一个 <code>@ref</code> 上。<code>click</code> 会自动把元素滚动进视口，
         若坐标点击被遮挡，会回退到 DOM 的 <code>.click()</code>。
@@ -330,6 +331,8 @@
         <code>pick</code> 是同一能力的显式别名。
         原生下拉使用平台自带的 value/selected setter，并同时触发 <code>input</code> 与
         <code>change</code>，因此 React/Vue 受控表单也会提交新状态。
+        可信的键入选择停在其他选项、改用 setter 回退时，<code>select</code> 会随后读回字段；
+        页面仍保留那个其他选项时以 <code>select_wrong_option</code> 失败。
       </p>
 
       <div class="du-code">
@@ -417,6 +420,7 @@
         <code>upload</code> 给文件 <code>&lt;input&gt;</code> 或拖拽/粘贴式的编辑器（如 X 的输入框）投喂文件。
         它在扩展中继模式下也能工作。
         React dropzone 消费文件后立即清空或替换隐藏 input 时，命令会成功并给出提示，不再误报页面拒绝了上传。
+        相对路径按你当前的工作目录解析；路径不是文件时以 <code>upload_file_missing</code> 失败，页面不会收到任何东西。
       </p>
 
       <div class="du-code">

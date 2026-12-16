@@ -123,6 +123,7 @@
       <h2>Clicking &amp; pointer</h2>
       <p><code>dblclick</code> uses two trusted pointer clicks and verifies delivery to the target. Covered, disabled, transformed-frame and unmappable cross-origin targets are refused; no synthetic fallback is used. If the target changes after the first click, the second is stopped. JSON includes <code>dispatch: "pointer"</code> and <code>verified</code>; an unverified delivery carries a warning. Inspect the page before retrying an interrupted or unverified action. <code>AGENT_BROWSER_CLICK_MODE=dom</code> is not supported for double-clicks.</p>
       <p>Semantic clicks report the covering element with a bounded tag, id/class and text description. If the hit-test cannot confirm the target, the click fails without guessing a blocker or dispatching input.</p>
+      <p>A click stopped before the press because the target moved away from the click point (no mouse button was sent) is retried once by itself after a short pause. <code>click</code>, <code>dblclick</code>, <code>press</code>, <code>focus</code> and <code>tap</code> refuse a ref the snapshot marked <code>[hidden]</code> (<code>hidden_target</code>), since a person can't see it; a hidden checkbox, radio or switch under a styled label still works.</p>
       <p>
         The most-used group of verbs, all acting on a single <code>@ref</code>. <code>click</code> auto-scrolls the
         element into the viewport and refuses a covered target by default. <code>--allow-dom</code> explicitly opts into a DOM click.
@@ -349,6 +350,9 @@
         <code>pick</code> is the explicit alias for the same behavior.
         Native selects use the platform value/selected setters and dispatch both
         <code>input</code> and <code>change</code>, so React/Vue controlled forms commit the new state.
+        When trusted type-ahead stops on another option and the setter fallback runs, <code>select</code>
+        reads the field back afterwards and fails with <code>select_wrong_option</code> if the page kept
+        the other option.
       </p>
 
       <div class="du-code">
@@ -444,6 +448,8 @@
         composer). It also works over the extension relay.
         If a React dropzone consumes the files and immediately clears or replaces its hidden input,
         the command succeeds with a warning instead of falsely claiming that the page rejected the upload.
+        A relative path is resolved against your working directory, and a path that is not a file fails
+        with <code>upload_file_missing</code> before anything reaches the page.
       </p>
 
       <div class="du-code">

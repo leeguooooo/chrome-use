@@ -132,6 +132,19 @@ fn guard_with(
     }
 }
 
+/// `session done` on a session that is not handed off. Agents type it meaning
+/// `chrome-use done` (end the task, close its tabs); `session done` is the
+/// user's "I finished the step you handed me", so it closes nothing and points
+/// to the right command instead.
+pub fn session_done_not_handed_off(session: &str) -> String {
+    format!(
+        "session '{session}' is not handed off, so `session done` has nothing to finish (it is \
+         the user's reply to `session handoff`). Did you mean `chrome-use{} done`? That ends \
+         this task and closes the tabs it opened; nothing was closed now",
+        session_flag_suffix(session)
+    )
+}
+
 /// `""` for the default session, ` --session <name>` otherwise — so the error /
 /// hint prints a command the agent can copy verbatim.
 pub fn session_flag_suffix(session: &str) -> String {
@@ -145,6 +158,18 @@ pub fn session_flag_suffix(session: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_done_on_an_agent_session_points_to_done() {
+        let m = session_done_not_handed_off("w66");
+        assert!(
+            m.contains("Did you mean `chrome-use --session w66 done`?"),
+            "{m}"
+        );
+        assert!(m.contains("nothing was closed"), "{m}");
+        let m = session_done_not_handed_off("default");
+        assert!(m.contains("`chrome-use done`"), "{m}");
+    }
 
     #[test]
     fn owner_parse_defaults_to_agent() {
