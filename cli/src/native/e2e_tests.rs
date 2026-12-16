@@ -3141,6 +3141,52 @@ async fn e2e_wait_load_state_resolves_immediately_when_already_loaded() {
     assert_success(&resp);
 }
 
+// `wait --load` on a page whose load event never fires: the lifecycle wait
+// used to stop at the browser's fixed 25 s default and its error was dropped,
+// so with a budget above 25 s the command reported success at 25 s. It must
+// run its own budget and fail.
+#[tokio::test]
+#[ignore]
+async fn e2e_wait_load_state_fails_with_its_own_budget_when_load_never_fires() {
+    let port = spawn_slow_load_server().await;
+    let mut state = DaemonState::new();
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    // `/cleared` holds an image for 40 s, so its load event does not fire.
+    let resp = execute_command(
+        &json!({
+            "id": "2",
+            "action": "navigate",
+            "url": format!("http://127.0.0.1:{port}/cleared"),
+            "waitUntil": "none",
+        }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    let start = std::time::Instant::now();
+    let resp = execute_command(
+        &json!({ "id": "3", "action": "waitforloadstate", "state": "load", "timeout": 27000 }),
+        &mut state,
+    )
+    .await;
+    let elapsed = start.elapsed().as_millis();
+    assert_eq!(resp["success"], false, "the load event never fired: {resp}");
+    assert!(
+        (26_500..32_000).contains(&elapsed),
+        "the wait should run its 27000 ms budget, took {elapsed}ms: {resp}"
+    );
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
+
 // ---------------------------------------------------------------------------
 // localStorage / sessionStorage
 // ---------------------------------------------------------------------------

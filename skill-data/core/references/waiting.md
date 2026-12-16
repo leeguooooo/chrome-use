@@ -31,7 +31,8 @@ After any page-changing action, pick one:
 - Wait for network idle (catch-all for SPA navigation): `wait --load networkidle`.
 
 Avoid bare `wait 2000` except when debugging — it makes scripts slow and
-flaky. Timeouts default to 25 seconds.
+flaky. Timeouts default to 25 seconds; `--timeout <ms>` sets another for any
+form (`wait --load load --timeout 40000`).
 
 **Do not sleep before reading the page.** `snapshot` and `--observe` wait by
 themselves: before capturing they wait for the DOM to stop mutating, for finite

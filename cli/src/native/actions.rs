@@ -13012,7 +13012,7 @@ async fn handle_wait(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
 
     if let Some(load_state) = cmd.get("loadState").and_then(|v| v.as_str()) {
         let wait_until = WaitUntil::from_str(load_state);
-        mgr.wait_for_lifecycle_external(wait_until, &session_id)
+        mgr.wait_for_lifecycle_external(wait_until, &session_id, timeout_ms)
             .await?;
         return Ok(json!({ "waited": "load", "state": load_state }));
     }
@@ -20511,12 +20511,16 @@ async fn handle_waitforloadstate(cmd: &Value, state: &DaemonState) -> Result<Val
     let timeout_ms = state.timeout_ms(cmd);
 
     let wait_until = WaitUntil::from_str(load_state);
-    let _ = tokio::time::timeout(
+    // The lifecycle wait gets the command's own budget, and its error is the
+    // command's error: dropping it reported a page that never loaded as `✓ Done`.
+    tokio::time::timeout(
         tokio::time::Duration::from_millis(timeout_ms),
-        mgr.wait_for_lifecycle_external(wait_until, &session_id),
+        mgr.wait_for_lifecycle_external(wait_until, &session_id, timeout_ms),
     )
     .await
-    .map_err(|_| format!("Timeout waiting for load state: {}", load_state))?;
+    .map_err(|_| {
+        format!("Wait timed out after {timeout_ms}ms waiting for load state: {load_state}")
+    })??;
 
     Ok(json!({ "state": load_state }))
 }

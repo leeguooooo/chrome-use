@@ -111,6 +111,29 @@ pub fn is_reserved_global_flag(name: &str) -> bool {
         || GLOBAL_BOOL_FLAGS.contains(&dashed.as_str())
 }
 
+/// `--state` written after the `wait` subcommand (before any `--`). It reads
+/// like a wait condition (`wait "#spinner" --state hidden`), but `--state` is
+/// the global storage-state flag: it took `hidden` as a file path, and `wait`
+/// then waited for the element to be visible and printed `✓ Done` (on a
+/// session it launched, it restarted the browser to load that "file" instead).
+/// Returns the refusal to print, before anything reaches the daemon.
+pub fn wait_state_flag_misuse(args: &[String]) -> Option<String> {
+    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    if clean_args(&args[..end]).first().map(String::as_str) != Some("wait") {
+        return None;
+    }
+    let wait_at = args[..end].iter().position(|a| a == "wait")?;
+    let flag = args[wait_at + 1..end]
+        .iter()
+        .find(|a| *a == "--state" || a.starts_with("--state="))?;
+    Some(format!(
+        "`{flag}` is not a `wait` option: it is the global storage-state flag. Wait for an \
+         element to hide with `wait <selector> --hidden`, to leave the page with `wait \
+         <selector> --gone`, or for a load state with `wait --load \
+         <load|domcontentloaded|networkidle>`"
+    ))
+}
+
 /// Parse idle timeout from user-friendly format.
 /// Supports: "10s" (seconds), "3m" (minutes), "1h" (hours), or raw milliseconds.
 fn parse_idle_timeout(s: &str) -> Result<String, String> {
@@ -1686,6 +1709,32 @@ mod tests {
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn state_after_wait_is_refused_and_names_the_wait_options() {
+        for line in [
+            "wait #spinner --state hidden",
+            "wait @e5 --state detached",
+            "--session s wait --state=visible",
+            "wait --state networkidle",
+            "wait #save --state hidden --timeout 5000",
+        ] {
+            let refusal = wait_state_flag_misuse(&args(line)).expect(line);
+            assert!(refusal.contains("not a `wait` option"), "{refusal}");
+            assert!(refusal.contains("--hidden"), "{refusal}");
+            assert!(refusal.contains("--gone"), "{refusal}");
+        }
+        for line in [
+            "--state s.json open https://x.test",
+            "--state s.json wait 1000",
+            "wait #spinner --hidden",
+            "wait --load networkidle",
+            "site demo/pr-list -- --state closed",
+            "eval 'wait --state'",
+        ] {
+            assert_eq!(wait_state_flag_misuse(&args(line)), None, "{line}");
+        }
     }
 
     #[test]
