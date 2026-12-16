@@ -42,7 +42,7 @@ function referencedKeys() {
   for (const file of readdirSync(dir).filter(f => /\.(js|html|json)$/.test(f) && !f.endsWith('.test.js') && !f.startsWith('test-'))) {
     const text = read(file);
     if (file.endsWith('.js')) for (const m of text.matchAll(new RegExp(`['"\`]((?:${prefixes})_[a-z0-9_]+)['"\`]`, 'g'))) note(m[1], file);
-    if (file.endsWith('.html')) for (const m of text.matchAll(/data-i18n(?:-title|-placeholder|-aria-label)?="([^"]+)"/g)) note(m[1], file);
+    if (file.endsWith('.html')) for (const m of text.matchAll(/data-i18n(?:-prompt|-title|-placeholder|-aria-label)?="([^"]+)"/g)) note(m[1], file);
     if (file === 'manifest.json') for (const m of text.matchAll(/__MSG_([A-Za-z0-9_@]+)__/g)) note(m[1], file);
   }
   return keys;
@@ -233,4 +233,12 @@ test('a key Chrome has no text for falls back to the bundled English, never the 
 
 test('the side panel waits for the English fallback before its first render', () => {
   assert.match(read('sidepanel.js'), /void i18nReady\.then\(\(\) => \{\n  applyI18n\(document\);/);
+});
+
+test('Chrome language variants resolve to packaged catalogs', async () => {
+  const { resolveLocale } = await import('./i18n.js');
+  for (const [tag, code] of Object.entries({
+    'zh-Hant-HK': 'zh_TW', zh_TW: 'zh_TW', 'zh-Hans': 'zh_CN',
+    'es-419': 'es', 'pt-BR': 'pt_BR', 'de-AT': 'de', 'id-ID': 'id', unknown: 'en',
+  })) assert.equal(resolveLocale(tag), code);
 });

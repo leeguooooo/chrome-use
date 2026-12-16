@@ -2006,7 +2006,18 @@ fn a_slow_cli_model_check_is_answered_instead_of_dropping_the_connection() {
 
 #[test]
 #[cfg(any(unix, windows))]
-fn codex_writer_conflict_requires_explicit_fork_and_never_replays() {
+fn codex_writer_conflict_continues_once_without_replaying_history() {
+    check_writer_conflict("busy");
+}
+
+#[test]
+#[cfg(any(unix, windows))]
+fn codex_writer_conflict_rejects_unrelated_history() {
+    check_writer_conflict("wrong-parent");
+}
+
+#[cfg(any(unix, windows))]
+fn check_writer_conflict(mode: &str) {
     let _case = native_case();
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
@@ -2045,7 +2056,7 @@ fn codex_writer_conflict_requires_explicit_fork_and_never_replays() {
                     .unwrap(),
                 )
                 .env("PANEL_FIXTURE_CAPTURE", &proof)
-                .env("PANEL_FIXTURE_BUSY", "1")
+                .env("PANEL_FIXTURE_BUSY", mode)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -2089,22 +2100,23 @@ fn codex_writer_conflict_requires_explicit_fork_and_never_replays() {
         "conversationSetOptions",
         json!({"conversationId":id,"options":{"effort":"low"}}),
     );
-    send_text(&mut host, &id, "never-replay");
-    let failed = conversation_poll(&mut host, &rx, &id, "failed");
-    assert!(failed["conversation"]["lastError"]
-        .as_str()
-        .unwrap()
-        .contains("codex_thread_busy"));
-    let copy = call(
-        &mut host,
-        "conversationRecoveryFork",
-        json!({"conversationId":id}),
-    );
-    let new_id = copy["conversation"]["id"].as_str().unwrap().to_owned();
-    cleanup.chats.push(new_id.clone());
-    assert_ne!(id, new_id);
-    send_text(&mut host, &new_id, "intentional");
-    conversation_poll(&mut host, &rx, &new_id, "idle");
+    send_text(&mut host, &id, "single-follow-up");
+    if mode == "wrong-parent" {
+        let failed = conversation_poll(&mut host, &rx, &id, "failed");
+        assert!(failed["conversation"]["lastError"]
+            .as_str()
+            .unwrap()
+            .contains("did not confirm a distinct fork"));
+        let log = std::fs::read_to_string(proof).unwrap();
+        assert!(!log.contains("single-follow-up"));
+        return;
+    }
+    let resumed = conversation_poll(&mut host, &rx, &id, "idle");
+    let events = resumed["journal"]["events"].as_array().unwrap();
+    assert!(events
+        .iter()
+        .any(|e| e["kind"] == "ready" && e["data"]["automaticCopy"] == true));
+    assert_eq!(resumed["conversation"]["id"], id);
     let log = std::fs::read_to_string(proof).unwrap();
     let calls: Vec<Value> = log
         .lines()
@@ -2119,7 +2131,12 @@ fn codex_writer_conflict_requires_explicit_fork_and_never_replays() {
     assert_eq!(count("thread/resume"), 3);
     assert_eq!(count("thread/fork"), 1);
     assert_eq!(count("turn/start"), 2);
-    assert!(!log.contains("never-replay"));
+    let turns: Vec<_> = calls
+        .iter()
+        .filter(|c| c["message"]["method"] == "turn/start")
+        .collect();
+    assert_eq!(turns[1]["message"]["params"]["threadId"], "synthetic-fork");
+    assert!(turns[1].to_string().contains("single-follow-up"));
 }
 
 #[test]

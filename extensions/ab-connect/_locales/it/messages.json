@@ -1,0 +1,4435 @@
+{
+  "panel_language": {
+    "message": "Lingua"
+  },
+  "panel_auto_locale": {
+    "message": "Lingua di Chrome"
+  },
+  "panel_language_save": {
+    "message": "Applicare e ricaricare"
+  },
+  "panel_language_draft": {
+    "message": "Invia o cancella bozze e allegati prima di cambiare la lingua."
+  },
+  "panel_auto_copy": {
+    "message": "Un'altra finestra utilizza il thread precedente. Questa conversazione è continuata in una copia separata. I messaggi precedenti non sono stati rinviati."
+  },
+  "panel_error_backend": {
+    "message": "L'agente ha rifiutato la richiesta. Controllare il modello e la connessione."
+  },
+  "panel_error_fork": {
+    "message": "Impossibile confermare una copia separata. Non è stato inviato nulla. Chiudi il thread originale nell'altra finestra e riprova."
+  },
+  "panel_error_timeout": {
+    "message": "L'agente ha impiegato troppo tempo per rispondere. Controlla la consegna prima di riprovare."
+  },
+  "panel_error_offline": {
+    "message": "L'agente locale si è disconnesso. Riconnettiti prima di riprovare."
+  },
+  "panel_error_limit": {
+    "message": "Il modello è al completo. Aspetta o cambia modello."
+  },
+  "panel_error_signin": {
+    "message": "Accedi all'agente selezionato e riprova."
+  },
+  "panel_error_permission": {
+    "message": "Autorizzazione negata. Controlla la cartella selezionata e accedi alle impostazioni."
+  },
+  "panel_error_details": {
+    "message": "Dettagli tecnici"
+  },
+  "panel_prompt_summary": {
+    "message": "Riassumi questa pagina in alcuni punti elenco."
+  },
+  "panel_prompt_table": {
+    "message": "Estrai la tabella principale o l'elenco in questa pagina come tabella Markdown."
+  },
+  "panel_prompt_links": {
+    "message": "Trova i collegamenti importanti in questa pagina e spiega dove vanno ciascuno."
+  },
+  "panel_theme_off": {
+    "message": "Disattiva Stellar"
+  },
+  "panel_theme": {
+    "message": "Tema"
+  },
+  "panel_theme_default": {
+    "message": "Sistema"
+  },
+  "panel_theme_still": {
+    "message": "Stellar · Statico"
+  },
+  "panel_theme_motion": {
+    "message": "Stellar · Animato"
+  },
+  "panel_ui_previous": {
+    "message": "Visualizza la coda originale"
+  },
+  "panel_ui_previous_help": {
+    "message": "Copia solo testo. Gli allegati e l'accesso alle schede rimangono indietro. Gli originali rimangono in coda. Evitare di inviare due volte."
+  },
+  "panel_ui_no_pending": {
+    "message": "La coda originale è vuota"
+  },
+  "panel_ui_draft": {
+    "message": "Aggiungi alla bozza"
+  },
+  "panel_ui_copied": {
+    "message": "Aggiunto"
+  },
+  "panel_ui_hide": {
+    "message": "Chiudi la coda"
+  },
+  "panel_ui_too_long": {
+    "message": "Riduci prima la bozza attuale."
+  },
+  "panel_ui_save_first": {
+    "message": "Carica il messaggio e salva le modifiche prima di spostarlo."
+  },
+  "panel_ui_open": {
+    "message": "Apri nella scheda"
+  },
+  "panel_ui_refresh": {
+    "message": "Aggiorna la conversazione"
+  },
+  "panel_ui_delete": {
+    "message": "Elimina conversazione"
+  },
+  "panel_ui_more": {
+    "message": "Menù di conversazione"
+  },
+  "panel_ui_tools": {
+    "message": "Strumenti e opzioni di invio"
+  },
+  "panel_ui_compact": {
+    "message": "Disposizione compatta"
+  },
+  "panel_ui_enter": {
+    "message": "Enter inserisce un'interruzione di riga"
+  },
+  "panel_ui_search": {
+    "message": "Cerca chat, siti o modelli"
+  },
+  "panel_ui_tasks": {
+    "message": "Attivo e in coda"
+  },
+  "panel_ui_pin": {
+    "message": "Appunta questa chat"
+  },
+  "panel_ui_unpin": {
+    "message": "Sblocca questa chat"
+  },
+  "panel_ui_pick": {
+    "message": "Scegli l'elemento della pagina"
+  },
+  "panel_ui_teach": {
+    "message": "Registra un flusso di lavoro"
+  },
+  "panel_ui_mention": {
+    "message": "@ Fare riferimento a una scheda"
+  },
+  "panel_ui_no_match": {
+    "message": "Nessuna corrispondenza"
+  },
+  "panel_ui_tab_notice": {
+    "message": "Inserisci solo il collegamento a una pagina. Non è concesso l'accesso alle schede."
+  },
+  "panel_ui_sending": {
+    "message": "Invio…"
+  },
+  "panel_ui_uploading": {
+    "message": "Caricamento degli allegati…"
+  },
+  "panel_ui_confirming": {
+    "message": "Controllo della consegna…"
+  },
+  "panel_ui_busy": {
+    "message": "Lavorando sulla tua richiesta"
+  },
+  "panel_ui_stopping": {
+    "message": "In attesa della conferma dello stop"
+  },
+  "panel_ui_held": {
+    "message": "In pausa per evitare che il lavoro precedente venga eseguito in modo imprevisto. Rivedere prima di riprendere."
+  },
+  "panel_ui_wait": {
+    "message": "Si avvia automaticamente dopo questa risposta"
+  },
+  "panel_ui_priority": {
+    "message": "In attesa che l'attività corrente venga interrotta"
+  },
+  "panel_ui_recovery": {
+    "message": "Rivedere il risultato precedente prima di continuare."
+  },
+  "panel_ui_run": {
+    "message": "Invia ora"
+  },
+  "panel_ui_first": {
+    "message": "Corri dopo"
+  },
+  "panel_ui_up": {
+    "message": "Vai su"
+  },
+  "panel_ui_down": {
+    "message": "Spostati giù"
+  },
+  "panel_ui_stale": {
+    "message": "La coda è cambiata. Aggiornalo e rivedilo di nuovo."
+  },
+  "panel_ui_link": {
+    "message": "Contesto della pagina"
+  },
+  "panel_ui_empty_image": {
+    "message": "Descrivi l'immagine allegata."
+  },
+  "panel_ui_reconnect": {
+    "message": "Riconnessione in corso... I messaggi salvati verranno controllati per primi."
+  },
+  "panel_ui_shortcuts": {
+    "message": "Enter da inviare · Shift+Enter per una nuova linea"
+  },
+  "panel_ui_caution": {
+    "message": "Il messaggio successivo va per primo. Le attività più vecchie rimangono in pausa."
+  },
+  "panel_ui_paused_busy": {
+    "message": "Anche i nuovi messaggi attenderanno finché non riprenderai."
+  },
+  "panel_ui_confirmed": {
+    "message": "Ricevuto. Verifica dell'avanzamento..."
+  },
+  "sidepanel_site_approvals": {
+    "message": "Approvazioni del sito"
+  },
+  "panel_site_approval_notification_title": {
+    "message": "chrome-use necessita della tua approvazione su $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_title": {
+    "message": "Consentire l'agente su $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_why": {
+    "message": "Perché"
+  },
+  "panel_site_approval_action": {
+    "message": "Comando"
+  },
+  "panel_site_approval_session": {
+    "message": "Sessione"
+  },
+  "panel_site_allow_once": {
+    "message": "Consenti una volta"
+  },
+  "panel_site_allow_always": {
+    "message": "Consenti sempre su questo sito"
+  },
+  "panel_site_decline": {
+    "message": "Rifiutare"
+  },
+  "panel_site_decision_failed": {
+    "message": "Impossibile registrare la tua scelta. Riprova."
+  },
+  "panel_site_reason_sensitive_site": {
+    "message": "Sito sensibile (ID bancario, di intermediazione, criptovaluta o governativo)"
+  },
+  "panel_site_reason_download": {
+    "message": "Hai attivato l'approvazione per i download"
+  },
+  "panel_site_reason_payment_input": {
+    "message": "Campo carta di pagamento"
+  },
+  "panel_site_reason_password_input": {
+    "message": "Campo password o codice monouso"
+  },
+  "panel_site_reason_purchase": {
+    "message": "Sembra un acquisto"
+  },
+  "panel_site_reason_first_visit": {
+    "message": "Prima volta su questo sito"
+  },
+  "panel_site_reason_confirm_site": {
+    "message": "Nella tua lista delle domande prioritarie"
+  },
+  "panel_site_reason_managed": {
+    "message": "Richiesto dalla tua organizzazione"
+  },
+  "options_perm_heading": {
+    "message": "Autorizzazioni e sicurezza"
+  },
+  "options_perm_lead": {
+    "message": "Cosa può fare un agente su quale sito prima di chiedertelo. Lo CLI li controlla prima di ogni azione; non viene aggiunto nulla alle pagine."
+  },
+  "options_perm_managed_notice": {
+    "message": "Alcune di queste impostazioni sono gestite dalla tua organizzazione e non possono essere modificate qui."
+  },
+  "options_perm_sensitive_name": {
+    "message": "Chiedi prima sui siti sensibili"
+  },
+  "options_perm_sensitive_hint": {
+    "message": "Siti bancari, di intermediazione, di scambio di criptovalute e di documenti di identità governativi dall'elenco spedito da chrome-use. Ogni azione lì ti aspetta finché non autorizzi il sito."
+  },
+  "options_perm_locked": {
+    "message": "Gestito"
+  },
+  "options_perm_ask_name": {
+    "message": "Chiedi sempre prima"
+  },
+  "options_perm_ask_hint": {
+    "message": "Su ogni sito, anche quelli che consenti sempre. I campi di pagamento e gli acquisti sono attivi per impostazione predefinita; i campi password e i download sono disattivati ​​perché gli agenti accedono e scaricano autonomamente."
+  },
+  "options_perm_first_name": {
+    "message": "Chiedi la prima volta su un nuovo sito"
+  },
+  "options_perm_first_hint": {
+    "message": "Disattivato per impostazione predefinita. Ciò che un agente non può fare su un sito che non hai ancora deciso."
+  },
+  "options_perm_allowed_name": {
+    "message": "Siti approvati"
+  },
+  "options_perm_allowed_hint": {
+    "message": "Siti per i quali hai scelto \"Consenti sempre su questo sito\". Un sito copre i suoi sottodomini."
+  },
+  "options_perm_add_allowed": {
+    "message": "Aggiungi un sito approvato"
+  },
+  "options_perm_add": {
+    "message": "Aggiungi"
+  },
+  "options_perm_blocked_name": {
+    "message": "Siti bloccati"
+  },
+  "options_perm_blocked_hint": {
+    "message": "Un agente potrebbe non agire affatto su questi."
+  },
+  "options_perm_add_blocked": {
+    "message": "Aggiungi un sito bloccato"
+  },
+  "options_perm_managed_name": {
+    "message": "Impostato dalla tua organizzazione"
+  },
+  "options_perm_history_name": {
+    "message": "Cronologia delle autorizzazioni"
+  },
+  "options_perm_history_hint": {
+    "message": "Le tue risposte e l'elenco cambiano, prima i più recenti (gli ultimi 200)."
+  },
+  "options_perm_history_clear": {
+    "message": "Cancella cronologia"
+  },
+  "options_perm_history_empty": {
+    "message": "Nessuna decisione ancora."
+  },
+  "options_perm_kind_download": {
+    "message": "Download (disattivati per impostazione predefinita)"
+  },
+  "options_perm_kind_payment_input": {
+    "message": "Digitazione nei campi della carta di pagamento"
+  },
+  "options_perm_kind_password_input": {
+    "message": "Digitazione nei campi password e codice monouso (disattivati per impostazione predefinita)"
+  },
+  "options_perm_kind_purchase": {
+    "message": "Acquisti"
+  },
+  "options_perm_cat_navigation": {
+    "message": "Pagine di apertura"
+  },
+  "options_perm_cat_click": {
+    "message": "Clic"
+  },
+  "options_perm_cat_typing": {
+    "message": "Digitando"
+  },
+  "options_perm_cat_upload": {
+    "message": "Caricamenti"
+  },
+  "options_perm_cat_download": {
+    "message": "Download"
+  },
+  "options_perm_decision_once": {
+    "message": "Consentito una volta"
+  },
+  "options_perm_decision_always": {
+    "message": "Sempre consentito"
+  },
+  "options_perm_decision_decline": {
+    "message": "Rifiutato"
+  },
+  "options_perm_decision_withdrawn": {
+    "message": "Ritirato dall'agente"
+  },
+  "options_perm_history_added_allow": {
+    "message": "Aggiunto sito approvato"
+  },
+  "options_perm_history_added_block": {
+    "message": "Aggiunto sito bloccato"
+  },
+  "options_perm_history_removed_allow": {
+    "message": "Sito approvato rimosso"
+  },
+  "options_perm_history_removed_block": {
+    "message": "Sito bloccato rimosso"
+  },
+  "options_perm_none": {
+    "message": "Nessuno."
+  },
+  "options_perm_also_kinds": {
+    "message": "anche $KINDS$ senza chiedere",
+    "placeholders": {
+      "kinds": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_perm_remove": {
+    "message": "Rimuovi"
+  },
+  "options_perm_managed_allowed": {
+    "message": "Solo questi siti"
+  },
+  "options_perm_managed_blocked": {
+    "message": "Bloccato"
+  },
+  "options_perm_managed_confirm": {
+    "message": "Chiedi sempre"
+  },
+  "options_perm_managed_agents": {
+    "message": "Agenti spenti"
+  },
+  "options_perm_managed_actions": {
+    "message": "Politica d'azione"
+  },
+  "options_perm_managed_close_restored": {
+    "message": "Chiudi le schede dell'agente ripristinato all'avvio del browser"
+  },
+  "bg_grant_action_title": {
+    "message": "chrome-use: l'agente può utilizzare questa scheda (conversazione \"$TITLE$\"). Apri il pannello laterale per riprenderlo.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_grant_badge": {
+    "message": "AI"
+  },
+  "bg_grant_service_unavailable": {
+    "message": "Il servizio dell'agente locale non ha accettato la scheda. Aggiorna chrome-use alla versione 1.5.221 o successiva e verifica che sia connesso."
+  },
+  "bg_grant_untitled": {
+    "message": "Senza titolo"
+  },
+  "bg_notify_connected_message": {
+    "message": "Collegato al tuo CLI locale: pronto a guidare le tue schede."
+  },
+  "bg_notify_connected_title": {
+    "message": "chrome-use collegato"
+  },
+  "bg_notify_disconnected_message": {
+    "message": "Il ponte verso il tuo CLI locale è caduto."
+  },
+  "bg_notify_disconnected_title": {
+    "message": "chrome-use disconnesso"
+  },
+  "entry_error_popup_unavailable": {
+    "message": "Popup di connessione non disponibile: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid popup path"
+      }
+    }
+  },
+  "entry_error_side_panel_unconfirmed": {
+    "message": "Chrome non ha confermato l'immissione del pannello laterale."
+  },
+  "entry_error_side_panel_unsupported": {
+    "message": "Questa versione Chrome non può aprire il pannello laterale dell'agente."
+  },
+  "ext_action_title": {
+    "message": "chrome-use"
+  },
+  "ext_command_toggle_panel": {
+    "message": "Apri il pannello laterale dello chrome-use; premere di nuovo per digitarlo e di nuovo per chiuderlo"
+  },
+  "ext_command_inspect_element": {
+    "message": "Ispeziona e chiedi: scegli un elemento e invia una richiesta di modifica al tuo agente di codifica"
+  },
+  "ext_description": {
+    "message": "Automazione del browser con chrome-use CLI locale e l'agente Codex, Claude Code, OpenCode o Pi locale."
+  },
+  "inspect_add_element": {
+    "message": "+ Aggiungi elemento"
+  },
+  "inspect_add_element_title": {
+    "message": "Scegli un altro elemento nella pagina"
+  },
+  "inspect_add_to_chat": {
+    "message": "Aggiungi alla chat"
+  },
+  "inspect_add_to_chat_hint": {
+    "message": "⏎ aggiungi · ⇧⏎ nuova riga"
+  },
+  "inspect_add_to_chat_title": {
+    "message": "Inserisci questi elementi nella chat del pannello laterale di questa scheda. Non viene inviato nulla finché non lo invii lì."
+  },
+  "inspect_added_open_panel": {
+    "message": "Aggiunto. Apri il pannello laterale dello chrome-use dalla barra degli strumenti per vederli."
+  },
+  "inspect_agree_setup": {
+    "message": "D'accordo, lascia che sia il mio agente a sistemarlo"
+  },
+  "inspect_attach_screenshot": {
+    "message": "Allega schermata"
+  },
+  "inspect_bound_site": {
+    "message": "Le richieste da $scope$ ora vanno a $target$.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_bound_tab": {
+    "message": "Questa scheda invia a $target$ finché non si ricarica.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_cancel": {
+    "message": "Annulla"
+  },
+  "inspect_cancelled_blur": {
+    "message": "Annullato perché il pannello ha perso il focus. Riprova."
+  },
+  "inspect_candidate_files_found": {
+    "message": "File sorgente $count$ trovati",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_moved": {
+    "message": "La pagina è stata spostata o ridimensionata durante l'acquisizione."
+  },
+  "inspect_capture_navigated": {
+    "message": "La pagina esplorata durante l'acquisizione."
+  },
+  "inspect_capture_needs_visible_tab": {
+    "message": "Per gli screenshot è necessario che la pagina sia la scheda visibile."
+  },
+  "inspect_capture_outside_view": {
+    "message": "Alcuni elementi erano fuori dall'area visibile."
+  },
+  "inspect_capture_page_no_answer": {
+    "message": "La pagina non ha risposto."
+  },
+  "inspect_capture_prepare_failed": {
+    "message": "La pagina non è riuscita a preparare uno screenshot."
+  },
+  "inspect_capture_proportions": {
+    "message": "Le proporzioni dello screenshot non corrispondono all'area di visualizzazione della pagina."
+  },
+  "inspect_capture_size_unknown": {
+    "message": "La dimensione dello screenshot o della visualizzazione è sconosciuta."
+  },
+  "inspect_capture_tab_changed": {
+    "message": "La scheda visibile è cambiata durante l'acquisizione."
+  },
+  "inspect_capture_unavailable": {
+    "message": "Schermata non disponibile: $error$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_zoom_changed": {
+    "message": "La scheda, la finestra o lo zoom sono cambiati durante l'acquisizione."
+  },
+  "inspect_change": {
+    "message": "Cambiare"
+  },
+  "inspect_change_project": {
+    "message": "Cambia progetto"
+  },
+  "inspect_check_again": {
+    "message": "Controlla di nuovo"
+  },
+  "inspect_check_status": {
+    "message": "Controlla lo stato"
+  },
+  "inspect_checking_binding": {
+    "message": "Controllo di ocs e associazione del progetto in corso…"
+  },
+  "inspect_checking_visible": {
+    "message": "Verificando che il pannello sia visibile..."
+  },
+  "inspect_checks_skipped": {
+    "message": "Alcuni controlli sono stati saltati (budget temporale): $checks$",
+    "placeholders": {
+      "checks": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_chip_this_tab": {
+    "message": "solo questa scheda"
+  },
+  "inspect_choice_remembered": {
+    "message": "Scelto una volta e ricordato per questo sito. I dati della pagina non modificano mai questa scelta."
+  },
+  "inspect_choose_destination": {
+    "message": "Scegli dove vanno le richieste da questa pagina:"
+  },
+  "inspect_claim_accepted": {
+    "message": "Reclamo accettato."
+  },
+  "inspect_claim_affects": {
+    "message": "Sostituisci solo le mosse $scope$ da: $targets$. Percorsi più stretti diretti altrove mantengono il loro obiettivo.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "targets": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_also_source": {
+    "message": "Conta anche come fonte: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_current": {
+    "message": "Questa pagina attualmente invia a: $target$.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_keep": {
+    "message": "Tieniti aggiornato"
+  },
+  "inspect_claim_kept": {
+    "message": "Mantenuto l'obiettivo attuale."
+  },
+  "inspect_claim_no_target": {
+    "message": "nessun obiettivo"
+  },
+  "inspect_claim_replace": {
+    "message": "Sostituisci"
+  },
+  "inspect_claim_target": {
+    "message": "Obiettivo dichiarato: $root$ · cartella della sessione $folder$",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      },
+      "folder": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_title": {
+    "message": "$session$ chiede di rilevare $scope$",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claude_command": {
+    "message": "Comando Claude Code"
+  },
+  "inspect_close_title": {
+    "message": "Chiudi (Esc)"
+  },
+  "inspect_closed": {
+    "message": "Chiuso."
+  },
+  "inspect_codex_command": {
+    "message": "Comando Codex"
+  },
+  "inspect_config_ignored": {
+    "message": "Configurazione del progetto ignorata: $path$: $reason$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_connecting": {
+    "message": "Connessione…"
+  },
+  "inspect_copied_markdown": {
+    "message": "Copiato come Markdown."
+  },
+  "inspect_copy": {
+    "message": "Copia"
+  },
+  "inspect_copy_command": {
+    "message": "Copia comando"
+  },
+  "inspect_copy_title": {
+    "message": "Copia la richiesta come Markdown"
+  },
+  "inspect_delivery_failed": {
+    "message": "La consegna non è riuscita. Niente è stato memorizzato."
+  },
+  "inspect_delivery_failed_error": {
+    "message": "Consegna fallita: $error$. Niente è stato memorizzato.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_no_binding": {
+    "message": "Scegli prima un progetto per questo sito."
+  },
+  "inspect_delivery_no_ocs": {
+    "message": "ocs non è installato. Installalo con il comando sopra, quindi invialo di nuovo."
+  },
+  "inspect_delivery_no_session": {
+    "message": "Nessuna sessione dell'agente in esecuzione per questo progetto. Avviarne uno, quindi premere di nuovo Controlla."
+  },
+  "inspect_delivery_page_changed": {
+    "message": "La pagina è stata spostata in un altro percorso da quando l'hai rivista. Non è stato inviato nulla. Controlla la destinazione e gli elementi selezionati, quindi invia nuovamente."
+  },
+  "inspect_delivery_sent": {
+    "message": "Inviato alla sessione. È nella coda dell'agente; guarda l'agente per la sua risposta."
+  },
+  "inspect_delivery_sent_wake": {
+    "message": "Inviato alla sessione (wake: $wake$). È nella coda dell'agente; guarda l'agente per la sua risposta.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_session_changed": {
+    "message": "La sessione associata è scomparsa o spostata in un'altra cartella. Scegli di nuovo la sessione."
+  },
+  "inspect_delivery_stored": {
+    "message": "Memorizzato in ocs, ma la sessione non è stata riattivata. Non inviare nuovamente; l'agente lo vedrà la prossima volta che leggerà la sua casella di posta."
+  },
+  "inspect_delivery_stored_wake": {
+    "message": "Memorizzato in ocs, ma la sessione non è stata riattivata (riattivazione: $wake$). Non inviare nuovamente; l'agente lo vedrà la prossima volta che leggerà la sua casella di posta.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_target_changed": {
+    "message": "L'obiettivo è cambiato da quando il pannello lo ha mostrato (è subentrata un'altra sessione, è stato sciolto o il server di sviluppo è stato spostato). Non è stato inviato nulla. Controlla il target, quindi invia di nuovo."
+  },
+  "inspect_delivery_unconfirmed": {
+    "message": "Nessuna conferma da parte dell'host nativo. Non risentirsi. Controlla lo stato una volta collegato lo chrome-use."
+  },
+  "inspect_delivery_unconfirmed_error": {
+    "message": "Nessuna conferma dall'host nativo ($error$). Non risentirsi. Controlla lo stato una volta collegato lo chrome-use.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unknown": {
+    "message": "Risultato sconosciuto: ocs potrebbe averlo memorizzato. Non risentirsi. Controlla lo stato prima di iniziare un nuovo batch."
+  },
+  "inspect_delivery_unknown_warning": {
+    "message": "Risultato sconosciuto: ocs potrebbe averlo memorizzato ($warning$). Non risentirsi. Controlla lo stato prima di iniziare un nuovo batch.",
+    "placeholders": {
+      "warning": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unrecognized": {
+    "message": "Risultato della consegna non riconosciuto. Non risentirsi."
+  },
+  "inspect_delivery_upgrade_required": {
+    "message": "Questo sito ha obiettivi specifici del percorso o un reclamo in sospeso che non può essere applicato a questa versione chrome-use. Non è stato inviato nulla. Aggiorna con `chrome-use upgrade`."
+  },
+  "inspect_delivery_with_note": {
+    "message": "$message$ Nota: $warning$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      },
+      "warning": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_deployed_revision": {
+    "message": "Revisione distribuita (meta pagina, non verificata): $revision$",
+    "placeholders": {
+      "revision": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_destination_label": {
+    "message": "Dove vanno gli elementi selezionati"
+  },
+  "inspect_destination_panel": {
+    "message": "Chat sul pannello laterale"
+  },
+  "inspect_destination_terminal": {
+    "message": "Sessione terminale (OCS)"
+  },
+  "inspect_draw_clear": {
+    "message": "Chiaro"
+  },
+  "inspect_draw_done": {
+    "message": "Fatto"
+  },
+  "inspect_draw_reset": {
+    "message": "Ripristina"
+  },
+  "inspect_enable_button": {
+    "message": "Abilita Ispeziona e chiedi"
+  },
+  "inspect_enable_intro": {
+    "message": "Ispeziona e chiedi ti consente di fare clic su un elemento in una pagina e inviare una richiesta di modifica, con la posizione di origine dell'elemento e uno screenshot, alla sessione di codifica AI che lavora su quel progetto."
+  },
+  "inspect_enable_point_ocs": {
+    "message": "La consegna utilizza ocs per raggiungere una sessione scelta; non avvia mai gli agenti né modifica le loro autorizzazioni."
+  },
+  "inspect_enable_point_shortcut": {
+    "message": "Viene eseguito solo quando si preme il collegamento o il pulsante popup."
+  },
+  "inspect_enable_point_untrusted": {
+    "message": "Il contenuto della pagina viene inviato come dati non attendibili accanto alle tue stesse parole; non viene inviato nulla finché non si preme Invia."
+  },
+  "inspect_env_local": {
+    "message": "sviluppatore locale"
+  },
+  "inspect_env_test": {
+    "message": "prova ambiente"
+  },
+  "inspect_error_already_sent": {
+    "message": "Questo batch è già stato inviato o il suo esito non è confermato. Controlla il suo stato o avvia un nuovo batch."
+  },
+  "inspect_error_cannot_inspect": {
+    "message": "Questa pagina non può essere controllata."
+  },
+  "inspect_error_cli_too_old": {
+    "message": "Questo chrome-use CLI è troppo vecchio per questa scelta; aggiornalo con `chrome-use upgrade`."
+  },
+  "inspect_error_enable_needs_click": {
+    "message": "L'abilitazione richiede un clic nel pannello."
+  },
+  "inspect_error_host_offline": {
+    "message": "L'host nativo chrome-use non è connesso. Esegui `chrome-use doctor` o reinstalla chrome-use, quindi premi nuovamente il collegamento."
+  },
+  "inspect_error_http_only": {
+    "message": "Ispeziona e chiedi funziona solo su pagine http(s)."
+  },
+  "inspect_error_no_document": {
+    "message": "Impossibile identificare il documento della pagina."
+  },
+  "inspect_error_nothing_selected": {
+    "message": "Niente selezionato"
+  },
+  "inspect_error_select_first": {
+    "message": "Seleziona prima almeno un elemento."
+  },
+  "inspect_error_selection_changed_sending": {
+    "message": "La selezione è cambiata durante l'invio. Rivedilo e invialo di nuovo."
+  },
+  "inspect_error_write_first": {
+    "message": "Scrivi prima cosa dovrebbe cambiare."
+  },
+  "inspect_evidence_config": {
+    "message": "configurazione del progetto"
+  },
+  "inspect_evidence_config_wildcard": {
+    "message": "configurazione del progetto (carattere jolly)"
+  },
+  "inspect_evidence_dev_server": {
+    "message": "server di sviluppo"
+  },
+  "inspect_evidence_matched_many": {
+    "message": "I file sorgente $count$ corrispondevano",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_matched_one": {
+    "message": "File sorgente $count$ corrispondente",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_previous": {
+    "message": "usato prima"
+  },
+  "inspect_evidence_session_folder": {
+    "message": "cartella della sessione dell'agente"
+  },
+  "inspect_host_offline_copy": {
+    "message": "L'host nativo chrome-use non è connesso. La copia funziona ancora."
+  },
+  "inspect_install_ocs_body": {
+    "message": "ocs trasporta la tua richiesta a una sessione Claude Code, Codex o Pi in esecuzione. Eseguilo in un terminale, quindi premi di nuovo Controlla. La tua bozza viene mantenuta."
+  },
+  "inspect_install_ocs_title": {
+    "message": "Installa ocs per consegnarlo alla sessione dell'agente"
+  },
+  "inspect_instruction_placeholder": {
+    "message": "Cosa dovrebbe cambiare?"
+  },
+  "inspect_mapping_requested_plugin": {
+    "message": "È stata richiesta la configurazione della mappatura dell'origine. Dopo che l'agente ha aggiunto code-inspector-plugin e il server di sviluppo si riavvia, gli elementi mostrano file:line qui."
+  },
+  "inspect_mapping_requested_test": {
+    "message": "È stata richiesta la mappatura dell'origine della build di test. Ha effetto dopo la successiva implementazione di prova."
+  },
+  "inspect_mapping_site_default": {
+    "message": "La configurazione della mappatura dell'origine va alla destinazione predefinita del sito. Utilizza l'impostazione predefinita del sito (non \"solo questa scheda\") per richiederlo."
+  },
+  "inspect_new_batch": {
+    "message": "Nuovo lotto"
+  },
+  "inspect_no_batch_record": {
+    "message": "L'host nativo non ha alcuna registrazione di questo batch, quindi il suo esito non può essere confermato. Controllare la sessione dell'agente prima di avviare un nuovo batch."
+  },
+  "inspect_no_candidates": {
+    "message": "Nessun candidato trovato. Digitare la cartella del progetto."
+  },
+  "inspect_no_marks_body": {
+    "message": "Gli elementi possono ancora essere inviati, etichettati \"nessuna posizione di origine\". Per file:line, il tuo agente può impostare la mappatura dell'origine in questo progetto:"
+  },
+  "inspect_no_marks_title": {
+    "message": "Nessun contrassegno di origine in questa pagina"
+  },
+  "inspect_no_match_body": {
+    "message": "Avvia Claude Code, Codex o Pi nel progetto, quindi premi nuovamente Controlla. Oppure, nella sessione che dovrebbe ricevere le richieste, eseguire:"
+  },
+  "inspect_no_match_title": {
+    "message": "Nessuna sessione dell'agente in esecuzione corrisponde a questa pagina"
+  },
+  "inspect_no_running_session_here": {
+    "message": "nessuna sessione di corsa qui"
+  },
+  "inspect_no_screenshot": {
+    "message": "nessuna schermata"
+  },
+  "inspect_no_session": {
+    "message": "nessuna sessione"
+  },
+  "inspect_no_sessions_in_root": {
+    "message": "Nessuna sessione Claude Code, Codex o Pi in esecuzione in $root$. Iniziane uno da lì, quindi premi di nuovo Controlla:",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_no_source_location": {
+    "message": "nessuna posizione di origine"
+  },
+  "inspect_not_now": {
+    "message": "Non ora"
+  },
+  "inspect_note_placeholder": {
+    "message": "Nota per questo elemento (facoltativo)"
+  },
+  "inspect_open": {
+    "message": "Apri"
+  },
+  "inspect_option_also_source": {
+    "message": "anche fonte: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_option_runs_in": {
+    "message": "funziona su $folder$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_other_matches_count": {
+    "message": "Altri abbinamenti ($count$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_page_moved": {
+    "message": "La pagina si è spostata su un altro percorso. Controlla il target e gli elementi selezionati prima dell'invio."
+  },
+  "inspect_pair_title": {
+    "message": "Invia richieste da $scope$ a $session$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "session": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_panel_unavailable": {
+    "message": "Il pannello laterale non è disponibile in questo Chrome."
+  },
+  "inspect_pause_title": {
+    "message": "Metti in pausa le animazioni (P)"
+  },
+  "inspect_pick_hint": {
+    "message": "Fare clic su un elemento della pagina per iniziare. Shift+fai clic o trascina per selezionarne diversi."
+  },
+  "inspect_pick_hint_panel": {
+    "message": "Fai clic su un elemento nella pagina per aggiungerlo alla chat di questa scheda. Shift+fai clic o trascina per selezionarne diversi."
+  },
+  "inspect_picker_added": {
+    "message": "Aggiunto alla chat"
+  },
+  "inspect_picker_hint": {
+    "message": "Fare clic su un elemento · Shift+fare clic o trascinare per selezionarne diversi · ↑/↓ parent/child · P mettere in pausa le animazioni · Esc uscire"
+  },
+  "inspect_picker_hint_direct": {
+    "message": "Clicca su un elemento per aggiungerlo alla chat · Shift+clicca per diversi · Esc annulla"
+  },
+  "inspect_plugin_change_dependency": {
+    "message": "Aggiungi code-inspector-plugin come devDependency"
+  },
+  "inspect_plugin_change_dev_only": {
+    "message": "Registralo solo nella build di sviluppo (pathType: relative, hotKeys: false)"
+  },
+  "inspect_plugin_change_no_commit": {
+    "message": "Nessun cambio di produzione, nessun impegno, nessuna spinta; l'agente segnala la differenza"
+  },
+  "inspect_project_path_placeholder": {
+    "message": "Oppure digita il percorso della cartella del progetto"
+  },
+  "inspect_question_placeholder": {
+    "message": "Chiedi informazioni su questi elementi (facoltativo)..."
+  },
+  "inspect_reason_port_moved": {
+    "message": "Il server di sviluppo su questa porta ora viene eseguito da un'altra cartella. Scegli subito dove indirizzare le richieste."
+  },
+  "inspect_reason_root_missing": {
+    "message": "La cartella del progetto associato è scomparsa o spostata. Scegli subito dove indirizzare le richieste."
+  },
+  "inspect_reason_session_default": {
+    "message": "La sessione"
+  },
+  "inspect_reason_session_ended": {
+    "message": "$session$ non è più in funzione. Scegli subito dove indirizzare le richieste.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_reason_session_moved": {
+    "message": "$session$ ora funziona in un'altra cartella. Scegli subito dove indirizzare le richieste.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_aria": {
+    "message": "Rimuovere l'elemento $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_title": {
+    "message": "Rimuovi questo elemento"
+  },
+  "inspect_reply_from": {
+    "message": "Risposta da $AGENT$",
+    "placeholders": {
+      "agent": {
+        "content": "$1",
+        "example": "chrome-use-91"
+      }
+    }
+  },
+  "inspect_reply_truncated": {
+    "message": "La risposta è stata abbreviata; la sessione dell'agente contiene il testo completo."
+  },
+  "inspect_reply_unlinked": {
+    "message": "Non collegato a un batch inviato"
+  },
+  "inspect_reply_waiting": {
+    "message": "La risposta dell'agente apparirà qui."
+  },
+  "inspect_retake_screenshots": {
+    "message": "Acquisisci nuovamente gli screenshot"
+  },
+  "inspect_revision_ahead_many": {
+    "message": "local è il commit di $count$ prima della build distribuita",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_ahead_one": {
+    "message": "local è il commit $count$ prima della build distribuita",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_many": {
+    "message": "local è il commit $count$ dietro la build distribuita",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_one": {
+    "message": "local è il commit $count$ dietro la build distribuita",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_diverged": {
+    "message": "la build locale e quella distribuita divergevano ($ahead$ davanti, $behind$ dietro)",
+    "placeholders": {
+      "ahead": {
+        "content": "$1"
+      },
+      "behind": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_revision_same": {
+    "message": "La build distribuita è il tuo HEAD locale"
+  },
+  "inspect_revision_unknown": {
+    "message": "build distribuita non trovata in questo checkout"
+  },
+  "inspect_roster_error": {
+    "message": "Impossibile elencare le sessioni dell'agente in esecuzione ($error$). Il bersaglio non può essere controllato in questo momento; nulla verrà inviato finché non sarà possibile.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_alt": {
+    "message": "Schermata dell'elemento $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_draw_title": {
+    "message": "Fare clic per disegnare sullo screenshot"
+  },
+  "inspect_selection_changed_checking": {
+    "message": "La selezione è cambiata durante il controllo. Rivedilo e invialo di nuovo."
+  },
+  "inspect_send": {
+    "message": "Invia"
+  },
+  "inspect_send_hint": {
+    "message": "⏎ invia · ⇧⏎ nuova riga"
+  },
+  "inspect_sending": {
+    "message": "Invio…"
+  },
+  "inspect_session_ended": {
+    "message": "Questa sessione Ispeziona e chiedi è terminata. Premere nuovamente la scorciatoia per avviarne una nuova."
+  },
+  "inspect_session_fallback": {
+    "message": "sessione"
+  },
+  "inspect_session_revoked": {
+    "message": "Questa sessione Ispeziona e chiedi è terminata ($reason$). Premi di nuovo la scorciatoia.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_setup_myself": {
+    "message": "Impostalo da solo"
+  },
+  "inspect_start_session_hint": {
+    "message": "Per utilizzare un progetto senza una sessione in esecuzione, avviare Claude Code o Codex da lì oppure eseguire $command$ nella sessione che dovrebbe ricevere le richieste.",
+    "placeholders": {
+      "command": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_target_changed_checking": {
+    "message": "Il target è cambiato durante il controllo. Rivedilo e invialo di nuovo."
+  },
+  "inspect_target_not_chosen": {
+    "message": "Obiettivo: non ancora scelto"
+  },
+  "inspect_test_change_flag": {
+    "message": "Aggiungi un flag esplicito in modo che le build di test (mai di produzione) abilitino il plugin di ispezione codice con percorsi relativi"
+  },
+  "inspect_test_change_meta": {
+    "message": "Aggiungi <meta name=\"chrome-use-revision\"> con il commit git per testare le build"
+  },
+  "inspect_test_change_verify": {
+    "message": "Verificare che una build di produzione non abbia un percorso di ingresso dati; nessun impegno o push"
+  },
+  "inspect_test_exposure_warning": {
+    "message": "Chiunque possa aprire l'ambiente di test sarà in grado di visualizzare i percorsi dei file di origine nella pagina. La produzione rimane invariata. Ha effetto dopo la successiva implementazione di prova."
+  },
+  "inspect_test_no_marks_title": {
+    "message": "Questa build di test non ha segni di origine"
+  },
+  "inspect_this_tab_only": {
+    "message": "Solo questa scheda"
+  },
+  "inspect_this_tab_only_title": {
+    "message": "Solo questa scheda, finché non si ricarica"
+  },
+  "inspect_title": {
+    "message": "Ispeziona e chiedi"
+  },
+  "inspect_use_for_site": {
+    "message": "Utilizzare per questo sito"
+  },
+  "inspect_use_for_site_title": {
+    "message": "Ogni scheda di $host$ viene inviata qui",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_use_project": {
+    "message": "Usa questo progetto"
+  },
+  "inspect_use_session": {
+    "message": "Usa questa sessione"
+  },
+  "inspect_use_site_default": {
+    "message": "Utilizza l'impostazione predefinita del sito"
+  },
+  "inspect_visibility_covered": {
+    "message": "Il pannello è coperto, sbiadito o spostato. Scorri o premi di nuovo la scorciatoia."
+  },
+  "inspect_visibility_page_hidden": {
+    "message": "La pagina è nascosta. Portalo in primo piano e riprova."
+  },
+  "inspect_visibility_unconfirmed": {
+    "message": "Impossibile confermare che il pannello sia visibile. Riprova."
+  },
+  "inspect_visibility_unsupported": {
+    "message": "Questo browser non può verificare che il pannello sia visibile, quindi l'invio è disattivato. Utilizzare invece Copia."
+  },
+  "inspect_which_project": {
+    "message": "Quale progetto è $origin$?",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_which_session": {
+    "message": "Quale sessione dell'agente dovrebbe ricevere le richieste?"
+  },
+  "notify_turn_done": {
+    "message": "Fatto"
+  },
+  "notify_turn_done_preview": {
+    "message": "Fatto: $PREVIEW$",
+    "placeholders": {
+      "preview": {
+        "content": "$1",
+        "example": "The order was placed."
+      }
+    }
+  },
+  "notify_turn_failed": {
+    "message": "Fallito"
+  },
+  "notify_turn_failed_error": {
+    "message": "Fallito: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Rate limit reached"
+      }
+    }
+  },
+  "notify_turn_outcome_unconfirmed": {
+    "message": "Richiede la tua attenzione: il risultato non è confermato"
+  },
+  "notify_turn_stopped": {
+    "message": "Fermato"
+  },
+  "notify_turn_waiting_approval": {
+    "message": "Ha bisogno della tua attenzione: aspetta la tua approvazione"
+  },
+  "options_connection_heading": {
+    "message": "Connessione"
+  },
+  "options_connection_lead": {
+    "message": "Stato del ponte verso il tuo chrome-use CLI locale."
+  },
+  "options_connection_notify_hint": {
+    "message": "Avvisami quando chrome-use si collega o si scollega da Chrome."
+  },
+  "options_connection_notify_name": {
+    "message": "Notifiche di connessione"
+  },
+  "options_copied": {
+    "message": "Copiato ✓"
+  },
+  "options_copy": {
+    "message": "Copia"
+  },
+  "options_cursor_heading": {
+    "message": "Cursore dell'agente"
+  },
+  "options_cursor_hint": {
+    "message": "Un cursore morbido e un clic si increspano mentre chrome-use guida una scheda. Viene attirato nella pagina, quindi è necessario che la modalità invisibile sia disattivata."
+  },
+  "options_cursor_lead": {
+    "message": "Guarda un simpatico cursore che scivola dove l'agente fa clic."
+  },
+  "options_cursor_name": {
+    "message": "Mostra il cursore dell'agente"
+  },
+  "options_debugger_heading": {
+    "message": "La barra \"avviato il debug di questo browser\"."
+  },
+  "options_debugger_lead": {
+    "message": "chrome-use guida Chrome tramite il protocollo DevTools, quindi Chrome mostra quella barra mentre un agente sta guidando una scheda. Il rilascio automatico del debugger è disabilitato per impostazione predefinita (0 secondi). Imposta \"Rilascia le schede inattive dopo\" su un timeout positivo per rilasciare le schede inattive tra un'attività e l'altra. Un riavvio una tantum con un flag di avvio lo rimuove completamente (le schede e gli accessi vengono ripristinati automaticamente)."
+  },
+  "options_docs": {
+    "message": "Documenti ↗"
+  },
+  "options_idle_aria": {
+    "message": "Secondi prima del rilascio delle schede inattive"
+  },
+  "options_idle_hint": {
+    "message": "Secondi senza attività dell'agente prima che il debugger si scolleghi da una scheda (la barra scompare). Il comando successivo si ricollega automaticamente. 0 mantiene le schede allegate fino al termine della sessione."
+  },
+  "options_idle_name": {
+    "message": "Rilascia le schede inattive dopo"
+  },
+  "options_idle_unit": {
+    "message": "sez"
+  },
+  "options_inspect_binding_consented": {
+    "message": "acconsentito: $KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1",
+        "example": "dev source mapping"
+      }
+    }
+  },
+  "options_inspect_binding_linked": {
+    "message": "collegati dalla sessione"
+  },
+  "options_inspect_binding_project_only": {
+    "message": "solo progetto: nessuna sessione dell'agente"
+  },
+  "options_inspect_bindings_empty": {
+    "message": "Nessun sito è ancora vincolato. La prima scelta su un sito chiede dove vanno a finire le sue richieste."
+  },
+  "options_inspect_bindings_heading": {
+    "message": "Siti legati a progetti"
+  },
+  "options_inspect_bindings_hint": {
+    "message": "Un sito (facoltativamente limitato a un percorso) invia a una sessione dell'agente. Svincolare per scegliere di nuovo; una sessione può anche rivendicare un sito con `chrome-use inspect link <url>`. Nuove conversazioni nel pannello laterale del sito iniziano nel suo progetto. Una pagina di un repository inizia in un suo recente checkout, a meno che non colleghi quel repository a un altro progetto."
+  },
+  "options_inspect_bindings_loading": {
+    "message": "Caricamento…"
+  },
+  "options_inspect_bindings_preview": {
+    "message": "I collegamenti vengono visualizzati qui una volta collegato un sito."
+  },
+  "options_inspect_bindings_unavailable": {
+    "message": "Attacchi non disponibili: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Native host is not connected"
+      }
+    }
+  },
+  "options_inspect_change_shortcut": {
+    "message": "Cambia la scorciatoia"
+  },
+  "options_inspect_claim_keep": {
+    "message": "Tieniti aggiornato"
+  },
+  "options_inspect_claim_pending": {
+    "message": "In attesa: $SESSION$ richiede $SCOPE$",
+    "placeholders": {
+      "session": {
+        "content": "$1",
+        "example": "frontend-1"
+      },
+      "scope": {
+        "content": "$2",
+        "example": "https://example.com/app"
+      }
+    }
+  },
+  "options_inspect_claim_replace": {
+    "message": "Sostituisci"
+  },
+  "options_inspect_claim_replaces": {
+    "message": "$ROOT$ · sostituisce $AFFECTED$",
+    "placeholders": {
+      "root": {
+        "content": "$1",
+        "example": "~/code/app"
+      },
+      "affected": {
+        "content": "$2",
+        "example": "frontend-1 (https://example.com)"
+      }
+    }
+  },
+  "options_inspect_consent_dev": {
+    "message": "mappatura delle sorgenti di sviluppo"
+  },
+  "options_inspect_consent_test": {
+    "message": "mappatura dell'origine test-build"
+  },
+  "options_inspect_editor_aria": {
+    "message": "Editor per i collegamenti sorgente"
+  },
+  "options_inspect_editor_hint": {
+    "message": "I collegamenti sorgente aprono il file sulla riga in questo editor."
+  },
+  "options_inspect_editor_name": {
+    "message": "Utilizza \"Apri nell'editor\"."
+  },
+  "options_inspect_editor_none": {
+    "message": "Non mostrare"
+  },
+  "options_inspect_enable_hint": {
+    "message": "Disattivato per impostazione predefinita. L'aggiunta di elementi alla chat del pannello laterale non richiede alcuna configurazione; questa opzione serve per inviarli a una sessione terminale su ocs. Non viene inserito nulla nelle pagine finché non si preme la scorciatoia ($SHORTCUT$) o il pulsante popup.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "options_inspect_enable_name": {
+    "message": "Consenti invio a sessioni terminali (ocs)"
+  },
+  "options_inspect_heading": {
+    "message": "Ispeziona e chiedi"
+  },
+  "options_inspect_lead": {
+    "message": "Premi la scorciatoia e fai clic sugli elementi: accedono alla chat del pannello laterale di questa scheda o, su un sito impostato sulla sessione Terminale, alla sessione di codifica che lavora su quel progetto (tramite ocs) con la posizione di origine e uno screenshot."
+  },
+  "options_inspect_revoke_dev": {
+    "message": "Revoca il consenso dello sviluppatore"
+  },
+  "options_inspect_revoke_test": {
+    "message": "Revoca il consenso al test"
+  },
+  "options_inspect_shortcut_not_set": {
+    "message": "non impostato"
+  },
+  "options_inspect_unbind": {
+    "message": "Slegare"
+  },
+  "options_inspect_rescope": {
+    "message": "Cambia ambito"
+  },
+  "options_inspect_rescope_hint": {
+    "message": "Percorso su $ORIGIN$ le coperture di rilegatura, come /owner/repo; / è l'intero sito.",
+    "placeholders": {
+      "origin": {
+        "content": "$1",
+        "example": "https://github.com"
+      }
+    }
+  },
+  "options_inspect_rescope_save": {
+    "message": "Salva"
+  },
+  "options_inspect_rescope_cancel": {
+    "message": "Annulla"
+  },
+  "options_notifications_heading": {
+    "message": "Notifiche"
+  },
+  "options_notifications_lead": {
+    "message": "Un gentile avviso quando il bridge si connette o cade oppure quando un'attività del pannello termina."
+  },
+  "options_page_title": {
+    "message": "Impostazioni dello chrome-use"
+  },
+  "options_privacy": {
+    "message": "Funziona localmente · nessun tracciamento · nessun cloud"
+  },
+  "options_request_failed": {
+    "message": "Richiesta non riuscita"
+  },
+  "options_saved": {
+    "message": "Salvato ✓"
+  },
+  "options_status_checking": {
+    "message": "Controllo…"
+  },
+  "options_status_checking_detail": {
+    "message": "salutando il tuo CLI locale"
+  },
+  "options_status_connected": {
+    "message": "Connesso"
+  },
+  "options_status_connected_detail": {
+    "message": "collegato al tuo CLI locale · pronto"
+  },
+  "options_status_not_paired": {
+    "message": "Non accoppiato"
+  },
+  "options_status_not_paired_detail": {
+    "message": "esegui `chrome-use extension install`, quindi riapri"
+  },
+  "options_tabs_attached": {
+    "message": "Linguette $COUNT$ allegate",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "options_tabs_attached_one": {
+    "message": "1 scheda allegata"
+  },
+  "options_tagline": {
+    "message": "Bridge di automazione del browser locale"
+  },
+  "options_turn_notify_hint": {
+    "message": "Quando un'attività del pannello laterale termina, fallisce, si interrompe o attende la tua approvazione, mostra una notifica e un conteggio sull'icona della barra degli strumenti. Non viene mostrato nulla per la conversazione che il pannello ha già aperto nella finestra focalizzata."
+  },
+  "options_turn_notify_name": {
+    "message": "Avvisa quando termina un'attività"
+  },
+  "options_turn_sound_hint": {
+    "message": "Un breve segnale acustico quando termina la conversazione mostrata da un pannello laterale aperto o attende la tua approvazione mentre il pannello è nascosto o la sua finestra è sullo sfondo."
+  },
+  "options_turn_sound_name": {
+    "message": "Riproduci un suono al termine di un'attività"
+  },
+  "options_task_tabs_heading": {
+    "message": "Schede attività"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "Disattiva l'audio delle nuove schede delle attività"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "Disattiva l'audio dalle nuove schede create dall'agente e dai relativi popup. Le schede che apri manualmente mantengono le relative impostazioni audio."
+  },
+  "options_close_restored_name": {
+    "message": "Chiudi le schede dell'agente Ripristini Chrome"
+  },
+  "options_close_restored_hint": {
+    "message": "Quando Chrome ripristina l'ultima sessione, i gruppi di schede agente che erano aperti tornano con essa. Disattivato: le loro schede lasciano il gruppo e rimangono aperte per te. On: le schede in questi gruppi vengono chiuse all'avvio del browser, a meno che ciò non chiuda l'ultima finestra. Le schede esterne ai gruppi di agenti non vengono chiuse."
+  },
+  "options_close_restored_locked": {
+    "message": "La politica della tua organizzazione lo stabilisce."
+  },
+  "options_work_in_heading": {
+    "message": "Agente del pannello laterale"
+  },
+  "options_work_in_hint": {
+    "message": "Questa scheda: una conversazione nel pannello laterale di una scheda funziona in quella scheda con i tuoi dati di accesso (mostra un badge AI e puoi riprenderlo). La propria finestra: l'agente apre le proprie schede in una finestra separata. Ogni conversazione può cambiare questo."
+  },
+  "options_work_in_name": {
+    "message": "L'agente lavora dentro"
+  },
+  "options_work_in_tab": {
+    "message": "Questa scheda"
+  },
+  "options_work_in_window": {
+    "message": "La sua finestra"
+  },
+  "panel_a_tool": {
+    "message": "Uno strumento"
+  },
+  "panel_access_allow_tools": {
+    "message": "Consenti strumenti automaticamente"
+  },
+  "panel_access_ask_first": {
+    "message": "Chiedi prima"
+  },
+  "panel_access_cli_permissions": {
+    "message": "Autorizzazioni CLI"
+  },
+  "panel_access_follow_switch": {
+    "message": "Segui l'interruttore di autorizzazione"
+  },
+  "panel_access_full": {
+    "message": "Accesso completo"
+  },
+  "panel_access_review_tools": {
+    "message": "Esaminare le approvazioni degli strumenti"
+  },
+  "panel_access_title_ask": {
+    "message": "Chiede prima di ogni modifica di strumento, comando o file. Fare clic per l'accesso completo."
+  },
+  "panel_access_title_full": {
+    "message": "Consente automaticamente le richieste di autorizzazione in questa conversazione. Fare clic per disattivarlo."
+  },
+  "panel_access_title_opencode": {
+    "message": "OpenCode utilizza le proprie regole di autorizzazione e può consentire strumenti senza chiedere. Le richieste inviate appaiono qui. Fare clic per consentire automaticamente tali richieste."
+  },
+  "panel_access_title_pi_browser": {
+    "message": "Pi non chiede mai prima di eseguire uno strumento, quindi ottiene solo gli strumenti del browser: nessuna modifica alla shell o ai file. Fare clic per l'accesso completo."
+  },
+  "panel_access_title_pi_full": {
+    "message": "Pi esegue strumenti del browser, comandi e modifiche ai file. Fare clic solo per gli strumenti del browser."
+  },
+  "panel_account_login_unknown": {
+    "message": "Accesso sconosciuto"
+  },
+  "panel_account_reported": {
+    "message": "Conto segnalato"
+  },
+  "panel_account_signed_in": {
+    "message": "Effettuato l'accesso"
+  },
+  "panel_account_signed_out": {
+    "message": "Disconnesso"
+  },
+  "panel_acted_not_recorded": {
+    "message": "Pagine su cui è stata eseguita un'azione: non registrate"
+  },
+  "panel_acted_on": {
+    "message": "Agito su: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_action_reported_late": {
+    "message": "segnalato dopo la conclusione della richiesta"
+  },
+  "panel_action_unreported": {
+    "message": "ammesso, mai denunciato"
+  },
+  "panel_agent_chat_unsupported": {
+    "message": "Installato · chat non ancora supportata nel pannello"
+  },
+  "panel_agent_checking": {
+    "message": "Installato · controllo in corso..."
+  },
+  "panel_agent_config_only": {
+    "message": "Configurazione trovata; programma non installato"
+  },
+  "panel_agent_configure": {
+    "message": "Configura"
+  },
+  "panel_agent_installed": {
+    "message": "Installato"
+  },
+  "panel_agent_not_installed": {
+    "message": "Non installato"
+  },
+  "panel_agent_status_failed": {
+    "message": "Installato · stato non disponibile"
+  },
+  "panel_agent_status_failed_reason": {
+    "message": "Installato · stato non disponibile: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_agent_status_title": {
+    "message": "Segnalato dallo CLI. L'accesso al modello viene confermato quando viene eseguita una conversazione."
+  },
+  "panel_allow_all": {
+    "message": "Consenti tutto in questa conversazione"
+  },
+  "panel_allow_once": {
+    "message": "Consenti una volta"
+  },
+  "panel_allow_turn": {
+    "message": "Consenti questo turno"
+  },
+  "panel_answer_each": {
+    "message": "Rispondi a ogni domanda prima di inviare."
+  },
+  "panel_answer_label": {
+    "message": "Risposta: $QUESTION$",
+    "placeholders": {
+      "question": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_captured": {
+    "message": "File catturato: sì"
+  },
+  "panel_artifact_capturing": {
+    "message": "Catturare…"
+  },
+  "panel_artifact_changed": {
+    "message": "Non mostrato: il file è cambiato durante la lettura."
+  },
+  "panel_artifact_delivered": {
+    "message": "Salvato nel tuo percorso: sì"
+  },
+  "panel_artifact_download": {
+    "message": "Scarica"
+  },
+  "panel_artifact_empty": {
+    "message": "Non vuoto: no, il file è vuoto"
+  },
+  "panel_artifact_file": {
+    "message": "Archivio"
+  },
+  "panel_artifact_finalizing": {
+    "message": "Fine della registrazione..."
+  },
+  "panel_artifact_gone": {
+    "message": "Il file non è più disponibile."
+  },
+  "panel_artifact_not_delivered": {
+    "message": "Salvato nel tuo percorso: no"
+  },
+  "panel_artifact_not_delivered_detail": {
+    "message": "Salvato nel tuo percorso: no ($DETAIL$)",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_not_empty": {
+    "message": "Non vuoto: sì"
+  },
+  "panel_artifact_not_kept": {
+    "message": "non è stato possibile conservare il file"
+  },
+  "panel_artifact_read_failed": {
+    "message": "Impossibile leggere il file: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_reading": {
+    "message": "Leggendo il dossier..."
+  },
+  "panel_artifact_recording": {
+    "message": "Registrazione"
+  },
+  "panel_artifact_recording_now": {
+    "message": "Registrazione…"
+  },
+  "panel_artifact_save": {
+    "message": "Salva"
+  },
+  "panel_artifact_save_copy": {
+    "message": "Salva una copia"
+  },
+  "panel_artifact_screenshot": {
+    "message": "Schermata"
+  },
+  "panel_artifact_size": {
+    "message": "Taglia: $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_no": {
+    "message": "Il tipo corrisponde a .$EXT$: no ($MIME$)",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      },
+      "mime": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_artifact_type_unchecked": {
+    "message": "Il tipo corrisponde a .$EXT$: non selezionato",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_yes": {
+    "message": "Il tipo corrisponde a .$EXT$: sì",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unavailable": {
+    "message": "Non disponibile: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unknown_type": {
+    "message": "tipo sconosciuto"
+  },
+  "panel_artifact_waiting": {
+    "message": "In attesa del dossier..."
+  },
+  "panel_assessment_blocked": {
+    "message": "Bloccato: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_disclaimer": {
+    "message": "Questi sono gli assegni scelti dall'agente; non dimostrano che l'intera richiesta sia stata eseguita."
+  },
+  "panel_assessment_lowered": {
+    "message": "Ribassato: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_not_assessed": {
+    "message": "L'agente non ha valutato questa richiesta."
+  },
+  "panel_browser_tool": {
+    "message": "strumento del browser"
+  },
+  "panel_cancel_request": {
+    "message": "Annulla richiesta"
+  },
+  "panel_change_default_model": {
+    "message": "Cambia modello predefinito"
+  },
+  "panel_check_checked": {
+    "message": "Controllato"
+  },
+  "panel_check_claimed": {
+    "message": "Affermò l'agente"
+  },
+  "panel_check_evidence": {
+    "message": "$VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_evidence_when": {
+    "message": "$VERB$ '$PREDICATE$' a $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "time": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where": {
+    "message": "$VERB$ '$PREDICATE$' su $PLACE$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where_when": {
+    "message": "$VERB$ '$PREDICATE$' su $PLACE$ a $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      },
+      "time": {
+        "content": "$4"
+      }
+    }
+  },
+  "panel_check_failed": {
+    "message": "Controllo fallito"
+  },
+  "panel_check_file": {
+    "message": "Il file $NAME$ è $PREDICATE$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_predicate": {
+    "message": "Controlla: $PREDICATE$",
+    "placeholders": {
+      "predicate": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_check_stale": {
+    "message": "L'assegno è obsoleto: è stato effettuato un intervento sulla pagina in seguito"
+  },
+  "panel_check_unknown": {
+    "message": "Sconosciuto"
+  },
+  "panel_check_unmet": {
+    "message": "Non soddisfatto"
+  },
+  "panel_check_verb_expect": {
+    "message": "pagina mostrata"
+  },
+  "panel_check_verb_other": {
+    "message": "controlla:"
+  },
+  "panel_check_verb_read_back": {
+    "message": "controllo sul campo:"
+  },
+  "panel_check_verb_url": {
+    "message": "browser in cui è arrivato"
+  },
+  "panel_cli_account_metadata": {
+    "message": "CLI riporta i metadati dell'account"
+  },
+  "panel_cli_account_unverified": {
+    "message": "Stato dell'account non verificato"
+  },
+  "panel_cli_default": {
+    "message": "CLI predefinito"
+  },
+  "panel_cli_no_answer": {
+    "message": "lo CLI non ha risposto"
+  },
+  "panel_cli_signed_in": {
+    "message": "Rapporti CLI registrati"
+  },
+  "panel_cli_signed_out": {
+    "message": "Rapporti CLI firmati"
+  },
+  "panel_config_hidden_value": {
+    "message": "Valore strutturato o sensibile nascosto"
+  },
+  "panel_config_invalid_type": {
+    "message": "Il valore memorizzato ha un tipo non supportato; inserire un sostituto per ripararlo."
+  },
+  "panel_config_no_changes": {
+    "message": "Modificare un campo prima dell'anteprima."
+  },
+  "panel_config_restore_conflicts": {
+    "message": "Campi invariati ripristinati. Conservate le modifiche successive a: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_restored": {
+    "message": "La configurazione originale è stata ripristinata e riletta."
+  },
+  "panel_config_saved": {
+    "message": "Configurazione salvata e riletta. Le conversazioni esistenti mantengono le impostazioni correnti."
+  },
+  "panel_config_title": {
+    "message": "Configurazione $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_unavailable": {
+    "message": "Le modifiche alla configurazione non sono disponibili per questo host."
+  },
+  "panel_connection_connected": {
+    "message": "Bridge locale connesso"
+  },
+  "panel_connection_read_only": {
+    "message": "Connesso. Questo pannello Windows è di sola lettura; l'automazione del browser CLI rimane disponibile."
+  },
+  "panel_connection_unavailable": {
+    "message": "Ponte locale non disponibile. Esegui l'installazione dell'estensione chrome-use, quindi aggiorna."
+  },
+  "panel_connection_update_cli": {
+    "message": "Ponte collegato. Aggiorna lo chrome-use CLI, quindi aggiorna per abilitare il pannello dell'agente."
+  },
+  "panel_connection_waiting": {
+    "message": "In attesa del ponte locale…"
+  },
+  "panel_control_agent": {
+    "message": "Agente che lavora"
+  },
+  "panel_control_resuming": {
+    "message": "Riprendendo"
+  },
+  "panel_control_stop_requested": {
+    "message": "Stop richiesto, in attesa di conferma"
+  },
+  "panel_control_stopped": {
+    "message": "L'agente di questa conversazione è stato interrotto"
+  },
+  "panel_control_unknown": {
+    "message": "Stato dell'agente sconosciuto"
+  },
+  "panel_conversation_untitled": {
+    "message": "Conversazione"
+  },
+  "panel_copied": {
+    "message": "Copiato ✓"
+  },
+  "panel_copy_command": {
+    "message": "Copia comando"
+  },
+  "panel_decline": {
+    "message": "Rifiutare"
+  },
+  "panel_default_model": {
+    "message": "Modello predefinito"
+  },
+  "panel_delete_done_with_problems": {
+    "message": "Conversazione eliminata. $PROBLEMS$",
+    "placeholders": {
+      "problems": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_not_removed": {
+    "message": "Impossibile rimuovere: $ITEMS$",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_session_files": {
+    "message": "I file della sessione dell'agente non sono stati rimossi: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_tabs_unconfirmed": {
+    "message": "chrome-use non ha potuto confermare che tutte le schede del browser fossero chiuse; una scheda rimanente potrebbe rimanere nella finestra AI."
+  },
+  "panel_details": {
+    "message": "Dettagli"
+  },
+  "panel_disable": {
+    "message": "Disabilita"
+  },
+  "panel_edit": {
+    "message": "Modifica"
+  },
+  "panel_empty_answer": {
+    "message": "L'agente non ha restituito alcun messaggio di risposta."
+  },
+  "panel_empty_detail_window": {
+    "message": "L'agente funziona nella propria finestra del browser. Questa pagina rimane visibile."
+  },
+  "panel_enable": {
+    "message": "Abilita"
+  },
+  "panel_error_cli_required": {
+    "message": "Le conversazioni con l'agente locale richiedono uno CLI corrente supportato."
+  },
+  "panel_error_direct_waiting": {
+    "message": "Un messaggio diretto è già in attesa della conferma dell'interruzione."
+  },
+  "panel_error_host_unconfirmed": {
+    "message": "L'host locale non ha confermato questa operazione."
+  },
+  "panel_error_open_from_extension": {
+    "message": "Apri questa pagina dall'estensione chrome-use."
+  },
+  "panel_error_pending_storage": {
+    "message": "L'archiviazione dell'identità del messaggio non è disponibile; il messaggio non è stato inviato."
+  },
+  "panel_field_effort": {
+    "message": "Sforzo di ragionamento"
+  },
+  "panel_field_haiku_model": {
+    "message": "Modello Haiku"
+  },
+  "panel_field_model": {
+    "message": "Modello"
+  },
+  "panel_field_opus_model": {
+    "message": "Modello Opus"
+  },
+  "panel_field_provider": {
+    "message": "Fornitore"
+  },
+  "panel_field_service_tier": {
+    "message": "Livello di servizio"
+  },
+  "panel_field_small_model": {
+    "message": "Modello piccolo"
+  },
+  "panel_field_sonnet_model": {
+    "message": "Modello del sonetto"
+  },
+  "panel_fork_context": {
+    "message": "Questa conversazione continua quella la cui ultima richiesta si è conclusa con un risultato sconosciuto. Le azioni elencate potrebbero già avere effetto."
+  },
+  "panel_grant_active": {
+    "message": "L'agente può utilizzare la tua scheda: $TITLE$ · $ORIGIN$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_grant_not_adopted": {
+    "message": "L'agente è stato informato della tua scheda, ma la sua sessione del browser non l'ha ancora accettata: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_grant_page_unusable": {
+    "message": "La scheda ora mostra una pagina che l'agente non può utilizzare. La sovvenzione rimane finché non la ritiri o chiudi la scheda."
+  },
+  "panel_grant_refused_agent_tab": {
+    "message": "Questa scheda è già una delle schede dell'agente."
+  },
+  "panel_grant_refused_closed": {
+    "message": "La scheda è stata chiusa."
+  },
+  "panel_grant_refused_not_web": {
+    "message": "All'agente può essere fornita solo una pagina web. Le pagine di Chrome non possono."
+  },
+  "panel_grant_refused_other": {
+    "message": "Un'altra conversazione sta utilizzando questa scheda. Riportalo lì prima."
+  },
+  "panel_grant_refused_web_store": {
+    "message": "Chrome non consente agli interni di utilizzare Chrome Web Store, quindi l'agente non può utilizzare questa scheda."
+  },
+  "panel_grant_switch": {
+    "message": "Consenti invece all'agente di utilizzare questa scheda"
+  },
+  "panel_grant_use": {
+    "message": "Consenti all'agente di utilizzare questa scheda"
+  },
+  "panel_grant_use_title": {
+    "message": "L'agente lavora in $URL$ con i tuoi dati di accesso per questa conversazione, finché non riprendi la scheda. Il badge della barra degli strumenti mostra l'intelligenza artificiale mentre è prestato.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_image_attached": {
+    "message": "Immagine allegata"
+  },
+  "panel_image_limit": {
+    "message": "Allega fino a cinque immagini per messaggio."
+  },
+  "panel_image_remove": {
+    "message": "Rimuovi l'immagine"
+  },
+  "panel_image_unavailable": {
+    "message": "Immagine salvata non disponibile"
+  },
+  "panel_inspect_added_live": {
+    "message": "Aggiunto al messaggio: $NAMES$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_inside": {
+    "message": "Dentro"
+  },
+  "panel_inspect_card_no_shot": {
+    "message": "Nessuna schermata"
+  },
+  "panel_inspect_card_page": {
+    "message": "Pagina"
+  },
+  "panel_inspect_card_selector": {
+    "message": "Selettore"
+  },
+  "panel_inspect_card_shot_alt": {
+    "message": "Schermata dello $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_shot_pending": {
+    "message": "Facendo uno screenshot…"
+  },
+  "panel_inspect_card_source": {
+    "message": "Fonte"
+  },
+  "panel_inspect_card_source_pending": {
+    "message": "Guardando…"
+  },
+  "panel_inspect_card_text": {
+    "message": "Testo"
+  },
+  "panel_inspect_chip_aria": {
+    "message": "Elemento selezionato $NAME$. Elimina lo rimuove.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_aria_stale": {
+    "message": "Elemento selezionato $NAME$, pagina cambiata da allora. Elimina lo rimuove.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_foreign_frame": {
+    "message": "frame dell'altro sito"
+  },
+  "panel_inspect_chip_in_frame": {
+    "message": "in una cornice"
+  },
+  "panel_inspect_chip_in_shadow": {
+    "message": "nel DOM ombra"
+  },
+  "panel_inspect_chip_pending": {
+    "message": "Screenshot e fonte stanno ancora arrivando"
+  },
+  "panel_inspect_chip_remove": {
+    "message": "Rimuovi questo elemento"
+  },
+  "panel_inspect_chip_remove_named": {
+    "message": "Rimuovere lo $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_stale": {
+    "message": "pagina cambiata"
+  },
+  "panel_inspect_chip_stale_title": {
+    "message": "La pagina è cambiata dopo che questa è stata scelta; all'agente viene detto che potrebbe non essere più lì."
+  },
+  "panel_inspect_context_summary": {
+    "message": "$COUNT$ ha selezionato gli elementi",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_removed_live": {
+    "message": "$NAME$ rimosso",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_keep_going": {
+    "message": "Continua così"
+  },
+  "panel_memory_summarized": {
+    "message": "memoria riassunta"
+  },
+  "panel_memory_summarized_note": {
+    "message": "Durante questa richiesta è stata riepilogata la memoria dell'agente; la cronologia mostrata è completa."
+  },
+  "panel_model_inspection_unavailable": {
+    "message": "L'ispezione del modello CLI non è disponibile per questo host."
+  },
+  "panel_model_metadata_failed": {
+    "message": "Metadati del modello non disponibili: $REASON$. Non è stato sostituito alcun elenco di fallback; puoi comunque inserire un ID modello personalizzato.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_model_not_checked": {
+    "message": "L'accesso al modello CLI non è stato controllato."
+  },
+  "panel_model_reading": {
+    "message": "Lettura dei metadati del modello CLI…"
+  },
+  "panel_model_status": {
+    "message": "Versione CLI non verificata. Modelli $COUNT$. $ACCOUNT$. L'accesso all'esecuzione del modello non è verificato.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_partial": {
+    "message": "Versione CLI non verificata. Modelli $COUNT$ (catalogo parziale). $ACCOUNT$. L'accesso all'esecuzione del modello non è verificato.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_version": {
+    "message": "CLI $VERSION$. Modelli $COUNT$. $ACCOUNT$. L'accesso all'esecuzione del modello non è verificato.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_model_status_version_partial": {
+    "message": "CLI $VERSION$. Modelli $COUNT$ (catalogo parziale). $ACCOUNT$. L'accesso all'esecuzione del modello non è verificato.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_models_count": {
+    "message": "Modelli $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_new_conversation": {
+    "message": "Nuova conversazione"
+  },
+  "panel_new_conversation_item": {
+    "message": "＋ Nuova conversazione"
+  },
+  "panel_no_answer": {
+    "message": "nessuna risposta"
+  },
+  "panel_no_conversations": {
+    "message": "Nessuna conversazione ancora."
+  },
+  "panel_no_conversations_on": {
+    "message": "Nessuna conversazione ancora su $DOMAIN$.",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_old_build_busy": {
+    "message": "Una build chrome-use precedente è ancora in esecuzione per questo profilo, quindi l'aggiornamento non può ancora prendere il sopravvento. Rispondi o interrompi la conversazione di seguito, quindi invia di nuovo."
+  },
+  "panel_old_build_force_hint": {
+    "message": "Oppure eseguilo in un terminale per interrompere ogni conversazione sulla build precedente e lasciare che l'aggiornamento prenda il sopravvento:"
+  },
+  "panel_old_build_open": {
+    "message": "Apri"
+  },
+  "panel_old_build_stop": {
+    "message": "Smettila"
+  },
+  "panel_open_earlier_conversation": {
+    "message": "Apri la conversazione precedente"
+  },
+  "panel_open_new_conversation": {
+    "message": "Apri la nuova conversazione"
+  },
+  "panel_page_chip_title": {
+    "message": "Inviato con il tuo messaggio: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_fallback": {
+    "message": "una pagina"
+  },
+  "panel_page_tab_last_active": {
+    "message": "L'ultima scheda che hai utilizzato in questa finestra: $URL$. Scegline un altro dall'elenco.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_tab_picked": {
+    "message": "La scheda che hai scelto: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_you_sent": {
+    "message": "la pagina che hai inviato"
+  },
+  "panel_pending_text_missing": {
+    "message": "Il testo originale non è disponibile; cancellare l'avviso o esaminare la cronologia delle conversazioni."
+  },
+  "panel_phase_read_only": {
+    "message": "Individuazione di sola lettura"
+  },
+  "panel_phase_ready": {
+    "message": "Pronto"
+  },
+  "panel_phase_unknown": {
+    "message": "Stato della risposta sconosciuto"
+  },
+  "panel_pick_cancel_title": {
+    "message": "Smetti di raccogliere (Esc)"
+  },
+  "panel_pick_failed": {
+    "message": "Impossibile iniziare la selezione da questa pagina."
+  },
+  "panel_pick_permission_denied": {
+    "message": "Per il prelievo è necessario l'accesso a questo sito. Consentilo quando Chrome lo richiede oppure premi Alt+Shift+C sulla pagina. Per interrompere la richiesta per sito, attiva \"Consenti la selezione degli elementi su tutti i siti\" in Opzioni."
+  },
+  "panel_pick_title": {
+    "message": "Scegli un elemento: fai clic su uno nella pagina e verrà visualizzato qui (Shift per diversi)"
+  },
+  "panel_pick_unavailable": {
+    "message": "Non è possibile selezionare gli elementi in questa pagina"
+  },
+  "panel_pointed_at": {
+    "message": "Strumenti del browser indicati: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_choose_prompt": {
+    "message": "Scegli la cartella del progetto per questa conversazione"
+  },
+  "panel_project_header": {
+    "message": "Progetto: $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_label": {
+    "message": "Cartella del progetto"
+  },
+  "panel_project_manual": {
+    "message": "Percorso della cartella"
+  },
+  "panel_project_manual_hint": {
+    "message": "Questo computer non dispone di un selettore di cartelle. Digita il percorso completo della cartella."
+  },
+  "panel_project_none_hint": {
+    "message": "L'agente lavora in una cartella privata per questa conversazione. Scegli una cartella di progetto per consentirle di leggere e modificare il tuo progetto."
+  },
+  "panel_project_other": {
+    "message": "Scegli una cartella..."
+  },
+  "panel_project_pi": {
+    "message": "Pi funziona nella sua cartella privata."
+  },
+  "panel_project_private": {
+    "message": "Nessuna cartella di progetto"
+  },
+  "panel_project_remember": {
+    "message": "Utilizzare questo progetto per lo $SITE$ da ora in poi?",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_remember_no": {
+    "message": "Non ora"
+  },
+  "panel_project_remember_yes": {
+    "message": "Ricorda"
+  },
+  "panel_project_remembered": {
+    "message": "$SITE$ ora utilizza questo progetto.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_site_hint": {
+    "message": "Ricordato per $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_repo_hint": {
+    "message": "Abbinato al repository $REPO$",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_key_hint": {
+    "message": "Abbinato al progetto $PROJECT$",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_label": {
+    "message": "Dove ricordarlo"
+  },
+  "panel_project_scope_repository": {
+    "message": "Questo repository · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_scope_app": {
+    "message": "Questa applicazione · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_project": {
+    "message": "Questo progetto · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_site": {
+    "message": "Tutto il sito · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com"
+      }
+    }
+  },
+  "panel_project_scope_path": {
+    "message": "Questo percorso · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "example.com/docs"
+      }
+    }
+  },
+  "panel_project_named": {
+    "message": "$NAME$ ($SCOPE$)",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_project_use": {
+    "message": "Utilizzare"
+  },
+  "panel_question": {
+    "message": "Domanda"
+  },
+  "panel_queue_count": {
+    "message": "$COUNT$ in coda",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_count_paused": {
+    "message": "$COUNT$ in coda, in pausa",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_unconfirmed": {
+    "message": "Invia non confermato; controllare il messaggio memorizzato"
+  },
+  "panel_queued": {
+    "message": "$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_direct": {
+    "message": "Invia dopo l'arresto: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_edit_label": {
+    "message": "Modifica il messaggio in coda"
+  },
+  "panel_queued_empty": {
+    "message": "Enter un messaggio o rimuoverlo dalla coda."
+  },
+  "panel_queued_load_first": {
+    "message": "Caricare l'intero messaggio in coda prima di modificarlo."
+  },
+  "panel_queued_load_full": {
+    "message": "Carica il testo completo"
+  },
+  "panel_queued_loaded": {
+    "message": "È stato caricato il messaggio in coda completo."
+  },
+  "panel_queued_remove": {
+    "message": "Rimuovi"
+  },
+  "panel_queued_save": {
+    "message": "Salva modifica"
+  },
+  "panel_queued_saved": {
+    "message": "Modifica salvata; leggere la coda."
+  },
+  "panel_queued_unconfirmed": {
+    "message": "Modifica non confermata. Aggiorna la coda prima di modificarla nuovamente."
+  },
+  "panel_recovery_action": {
+    "message": "$TOOL$ · potrebbe essere entrato in vigore",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_action_on": {
+    "message": "$TOOL$ su $HOST$ · potrebbe essere entrato in vigore",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_recovery_alive": {
+    "message": "Il vecchio processo dell'agente è ancora in esecuzione."
+  },
+  "panel_writer_busy": {
+    "message": "Un'altra finestra Codex sta utilizzando questa conversazione. Nessun messaggio è stato inviato. Rilascia la conversazione lì e inviala nuovamente qui oppure continua dalla cronologia salvata in una copia separata."
+  },
+  "panel_writer_legacy": {
+    "message": "Codex non ha potuto riprendere questa conversazione. Un'altra finestra potrebbe utilizzarlo. Puoi continuare dalla cronologia salvata senza chiudere l'originale."
+  },
+  "panel_writer_copy": {
+    "message": "Continua in una copia"
+  },
+  "panel_writer_context": {
+    "message": "Il primo messaggio avvierà un thread Codex indipendente dalla cronologia salvata. I messaggi non riusciti non vengono riprodotti."
+  },
+  "panel_recovery_continue": {
+    "message": "Continua in una nuova conversazione"
+  },
+  "panel_recovery_end": {
+    "message": "Termina il vecchio processo dell'agente"
+  },
+  "panel_recovery_end_unconfirmed": {
+    "message": "La fine del vecchio processo dell'agente non è stata confermata."
+  },
+  "panel_recovery_ended": {
+    "message": "Il vecchio processo dell'agente è stato terminato."
+  },
+  "panel_recovery_exited": {
+    "message": "Il vecchio processo dell'agente è terminato."
+  },
+  "panel_recovery_forked": {
+    "message": "Questa richiesta è stata continuata in una nuova conversazione."
+  },
+  "panel_recovery_no_options": {
+    "message": "Non è possibile terminarla o proseguire in una nuova conversazione perché il suo stato non può essere dimostrato. Una nuova conversazione avviata normalmente non ferma il vecchio agente."
+  },
+  "panel_recovery_review": {
+    "message": "Rivedi cosa potrebbe essere successo"
+  },
+  "panel_recovery_review_failed": {
+    "message": "Revisione fallita: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_state_unknown": {
+    "message": "chrome-use non è in grado di stabilire se il vecchio processo dell'agente è ancora in esecuzione."
+  },
+  "panel_recovery_unknown": {
+    "message": "L'esito di questa richiesta non è noto. Le azioni del browser potrebbero già avere effetto."
+  },
+  "panel_redirect": {
+    "message": "Richiesto per $ASKED$, atterrato su $LANDED$",
+    "placeholders": {
+      "asked": {
+        "content": "$1"
+      },
+      "landed": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_request_changed": {
+    "message": "Questa richiesta è cambiata. Rivedilo di nuovo prima di rispondere."
+  },
+  "panel_request_decision": {
+    "message": "Questa azione richiede una decisione."
+  },
+  "panel_request_form_unsafe": {
+    "message": "Questo modulo non può essere compilato in modo sicuro qui. Rifiuta o annulla questa richiesta."
+  },
+  "panel_request_mcp": {
+    "message": "Il server MCP ha bisogno di una decisione."
+  },
+  "panel_request_needs_input": {
+    "message": "L'agente ha bisogno del tuo contributo"
+  },
+  "panel_request_opencode": {
+    "message": "Richiesta utensile OpenCode"
+  },
+  "panel_request_permissions": {
+    "message": "Controlla l'accesso richiesto per questo turno."
+  },
+  "panel_request_review": {
+    "message": "Esaminare la richiesta dell'agente"
+  },
+  "panel_request_sent": {
+    "message": "Scelta inviata; in attesa che l'agente continui."
+  },
+  "panel_request_stop_requested": {
+    "message": "Sosta richiesta; consentire è disabilitato. Puoi ancora rifiutare."
+  },
+  "panel_request_tool": {
+    "message": "Richiesta strumento"
+  },
+  "panel_request_truncated": {
+    "message": "L'anteprima della richiesta è incompleta. Interrompi questa risposta prima di approvare qualsiasi cosa."
+  },
+  "panel_request_unconfirmed": {
+    "message": "Risposta non confermata. In attesa dello stato attuale dell'agente."
+  },
+  "panel_request_unsupported": {
+    "message": "Questa richiesta richiede un formato di risposta che questa vista non può presentare. Interrompi la risposta e controlla la richiesta CLI."
+  },
+  "panel_requirement": {
+    "message": "Requisito"
+  },
+  "panel_respond_unconfirmed": {
+    "message": "Risposta non confermata. Leggere lo stato corrente prima di riprovare."
+  },
+  "panel_resume_agent": {
+    "message": "Agente"
+  },
+  "panel_resume_cancel": {
+    "message": "Annulla"
+  },
+  "panel_resume_close": {
+    "message": "Chiudi"
+  },
+  "panel_resume_command_hint": {
+    "message": "Continua una sessione iniziata in un terminale"
+  },
+  "panel_resume_confirm": {
+    "message": "Continua qui comunque"
+  },
+  "panel_resume_continued": {
+    "message": "Continua da una sessione $AGENT$.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_continued_in": {
+    "message": "Continua da una sessione $AGENT$ in $DIR$.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      },
+      "dir": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_resume_delete_keeps": {
+    "message": "Rimuove la cronologia del pannello e le schede del browser da questo computer. La sessione CLI continuata rimane e può ancora essere utilizzata nel terminale."
+  },
+  "panel_resume_earlier": {
+    "message": "All'inizio di questa sessione · Messaggi $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_earlier_one": {
+    "message": "All'inizio di questa sessione · 1 messaggio"
+  },
+  "panel_resume_empty": {
+    "message": "Nessuna sessione trovata."
+  },
+  "panel_resume_empty_query": {
+    "message": "Nessuna sessione corrisponde a \"$QUERY$\".",
+    "placeholders": {
+      "query": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_loading": {
+    "message": "Alla ricerca di sessioni..."
+  },
+  "panel_resume_menu_item": {
+    "message": "Riprendere una sessione..."
+  },
+  "panel_resume_not_recorded": {
+    "message": "La storia precedente non è stata registrata."
+  },
+  "panel_resume_omitted": {
+    "message": "I messaggi precedenti dello $COUNT$ non venivano importati.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_omitted_one": {
+    "message": "1 messaggio precedente non è stato importato."
+  },
+  "panel_resume_open": {
+    "message": "Apri nel pannello"
+  },
+  "panel_resume_other": {
+    "message": "Altro"
+  },
+  "panel_resume_ownership": {
+    "message": "Dopo aver continuato una sessione qui, non continuare a utilizzarla contemporaneamente nel terminale."
+  },
+  "panel_resume_project_refused": {
+    "message": "La cartella della sessione $FOLDER$ è una cartella di sistema o home, quindi questa conversazione funziona invece nella sua cartella privata.",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_project_toggle": {
+    "message": "Mostra o nascondi le sessioni in $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_resuming": {
+    "message": "Apertura…"
+  },
+  "panel_resume_running": {
+    "message": "Attivo altrove"
+  },
+  "panel_resume_search": {
+    "message": "Sessioni di ricerca"
+  },
+  "panel_resume_show_less": {
+    "message": "Mostra meno"
+  },
+  "panel_resume_show_more": {
+    "message": "Mostra di più su $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_site_project": {
+    "message": "Questo sito"
+  },
+  "panel_resume_title": {
+    "message": "Riprendere una sessione"
+  },
+  "panel_resume_tools": {
+    "message": "Strumenti"
+  },
+  "panel_resume_unsafe": {
+    "message": "Questa sessione è ancora attiva in un altro terminale; continuare qui può corrompere la sua storia."
+  },
+  "panel_resume_unsafe_hint": {
+    "message": "Prima chiudilo lì o continua comunque."
+  },
+  "panel_resume_unsupported": {
+    "message": "Le sessioni $AGENT$ non possono essere continuate qui.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_untitled": {
+    "message": "Sessione senza titolo"
+  },
+  "panel_resume_update_cli": {
+    "message": "Aggiorna lo chrome-use CLI per riprendere le sessioni."
+  },
+  "panel_retry_default_model": {
+    "message": "Riprova con il modello predefinito"
+  },
+  "panel_role_answer": {
+    "message": "Rispondi"
+  },
+  "panel_role_progress": {
+    "message": "Nota sullo stato di avanzamento"
+  },
+  "panel_role_response": {
+    "message": "Risposta"
+  },
+  "panel_schedule_acknowledge": {
+    "message": "Riconoscere il risultato sconosciuto"
+  },
+  "panel_schedule_daily_at": {
+    "message": "Tutti i giorni alle $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_delete": {
+    "message": "Elimina pianificazione"
+  },
+  "panel_schedule_disabled": {
+    "message": "Disabilitato"
+  },
+  "panel_schedule_editing": {
+    "message": "Modifica \"$NAME$\"",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_enabled": {
+    "message": "Abilitato"
+  },
+  "panel_schedule_every": {
+    "message": "Ogni $MINUTES$ min",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_last": {
+    "message": "Ultimo: $RESULT$",
+    "placeholders": {
+      "result": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_next": {
+    "message": "Successivo: $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_not_run": {
+    "message": "Non ancora eseguito"
+  },
+  "panel_schedule_open_run": {
+    "message": "Corsa aperta"
+  },
+  "panel_schedule_run_now": {
+    "message": "Corri adesso"
+  },
+  "panel_schedule_weekdays_at": {
+    "message": "Giorni feriali allo $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedules_empty": {
+    "message": "Nessun programma ancora. Aggiungine uno per eseguire un prompt su un timer."
+  },
+  "panel_scope_site": {
+    "message": "Questo sito"
+  },
+  "panel_scope_site_domain": {
+    "message": "Questo sito · $DOMAIN$",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_send": {
+    "message": "Invia"
+  },
+  "panel_send_answers": {
+    "message": "Invia risposte"
+  },
+  "panel_send_label": {
+    "message": "Invia messaggio"
+  },
+  "panel_send_now": {
+    "message": "Invia ora"
+  },
+  "panel_send_queue_label": {
+    "message": "Messaggio in coda"
+  },
+  "panel_send_queue_title": {
+    "message": "Coda: invia dopo la risposta corrente"
+  },
+  "panel_send_stop_and_send": {
+    "message": "Interrompi e invia"
+  },
+  "panel_sent_with": {
+    "message": "Inviato con: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_skill_ambiguous": {
+    "message": "Scegli quale fonte di abilità utilizzare dal selettore."
+  },
+  "panel_skill_disabled": {
+    "message": "disabilitato"
+  },
+  "panel_skill_none": {
+    "message": "Nessuna abilità"
+  },
+  "panel_skill_unknown": {
+    "message": "Abilità sconosciuta o disabilitata. Aggiorna le competenze o scegli una voce dal selettore."
+  },
+  "panel_skill_use": {
+    "message": "Utilizzare"
+  },
+  "panel_skills_empty": {
+    "message": "Nessuna competenza trovata per questo agente."
+  },
+  "panel_speaker_assistant": {
+    "message": "Assistente"
+  },
+  "panel_speaker_status": {
+    "message": "Stato della risposta"
+  },
+  "panel_speaker_you": {
+    "message": "Tu"
+  },
+  "panel_stall_banner": {
+    "message": "$TEXT$ Niente è stato arrestato automaticamente.",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_no_activity": {
+    "message": "L'agente non ha mostrato alcuna attività per un po'."
+  },
+  "panel_stall_no_progress": {
+    "message": "La pagina non è cambiata dopo l'ultimo passaggio."
+  },
+  "panel_stall_repeated_failure": {
+    "message": "Lo stesso passaggio è fallito."
+  },
+  "panel_stall_repeated_failure_times": {
+    "message": "Lo stesso passaggio è fallito più volte $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_repeated_result": {
+    "message": "L'agente ha ripetuto lo stesso passaggio con lo stesso risultato."
+  },
+  "panel_stall_repeated_result_times": {
+    "message": "L'agente ha ripetuto lo stesso passaggio con lo stesso risultato $COUNT$ volte.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_step_no_record": {
+    "message": "Nessun record che sia stato eseguito"
+  },
+  "panel_step_reported_late": {
+    "message": "Segnalato dopo la conclusione della richiesta"
+  },
+  "panel_step_unfinished": {
+    "message": "Non ha finito; potrebbe essere scappato"
+  },
+  "panel_steps_failed": {
+    "message": "$COUNT$ fallito",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_failed_named": {
+    "message": "$COUNT$ fallito: $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_steps_many": {
+    "message": "Gradini $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_one": {
+    "message": "Passo $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stop": {
+    "message": "Fermare"
+  },
+  "panel_stray_no_record": {
+    "message": "$TOOL$: nessun record che abbia corso",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stray_unfinished": {
+    "message": "$TOOL$: non finito; potrebbe essere scappato",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_days_ago": {
+    "message": "$COUNT$ g fa",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_hours_ago": {
+    "message": "$COUNT$ h fa",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_just_now": {
+    "message": "proprio adesso"
+  },
+  "panel_time_minutes_ago": {
+    "message": "$COUNT$ min fa",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_tool_failed": {
+    "message": "Fallito"
+  },
+  "panel_tool_running": {
+    "message": "Correre"
+  },
+  "panel_tools_browser_only": {
+    "message": "Solo browser"
+  },
+  "panel_tools_read_files": {
+    "message": "Browser e letture di file"
+  },
+  "panel_tools_read_files_codex": {
+    "message": "Lettura del browser e dei file (rimane la shell Codex)"
+  },
+  "panel_tools_run_commands": {
+    "message": "Browser, file e comandi"
+  },
+  "panel_tools_write_files": {
+    "message": "Browser, file legge e scrive"
+  },
+  "panel_unavailable_cancelled": {
+    "message": "Il download è stato annullato"
+  },
+  "panel_unavailable_changed": {
+    "message": "Il file è cambiato durante la copia"
+  },
+  "panel_unavailable_encoder_failed": {
+    "message": "ffmpeg non è riuscito a codificare la registrazione"
+  },
+  "panel_unavailable_encoder_missing": {
+    "message": "ffmpeg non è installato"
+  },
+  "panel_unavailable_failed": {
+    "message": "Cattura fallita"
+  },
+  "panel_unavailable_interrupted": {
+    "message": "La cattura è stata interrotta"
+  },
+  "panel_unavailable_linked": {
+    "message": "Il file era un collegamento"
+  },
+  "panel_unavailable_missing": {
+    "message": "Manca il fascicolo"
+  },
+  "panel_unavailable_not_owned": {
+    "message": "Il file appartiene a un altro utente"
+  },
+  "panel_unavailable_not_regular": {
+    "message": "Non un file normale"
+  },
+  "panel_unavailable_path_mismatch": {
+    "message": "Il file non era dove lo aveva messo chrome-use"
+  },
+  "panel_unavailable_quota": {
+    "message": "Questa conversazione ha esaurito lo spazio per i file"
+  },
+  "panel_unavailable_timeout": {
+    "message": "Acquisizione scaduta"
+  },
+  "panel_unavailable_too_large": {
+    "message": "Troppo grande per conservarne una copia"
+  },
+  "panel_unlinked_many": {
+    "message": "Record del browser $COUNT$ non corrispondenti a un passaggio",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_unlinked_one": {
+    "message": "Il record del browser $COUNT$ non corrisponde a un passaggio",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_failed": {
+    "message": "L'agente non è riuscito a ottenere questa scheda, quindi funziona nella propria finestra: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_page": {
+    "message": "L'agente non può utilizzare questa pagina (una pagina Chrome o non una pagina Web), quindi funziona nella propria finestra."
+  },
+  "panel_work_in_window_taken_back": {
+    "message": "Hai ripreso il conto. L'agente ora funziona nella propria finestra."
+  },
+  "panel_work_in_window_web_store": {
+    "message": "Chrome non consente agli interni di utilizzare Chrome Web Store, quindi l'agente funziona nella propria finestra."
+  },
+  "panel_working": {
+    "message": "Funzionante"
+  },
+  "panel_working_folder": {
+    "message": "Cartella di lavoro: $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_your_answer": {
+    "message": "La tua risposta"
+  },
+  "popup_desc_after_name": {
+    "message": "CLI guida le tue schede Chrome a cui hai effettuato l'accesso, su questa macchina, solo quando lo chiedi."
+  },
+  "popup_desc_before_name": {
+    "message": "Il tuo locale"
+  },
+  "popup_docs": {
+    "message": "Documenti"
+  },
+  "popup_hint_check": {
+    "message": "Controllare la connessione CLI locale:"
+  },
+  "popup_hint_check_and_reopen": {
+    "message": "Controlla lo CLI locale, quindi riapri questo popup per riconnetterti:"
+  },
+  "popup_hint_install_host": {
+    "message": "Lo chrome-use locale CLI non ha registrato un host nativo per questo Chrome. Se è stato avviato separatamente con --user-data-dir (ad esempio tramite uno script), esegui il comando seguente: registra anche le istanze Chrome in esecuzione con directory di dati personalizzate su macOS/Linux. Quindi riapri il pannello laterale."
+  },
+  "popup_inspect": {
+    "message": "Ispezionare l'elemento"
+  },
+  "popup_inspect_failed": {
+    "message": "Impossibile avviare Ispeziona e chiedi in questa pagina."
+  },
+  "popup_inspect_title": {
+    "message": "Scegli un elemento in questa pagina e invia una richiesta di modifica al tuo agente di codifica (Alt+Shift+C)"
+  },
+  "popup_privacy": {
+    "message": "Funziona localmente · nessun tracciamento"
+  },
+  "popup_settings": {
+    "message": "Impostazioni"
+  },
+  "popup_standalone": {
+    "message": "Apri questo popup dall'estensione chrome-use"
+  },
+  "popup_status_checking": {
+    "message": "Controllo…"
+  },
+  "popup_status_checking_detail": {
+    "message": "salutando il tuo CLI locale"
+  },
+  "popup_status_connected": {
+    "message": "Connesso"
+  },
+  "popup_status_connected_detail": {
+    "message": "connessione CLI locale confermata"
+  },
+  "popup_status_connecting": {
+    "message": "Connessione…"
+  },
+  "popup_status_connecting_detail": {
+    "message": "in attesa che lo CLI locale risponda"
+  },
+  "popup_status_not_paired": {
+    "message": "Non accoppiato"
+  },
+  "popup_status_not_paired_detail": {
+    "message": "nessuno chrome-use locale CLI collegato"
+  },
+  "popup_tab_count": {
+    "message": "Schede $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "popup_tab_count_one": {
+    "message": "1 etichetta"
+  },
+  "popup_tagline": {
+    "message": "Bridge di automazione del browser locale"
+  },
+  "sidepanel_access_browser_only_claude_pi": {
+    "message": "Solo browser (Claude o Pi)"
+  },
+  "sidepanel_access_read_files": {
+    "message": "Browser e letture di file"
+  },
+  "sidepanel_access_run_commands": {
+    "message": "Browser, file e comandi"
+  },
+  "sidepanel_access_write_files": {
+    "message": "Browser, file legge e scrive"
+  },
+  "sidepanel_agent": {
+    "message": "Agente"
+  },
+  "sidepanel_agent_configuration": {
+    "message": "Configurazione dell'agente"
+  },
+  "sidepanel_agent_requests": {
+    "message": "Richieste dell'agente"
+  },
+  "sidepanel_agent_settings": {
+    "message": "Impostazioni dell'agente"
+  },
+  "sidepanel_agent_working": {
+    "message": "L'agente sta lavorando"
+  },
+  "sidepanel_agents_and_models_label": {
+    "message": "Agenti e modelli"
+  },
+  "sidepanel_agents_and_models_title": {
+    "message": "Agenti e modelli"
+  },
+  "sidepanel_allowed_tools": {
+    "message": "Strumenti consentiti"
+  },
+  "sidepanel_apply_config_hint": {
+    "message": "Aggiorna le impostazioni di questo agente sulla macchina. Le conversazioni in esecuzione mantengono la configurazione corrente."
+  },
+  "sidepanel_apply_configuration": {
+    "message": "Applicare la configurazione"
+  },
+  "sidepanel_attach_images": {
+    "message": "Allega immagini"
+  },
+  "sidepanel_back_title": {
+    "message": "Torniamo alla conversazione"
+  },
+  "sidepanel_changes_to_apply": {
+    "message": "Modifiche da applicare"
+  },
+  "sidepanel_checking_connection": {
+    "message": "Verifica della connessione locale…"
+  },
+  "sidepanel_clear_send_warning": {
+    "message": "Cancella avviso di invio"
+  },
+  "sidepanel_cli_default": {
+    "message": "CLI predefinito"
+  },
+  "sidepanel_close": {
+    "message": "Chiudi"
+  },
+  "sidepanel_conversation_label": {
+    "message": "Conversazione"
+  },
+  "sidepanel_conversation_options": {
+    "message": "Opzioni di conversazione"
+  },
+  "sidepanel_conversation_scope": {
+    "message": "Quali conversazioni"
+  },
+  "sidepanel_conversations": {
+    "message": "Conversazioni"
+  },
+  "sidepanel_custom_model": {
+    "message": "ID modello personalizzato"
+  },
+  "sidepanel_custom_model_placeholder": {
+    "message": "Sostituisce il menu del modello"
+  },
+  "sidepanel_custom_program": {
+    "message": "Programma personalizzato"
+  },
+  "sidepanel_custom_program_placeholder": {
+    "message": "Utilizzare il programma scoperto"
+  },
+  "sidepanel_default_model": {
+    "message": "Modello predefinito"
+  },
+  "sidepanel_delete": {
+    "message": "Elimina"
+  },
+  "sidepanel_delete_confirm_detail": {
+    "message": "Rimuove la cronologia del pannello, i file di sessione dell'agente CLI e le schede del browser da questo computer. Questa operazione non può essere annullata."
+  },
+  "sidepanel_delete_confirm_title": {
+    "message": "Eliminare questa conversazione?"
+  },
+  "sidepanel_delete_conversation": {
+    "message": "Elimina conversazione"
+  },
+  "sidepanel_discard_preview": {
+    "message": "Elimina anteprima"
+  },
+  "sidepanel_empty_detail": {
+    "message": "L'agente funziona in questa scheda per impostazione predefinita. Puoi scegliere una finestra separata."
+  },
+  "sidepanel_empty_title": {
+    "message": "In cosa posso aiutarti?"
+  },
+  "sidepanel_enabled": {
+    "message": "Abilitato"
+  },
+  "sidepanel_example_tasks": {
+    "message": "Compiti di esempio"
+  },
+  "sidepanel_extension_settings": {
+    "message": "Impostazioni dell'estensione"
+  },
+  "sidepanel_find_again": {
+    "message": "Ritrova"
+  },
+  "sidepanel_follow_permission_switch": {
+    "message": "Segui l'interruttore di autorizzazione"
+  },
+  "sidepanel_full_access": {
+    "message": "Accesso completo"
+  },
+  "sidepanel_grant_take_back": {
+    "message": "Riprendi la scheda"
+  },
+  "sidepanel_import_archive": {
+    "message": "Archivio ZIP locale o .skill"
+  },
+  "sidepanel_import_folder": {
+    "message": "Cartella locale"
+  },
+  "sidepanel_import_git": {
+    "message": "Git HTTPS URL"
+  },
+  "sidepanel_import_skills": {
+    "message": "Importa competenze"
+  },
+  "sidepanel_import_source": {
+    "message": "Origine dell'importazione"
+  },
+  "sidepanel_import_source_placeholder": {
+    "message": "Percorso assoluto o repository URL"
+  },
+  "sidepanel_inspect_chips": {
+    "message": "Elementi selezionati"
+  },
+  "sidepanel_inspect_replies": {
+    "message": "Risposte degli agenti"
+  },
+  "sidepanel_jump_latest": {
+    "message": "↓ Ultime"
+  },
+  "sidepanel_keep": {
+    "message": "Tieni"
+  },
+  "sidepanel_library_skill_name": {
+    "message": "Nome della competenza della libreria"
+  },
+  "sidepanel_local_agents": {
+    "message": "Agenti locali"
+  },
+  "sidepanel_local_agents_hint": {
+    "message": "CLI dell'agente trovate su questo computer. Configura modifica le impostazioni dello CLI."
+  },
+  "sidepanel_message_keys": {
+    "message": "Enter per inviare · Ctrl/⌘+Enter per interrompere e inviare · Shift+Enter per una nuova riga"
+  },
+  "sidepanel_message_label": {
+    "message": "Messaggio"
+  },
+  "sidepanel_message_placeholder": {
+    "message": "Chiedi qualsiasi cosa, @ una scheda o / per competenze"
+  },
+  "sidepanel_model": {
+    "message": "Modello"
+  },
+  "sidepanel_model_status_unchecked": {
+    "message": "L'accesso al modello CLI non è stato controllato."
+  },
+  "sidepanel_more_options": {
+    "message": "Più opzioni"
+  },
+  "sidepanel_new_conversation": {
+    "message": "Nuova conversazione"
+  },
+  "sidepanel_new_conversation_options": {
+    "message": "Nuove opzioni di conversazione"
+  },
+  "sidepanel_new_schedule": {
+    "message": "Nuovo programma"
+  },
+  "sidepanel_no_skill": {
+    "message": "Nessuna abilità"
+  },
+  "sidepanel_open_in_tab": {
+    "message": "Apri in una scheda"
+  },
+  "sidepanel_page_detach": {
+    "message": "Non inviare questa pagina"
+  },
+  "sidepanel_page_from_window": {
+    "message": "Pagina:"
+  },
+  "sidepanel_page_picker": {
+    "message": "Quale scheda di questa finestra"
+  },
+  "sidepanel_page_title": {
+    "message": "Assistente chrome-use"
+  },
+  "sidepanel_phase_ready": {
+    "message": "Pronto"
+  },
+  "sidepanel_pick_cancel": {
+    "message": "Annulla"
+  },
+  "sidepanel_pick_element": {
+    "message": "Scegli l'elemento"
+  },
+  "sidepanel_pick_hint": {
+    "message": "Fare clic su un elemento della pagina · Shift+fare clic per diversi · Esc annulla"
+  },
+  "sidepanel_preview_changes": {
+    "message": "Anteprima delle modifiche"
+  },
+  "sidepanel_privacy_hint": {
+    "message": "Il tuo CLI può inviare attività e osservazioni di pagine al servizio modello configurato. La cronologia delle conversazioni rimane su questo computer."
+  },
+  "sidepanel_prompt": {
+    "message": "Richiedi"
+  },
+  "sidepanel_queued_messages": {
+    "message": "Messaggi in coda"
+  },
+  "sidepanel_reasoning_effort": {
+    "message": "Sforzo di ragionamento"
+  },
+  "sidepanel_record_task": {
+    "message": "Registra questa attività"
+  },
+  "sidepanel_record_task_hint": {
+    "message": "Registra la scheda del browser dell'agente solo per questo messaggio. La registrazione rimane su questo computer."
+  },
+  "sidepanel_recovery_hint": {
+    "message": "La consegna non è confermata. Riprova utilizza lo stesso ID messaggio. La cancellazione di questo avviso non annulla un'attività che potrebbe aver raggiunto l'agente."
+  },
+  "sidepanel_refresh": {
+    "message": "Aggiorna"
+  },
+  "sidepanel_refresh_schedules": {
+    "message": "Aggiorna gli orari"
+  },
+  "sidepanel_refresh_skills": {
+    "message": "Aggiornare le competenze"
+  },
+  "sidepanel_reload_models": {
+    "message": "Ricarica i modelli da CLI"
+  },
+  "sidepanel_restore_change": {
+    "message": "Ripristina questa modifica"
+  },
+  "sidepanel_resume_queue": {
+    "message": "Riprendi in ordine"
+  },
+  "sidepanel_retry_same_message": {
+    "message": "Riprova lo stesso messaggio"
+  },
+  "sidepanel_save_conversation_options": {
+    "message": "Salva le opzioni di conversazione"
+  },
+  "sidepanel_save_library_skill": {
+    "message": "Salva abilità di biblioteca"
+  },
+  "sidepanel_save_schedule": {
+    "message": "Salva programma"
+  },
+  "sidepanel_schedule_advanced": {
+    "message": "Modello e strumenti"
+  },
+  "sidepanel_schedule_automatic": {
+    "message": "Consenti automaticamente gli strumenti consentiti"
+  },
+  "sidepanel_schedule_cron": {
+    "message": "Cron a cinque campi"
+  },
+  "sidepanel_schedule_daily": {
+    "message": "Tutti i giorni alle HH:MM"
+  },
+  "sidepanel_schedule_effort_placeholder": {
+    "message": "Impostazione predefinita CLI; Solo Codex o Claude"
+  },
+  "sidepanel_schedule_interval": {
+    "message": "Ogni N minuti"
+  },
+  "sidepanel_schedule_name": {
+    "message": "Nome"
+  },
+  "sidepanel_schedule_timing_placeholder": {
+    "message": "60, 09:00 o 0 9 * * 1-5"
+  },
+  "sidepanel_schedule_weekdays": {
+    "message": "Giorni feriali alle HH:MM"
+  },
+  "sidepanel_schedule_when": {
+    "message": "Quando"
+  },
+  "sidepanel_scheduled_prompts": {
+    "message": "Prompt pianificati"
+  },
+  "sidepanel_schedules_hint": {
+    "message": "Viene eseguito mentre il servizio dell'agente locale è in esecuzione. Gli orari utilizzano il fuso orario locale di questo host. I periodi persi vengono eseguiti una volta. Una corsa con un risultato sconosciuto necessita della tua revisione prima che possa iniziarne un'altra."
+  },
+  "sidepanel_scope_all": {
+    "message": "Tutto"
+  },
+  "sidepanel_scope_this_site": {
+    "message": "Questo sito"
+  },
+  "sidepanel_send_message": {
+    "message": "Invia messaggio"
+  },
+  "sidepanel_service_tier": {
+    "message": "Livello di servizio"
+  },
+  "sidepanel_skill": {
+    "message": "Abilità"
+  },
+  "sidepanel_skill_editor": {
+    "message": "Scrivi un'abilità di biblioteca"
+  },
+  "sidepanel_skill_library": {
+    "message": "Biblioteca delle abilità"
+  },
+  "sidepanel_skill_library_hint": {
+    "message": "Le voci della libreria sono condivise dagli agenti in questo profilo Chrome. Le tue competenze esistenti sono di sola lettura qui."
+  },
+  "sidepanel_skill_name_placeholder": {
+    "message": "nome in minuscolo"
+  },
+  "sidepanel_skills": {
+    "message": "Abilità"
+  },
+  "sidepanel_stop": {
+    "message": "Fermare"
+  },
+  "sidepanel_stop_and_send": {
+    "message": "Interrompi e invia"
+  },
+  "sidepanel_suggest_links": {
+    "message": "Spiegare i collegamenti in questa pagina"
+  },
+  "sidepanel_suggest_summarize": {
+    "message": "Riassumi questa pagina"
+  },
+  "sidepanel_suggest_table": {
+    "message": "Estrai una tabella da questa pagina"
+  },
+  "sidepanel_tab_agents": {
+    "message": "Agenti"
+  },
+  "sidepanel_tab_schedules": {
+    "message": "Orari"
+  },
+  "sidepanel_tier_priority": {
+    "message": "Priorità"
+  },
+  "sidepanel_tier_priority_codex": {
+    "message": "Priorità (Codex)"
+  },
+  "sidepanel_tier_standard": {
+    "message": "Norma"
+  },
+  "sidepanel_tier_standard_codex": {
+    "message": "Di serie (Codex)"
+  },
+  "sidepanel_transcript": {
+    "message": "Trascrizione della conversazione"
+  },
+  "sidepanel_turn_options_hint": {
+    "message": "Si applica a questa conversazione. Le modifiche hanno effetto alla risposta successiva senza modificare le impostazioni dello CLI."
+  },
+  "sidepanel_work_in": {
+    "message": "L'agente lavora dentro"
+  },
+  "sidepanel_work_in_tab": {
+    "message": "Questa scheda"
+  },
+  "sidepanel_work_in_window": {
+    "message": "La sua finestra"
+  },
+  "timeline_assessment_blocked": {
+    "message": "Bloccato"
+  },
+  "timeline_assessment_checks_passed": {
+    "message": "I controlli del browser dell'agente sono stati superati"
+  },
+  "timeline_assessment_not_checked": {
+    "message": "Non controllato"
+  },
+  "timeline_assessment_read_only": {
+    "message": "Sola lettura, niente da controllare"
+  },
+  "timeline_assessment_not_recorded": {
+    "message": "Assegni non registrati"
+  },
+  "timeline_assessment_pending": {
+    "message": "Valutazione in attesa"
+  },
+  "timeline_assessment_some_checks_passed": {
+    "message": "Alcuni controlli sono stati superati"
+  },
+  "timeline_error_chunks_out_of_order": {
+    "message": "I blocchi di risposta completati sono arrivati fuori ordine."
+  },
+  "timeline_error_cursor_mismatch": {
+    "message": "Il cursore della conversazione non corrispondeva agli eventi ricevuti."
+  },
+  "timeline_error_history_gap": {
+    "message": "La cronologia delle conversazioni presenta una lacuna. Aggiorna prima di fare affidamento su questa visualizzazione."
+  },
+  "timeline_note_failed_queue_paused": {
+    "message": "La risposta non è riuscita. I messaggi in coda vengono messi in pausa."
+  },
+  "timeline_note_interrupted_queue_paused": {
+    "message": "Risposta interrotta. I messaggi in coda vengono messi in pausa."
+  },
+  "timeline_outcome_completed": {
+    "message": "Completato"
+  },
+  "timeline_outcome_failed": {
+    "message": "Fallito"
+  },
+  "timeline_outcome_interrupted": {
+    "message": "Interrotto"
+  },
+  "timeline_outcome_unknown": {
+    "message": "Risultato sconosciuto"
+  },
+  "timeline_phase_failed": {
+    "message": "La risposta non è riuscita"
+  },
+  "timeline_phase_idle": {
+    "message": "Pronto"
+  },
+  "timeline_phase_interrupted": {
+    "message": "Risposta interrotta"
+  },
+  "timeline_phase_recovery_required": {
+    "message": "Risultato precedente non confermato"
+  },
+  "timeline_phase_running": {
+    "message": "Rispondere"
+  },
+  "timeline_phase_starting": {
+    "message": "Agente iniziale"
+  },
+  "timeline_phase_stopping": {
+    "message": "In attesa della conferma dello stop"
+  },
+  "timeline_phase_waiting_input": {
+    "message": "Aspetto il tuo contributo"
+  },
+  "timeline_queue_edited": {
+    "message": "Modificato prima dell'invio"
+  },
+  "timeline_queue_removed": {
+    "message": "Rimosso dalla coda"
+  },
+  "timeline_tool_browser": {
+    "message": "Browser · $TOOL$",
+    "placeholders": {
+      "tool": {
+        "content": "$1",
+        "example": "open"
+      }
+    }
+  },
+  "timeline_tool_changed_files": {
+    "message": "File modificati"
+  },
+  "timeline_tool_generic": {
+    "message": "Strumento"
+  },
+  "timeline_tool_preview_shortened": {
+    "message": "[L'anteprima dello strumento è stata accorciata]"
+  },
+  "timeline_tool_ran_command": {
+    "message": "Eseguito un comando"
+  },
+  "timeline_tool_result": {
+    "message": "Risultato dello strumento"
+  },
+  "timeline_tool_searched_web": {
+    "message": "Ho cercato sul web"
+  },
+  "timeline_verdict_confirmed": {
+    "message": "Confermato"
+  },
+  "timeline_verdict_failed": {
+    "message": "Fallito"
+  },
+  "timeline_verdict_no_browser_record": {
+    "message": "Nessun record del browser"
+  },
+  "timeline_verdict_not_checked": {
+    "message": "Non controllato"
+  },
+  "timeline_verdict_page_not_recorded": {
+    "message": "Pagina non registrata"
+  },
+  "options_pick_all_name": {
+    "message": "Consenti chrome-use su tutti i siti"
+  },
+  "options_pick_all_hint": {
+    "message": "Quando il menu di un gestore di password (Bitwarden, 1Password...) copre un campo su una scheda aperta da chrome-use, chrome-use lo chiude spostando lo stato attivo fuori dal campo; senza questo aspetta che tu prema Escape. Ti consente inoltre di scegliere elementi senza richiesta su ciascun sito. Chrome chiede una volta. L'estensione tocca una pagina solo su una scheda chrome-use aperta o quando selezioni un elemento lì."
+  },
+  "options_site_access_heading": {
+    "message": "Accesso al sito"
+  },
+  "popup_site_access_text": {
+    "message": "L'accesso al sito è disattivato. Quando il menu di un gestore di password copre un campo nella scheda di chrome-use, l'agente attende che tu prema Escape."
+  },
+  "popup_site_access_button": {
+    "message": "Consenti su tutti i siti"
+  },
+  "bg_site_access_title": {
+    "message": "Il menu di un gestore di password sta bloccando lo chrome-use"
+  },
+  "bg_site_access_message": {
+    "message": "Fare clic per consentire chrome-use su tutti i siti, in modo che possa chiudere il menu stesso la prossima volta."
+  },
+  "ext_version_cli_outdated": {
+    "message": "chrome-use CLI $LATEST$ è disponibile (hai $CURRENT$).",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      },
+      "current": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_too_old": {
+    "message": "Il tuo chrome-use CLI $CURRENT$ è troppo vecchio per questa estensione. Aggiornalo a $LATEST$.",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "latest": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_switch": {
+    "message": "chrome-use CLI $VERSION$ è installato. Subentra quando l'agente è inattivo.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_cli_upgrading": {
+    "message": "Aggiornamento dello chrome-use CLI…"
+  },
+  "ext_version_cli_failed": {
+    "message": "L'aggiornamento dello CLI non è terminato. Esegui questo in un terminale:"
+  },
+  "ext_version_cli_auto_failed": {
+    "message": "chrome-use CLI $LATEST$ non può essere installato automaticamente. Esegui questo in un terminale:",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_pending": {
+    "message": "L'estensione $VERSION$ viene scaricata e installata quando l'agente è inattivo.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_updated": {
+    "message": "Estensione aggiornata a $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_hold_busy": {
+    "message": "In attesa: è in esecuzione un comando."
+  },
+  "ext_version_hold_recent": {
+    "message": "In attesa: l'agente ha utilizzato il browser nell'ultimo minuto."
+  },
+  "ext_version_hold_applying": {
+    "message": "Installazione…"
+  },
+  "ext_version_action_upgrade_cli": {
+    "message": "Aggiorna CLI"
+  },
+  "ext_version_action_apply_update": {
+    "message": "Aggiorna ora"
+  },
+  "bg_cli_upgrade_timeout": {
+    "message": "L'aggiornamento dello CLI ha richiesto più di cinque minuti ed è stato abbandonato."
+  },
+  "bg_cli_upgrade_no_host": {
+    "message": "Lo chrome-use CLI non è connesso, quindi non può aggiornarsi."
+  },
+  "bg_update_not_now": {
+    "message": "Impossibile installare l'aggiornamento in questo momento; si installa quando l'agente è inattivo."
+  },
+  "popup_update_failed": {
+    "message": "Impossibile avviare l'aggiornamento."
+  },
+  "ext_version_cli_legacy": {
+    "message": "Il tuo chrome-use CLI è troppo vecchio per aggiornarsi da qui. Reinstallarlo in un terminale:"
+  },
+  "sidepanel_copy_elements": {
+    "message": "Copia elementi"
+  },
+  "sidepanel_copy_input": {
+    "message": "Copia messaggio"
+  },
+  "sidepanel_copy_input_title": {
+    "message": "Le tue parole e ogni elemento selezionato, come testo"
+  },
+  "panel_copy_failed": {
+    "message": "Impossibile copiare negli appunti"
+  },
+  "options_stealth_heading": {
+    "message": "Modalità invisibile"
+  },
+  "options_stealth_lead": {
+    "message": "Non lasciare nulla nelle pagine guidate dall'agente che un sito possa vedere."
+  },
+  "options_stealth_name": {
+    "message": "Modalità invisibile"
+  },
+  "options_stealth_hint": {
+    "message": "Attivo per impostazione predefinita. chrome-use quindi non aggiunge nulla di proprio a una pagina: nessuna sovrapposizione, nessuna pagina globale, eventi di input reali. Disattivalo per utilizzare le funzionalità che disegnano nelle pagine, come il cursore dell'agente. Ispeziona e chiedi funziona comunque in entrambi i casi, poiché lo avvii tu stesso."
+  },
+  "options_cursor_locked": {
+    "message": "Disattiva la modalità invisibile qui sopra per usarla."
+  },
+  "options_cursor_cleanup_pending": {
+    "message": "La pulizia del cursore non è ancora confermata per tutte le schede. Ricarica le pagine interessate prima di affidarti alla furtività. La pulizia verrà riprovata alla successiva connessione dell'agente."
+  },
+  "panel_window_unconfirmed": {
+    "message": "Impossibile confermare la finestra del browser. Aggiorna e riprova."
+  },
+  "panel_window_no_page": {
+    "message": "Nessuna pagina web salvata per questa conversazione. Apri la conversazione e scegli prima una pagina."
+  },
+  "panel_window_focus_failed": {
+    "message": "Impossibile verificare che la finestra del browser richiesta sia in primo piano."
+  },
+  "panel_delete_page_failed": {
+    "message": "Pulizia dell'indirizzo della pagina salvata non riuscita: $1"
+  },
+  "panel_open_initial_page": {
+    "message": "Pagina iniziale"
+  },
+  "panel_open_final_page": {
+    "message": "Pagina finale"
+  },
+  "panel_window_no_initial_page": {
+    "message": "Nessuna pagina web iniziale è stata registrata per questa conversazione."
+  },
+  "panel_taint_title": {
+    "message": "Questo comando contiene testo da una pagina web"
+  },
+  "panel_taint_remote_exec": {
+    "message": "Questo comando scarica ed esegue il codice a cui punta una pagina Web"
+  },
+  "panel_taint_body": {
+    "message": "L'agente legge queste stringhe su una pagina, non nei tuoi messaggi. Le pagine possono inserire istruzioni per gli agenti. Consenti solo se intendevi eseguirlo; non è stato approvato automaticamente."
+  },
+  "panel_onboard_title": {
+    "message": "Configura chrome-use su questo computer"
+  },
+  "panel_onboard_intro": {
+    "message": "Il pannello funziona tramite un piccolo programma locale che esegue l'agente di codifica (Codex, Claude Code, OpenCode o Pi) su questo computer. Non è ancora installato."
+  },
+  "panel_onboard_mac_step_download": {
+    "message": "Download the installer below."
+  },
+  "panel_onboard_mac_step_open": {
+    "message": "Aprilo dalla barra di download, quindi fai doppio clic su ChromeUse e scegli Apri. Nessuna password, nessun terminale."
+  },
+  "panel_onboard_step_back": {
+    "message": "Torna qui. Il pannello si connette da solo in pochi secondi."
+  },
+  "panel_onboard_win_step_open": {
+    "message": "Apri PowerShell (menu Start, digita PowerShell)."
+  },
+  "panel_onboard_win_step_paste": {
+    "message": "Incolla il comando seguente e premi Enter."
+  },
+  "panel_onboard_linux_step_open": {
+    "message": "Apri un terminale."
+  },
+  "panel_onboard_linux_step_paste": {
+    "message": "Incolla il comando seguente e premi Enter."
+  },
+  "panel_onboard_download_mac": {
+    "message": "Scarica per Mac"
+  },
+  "panel_onboard_download_mac_arm": {
+    "message": "Download for Mac (Apple silicon)"
+  },
+  "panel_onboard_download_mac_intel": {
+    "message": "Scarica per Mac (Intel)"
+  },
+  "panel_onboard_terminal_instead": {
+    "message": "Preferisci il terminale?"
+  },
+  "panel_onboard_terminal_command": {
+    "message": "Installa il comando"
+  },
+  "panel_onboard_waiting": {
+    "message": "In attesa della risposta di chrome-use…"
+  },
+  "panel_onboard_help": {
+    "message": "Installa la guida"
+  },
+  "panel_onboard_downloading": {
+    "message": "Download in corso..."
+  },
+  "panel_onboard_downloaded": {
+    "message": "Scaricato. Aprilo per installarlo."
+  },
+  "panel_onboard_download_failed": {
+    "message": "The download did not finish. Use the install command below instead."
+  },
+  "panel_onboard_show_download": {
+    "message": "Mostra nella cartella"
+  },
+  "panel_onboard_connected": {
+    "message": "Connesso"
+  },
+  "panel_onboard_popup_next": {
+    "message": "Apri il pannello laterale dello chrome-use per scegliere un agente e porre la tua prima domanda."
+  },
+  "panel_onboard_agents_title": {
+    "message": "I tuoi agenti di codifica"
+  },
+  "panel_onboard_agents_ready": {
+    "message": "You can start: type a request below."
+  },
+  "panel_onboard_agents_sign_in": {
+    "message": "Sign in to one agent, then come back. The panel checks again when you return."
+  },
+  "panel_onboard_agents_none": {
+    "message": "La centrale necessita di un agente di codifica su questo computer. Installane uno, accedi, quindi premi di nuovo Controlla."
+  },
+  "panel_onboard_agent_ready": {
+    "message": "Pronto"
+  },
+  "panel_onboard_agent_sign_in": {
+    "message": "Disconnesso"
+  },
+  "panel_onboard_agent_unverified": {
+    "message": "Installato"
+  },
+  "panel_onboard_agent_install": {
+    "message": "Non installato"
+  },
+  "panel_onboard_agent_sign_in_how": {
+    "message": "Accedi una volta in un terminale:"
+  },
+  "panel_onboard_agent_unverified_how": {
+    "message": "Accesso non ancora verificato. Premi Controlla l'accesso o accedi una volta in un terminale:"
+  },
+  "panel_onboard_agent_install_link": {
+    "message": "Come installare $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_onboard_recheck": {
+    "message": "Controlla l'accesso"
+  },
+  "panel_onboard_hide": {
+    "message": "Nasconditi"
+  },
+  "panel_onboard_status_missing": {
+    "message": "chrome-use is not installed on this computer yet"
+  },
+  "panel_onboard_status_missing_detail": {
+    "message": "Seguire i passaggi seguenti; questo si aggiorna da solo."
+  },
+  "panel_onboard_already_installed": {
+    "message": "Already installed the CLI? Registralo per questo Chrome:"
+  },
+  "panel_onboard_agent_check_failed": {
+    "message": "Could not read the sign-in state. Se il tuo primo messaggio fallisce, accedi una volta in un terminale:"
+  },
+  "panel_teach_start": {
+    "message": "Registra un flusso da riprodurre (non è necessario alcun modello)"
+  },
+  "panel_teach_stop": {
+    "message": "Stop recording and review the steps"
+  },
+  "panel_teach_failed": {
+    "message": "Recording could not start on this page."
+  },
+  "panel_teach_permission_denied": {
+    "message": "Recording needs access to this site. Consentilo quando Chrome lo richiede."
+  },
+  "panel_teach_host_failed": {
+    "message": "The chrome-use CLI did not answer. Update it (chrome-use upgrade) and try again."
+  },
+  "panel_teach_review_title": {
+    "message": "Flusso registrato: rivedere prima di salvare"
+  },
+  "panel_teach_name": {
+    "message": "Nome del flusso"
+  },
+  "panel_teach_param_secret": {
+    "message": "`$NAME$` è un segreto che hai digitato (mai memorizzato). Passalo quando esegui lo script: --arg-env $NAME$=YOUR_ENV_VAR",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_param_file": {
+    "message": "`$NAME$` è il file che hai caricato. Passalo quando esegui lo script: --arg $NAME$=path/to/file",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_edit": {
+    "message": "Modifica la sceneggiatura"
+  },
+  "panel_teach_source": {
+    "message": "Script (elenco opzioni JSON)"
+  },
+  "panel_teach_save": {
+    "message": "Salva copione"
+  },
+  "panel_teach_discard": {
+    "message": "Scartare"
+  },
+  "panel_teach_close": {
+    "message": "Chiudi"
+  },
+  "panel_teach_saved": {
+    "message": "Salvato su $PATH$. Eseguilo con:",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_context": {
+    "message": "Visualizza contesto"
+  },
+  "panel_operator_live": {
+    "message": "Gestito da $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_ended": {
+    "message": "Aperto da $VALUE$ (sessione terminata)",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_unknown_agent": {
+    "message": "un agente"
+  },
+  "panel_operator_last": {
+    "message": "ultimo: $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_loading": {
+    "message": "Caricamento…"
+  },
+  "panel_operator_no_context": {
+    "message": "Nessun contesto leggibile per questa conversazione."
+  },
+  "panel_handoff_title": {
+    "message": "Consegnato a te"
+  },
+  "panel_handoff_until_url": {
+    "message": "Continua quando l'indirizzo corrisponde a $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_text": {
+    "message": "Continua quando la pagina mostra \"$VALUE$\"",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_gone": {
+    "message": "Continua una volta che $VALUE$ scompare dalla pagina",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_change": {
+    "message": "Sembra di nuovo quando la pagina cambia"
+  },
+  "panel_handoff_done": {
+    "message": "Fatto, restituiscilo"
+  },
+  "panel_handoff_sent": {
+    "message": "Contrassegnato come fatto"
+  },
+  "panel_speed_fast": {
+    "message": "Veloce"
+  },
+  "panel_speed_thorough": {
+    "message": "Completo"
+  },
+  "panel_speed_fast_title": {
+    "message": "Veloce: sforzo di ragionamento minimo e Sonetto per Claude Code a meno che non si scelga un modello. Le risposte iniziano prima; va bene per la maggior parte delle attività del browser. Si applica alle nuove conversazioni; fare clic su Completo."
+  },
+  "panel_speed_thorough_title": {
+    "message": "Approfondito: lo sforzo e il modello di ragionamento predefiniti dello CLI. Inizio più lento; per compiti lunghi o complicati. Si applica alle nuove conversazioni; fare clic su Veloce."
+  },
+  "panel_plan_title": {
+    "message": "Pianifica l'approvazione"
+  },
+  "panel_plan_detail": {
+    "message": "L'agente vuole portare a termine questo piano. Approva per proseguire o rifiuta per interrompere l'attività."
+  },
+  "panel_plan_reason": {
+    "message": "Perché no? (facoltativo, inviato con Rifiuto)"
+  },
+  "panel_plan_approve": {
+    "message": "Approvare il piano"
+  },
+  "panel_plan_reject": {
+    "message": "Rifiuta"
+  },
+  "panel_plan_sites": {
+    "message": "Siti: $SITES$",
+    "placeholders": {
+      "sites": {
+        "content": "$1"
+      }
+    }
+  }
+}

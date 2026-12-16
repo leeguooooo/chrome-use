@@ -4,7 +4,7 @@
 // the picker's MessageChannel; until then it shows "Connecting…" and has no
 // access to page context or delivery.
 
-import { t, applyI18n } from './i18n.js';
+import { t, i18nReady, applyI18n } from './i18n.js';
 import { plain, inlineCode } from './inspect-format.js';
 import { renderMarkdown } from './markdown.js';
 import { renderReplies, validReplies } from './inspect-replies.js';
@@ -12,6 +12,7 @@ import { visibilityVerdict, editorUrl, deliveryMessage, LOCKED_STATES, newDelive
 
 const $ = id => document.getElementById(id);
 const view = $('view');
+await i18nReady;
 applyI18n(document);
 
 // A message whose placeholders are DOM nodes (code spans, buttons): the

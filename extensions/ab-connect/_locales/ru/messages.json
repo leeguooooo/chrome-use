@@ -1,0 +1,4435 @@
+{
+  "panel_language": {
+    "message": "Язык"
+  },
+  "panel_auto_locale": {
+    "message": "Язык Chrome"
+  },
+  "panel_language_save": {
+    "message": "Применить и перезагрузить"
+  },
+  "panel_language_draft": {
+    "message": "Перед изменением языка отправляйте или удаляйте черновики и вложения."
+  },
+  "panel_auto_copy": {
+    "message": "Другое окно использует предыдущий поток. Этот разговор продолжился в отдельном экземпляре. Более ранние сообщения не отправлялись повторно."
+  },
+  "panel_error_backend": {
+    "message": "Агент отклонил запрос. Проверьте модель и подключение."
+  },
+  "panel_error_fork": {
+    "message": "Не удалось подтвердить отдельный экземпляр. Ничего не было отправлено. Закройте исходную тему в другом окне и повторите попытку."
+  },
+  "panel_error_timeout": {
+    "message": "Агент слишком долго отвечал. Прежде чем повторить попытку, проверьте доставку."
+  },
+  "panel_error_offline": {
+    "message": "Местный агент отключился. Прежде чем повторить попытку, подключитесь повторно."
+  },
+  "panel_error_limit": {
+    "message": "Модель загружена. Подождите или смените модель."
+  },
+  "panel_error_signin": {
+    "message": "Войдите в систему выбранного агента и повторите попытку."
+  },
+  "panel_error_permission": {
+    "message": "Доступ запрещен. Проверьте выбранную папку и настройки доступа."
+  },
+  "panel_error_details": {
+    "message": "Технические детали"
+  },
+  "panel_prompt_summary": {
+    "message": "Обобщите эту страницу в нескольких пунктах."
+  },
+  "panel_prompt_table": {
+    "message": "Извлеките основную таблицу или список на этой странице как таблицу Markdown."
+  },
+  "panel_prompt_links": {
+    "message": "Найдите важные ссылки на этой странице и объясните, куда ведет каждая из них."
+  },
+  "panel_theme_off": {
+    "message": "Отключить Stellar"
+  },
+  "panel_theme": {
+    "message": "Тема"
+  },
+  "panel_theme_default": {
+    "message": "Система"
+  },
+  "panel_theme_still": {
+    "message": "Stellar · Статика"
+  },
+  "panel_theme_motion": {
+    "message": "Stellar · Анимация"
+  },
+  "panel_ui_previous": {
+    "message": "Посмотреть исходную очередь"
+  },
+  "panel_ui_previous_help": {
+    "message": "Копировать только текст. Вложения и доступ к вкладкам остаются позади. Оригиналы остаются в очереди. Избегайте отправки дважды."
+  },
+  "panel_ui_no_pending": {
+    "message": "Исходная очередь пуста"
+  },
+  "panel_ui_draft": {
+    "message": "Добавить в черновик"
+  },
+  "panel_ui_copied": {
+    "message": "Добавлено"
+  },
+  "panel_ui_hide": {
+    "message": "Закрыть очередь"
+  },
+  "panel_ui_too_long": {
+    "message": "Сначала сократите текущий черновик."
+  },
+  "panel_ui_save_first": {
+    "message": "Загрузите сообщение и сохраните изменения перед его перемещением."
+  },
+  "panel_ui_open": {
+    "message": "Открыть во вкладке"
+  },
+  "panel_ui_refresh": {
+    "message": "Обновить разговор"
+  },
+  "panel_ui_delete": {
+    "message": "Удалить разговор"
+  },
+  "panel_ui_more": {
+    "message": "Меню разговора"
+  },
+  "panel_ui_tools": {
+    "message": "Инструменты и варианты отправки"
+  },
+  "panel_ui_compact": {
+    "message": "Компактная планировка"
+  },
+  "panel_ui_enter": {
+    "message": "Enter вставляет разрыв строки"
+  },
+  "panel_ui_search": {
+    "message": "Поиск чатов, сайтов или моделей"
+  },
+  "panel_ui_tasks": {
+    "message": "Активен и в очереди"
+  },
+  "panel_ui_pin": {
+    "message": "Закрепить этот чат"
+  },
+  "panel_ui_unpin": {
+    "message": "Открепить этот чат"
+  },
+  "panel_ui_pick": {
+    "message": "Выберите элемент страницы"
+  },
+  "panel_ui_teach": {
+    "message": "Запишите рабочий процесс"
+  },
+  "panel_ui_mention": {
+    "message": "@ Ссылка на вкладку"
+  },
+  "panel_ui_no_match": {
+    "message": "Нет совпадений"
+  },
+  "panel_ui_tab_notice": {
+    "message": "Вставьте только ссылку на страницу. Доступ к вкладкам не предоставляется."
+  },
+  "panel_ui_sending": {
+    "message": "Отправка…"
+  },
+  "panel_ui_uploading": {
+    "message": "Загрузка вложений…"
+  },
+  "panel_ui_confirming": {
+    "message": "Проверка доставки…"
+  },
+  "panel_ui_busy": {
+    "message": "Работаем над вашим запросом"
+  },
+  "panel_ui_stopping": {
+    "message": "Ожидание подтверждения остановки"
+  },
+  "panel_ui_held": {
+    "message": "Приостановлено, чтобы предотвратить неожиданное выполнение предыдущей работы. Просмотрите перед возобновлением."
+  },
+  "panel_ui_wait": {
+    "message": "Запускается автоматически после этого ответа"
+  },
+  "panel_ui_priority": {
+    "message": "Ожидание остановки текущей задачи"
+  },
+  "panel_ui_recovery": {
+    "message": "Прежде чем продолжить, просмотрите предыдущий результат."
+  },
+  "panel_ui_run": {
+    "message": "Отправить сейчас"
+  },
+  "panel_ui_first": {
+    "message": "Бежать дальше"
+  },
+  "panel_ui_up": {
+    "message": "Вверх"
+  },
+  "panel_ui_down": {
+    "message": "Двигаться вниз"
+  },
+  "panel_ui_stale": {
+    "message": "Очередь изменилась. Обновите и просмотрите его еще раз."
+  },
+  "panel_ui_link": {
+    "message": "Контекст страницы"
+  },
+  "panel_ui_empty_image": {
+    "message": "Опишите прикрепленное изображение."
+  },
+  "panel_ui_reconnect": {
+    "message": "Повторное подключение… Сохраненные сообщения будут проверены в первую очередь."
+  },
+  "panel_ui_shortcuts": {
+    "message": "Enter для отправки · Shift+Enter для новой линии"
+  },
+  "panel_ui_caution": {
+    "message": "Следующее сообщение идет первым. Старые задачи остаются приостановленными."
+  },
+  "panel_ui_paused_busy": {
+    "message": "Новые сообщения также будут ждать, пока вы возобновите работу."
+  },
+  "panel_ui_confirmed": {
+    "message": "Полученный. Проверка прогресса…"
+  },
+  "sidepanel_site_approvals": {
+    "message": "Утверждения сайта"
+  },
+  "panel_site_approval_notification_title": {
+    "message": "chrome-use требует вашего одобрения на $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_title": {
+    "message": "Разрешить агента на $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_why": {
+    "message": "Почему"
+  },
+  "panel_site_approval_action": {
+    "message": "Команда"
+  },
+  "panel_site_approval_session": {
+    "message": "Сессия"
+  },
+  "panel_site_allow_once": {
+    "message": "Разрешить один раз"
+  },
+  "panel_site_allow_always": {
+    "message": "Всегда разрешать на этом сайте"
+  },
+  "panel_site_decline": {
+    "message": "Снижение"
+  },
+  "panel_site_decision_failed": {
+    "message": "Не удалось записать ваш выбор. Попробуйте еще раз."
+  },
+  "panel_site_reason_sensitive_site": {
+    "message": "Конфиденциальный сайт (банковское дело, брокерская деятельность, криптовалюта или государственный идентификатор)"
+  },
+  "panel_site_reason_download": {
+    "message": "Вы включили одобрение загрузок."
+  },
+  "panel_site_reason_payment_input": {
+    "message": "Поле платежной карты"
+  },
+  "panel_site_reason_password_input": {
+    "message": "Поле пароля или одноразового кода"
+  },
+  "panel_site_reason_purchase": {
+    "message": "Похоже на покупку"
+  },
+  "panel_site_reason_first_visit": {
+    "message": "Впервые на этом сайте"
+  },
+  "panel_site_reason_confirm_site": {
+    "message": "В вашем списке вопросов в первую очередь"
+  },
+  "panel_site_reason_managed": {
+    "message": "Требуется вашей организации"
+  },
+  "options_perm_heading": {
+    "message": "Разрешения и безопасность"
+  },
+  "options_perm_lead": {
+    "message": "Что агент может делать на каком сайте, прежде чем он спросит вас. CLI проверяет их перед каждым действием; на страницы ничего не добавляется."
+  },
+  "options_perm_managed_notice": {
+    "message": "Некоторые из этих настроек управляются вашей организацией, и их нельзя изменить здесь."
+  },
+  "options_perm_sensitive_name": {
+    "message": "Сначала спросите о конфиденциальных сайтах"
+  },
+  "options_perm_sensitive_hint": {
+    "message": "Банковские, брокерские, криптовалютные биржи и сайты правительственной идентификации из списка chrome-use. Каждое действие там ждет вас, пока вы не разрешите сайт."
+  },
+  "options_perm_locked": {
+    "message": "Управляемый"
+  },
+  "options_perm_ask_name": {
+    "message": "Всегда спрашивайте заранее"
+  },
+  "options_perm_ask_hint": {
+    "message": "На каждом сайте, даже на тех, которые вы всегда разрешаете. Поля оплаты и покупки включены по умолчанию; поля пароля и загрузка отключены, поскольку агенты входят в систему и загружают самостоятельно."
+  },
+  "options_perm_first_name": {
+    "message": "Спросите первый раз на новом сайте"
+  },
+  "options_perm_first_hint": {
+    "message": "По умолчанию выключено. Что нельзя делать агенту на сайте, вы еще не определились."
+  },
+  "options_perm_allowed_name": {
+    "message": "Одобренные сайты"
+  },
+  "options_perm_allowed_hint": {
+    "message": "Сайты, для которых вы выбрали параметр «Всегда разрешать доступ к этому сайту». Сайт охватывает свои поддомены."
+  },
+  "options_perm_add_allowed": {
+    "message": "Добавить одобренный сайт"
+  },
+  "options_perm_add": {
+    "message": "Добавить"
+  },
+  "options_perm_blocked_name": {
+    "message": "Заблокированные сайты"
+  },
+  "options_perm_blocked_hint": {
+    "message": "Агент может вообще не действовать в соответствии с ними."
+  },
+  "options_perm_add_blocked": {
+    "message": "Добавить заблокированный сайт"
+  },
+  "options_perm_managed_name": {
+    "message": "Устанавливается вашей организацией"
+  },
+  "options_perm_history_name": {
+    "message": "История разрешений"
+  },
+  "options_perm_history_hint": {
+    "message": "Ваши ответы и изменения в списке: сначала самые новые (последние 200)."
+  },
+  "options_perm_history_clear": {
+    "message": "Очистить историю"
+  },
+  "options_perm_history_empty": {
+    "message": "Решений пока нет."
+  },
+  "options_perm_kind_download": {
+    "message": "Загрузки (по умолчанию отключены)"
+  },
+  "options_perm_kind_payment_input": {
+    "message": "Ввод данных в поля платежной карты"
+  },
+  "options_perm_kind_password_input": {
+    "message": "Ввод в поля пароля и одноразового кода (по умолчанию отключено)"
+  },
+  "options_perm_kind_purchase": {
+    "message": "Покупки"
+  },
+  "options_perm_cat_navigation": {
+    "message": "Открытие страниц"
+  },
+  "options_perm_cat_click": {
+    "message": "Клики"
+  },
+  "options_perm_cat_typing": {
+    "message": "Ввод текста"
+  },
+  "options_perm_cat_upload": {
+    "message": "Загрузки"
+  },
+  "options_perm_cat_download": {
+    "message": "Загрузки"
+  },
+  "options_perm_decision_once": {
+    "message": "Разрешено один раз"
+  },
+  "options_perm_decision_always": {
+    "message": "Всегда разрешено"
+  },
+  "options_perm_decision_decline": {
+    "message": "Отклонено"
+  },
+  "options_perm_decision_withdrawn": {
+    "message": "Отозвано агентом"
+  },
+  "options_perm_history_added_allow": {
+    "message": "Одобренный сайт добавлен."
+  },
+  "options_perm_history_added_block": {
+    "message": "Добавлен заблокированный сайт"
+  },
+  "options_perm_history_removed_allow": {
+    "message": "Одобренный сайт удален."
+  },
+  "options_perm_history_removed_block": {
+    "message": "Заблокированный сайт удален"
+  },
+  "options_perm_none": {
+    "message": "Нет."
+  },
+  "options_perm_also_kinds": {
+    "message": "также $KINDS$, не спрашивая",
+    "placeholders": {
+      "kinds": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_perm_remove": {
+    "message": "Удалить"
+  },
+  "options_perm_managed_allowed": {
+    "message": "Только эти сайты"
+  },
+  "options_perm_managed_blocked": {
+    "message": "Заблокировано"
+  },
+  "options_perm_managed_confirm": {
+    "message": "Всегда спрашивайте"
+  },
+  "options_perm_managed_agents": {
+    "message": "Отключенные агенты"
+  },
+  "options_perm_managed_actions": {
+    "message": "Политика действий"
+  },
+  "options_perm_managed_close_restored": {
+    "message": "Закрывать восстановленные вкладки агента при запуске браузера"
+  },
+  "bg_grant_action_title": {
+    "message": "chrome-use: агент может использовать эту вкладку (диалог «$TITLE$»). Откройте боковую панель, чтобы вернуть ее.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_grant_badge": {
+    "message": "ИИ"
+  },
+  "bg_grant_service_unavailable": {
+    "message": "Местная служба агентов не приняла вкладку. Обновите chrome-use до версии 1.5.221 или новее и убедитесь, что он подключен."
+  },
+  "bg_grant_untitled": {
+    "message": "Без названия"
+  },
+  "bg_notify_connected_message": {
+    "message": "Подключено к вашему локальному CLI — готово к работе с вашими вкладками."
+  },
+  "bg_notify_connected_title": {
+    "message": "chrome-use подключен"
+  },
+  "bg_notify_disconnected_message": {
+    "message": "Упал мост к вашему местному CLI."
+  },
+  "bg_notify_disconnected_title": {
+    "message": "chrome-use отключен"
+  },
+  "entry_error_popup_unavailable": {
+    "message": "Всплывающее окно подключения недоступно: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid popup path"
+      }
+    }
+  },
+  "entry_error_side_panel_unconfirmed": {
+    "message": "Chrome не подтвердил запись на боковой панели."
+  },
+  "entry_error_side_panel_unsupported": {
+    "message": "В этой версии Chrome невозможно открыть боковую панель агента."
+  },
+  "ext_action_title": {
+    "message": "chrome-use"
+  },
+  "ext_command_toggle_panel": {
+    "message": "Откройте боковую панель chrome-use; нажмите еще раз, чтобы ввести его, и еще раз, чтобы закрыть его"
+  },
+  "ext_command_inspect_element": {
+    "message": "Проверить и спросить: выберите элемент и отправьте запрос на изменение вашему агенту кодирования."
+  },
+  "ext_description": {
+    "message": "Автоматизация браузера с помощью локального chrome-use CLI и вашего локального агента Codex, Claude Code, OpenCode или Pi."
+  },
+  "inspect_add_element": {
+    "message": "+ Добавить элемент"
+  },
+  "inspect_add_element_title": {
+    "message": "Выберите другой элемент на странице"
+  },
+  "inspect_add_to_chat": {
+    "message": "Добавить в чат"
+  },
+  "inspect_add_to_chat_hint": {
+    "message": "⏎ добавить · ⇧⏎ новая строка"
+  },
+  "inspect_add_to_chat_title": {
+    "message": "Поместите эти элементы в чат на боковой панели этой вкладки. Ничего не отправляется, пока вы не отправите это туда."
+  },
+  "inspect_added_open_panel": {
+    "message": "Добавлен. Откройте боковую панель chrome-use на панели инструментов, чтобы увидеть их."
+  },
+  "inspect_agree_setup": {
+    "message": "Согласен, пусть мой агент все настроит"
+  },
+  "inspect_attach_screenshot": {
+    "message": "Прикрепить скриншот"
+  },
+  "inspect_bound_site": {
+    "message": "Запросы от $scope$ теперь передаются на $target$.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_bound_tab": {
+    "message": "Эта вкладка отправляет данные на $target$, пока он не перезагрузится.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_cancel": {
+    "message": "Отмена"
+  },
+  "inspect_cancelled_blur": {
+    "message": "Отменено, поскольку панель потеряла фокус. Попробуйте еще раз."
+  },
+  "inspect_candidate_files_found": {
+    "message": "Найдены исходные файлы $count$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_moved": {
+    "message": "Страница переместилась или изменила размер во время захвата."
+  },
+  "inspect_capture_navigated": {
+    "message": "Страница перемещалась во время захвата."
+  },
+  "inspect_capture_needs_visible_tab": {
+    "message": "Для снимков экрана необходимо, чтобы страница была видимой вкладкой."
+  },
+  "inspect_capture_outside_view": {
+    "message": "Некоторые элементы находились за пределами видимой области."
+  },
+  "inspect_capture_page_no_answer": {
+    "message": "Страница не ответила."
+  },
+  "inspect_capture_prepare_failed": {
+    "message": "Страница не смогла подготовить скриншот."
+  },
+  "inspect_capture_proportions": {
+    "message": "Пропорции скриншота не соответствуют области просмотра страницы."
+  },
+  "inspect_capture_size_unknown": {
+    "message": "Размер снимка экрана или области просмотра неизвестен."
+  },
+  "inspect_capture_tab_changed": {
+    "message": "Видимая вкладка изменилась во время захвата."
+  },
+  "inspect_capture_unavailable": {
+    "message": "Скриншот недоступен: $error$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_zoom_changed": {
+    "message": "Вкладка, окно или масштаб изменились во время захвата."
+  },
+  "inspect_change": {
+    "message": "Изменить"
+  },
+  "inspect_change_project": {
+    "message": "Изменить проект"
+  },
+  "inspect_check_again": {
+    "message": "Проверьте еще раз"
+  },
+  "inspect_check_status": {
+    "message": "Проверить статус"
+  },
+  "inspect_checking_binding": {
+    "message": "Проверка ocs и привязки проекта…"
+  },
+  "inspect_checking_visible": {
+    "message": "Проверяем, что панель видна…"
+  },
+  "inspect_checks_skipped": {
+    "message": "Некоторые проверки были пропущены (бюджет времени): $checks$",
+    "placeholders": {
+      "checks": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_chip_this_tab": {
+    "message": "только эта вкладка"
+  },
+  "inspect_choice_remembered": {
+    "message": "Выбрали однажды и запомнили благодаря этому сайту. Данные страницы никогда не меняют этот выбор."
+  },
+  "inspect_choose_destination": {
+    "message": "Выберите, куда направляются запросы с этой страницы:"
+  },
+  "inspect_claim_accepted": {
+    "message": "Претензия принята."
+  },
+  "inspect_claim_affects": {
+    "message": "Заменить ходы только $scope$ с: $targets$. Более узкие пути, ведущие в другое место, сохраняют свою цель.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "targets": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_also_source": {
+    "message": "Также считается источником: $roots$.",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_current": {
+    "message": "В настоящее время эта страница отправляется по адресу: $target$.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_keep": {
+    "message": "Будьте в курсе"
+  },
+  "inspect_claim_kept": {
+    "message": "Сохранил текущую цель."
+  },
+  "inspect_claim_no_target": {
+    "message": "нет цели"
+  },
+  "inspect_claim_replace": {
+    "message": "Заменить"
+  },
+  "inspect_claim_target": {
+    "message": "Заявленная цель: $root$ · папка сеанса $folder$.",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      },
+      "folder": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_title": {
+    "message": "$session$ просит взять на себя управление $scope$",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claude_command": {
+    "message": "Команда Claude Code"
+  },
+  "inspect_close_title": {
+    "message": "Закрыть (Esc)"
+  },
+  "inspect_closed": {
+    "message": "Закрыто."
+  },
+  "inspect_codex_command": {
+    "message": "Команда Codex"
+  },
+  "inspect_config_ignored": {
+    "message": "Конфигурация проекта игнорируется: $path$: $reason$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_connecting": {
+    "message": "Подключение…"
+  },
+  "inspect_copied_markdown": {
+    "message": "Скопировано как Markdown."
+  },
+  "inspect_copy": {
+    "message": "Копировать"
+  },
+  "inspect_copy_command": {
+    "message": "Копировать команду"
+  },
+  "inspect_copy_title": {
+    "message": "Скопируйте запрос как Markdown"
+  },
+  "inspect_delivery_failed": {
+    "message": "Доставка не удалась. Ничего не сохранилось."
+  },
+  "inspect_delivery_failed_error": {
+    "message": "Доставка не удалась: $error$. Ничего не сохранилось.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_no_binding": {
+    "message": "Сначала выберите проект для этого сайта."
+  },
+  "inspect_delivery_no_ocs": {
+    "message": "осс не установлен. Установите его с помощью приведенной выше команды, затем отправьте еще раз."
+  },
+  "inspect_delivery_no_session": {
+    "message": "Для этого проекта нет запущенного сеанса агента. Запустите один, затем снова нажмите «Проверить»."
+  },
+  "inspect_delivery_page_changed": {
+    "message": "Страница переместилась по другому пути после того, как вы ее просмотрели. Ничего не было отправлено. Проверьте цель и выбранные элементы, затем отправьте еще раз."
+  },
+  "inspect_delivery_sent": {
+    "message": "Отправили на сессию. Он находится в очереди агента; следите за ответом агента."
+  },
+  "inspect_delivery_sent_wake": {
+    "message": "Отправлено в сессию (пробуждение: $wake$). Он находится в очереди агента; следите за ответом агента.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_session_changed": {
+    "message": "Привязанный сеанс исчез или перемещен в другую папку. Выберите сеанс еще раз."
+  },
+  "inspect_delivery_stored": {
+    "message": "Сохранилось в ocs, но сессия не разбудилась. Не отправляйте повторно; агент увидит его, когда в следующий раз прочитает свой почтовый ящик."
+  },
+  "inspect_delivery_stored_wake": {
+    "message": "Сохранилось в ocs, но сессия не проснулась (wake: $wake$). Не отправляйте повторно; агент увидит его, когда в следующий раз прочитает свой почтовый ящик.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_target_changed": {
+    "message": "Цель изменилась с тех пор, как ее показала панель (вступил в силу другой сеанс, она была отключена или сервер разработки был перемещен). Ничего не было отправлено. Проверьте цель и отправьте еще раз."
+  },
+  "inspect_delivery_unconfirmed": {
+    "message": "Нет подтверждения от родного хоста. Не возмущаться. Проверьте статус после подключения chrome-use."
+  },
+  "inspect_delivery_unconfirmed_error": {
+    "message": "Нет подтверждения от родного хоста ($error$). Не возмущаться. Проверьте статус после подключения chrome-use.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unknown": {
+    "message": "Результат неизвестен: возможно, OCs сохранил его. Не возмущаться. Проверьте статус перед запуском новой партии."
+  },
+  "inspect_delivery_unknown_warning": {
+    "message": "Результат неизвестен: возможно, ocs сохранил его ($warning$). Не возмущаться. Проверьте статус перед запуском новой партии.",
+    "placeholders": {
+      "warning": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unrecognized": {
+    "message": "Нераспознанный результат доставки. Не возмущаться."
+  },
+  "inspect_delivery_upgrade_required": {
+    "message": "На этом сайте есть цели, специфичные для пути, или ожидающая рассмотрения претензия, которую данная версия chrome-use не может применить. Ничего не было отправлено. Обновите `chrome-use upgrade`."
+  },
+  "inspect_delivery_with_note": {
+    "message": "$message$ Примечание: $warning$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      },
+      "warning": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_deployed_revision": {
+    "message": "Развернутая редакция (мета страницы, непроверенная): $revision$.",
+    "placeholders": {
+      "revision": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_destination_label": {
+    "message": "Куда идут выбранные элементы"
+  },
+  "inspect_destination_panel": {
+    "message": "Чат на боковой панели"
+  },
+  "inspect_destination_terminal": {
+    "message": "Терминальный сеанс (ocs)"
+  },
+  "inspect_draw_clear": {
+    "message": "Очистить"
+  },
+  "inspect_draw_done": {
+    "message": "Готово"
+  },
+  "inspect_draw_reset": {
+    "message": "Сброс"
+  },
+  "inspect_enable_button": {
+    "message": "Включить «Проверить и спросить»"
+  },
+  "inspect_enable_intro": {
+    "message": "Inspect & Ask позволяет щелкнуть элемент на странице и отправить запрос на изменение с указанием исходного местоположения элемента и снимка экрана в сеанс кодирования ИИ, работающий над этим проектом."
+  },
+  "inspect_enable_point_ocs": {
+    "message": "Доставка использует ocs для доступа к выбранному вами сеансу; он никогда не запускает агенты и не меняет их разрешения."
+  },
+  "inspect_enable_point_shortcut": {
+    "message": "Запускается только при нажатии ярлыка или всплывающей кнопки."
+  },
+  "inspect_enable_point_untrusted": {
+    "message": "Содержимое страницы отправляется в виде недоверенных данных рядом с вашими собственными словами; ничего не будет отправлено, пока вы не нажмете «Отправить»."
+  },
+  "inspect_env_local": {
+    "message": "местный разработчик"
+  },
+  "inspect_env_test": {
+    "message": "тестовая среда"
+  },
+  "inspect_error_already_sent": {
+    "message": "Этот пакет уже был отправлен или его результат не подтвержден. Проверьте его статус или запустите новый пакет."
+  },
+  "inspect_error_cannot_inspect": {
+    "message": "Эту страницу невозможно проверить."
+  },
+  "inspect_error_cli_too_old": {
+    "message": "Этот chrome-use CLI слишком стар для такого выбора; обновите его с помощью `chrome-use upgrade`."
+  },
+  "inspect_error_enable_needs_click": {
+    "message": "Для включения требуется щелчок на панели."
+  },
+  "inspect_error_host_offline": {
+    "message": "Собственный хост chrome-use не подключен. Запустите `chrome-use doctor` или переустановите chrome-use, затем снова нажмите ярлык."
+  },
+  "inspect_error_http_only": {
+    "message": "Inspect & Ask работает только на страницах http(s)."
+  },
+  "inspect_error_no_document": {
+    "message": "Не удалось идентифицировать страницу документа."
+  },
+  "inspect_error_nothing_selected": {
+    "message": "Ничего не выбрано"
+  },
+  "inspect_error_select_first": {
+    "message": "Сначала выберите хотя бы один элемент."
+  },
+  "inspect_error_selection_changed_sending": {
+    "message": "Выбор изменился во время отправки. Проверьте его и отправьте еще раз."
+  },
+  "inspect_error_write_first": {
+    "message": "Напишите, что должно измениться в первую очередь."
+  },
+  "inspect_evidence_config": {
+    "message": "конфигурация проекта"
+  },
+  "inspect_evidence_config_wildcard": {
+    "message": "конфигурация проекта (подстановочный знак)"
+  },
+  "inspect_evidence_dev_server": {
+    "message": "сервер разработки"
+  },
+  "inspect_evidence_matched_many": {
+    "message": "Исходные файлы $count$ совпадают",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_matched_one": {
+    "message": "Исходный файл $count$ соответствует",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_previous": {
+    "message": "использовался раньше"
+  },
+  "inspect_evidence_session_folder": {
+    "message": "папка сеанса агента"
+  },
+  "inspect_host_offline_copy": {
+    "message": "Собственный хост chrome-use не подключен. Копирование все еще работает."
+  },
+  "inspect_install_ocs_body": {
+    "message": "ocs переносит ваш запрос в работающий сеанс Claude Code, Codex или Pi. Запустите это в терминале, затем снова нажмите «Проверить». Ваш черновик сохранен."
+  },
+  "inspect_install_ocs_title": {
+    "message": "Установите ocs для доставки на сеанс вашего агента."
+  },
+  "inspect_instruction_placeholder": {
+    "message": "Что должно измениться?"
+  },
+  "inspect_mapping_requested_plugin": {
+    "message": "Запрошена настройка сопоставления источника. После того, как агент добавит плагин code-inspector-plugin и сервер разработки перезапустится, элементы отобразят здесь file:line."
+  },
+  "inspect_mapping_requested_test": {
+    "message": "Запрошено сопоставление исходного кода тестовой сборки. Оно вступит в силу после следующего тестового развертывания."
+  },
+  "inspect_mapping_site_default": {
+    "message": "Настройка сопоставления источника переходит к цели сайта по умолчанию. Для запроса используйте настройки сайта по умолчанию (а не «только эта вкладка»)."
+  },
+  "inspect_new_batch": {
+    "message": "Новая партия"
+  },
+  "inspect_no_batch_record": {
+    "message": "На собственном хосте нет записей об этом пакете, поэтому его результат не может быть подтвержден. Проверьте сеанс агента перед запуском нового пакета."
+  },
+  "inspect_no_candidates": {
+    "message": "Кандидатов не найдено. Введите папку проекта."
+  },
+  "inspect_no_marks_body": {
+    "message": "Элементы по-прежнему можно отправлять с пометкой «нет исходного местоположения». Для файла:строка ваш агент может настроить сопоставление источников в этом проекте:"
+  },
+  "inspect_no_marks_title": {
+    "message": "На этой странице нет пометок источника"
+  },
+  "inspect_no_match_body": {
+    "message": "Запустите Claude Code, Codex или Pi в проекте, затем снова нажмите «Проверить». Или в сеансе, который должен получать запросы, запустите:"
+  },
+  "inspect_no_match_title": {
+    "message": "Ни один запущенный сеанс агента не соответствует этой странице."
+  },
+  "inspect_no_running_session_here": {
+    "message": "здесь нет текущей сессии"
+  },
+  "inspect_no_screenshot": {
+    "message": "нет скриншота"
+  },
+  "inspect_no_session": {
+    "message": "нет сеанса"
+  },
+  "inspect_no_sessions_in_root": {
+    "message": "В $root$ не запущен сеанс Claude Code, Codex или Pi. Запустите его там, затем снова нажмите «Проверить»:",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_no_source_location": {
+    "message": "нет исходного местоположения"
+  },
+  "inspect_not_now": {
+    "message": "Не сейчас"
+  },
+  "inspect_note_placeholder": {
+    "message": "Примечание для этого элемента (необязательно)"
+  },
+  "inspect_open": {
+    "message": "Открыть"
+  },
+  "inspect_option_also_source": {
+    "message": "также источник: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_option_runs_in": {
+    "message": "работает в $folder$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_other_matches_count": {
+    "message": "Другие матчи ($count$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_page_moved": {
+    "message": "Страница переместилась на другой путь. Перед отправкой проверьте цель и выбранные элементы."
+  },
+  "inspect_pair_title": {
+    "message": "Отправка запросов с $scope$ на $session$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "session": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_panel_unavailable": {
+    "message": "Боковая панель недоступна в этом Chrome."
+  },
+  "inspect_pause_title": {
+    "message": "Пауза анимации (P)"
+  },
+  "inspect_pick_hint": {
+    "message": "Нажмите элемент на странице, чтобы начать. Shift+щелкните или перетащите, чтобы выбрать несколько."
+  },
+  "inspect_pick_hint_panel": {
+    "message": "Нажмите элемент на странице, чтобы добавить его в чат на этой вкладке. Shift+щелкните или перетащите, чтобы выбрать несколько."
+  },
+  "inspect_picker_added": {
+    "message": "Добавлено в чат"
+  },
+  "inspect_picker_hint": {
+    "message": "Щелкните элемент · Shift+щелкните или перетащите, чтобы выбрать несколько · ↑/↓ родительский /child · P пауза анимации · Esc выход"
+  },
+  "inspect_picker_hint_direct": {
+    "message": "Нажмите элемент, чтобы добавить его в чат · Shift+нажмите, чтобы увидеть несколько · Esc отменяет"
+  },
+  "inspect_plugin_change_dependency": {
+    "message": "Добавьте плагин code-inspector в качестве devDependency."
+  },
+  "inspect_plugin_change_dev_only": {
+    "message": "Зарегистрируйте его только в сборке разработчика (pathType: относительный, горячие клавиши: false)"
+  },
+  "inspect_plugin_change_no_commit": {
+    "message": "Никаких изменений в производстве, никаких коммитов, никаких усилий; агент сообщает о разнице"
+  },
+  "inspect_project_path_placeholder": {
+    "message": "Или введите путь к папке проекта"
+  },
+  "inspect_question_placeholder": {
+    "message": "Спросите об этих элементах (необязательно)…"
+  },
+  "inspect_reason_port_moved": {
+    "message": "Сервер разработки на этом порту теперь запускается из другой папки. Выберите, куда теперь направляются запросы."
+  },
+  "inspect_reason_root_missing": {
+    "message": "Папка связанного проекта исчезла или перемещена. Выберите, куда теперь направляются запросы."
+  },
+  "inspect_reason_session_default": {
+    "message": "Сессия"
+  },
+  "inspect_reason_session_ended": {
+    "message": "$session$ больше не работает. Выберите, куда теперь направляются запросы.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_reason_session_moved": {
+    "message": "$session$ теперь работает в другой папке. Выберите, куда теперь направляются запросы.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_aria": {
+    "message": "Удалить элемент $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_title": {
+    "message": "Удалить этот элемент"
+  },
+  "inspect_reply_from": {
+    "message": "Ответ от $AGENT$",
+    "placeholders": {
+      "agent": {
+        "content": "$1",
+        "example": "chrome-use-91"
+      }
+    }
+  },
+  "inspect_reply_truncated": {
+    "message": "Ответ был сокращен; сеанс агента имеет полный текст."
+  },
+  "inspect_reply_unlinked": {
+    "message": "Не связано с отправленным пакетом"
+  },
+  "inspect_reply_waiting": {
+    "message": "Здесь появится ответ агента."
+  },
+  "inspect_retake_screenshots": {
+    "message": "Сделать скриншоты заново"
+  },
+  "inspect_revision_ahead_many": {
+    "message": "local — $count$ фиксирует перед развернутой сборкой",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_ahead_one": {
+    "message": "local — это фиксация $count$ перед развернутой сборкой",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_many": {
+    "message": "local — это $count$, фиксирующий развернутую сборку.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_one": {
+    "message": "local — это коммит $count$, лежащий в основе развернутой сборки.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_diverged": {
+    "message": "локальная и развернутая сборки различаются ($ahead$ впереди, $behind$ позади)",
+    "placeholders": {
+      "ahead": {
+        "content": "$1"
+      },
+      "behind": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_revision_same": {
+    "message": "развернутая сборка — это ваш локальный HEAD"
+  },
+  "inspect_revision_unknown": {
+    "message": "развернутая сборка не найдена в этой проверке"
+  },
+  "inspect_roster_error": {
+    "message": "Не удалось вывести список запущенных сеансов агента ($error$). Цель не может быть проверена прямо сейчас; ничего не будет отправлено, пока это не будет возможно.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_alt": {
+    "message": "Скриншот элемента $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_draw_title": {
+    "message": "Нажмите, чтобы нарисовать на скриншоте"
+  },
+  "inspect_selection_changed_checking": {
+    "message": "Выбор изменился во время проверки. Проверьте его и отправьте еще раз."
+  },
+  "inspect_send": {
+    "message": "Отправить"
+  },
+  "inspect_send_hint": {
+    "message": "⏎ отправить · ⇧⏎ новая строка"
+  },
+  "inspect_sending": {
+    "message": "Отправка…"
+  },
+  "inspect_session_ended": {
+    "message": "Сеанс «Проверь и спроси» завершился. Нажмите ярлык еще раз, чтобы начать новый."
+  },
+  "inspect_session_fallback": {
+    "message": "сессия"
+  },
+  "inspect_session_revoked": {
+    "message": "Сеанс проверки и опроса завершился ($reason$). Нажмите ярлык еще раз.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_setup_myself": {
+    "message": "Настроил сам"
+  },
+  "inspect_start_session_hint": {
+    "message": "Чтобы использовать проект без работающего сеанса, запустите там Claude Code или Codex или запустите $command$ в сеансе, который должен получать запросы.",
+    "placeholders": {
+      "command": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_target_changed_checking": {
+    "message": "Цель изменилась во время проверки. Проверьте его и отправьте еще раз."
+  },
+  "inspect_target_not_chosen": {
+    "message": "Цель: еще не выбрана"
+  },
+  "inspect_test_change_flag": {
+    "message": "Добавьте явный флаг, чтобы тестовые сборки (никогда не производственные) включали плагин инспектора кода с относительными путями."
+  },
+  "inspect_test_change_meta": {
+    "message": "Добавьте <meta name=\"chrome-use-revision\"> с коммитом git в тестовые сборки."
+  },
+  "inspect_test_change_verify": {
+    "message": "Убедитесь, что производственная сборка не имеет пути к data-insp; без фиксации или нажатия"
+  },
+  "inspect_test_exposure_warning": {
+    "message": "Любой, кто сможет открыть тестовую среду, сможет увидеть пути к исходным файлам на странице. Производство остается неизменным. Оно вступит в силу после следующего тестового развертывания."
+  },
+  "inspect_test_no_marks_title": {
+    "message": "Эта тестовая сборка не имеет пометок об исходном коде."
+  },
+  "inspect_this_tab_only": {
+    "message": "Только эта вкладка"
+  },
+  "inspect_this_tab_only_title": {
+    "message": "Только эта вкладка, пока она не перезагрузится"
+  },
+  "inspect_title": {
+    "message": "Проверь и спроси"
+  },
+  "inspect_use_for_site": {
+    "message": "Используйте для этого сайта"
+  },
+  "inspect_use_for_site_title": {
+    "message": "Каждая вкладка $host$ отправляется сюда",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_use_project": {
+    "message": "Используйте этот проект"
+  },
+  "inspect_use_session": {
+    "message": "Используйте этот сеанс"
+  },
+  "inspect_use_site_default": {
+    "message": "Использовать сайт по умолчанию"
+  },
+  "inspect_visibility_covered": {
+    "message": "Панель закрыта, выцвела или сдвинута. Прокрутите или нажмите ярлык еще раз."
+  },
+  "inspect_visibility_page_hidden": {
+    "message": "Страница скрыта. Перенесите его вперед и попробуйте еще раз."
+  },
+  "inspect_visibility_unconfirmed": {
+    "message": "Не удалось подтвердить, что панель видна. Попробуйте еще раз."
+  },
+  "inspect_visibility_unsupported": {
+    "message": "Этот браузер не может подтвердить видимость панели, поэтому отправка отключена. Вместо этого используйте Копировать."
+  },
+  "inspect_which_project": {
+    "message": "Какой проект $origin$?",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_which_session": {
+    "message": "Какой сеанс агента должен получать запросы?"
+  },
+  "notify_turn_done": {
+    "message": "Готово"
+  },
+  "notify_turn_done_preview": {
+    "message": "Готово: $PREVIEW$",
+    "placeholders": {
+      "preview": {
+        "content": "$1",
+        "example": "The order was placed."
+      }
+    }
+  },
+  "notify_turn_failed": {
+    "message": "Не удалось"
+  },
+  "notify_turn_failed_error": {
+    "message": "Не удалось: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Rate limit reached"
+      }
+    }
+  },
+  "notify_turn_outcome_unconfirmed": {
+    "message": "Требует вашего внимания: результат не подтвержден"
+  },
+  "notify_turn_stopped": {
+    "message": "Остановлено"
+  },
+  "notify_turn_waiting_approval": {
+    "message": "Требует вашего внимания: ждём вашего одобрения"
+  },
+  "options_connection_heading": {
+    "message": "Подключение"
+  },
+  "options_connection_lead": {
+    "message": "Статус моста к вашему локальному chrome-use CLI."
+  },
+  "options_connection_notify_hint": {
+    "message": "Сообщайте мне, когда chrome-use подключается к Chrome или отключается от него."
+  },
+  "options_connection_notify_name": {
+    "message": "Уведомления о подключении"
+  },
+  "options_copied": {
+    "message": "Скопировано ✓"
+  },
+  "options_copy": {
+    "message": "Копировать"
+  },
+  "options_cursor_heading": {
+    "message": "Курсор агента"
+  },
+  "options_cursor_hint": {
+    "message": "Мягкий курсор и пульсация щелчков, пока chrome-use управляет вкладкой. Он отрисовывается на странице, поэтому необходимо отключить скрытый режим."
+  },
+  "options_cursor_lead": {
+    "message": "Наблюдайте за дружелюбным движением курсора там, где щелкает агент."
+  },
+  "options_cursor_name": {
+    "message": "Показать курсор агента"
+  },
+  "options_debugger_heading": {
+    "message": "Панель «Началась отладка этого браузера»"
+  },
+  "options_debugger_lead": {
+    "message": "chrome-use управляет Chrome через протокол DevTools, поэтому Chrome показывает эту панель, пока агент управляет вкладкой. Автоматический выпуск отладчика отключен по умолчанию (0 секунд). Установите для параметра «Освободить неактивные вкладки после» положительное время ожидания, чтобы освобождать неактивные вкладки между задачами. Однократный перезапуск с флагом запуска полностью удаляет его (ваши вкладки и логины восстанавливаются автоматически)."
+  },
+  "options_docs": {
+    "message": "Документы ↗"
+  },
+  "options_idle_aria": {
+    "message": "Секунды до освобождения незанятых вкладок"
+  },
+  "options_idle_hint": {
+    "message": "Секунды без активности агента, прежде чем отладчик отключится от вкладки (полоса исчезнет). Следующая команда повторно присоединяется автоматически. 0 сохраняет вкладки прикрепленными до завершения сеанса."
+  },
+  "options_idle_name": {
+    "message": "Отпустите неиспользуемые вкладки после"
+  },
+  "options_idle_unit": {
+    "message": "сек"
+  },
+  "options_inspect_binding_consented": {
+    "message": "согласился: $KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1",
+        "example": "dev source mapping"
+      }
+    }
+  },
+  "options_inspect_binding_linked": {
+    "message": "связанный сеансом"
+  },
+  "options_inspect_binding_project_only": {
+    "message": "только проект: нет сеанса агента"
+  },
+  "options_inspect_bindings_empty": {
+    "message": "Ни один сайт еще не привязан. Первый выбор на сайте спрашивает, куда направляются его запросы."
+  },
+  "options_inspect_bindings_heading": {
+    "message": "Сайты, привязанные к проектам"
+  },
+  "options_inspect_bindings_hint": {
+    "message": "Сайт (необязательно ограниченный путем) отправляет данные одному сеансу агента. Отменить привязку, чтобы выбрать снова; сеанс также может претендовать на сайт с `chrome-use inspect link <url>`. В его проекте стартуют новые боковые панели сайта. Страница репозитория начинается с недавнего извлечения из нее, если вы не привязали этот репозиторий к другому проекту."
+  },
+  "options_inspect_bindings_loading": {
+    "message": "Загрузка…"
+  },
+  "options_inspect_bindings_preview": {
+    "message": "Привязки появляются здесь после привязки сайта."
+  },
+  "options_inspect_bindings_unavailable": {
+    "message": "Привязки недоступны: $ERROR$.",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Native host is not connected"
+      }
+    }
+  },
+  "options_inspect_change_shortcut": {
+    "message": "Изменить ярлык"
+  },
+  "options_inspect_claim_keep": {
+    "message": "Будьте в курсе"
+  },
+  "options_inspect_claim_pending": {
+    "message": "Ожидается: $SESSION$ запрашивает $SCOPE$",
+    "placeholders": {
+      "session": {
+        "content": "$1",
+        "example": "frontend-1"
+      },
+      "scope": {
+        "content": "$2",
+        "example": "https://example.com/app"
+      }
+    }
+  },
+  "options_inspect_claim_replace": {
+    "message": "Заменить"
+  },
+  "options_inspect_claim_replaces": {
+    "message": "$ROOT$ · заменяет $AFFECTED$",
+    "placeholders": {
+      "root": {
+        "content": "$1",
+        "example": "~/code/app"
+      },
+      "affected": {
+        "content": "$2",
+        "example": "frontend-1 (https://example.com)"
+      }
+    }
+  },
+  "options_inspect_consent_dev": {
+    "message": "сопоставление исходного кода разработки"
+  },
+  "options_inspect_consent_test": {
+    "message": "сопоставление исходного кода тестовой сборки"
+  },
+  "options_inspect_editor_aria": {
+    "message": "Редактор ссылок на источники"
+  },
+  "options_inspect_editor_hint": {
+    "message": "Ссылки на исходники открывают файл по строке в этом редакторе."
+  },
+  "options_inspect_editor_name": {
+    "message": "«Открыть в редакторе» использует"
+  },
+  "options_inspect_editor_none": {
+    "message": "Не показывать"
+  },
+  "options_inspect_enable_hint": {
+    "message": "По умолчанию выключено. Добавление элементов в чат на боковой панели не требует настройки; этот переключатель предназначен для отправки их в терминальный сеанс через ocs. Ничего не вводится на страницы, пока вы не нажмете ярлык ($SHORTCUT$) или всплывающую кнопку.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "options_inspect_enable_name": {
+    "message": "Разрешить отправку в терминальные сеансы (ocs)"
+  },
+  "options_inspect_heading": {
+    "message": "Проверь и спроси"
+  },
+  "options_inspect_lead": {
+    "message": "Нажмите ярлык и щелкните элементы: они перейдут в чат на боковой панели этой вкладки или, на сайте, настроенном на сеанс терминала, в сеанс кодирования, работающий над этим проектом (через ocs), с указанием исходного местоположения и снимка экрана."
+  },
+  "options_inspect_revoke_dev": {
+    "message": "Отозвать согласие разработчика"
+  },
+  "options_inspect_revoke_test": {
+    "message": "Отозвать согласие на тестирование"
+  },
+  "options_inspect_shortcut_not_set": {
+    "message": "не установлено"
+  },
+  "options_inspect_unbind": {
+    "message": "Отвязать"
+  },
+  "options_inspect_rescope": {
+    "message": "Изменить область действия"
+  },
+  "options_inspect_rescope_hint": {
+    "message": "Путь на $ORIGIN$ охватывает привязка, например /owner/repo; / — это весь сайт.",
+    "placeholders": {
+      "origin": {
+        "content": "$1",
+        "example": "https://github.com"
+      }
+    }
+  },
+  "options_inspect_rescope_save": {
+    "message": "Сохранить"
+  },
+  "options_inspect_rescope_cancel": {
+    "message": "Отмена"
+  },
+  "options_notifications_heading": {
+    "message": "Уведомления"
+  },
+  "options_notifications_lead": {
+    "message": "Мягкое уведомление, когда мост соединяется или опускается, или задача панели завершается."
+  },
+  "options_page_title": {
+    "message": "Настройки chrome-use"
+  },
+  "options_privacy": {
+    "message": "Запускается локально · без отслеживания · без облака"
+  },
+  "options_request_failed": {
+    "message": "Запрос не выполнен"
+  },
+  "options_saved": {
+    "message": "Сохранено ✓"
+  },
+  "options_status_checking": {
+    "message": "Проверка…"
+  },
+  "options_status_checking_detail": {
+    "message": "передавай привет местному CLI"
+  },
+  "options_status_connected": {
+    "message": "Подключено"
+  },
+  "options_status_connected_detail": {
+    "message": "подключен к вашему местному CLI · готово"
+  },
+  "options_status_not_paired": {
+    "message": "Не в паре"
+  },
+  "options_status_not_paired_detail": {
+    "message": "запустите `chrome-use extension install`, затем снова откройте"
+  },
+  "options_tabs_attached": {
+    "message": "Вкладки $COUNT$ прилагаются",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "options_tabs_attached_one": {
+    "message": "1 вкладка прикреплена"
+  },
+  "options_tagline": {
+    "message": "Мост автоматизации локального браузера"
+  },
+  "options_turn_notify_hint": {
+    "message": "Когда задача боковой панели завершается, завершается сбоем, останавливается или ожидает вашего одобрения, на значке панели инструментов отображается уведомление и счетчик. Для разговора, который уже открыт на панели в выделенном окне, ничего не отображается."
+  },
+  "options_turn_notify_name": {
+    "message": "Уведомлять о завершении задачи"
+  },
+  "options_turn_sound_hint": {
+    "message": "Короткий звуковой сигнал, когда диалог, отображаемый на открытой боковой панели, завершается или ожидает вашего одобрения, когда панель скрыта или ее окно находится в фоновом режиме."
+  },
+  "options_turn_sound_name": {
+    "message": "Воспроизведение звука после завершения задачи"
+  },
+  "options_task_tabs_heading": {
+    "message": "Вкладки задач"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "Отключить звук на вкладках новых задач"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "Отключение звука на новых вкладках, созданных агентом, и их всплывающих окнах. Вкладки, которые вы открываете самостоятельно, сохраняют свои настройки звука."
+  },
+  "options_close_restored_name": {
+    "message": "Закрыть вкладки агента. Chrome восстанавливает"
+  },
+  "options_close_restored_hint": {
+    "message": "Когда Chrome восстанавливает ваш последний сеанс, открытые группы вкладок агента возвращаются вместе с ним. Выкл.: их вкладки покидают группу и остаются открытыми для вас. Включено: вкладки в этих группах закрываются при запуске браузера, если только это не приведет к закрытию последнего окна. Вкладки вне групп агентов не закрываются."
+  },
+  "options_close_restored_locked": {
+    "message": "Это установлено политикой вашей организации."
+  },
+  "options_work_in_heading": {
+    "message": "Агент боковой панели"
+  },
+  "options_work_in_hint": {
+    "message": "Эта вкладка: разговор на боковой панели вкладки работает на этой вкладке с вашими логинами (на ней отображается значок AI, и вы можете вернуть его). Свое окно: агент открывает свои вкладки в отдельном окне. Каждый разговор может изменить это."
+  },
+  "options_work_in_name": {
+    "message": "Агент работает в"
+  },
+  "options_work_in_tab": {
+    "message": "Эта вкладка"
+  },
+  "options_work_in_window": {
+    "message": "Своё окно"
+  },
+  "panel_a_tool": {
+    "message": "Инструмент"
+  },
+  "panel_access_allow_tools": {
+    "message": "Разрешить инструменты автоматически"
+  },
+  "panel_access_ask_first": {
+    "message": "Сначала спроси"
+  },
+  "panel_access_cli_permissions": {
+    "message": "Разрешения CLI"
+  },
+  "panel_access_follow_switch": {
+    "message": "Следовать за переключателем разрешений"
+  },
+  "panel_access_full": {
+    "message": "Полный доступ"
+  },
+  "panel_access_review_tools": {
+    "message": "Проверка одобрений инструмента"
+  },
+  "panel_access_title_ask": {
+    "message": "Запрашивает перед каждым изменением инструмента, команды или файла. Нажмите для полного доступа."
+  },
+  "panel_access_title_full": {
+    "message": "Автоматически разрешает запросы разрешений в этом разговоре. Нажмите, чтобы отключить это."
+  },
+  "panel_access_title_opencode": {
+    "message": "OpenCode использует свои собственные правила разрешений и может разрешать использование инструментов без запроса. Запросы, которые он отправляет, появляются здесь. Нажмите, чтобы автоматически разрешить эти запросы."
+  },
+  "panel_access_title_pi_browser": {
+    "message": "Pi никогда не запрашивает информацию перед запуском инструмента, поэтому он получает только инструменты браузера: никаких изменений оболочки или файлов. Нажмите для полного доступа."
+  },
+  "panel_access_title_pi_full": {
+    "message": "Pi запускает инструменты браузера, команды и изменения файлов. Нажмите только для инструментов браузера."
+  },
+  "panel_account_login_unknown": {
+    "message": "Вход неизвестен"
+  },
+  "panel_account_reported": {
+    "message": "Об аккаунте сообщили"
+  },
+  "panel_account_signed_in": {
+    "message": "Вошёл в систему"
+  },
+  "panel_account_signed_out": {
+    "message": "Вышел из системы"
+  },
+  "panel_acted_not_recorded": {
+    "message": "Страницы, на которых выполнялись действия: не записано"
+  },
+  "panel_acted_on": {
+    "message": "Действул на: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_action_reported_late": {
+    "message": "сообщается после завершения запроса"
+  },
+  "panel_action_unreported": {
+    "message": "признал, никогда не сообщал"
+  },
+  "panel_agent_chat_unsupported": {
+    "message": "Установлено · чат пока не поддерживается в панели"
+  },
+  "panel_agent_checking": {
+    "message": "Установлен · проверка…"
+  },
+  "panel_agent_config_only": {
+    "message": "Конфигурация найдена; программа не установлена"
+  },
+  "panel_agent_configure": {
+    "message": "Настроить"
+  },
+  "panel_agent_installed": {
+    "message": "Установлено"
+  },
+  "panel_agent_not_installed": {
+    "message": "Не установлено"
+  },
+  "panel_agent_status_failed": {
+    "message": "Установлен · статус недоступен"
+  },
+  "panel_agent_status_failed_reason": {
+    "message": "Установлен · статус недоступен: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_agent_status_title": {
+    "message": "Об этом сообщает CLI. Доступ к модели подтверждается при запуске разговора."
+  },
+  "panel_allow_all": {
+    "message": "Разрешить всем в этом разговоре"
+  },
+  "panel_allow_once": {
+    "message": "Разрешить один раз"
+  },
+  "panel_allow_turn": {
+    "message": "Разрешить этот поворот"
+  },
+  "panel_answer_each": {
+    "message": "Ответьте на каждый вопрос перед отправкой."
+  },
+  "panel_answer_label": {
+    "message": "Ответ: $QUESTION$",
+    "placeholders": {
+      "question": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_captured": {
+    "message": "Захваченный файл: да"
+  },
+  "panel_artifact_capturing": {
+    "message": "Захват…"
+  },
+  "panel_artifact_changed": {
+    "message": "Не показано: файл изменился во время чтения."
+  },
+  "panel_artifact_delivered": {
+    "message": "Сохранено на вашем пути: да"
+  },
+  "panel_artifact_download": {
+    "message": "Скачать"
+  },
+  "panel_artifact_empty": {
+    "message": "Не пустой: нет, файл пуст"
+  },
+  "panel_artifact_file": {
+    "message": "Файл"
+  },
+  "panel_artifact_finalizing": {
+    "message": "Завершение записи…"
+  },
+  "panel_artifact_gone": {
+    "message": "Файл больше не доступен."
+  },
+  "panel_artifact_not_delivered": {
+    "message": "Сохранено на вашем пути: нет"
+  },
+  "panel_artifact_not_delivered_detail": {
+    "message": "Сохранено на вашем пути: нет ($DETAIL$)",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_not_empty": {
+    "message": "Не пусто: да"
+  },
+  "panel_artifact_not_kept": {
+    "message": "файл не удалось сохранить"
+  },
+  "panel_artifact_read_failed": {
+    "message": "Не удалось прочитать файл: $REASON$.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_reading": {
+    "message": "Чтение файла…"
+  },
+  "panel_artifact_recording": {
+    "message": "Запись"
+  },
+  "panel_artifact_recording_now": {
+    "message": "Запись…"
+  },
+  "panel_artifact_save": {
+    "message": "Сохранить"
+  },
+  "panel_artifact_save_copy": {
+    "message": "Сохранить копию"
+  },
+  "panel_artifact_screenshot": {
+    "message": "Скриншот"
+  },
+  "panel_artifact_size": {
+    "message": "Размер: $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_no": {
+    "message": "Тип соответствует .$EXT$: нет ($MIME$)",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      },
+      "mime": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_artifact_type_unchecked": {
+    "message": "Тип соответствует .$EXT$: не проверено",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_yes": {
+    "message": "Тип соответствует .$EXT$: да",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unavailable": {
+    "message": "Недоступно: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unknown_type": {
+    "message": "неизвестный тип"
+  },
+  "panel_artifact_waiting": {
+    "message": "Ожидание файла…"
+  },
+  "panel_assessment_blocked": {
+    "message": "Заблокировано: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_disclaimer": {
+    "message": "Это чеки, выбранные агентом; они не доказывают, что весь запрос был выполнен."
+  },
+  "panel_assessment_lowered": {
+    "message": "Понижен: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_not_assessed": {
+    "message": "Агент не оценил этот запрос."
+  },
+  "panel_browser_tool": {
+    "message": "инструмент браузера"
+  },
+  "panel_cancel_request": {
+    "message": "Отменить запрос"
+  },
+  "panel_change_default_model": {
+    "message": "Изменить модель по умолчанию"
+  },
+  "panel_check_checked": {
+    "message": "Проверено"
+  },
+  "panel_check_claimed": {
+    "message": "Агент заявил"
+  },
+  "panel_check_evidence": {
+    "message": "$VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_evidence_when": {
+    "message": "$VERB$ '$PREDICATE$' и $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "time": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where": {
+    "message": "$VERB$ «$PREDICATE$» на $PLACE$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where_when": {
+    "message": "$VERB$ '$PREDICATE$' на $PLACE$ и $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      },
+      "time": {
+        "content": "$4"
+      }
+    }
+  },
+  "panel_check_failed": {
+    "message": "Проверка не удалась"
+  },
+  "panel_check_file": {
+    "message": "Файл $NAME$ — это $PREDICATE$.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_predicate": {
+    "message": "Проверьте: $PREDICATE$",
+    "placeholders": {
+      "predicate": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_check_stale": {
+    "message": "Чек устарел: на странице были совершены действия впоследствии"
+  },
+  "panel_check_unknown": {
+    "message": "Неизвестно"
+  },
+  "panel_check_unmet": {
+    "message": "Не выполнено"
+  },
+  "panel_check_verb_expect": {
+    "message": "страница показана"
+  },
+  "panel_check_verb_other": {
+    "message": "проверить:"
+  },
+  "panel_check_verb_read_back": {
+    "message": "выездная проверка:"
+  },
+  "panel_check_verb_url": {
+    "message": "браузер остановился на"
+  },
+  "panel_cli_account_metadata": {
+    "message": "CLI сообщает метаданные учетной записи"
+  },
+  "panel_cli_account_unverified": {
+    "message": "Состояние аккаунта не подтверждено"
+  },
+  "panel_cli_default": {
+    "message": "CLI по умолчанию"
+  },
+  "panel_cli_no_answer": {
+    "message": "CLI не ответил"
+  },
+  "panel_cli_signed_in": {
+    "message": "Отчеты CLI вошли в систему"
+  },
+  "panel_cli_signed_out": {
+    "message": "Отчеты CLI подписаны"
+  },
+  "panel_config_hidden_value": {
+    "message": "Скрытая структурированная или конфиденциальная ценность"
+  },
+  "panel_config_invalid_type": {
+    "message": "Сохраненное значение имеет неподдерживаемый тип; введите замену, чтобы отремонтировать ее."
+  },
+  "panel_config_no_changes": {
+    "message": "Измените поле перед предварительным просмотром."
+  },
+  "panel_config_restore_conflicts": {
+    "message": "Восстановлены неизмененные поля. Более поздние изменения сохранены в: $FIELDS$.",
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_restored": {
+    "message": "Исходная конфигурация была восстановлена и прочитана."
+  },
+  "panel_config_saved": {
+    "message": "Конфигурация сохранена и прочитана. Существующие беседы сохраняют свои текущие настройки."
+  },
+  "panel_config_title": {
+    "message": "Конфигурация $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_unavailable": {
+    "message": "Изменения конфигурации недоступны для этого хоста."
+  },
+  "panel_connection_connected": {
+    "message": "Локальный мост подключен"
+  },
+  "panel_connection_read_only": {
+    "message": "Подключено. Эта панель Windows доступна только для чтения; Автоматизация браузера CLI остается доступной."
+  },
+  "panel_connection_unavailable": {
+    "message": "Локальный мост недоступен. Запустите установку расширения chrome-use, затем обновите."
+  },
+  "panel_connection_update_cli": {
+    "message": "Мост подключен. Обновите chrome-use CLI, затем обновите, чтобы включить панель агента."
+  },
+  "panel_connection_waiting": {
+    "message": "В ожидании местного моста…"
+  },
+  "panel_control_agent": {
+    "message": "Агент работает"
+  },
+  "panel_control_resuming": {
+    "message": "Возобновление"
+  },
+  "panel_control_stop_requested": {
+    "message": "Запрошена остановка, ждём подтверждения"
+  },
+  "panel_control_stopped": {
+    "message": "Агент этого разговора остановился"
+  },
+  "panel_control_unknown": {
+    "message": "Состояние агента неизвестно"
+  },
+  "panel_conversation_untitled": {
+    "message": "Разговор"
+  },
+  "panel_copied": {
+    "message": "Скопировано ✓"
+  },
+  "panel_copy_command": {
+    "message": "Копировать команду"
+  },
+  "panel_decline": {
+    "message": "Снижение"
+  },
+  "panel_default_model": {
+    "message": "Модель по умолчанию"
+  },
+  "panel_delete_done_with_problems": {
+    "message": "Разговор удален. $PROBLEMS$",
+    "placeholders": {
+      "problems": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_not_removed": {
+    "message": "Не удалось удалить: $ITEMS$",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_session_files": {
+    "message": "Файлы сеанса агента не были удалены: $ERROR$.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_tabs_unconfirmed": {
+    "message": "chrome-use не смог подтвердить, что все вкладки браузера закрылись; оставшаяся вкладка может остаться в окне AI."
+  },
+  "panel_details": {
+    "message": "Подробности"
+  },
+  "panel_disable": {
+    "message": "Отключить"
+  },
+  "panel_edit": {
+    "message": "Редактировать"
+  },
+  "panel_empty_answer": {
+    "message": "Агент не вернул текст ответа."
+  },
+  "panel_empty_detail_window": {
+    "message": "Агент работает в собственном окне браузера. Эта страница остается в поле зрения."
+  },
+  "panel_enable": {
+    "message": "Включить"
+  },
+  "panel_error_cli_required": {
+    "message": "Для общения с локальным агентом требуется поддерживаемая текущая версия CLI."
+  },
+  "panel_error_direct_waiting": {
+    "message": "Прямое сообщение уже ожидает подтверждения остановки."
+  },
+  "panel_error_host_unconfirmed": {
+    "message": "Локальный хост не подтвердил эту операцию."
+  },
+  "panel_error_open_from_extension": {
+    "message": "Откройте эту страницу из расширения chrome-use."
+  },
+  "panel_error_pending_storage": {
+    "message": "Хранилище идентификаторов сообщений недоступно; сообщение не было отправлено."
+  },
+  "panel_field_effort": {
+    "message": "Усилие рассуждения"
+  },
+  "panel_field_haiku_model": {
+    "message": "Модель Хайку"
+  },
+  "panel_field_model": {
+    "message": "Модель"
+  },
+  "panel_field_opus_model": {
+    "message": "Модель Опус"
+  },
+  "panel_field_provider": {
+    "message": "Поставщик"
+  },
+  "panel_field_service_tier": {
+    "message": "Уровень обслуживания"
+  },
+  "panel_field_small_model": {
+    "message": "Маленькая модель"
+  },
+  "panel_field_sonnet_model": {
+    "message": "Модель сонета"
+  },
+  "panel_fork_context": {
+    "message": "Этот разговор продолжает разговор, чья последняя просьба закончилась неизвестным результатом. Перечисленные там действия, возможно, уже вступили в силу."
+  },
+  "panel_grant_active": {
+    "message": "Агент может использовать вашу вкладку: $TITLE$ · $ORIGIN$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_grant_not_adopted": {
+    "message": "Агенту сообщили о вашей вкладке, но его браузерная сессия еще не приняла ее: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_grant_page_unusable": {
+    "message": "На вкладке теперь отображается страница, которую агент не может использовать. Грант будет действовать до тех пор, пока вы не заберете его обратно или не закроете вкладку."
+  },
+  "panel_grant_refused_agent_tab": {
+    "message": "Эта вкладка уже является одной из собственных вкладок агента."
+  },
+  "panel_grant_refused_closed": {
+    "message": "Вкладка была закрыта."
+  },
+  "panel_grant_refused_not_web": {
+    "message": "Агенту может быть предоставлена ​​только веб-страница. Собственные страницы Chrome не могут."
+  },
+  "panel_grant_refused_other": {
+    "message": "Другой разговор использует эту вкладку. Сначала отнеси его туда."
+  },
+  "panel_grant_refused_web_store": {
+    "message": "Chrome не позволяет расширениям использовать Chrome Web Store, поэтому агент не может использовать эту вкладку."
+  },
+  "panel_grant_switch": {
+    "message": "Позвольте агенту использовать вместо этого эту вкладку"
+  },
+  "panel_grant_use": {
+    "message": "Разрешить агенту использовать эту вкладку"
+  },
+  "panel_grant_use_title": {
+    "message": "Агент работает в $URL$ с вашими логинами для этого разговора, пока вы не вернете вкладку. Значок на панели инструментов показывает ИИ, пока он предоставлен.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_image_attached": {
+    "message": "Прикрепленное изображение"
+  },
+  "panel_image_limit": {
+    "message": "Прикрепите до пяти изображений к сообщению."
+  },
+  "panel_image_remove": {
+    "message": "Удалить изображение"
+  },
+  "panel_image_unavailable": {
+    "message": "Сохраненное изображение недоступно."
+  },
+  "panel_inspect_added_live": {
+    "message": "Добавил в сообщение: $NAMES$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_inside": {
+    "message": "Внутри"
+  },
+  "panel_inspect_card_no_shot": {
+    "message": "Нет скриншота"
+  },
+  "panel_inspect_card_page": {
+    "message": "Страница"
+  },
+  "panel_inspect_card_selector": {
+    "message": "Селектор"
+  },
+  "panel_inspect_card_shot_alt": {
+    "message": "Скриншот $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_shot_pending": {
+    "message": "Делаем скриншот…"
+  },
+  "panel_inspect_card_source": {
+    "message": "Источник"
+  },
+  "panel_inspect_card_source_pending": {
+    "message": "Глядя…"
+  },
+  "panel_inspect_card_text": {
+    "message": "Текст"
+  },
+  "panel_inspect_chip_aria": {
+    "message": "Выбрал элемент $NAME$. Удалить удаляет его.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_aria_stale": {
+    "message": "Выбран элемент $NAME$, страница изменена с тех пор. Удалить удаляет его.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_foreign_frame": {
+    "message": "фрейм другого сайта"
+  },
+  "panel_inspect_chip_in_frame": {
+    "message": "в рамке"
+  },
+  "panel_inspect_chip_in_shadow": {
+    "message": "в тени DOM"
+  },
+  "panel_inspect_chip_pending": {
+    "message": "Скриншот и исходники еще будут"
+  },
+  "panel_inspect_chip_remove": {
+    "message": "Удалить этот элемент"
+  },
+  "panel_inspect_chip_remove_named": {
+    "message": "Удалить $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_stale": {
+    "message": "страница изменена"
+  },
+  "panel_inspect_chip_stale_title": {
+    "message": "Страница изменилась после того, как она была выбрана; агенту говорят, что его, возможно, больше нет."
+  },
+  "panel_inspect_context_summary": {
+    "message": "$COUNT$ выбрал элементы",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_removed_live": {
+    "message": "Удален $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_keep_going": {
+    "message": "Продолжайте идти"
+  },
+  "panel_memory_summarized": {
+    "message": "память суммирована"
+  },
+  "panel_memory_summarized_note": {
+    "message": "Во время этого запроса память агента суммировалась; показанная история завершена."
+  },
+  "panel_model_inspection_unavailable": {
+    "message": "Проверка модели CLI недоступна для этого хоста."
+  },
+  "panel_model_metadata_failed": {
+    "message": "Метаданные модели недоступны: $REASON$. Резервный список не был заменен; вы все равно можете ввести собственный идентификатор модели.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_model_not_checked": {
+    "message": "Доступ к модели CLI не проверялся."
+  },
+  "panel_model_reading": {
+    "message": "Чтение метаданных модели CLI…"
+  },
+  "panel_model_status": {
+    "message": "Версия CLI не проверена. Модели $COUNT$. $ACCOUNT$. Доступ к выполнению модели не проверен.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_partial": {
+    "message": "Версия CLI не проверена. Модели $COUNT$ (частичный каталог). $ACCOUNT$. Доступ к выполнению модели не проверен.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_version": {
+    "message": "CLI $VERSION$. Модели $COUNT$. $ACCOUNT$. Доступ к выполнению модели не проверен.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_model_status_version_partial": {
+    "message": "CLI $VERSION$. Модели $COUNT$ (частичный каталог). $ACCOUNT$. Доступ к выполнению модели не проверен.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_models_count": {
+    "message": "Модели $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_new_conversation": {
+    "message": "Новый разговор"
+  },
+  "panel_new_conversation_item": {
+    "message": "＋ Новый разговор"
+  },
+  "panel_no_answer": {
+    "message": "нет ответа"
+  },
+  "panel_no_conversations": {
+    "message": "Разговоров пока нет."
+  },
+  "panel_no_conversations_on": {
+    "message": "Разговоров о $DOMAIN$ пока нет.",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_old_build_busy": {
+    "message": "Для этого профиля все еще работает более старая сборка chrome-use, поэтому обновление пока не может вступить в силу. Ответьте или завершите разговор ниже, а затем отправьте его еще раз."
+  },
+  "panel_old_build_force_hint": {
+    "message": "Или запустите это в терминале, чтобы остановить все разговоры в старой сборке и позволить обновлению взять верх:"
+  },
+  "panel_old_build_open": {
+    "message": "Открыть"
+  },
+  "panel_old_build_stop": {
+    "message": "Прекрати это"
+  },
+  "panel_open_earlier_conversation": {
+    "message": "Открыть предыдущий разговор"
+  },
+  "panel_open_new_conversation": {
+    "message": "Открыть новый разговор"
+  },
+  "panel_page_chip_title": {
+    "message": "Отправлено с вашим сообщением: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_fallback": {
+    "message": "страница"
+  },
+  "panel_page_tab_last_active": {
+    "message": "Последняя вкладка, которую вы использовали в этом окне: $URL$. Выберите другого из списка.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_tab_picked": {
+    "message": "Выбранная вами вкладка: $URL$.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_you_sent": {
+    "message": "страница, которую вы отправили"
+  },
+  "panel_pending_text_missing": {
+    "message": "Исходный текст недоступен; очистите предупреждение или просмотрите историю разговоров."
+  },
+  "panel_phase_read_only": {
+    "message": "Открытие только для чтения"
+  },
+  "panel_phase_ready": {
+    "message": "Готово"
+  },
+  "panel_phase_unknown": {
+    "message": "Неизвестное состояние ответа"
+  },
+  "panel_pick_cancel_title": {
+    "message": "Хватит ковыряться (Esc)"
+  },
+  "panel_pick_failed": {
+    "message": "Не удалось начать выбирать на этой странице."
+  },
+  "panel_pick_permission_denied": {
+    "message": "Для сбора необходим доступ к этому сайту. Разрешите это, когда Chrome спросит, или нажмите Alt+Shift+C на странице. Чтобы больше не запрашивать информацию для каждого сайта, включите «Разрешить выбор элементов на всех сайтах» в настройках."
+  },
+  "panel_pick_title": {
+    "message": "Выберите элемент: щелкните один на странице, и он появится здесь (Shift для нескольких)"
+  },
+  "panel_pick_unavailable": {
+    "message": "На этой странице нельзя выбрать элементы"
+  },
+  "panel_pointed_at": {
+    "message": "Инструменты браузера указали на: $PAGES$.",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_choose_prompt": {
+    "message": "Выберите папку проекта для этого разговора"
+  },
+  "panel_project_header": {
+    "message": "Проект: $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_label": {
+    "message": "Папка проекта"
+  },
+  "panel_project_manual": {
+    "message": "Путь к папке"
+  },
+  "panel_project_manual_hint": {
+    "message": "На этом компьютере нет средства выбора папок. Введите полный путь к папке."
+  },
+  "panel_project_none_hint": {
+    "message": "Агент работает в личной папке для этого разговора. Выберите папку проекта, чтобы она могла читать и редактировать ваш проект."
+  },
+  "panel_project_other": {
+    "message": "Выберите папку…"
+  },
+  "panel_project_pi": {
+    "message": "Pi работает в своей личной папке."
+  },
+  "panel_project_private": {
+    "message": "Нет папки проекта"
+  },
+  "panel_project_remember": {
+    "message": "Использовать этот проект для $SITE$ в дальнейшем?",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_remember_no": {
+    "message": "Не сейчас"
+  },
+  "panel_project_remember_yes": {
+    "message": "Помните"
+  },
+  "panel_project_remembered": {
+    "message": "$SITE$ теперь использует этот проект.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_site_hint": {
+    "message": "Вспомнили по $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_repo_hint": {
+    "message": "Соответствует репозиторию $REPO$.",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_key_hint": {
+    "message": "Соответствует проекту $PROJECT$",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_label": {
+    "message": "Где это запомнить"
+  },
+  "panel_project_scope_repository": {
+    "message": "Этот репозиторий · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_scope_app": {
+    "message": "Это приложение · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_project": {
+    "message": "Этот проект · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_site": {
+    "message": "Весь сайт · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com"
+      }
+    }
+  },
+  "panel_project_scope_path": {
+    "message": "Этот путь · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "example.com/docs"
+      }
+    }
+  },
+  "panel_project_named": {
+    "message": "$NAME$ ($SCOPE$)",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_project_use": {
+    "message": "Использование"
+  },
+  "panel_question": {
+    "message": "Вопрос"
+  },
+  "panel_queue_count": {
+    "message": "$COUNT$ в очереди",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_count_paused": {
+    "message": "$COUNT$ поставлен в очередь, приостановлен",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_unconfirmed": {
+    "message": "Отправка неподтвержденная; проверка сохраненного сообщения"
+  },
+  "panel_queued": {
+    "message": "$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_direct": {
+    "message": "Отправить после остановки: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_edit_label": {
+    "message": "Изменить сообщение в очереди"
+  },
+  "panel_queued_empty": {
+    "message": "Enter сообщение или удалить его из очереди."
+  },
+  "panel_queued_load_first": {
+    "message": "Загрузите полное сообщение в очереди, прежде чем изменять его."
+  },
+  "panel_queued_load_full": {
+    "message": "Загрузить полный текст"
+  },
+  "panel_queued_loaded": {
+    "message": "Загружено полное сообщение в очереди."
+  },
+  "panel_queued_remove": {
+    "message": "Удалить"
+  },
+  "panel_queued_save": {
+    "message": "Сохранить редактирование"
+  },
+  "panel_queued_saved": {
+    "message": "Изменение сохранено; читаем очередь."
+  },
+  "panel_queued_unconfirmed": {
+    "message": "Изменение не подтверждено. Обновите очередь перед повторным редактированием."
+  },
+  "panel_recovery_action": {
+    "message": "$TOOL$ · возможно вступило в силу",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_action_on": {
+    "message": "$TOOL$ на $HOST$ · возможно, вступило в силу",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_recovery_alive": {
+    "message": "Старый процесс агента все еще работает."
+  },
+  "panel_writer_busy": {
+    "message": "Другое окно Codex использует этот диалог. Ни одно сообщение не было отправлено. Освободите разговор там и отправьте его сюда или продолжите с сохраненной истории в отдельной копии."
+  },
+  "panel_writer_legacy": {
+    "message": "Codex не смог возобновить этот разговор. Возможно, его использует другое окно. Вы можете продолжить с сохраненной истории, не закрывая оригинал."
+  },
+  "panel_writer_copy": {
+    "message": "Продолжить в копии"
+  },
+  "panel_writer_context": {
+    "message": "Первое сообщение запустит независимый поток Codex из сохраненной истории. Неудачные сообщения не воспроизводятся."
+  },
+  "panel_recovery_continue": {
+    "message": "Продолжить в новом разговоре"
+  },
+  "panel_recovery_end": {
+    "message": "Завершить старый процесс агента"
+  },
+  "panel_recovery_end_unconfirmed": {
+    "message": "Завершение старого процесса агента не подтверждено."
+  },
+  "panel_recovery_ended": {
+    "message": "Старый процесс агента был завершен."
+  },
+  "panel_recovery_exited": {
+    "message": "Старый процесс агента завершился."
+  },
+  "panel_recovery_forked": {
+    "message": "Эта просьба была продолжена в новом разговоре."
+  },
+  "panel_recovery_no_options": {
+    "message": "Завершить его или продолжить новый разговор не предлагается, поскольку его состояние невозможно доказать. Новый разговор, начатый нормально, не останавливает старого агента."
+  },
+  "panel_recovery_review": {
+    "message": "Проанализируйте, что могло произойти"
+  },
+  "panel_recovery_review_failed": {
+    "message": "Обзор не пройден: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_state_unknown": {
+    "message": "chrome-use не может определить, работает ли еще старый процесс агента."
+  },
+  "panel_recovery_unknown": {
+    "message": "Результат этого запроса неизвестен. Возможно, действия браузера уже вступили в силу."
+  },
+  "panel_redirect": {
+    "message": "Попросил $ASKED$, получил $LANDED$.",
+    "placeholders": {
+      "asked": {
+        "content": "$1"
+      },
+      "landed": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_request_changed": {
+    "message": "Этот запрос изменился. Прежде чем ответить, просмотрите его еще раз."
+  },
+  "panel_request_decision": {
+    "message": "Это действие требует решения."
+  },
+  "panel_request_form_unsafe": {
+    "message": "Эту форму невозможно безопасно заполнить здесь. Отклоните или отмените этот запрос."
+  },
+  "panel_request_mcp": {
+    "message": "Серверу MCP нужно решение."
+  },
+  "panel_request_needs_input": {
+    "message": "Агенту нужно ваше мнение"
+  },
+  "panel_request_opencode": {
+    "message": "Запрос на инструмент OpenCode"
+  },
+  "panel_request_permissions": {
+    "message": "Просмотрите запрошенный доступ для этого хода."
+  },
+  "panel_request_review": {
+    "message": "Просмотрите запрос агента"
+  },
+  "panel_request_sent": {
+    "message": "Выбор отправлен; ждем, пока агент продолжит."
+  },
+  "panel_request_stop_requested": {
+    "message": "Запрошена остановка; разрешение отключено. Вы все еще можете отказаться."
+  },
+  "panel_request_tool": {
+    "message": "Запрос инструмента"
+  },
+  "panel_request_truncated": {
+    "message": "Предварительный просмотр запроса неполный. Прекратите этот ответ, прежде чем что-либо одобрять."
+  },
+  "panel_request_unconfirmed": {
+    "message": "Ответ не подтвержден. Ожидание текущего состояния агента."
+  },
+  "panel_request_unsupported": {
+    "message": "Для этого запроса требуется формат ответа, который не может быть представлен в этом представлении. Остановите ответ и проверьте запрос CLI."
+  },
+  "panel_requirement": {
+    "message": "Требование"
+  },
+  "panel_respond_unconfirmed": {
+    "message": "Ответ не подтвержден. Прежде чем повторить попытку, прочтите текущее состояние."
+  },
+  "panel_resume_agent": {
+    "message": "Агент"
+  },
+  "panel_resume_cancel": {
+    "message": "Отмена"
+  },
+  "panel_resume_close": {
+    "message": "Закрыть"
+  },
+  "panel_resume_command_hint": {
+    "message": "Продолжить сеанс, начатый в терминале"
+  },
+  "panel_resume_confirm": {
+    "message": "Продолжить здесь в любом случае"
+  },
+  "panel_resume_continued": {
+    "message": "Продолжение сеанса $AGENT$.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_continued_in": {
+    "message": "Продолжение сеанса $AGENT$ в $DIR$.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      },
+      "dir": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_resume_delete_keeps": {
+    "message": "Удаляет историю панелей и вкладки браузера с этого компьютера. Сеанс CLI, который он продолжил, остается, и его все еще можно использовать в терминале."
+  },
+  "panel_resume_earlier": {
+    "message": "Ранее в этом сеансе · Сообщения $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_earlier_one": {
+    "message": "Ранее в этой сессии · 1 сообщение"
+  },
+  "panel_resume_empty": {
+    "message": "Сеансы не найдены."
+  },
+  "panel_resume_empty_query": {
+    "message": "Нет сеансов, соответствующих «$QUERY$».",
+    "placeholders": {
+      "query": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_loading": {
+    "message": "Ищу сеансы…"
+  },
+  "panel_resume_menu_item": {
+    "message": "Возобновить сеанс…"
+  },
+  "panel_resume_not_recorded": {
+    "message": "Более ранняя история не зафиксирована."
+  },
+  "panel_resume_omitted": {
+    "message": "Более ранние сообщения $COUNT$ не импортировались.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_omitted_one": {
+    "message": "1 более раннее сообщение не было импортировано."
+  },
+  "panel_resume_open": {
+    "message": "Открыть на панели"
+  },
+  "panel_resume_other": {
+    "message": "Другое"
+  },
+  "panel_resume_ownership": {
+    "message": "После продолжения сеанса здесь не продолжайте использовать его в терминале одновременно."
+  },
+  "panel_resume_project_refused": {
+    "message": "Папка сеанса $FOLDER$ является системной или домашней папкой, поэтому вместо этого этот разговор работает в его личной папке.",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_project_toggle": {
+    "message": "Показать или скрыть сеансы в $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_resuming": {
+    "message": "Открытие…"
+  },
+  "panel_resume_running": {
+    "message": "Активен в другом месте"
+  },
+  "panel_resume_search": {
+    "message": "Поиск сеансов"
+  },
+  "panel_resume_show_less": {
+    "message": "Показать меньше"
+  },
+  "panel_resume_show_more": {
+    "message": "Показать $COUNT$ больше",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_site_project": {
+    "message": "Этот сайт"
+  },
+  "panel_resume_title": {
+    "message": "Возобновить сеанс"
+  },
+  "panel_resume_tools": {
+    "message": "Инструменты"
+  },
+  "panel_resume_unsafe": {
+    "message": "Этот сеанс все еще активен в другом терминале; продолжение здесь может испортить его историю."
+  },
+  "panel_resume_unsafe_hint": {
+    "message": "Сначала закройте его там или все равно продолжайте."
+  },
+  "panel_resume_unsupported": {
+    "message": "Сеансы $AGENT$ не могут быть продолжены здесь.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_untitled": {
+    "message": "Сессия без названия"
+  },
+  "panel_resume_update_cli": {
+    "message": "Обновите chrome-use CLI, чтобы возобновить сеансы."
+  },
+  "panel_retry_default_model": {
+    "message": "Повторить попытку с моделью по умолчанию"
+  },
+  "panel_role_answer": {
+    "message": "Ответ"
+  },
+  "panel_role_progress": {
+    "message": "Примечание о ходе работы"
+  },
+  "panel_role_response": {
+    "message": "Ответ"
+  },
+  "panel_schedule_acknowledge": {
+    "message": "Признать неизвестный результат"
+  },
+  "panel_schedule_daily_at": {
+    "message": "Ежедневно в $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_delete": {
+    "message": "Удалить расписание"
+  },
+  "panel_schedule_disabled": {
+    "message": "Отключено"
+  },
+  "panel_schedule_editing": {
+    "message": "Редактировать «$NAME$»",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_enabled": {
+    "message": "Включено"
+  },
+  "panel_schedule_every": {
+    "message": "Каждую $MINUTES$ минуту",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_last": {
+    "message": "Последний: $RESULT$",
+    "placeholders": {
+      "result": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_next": {
+    "message": "Далее: $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_not_run": {
+    "message": "Еще не запущен"
+  },
+  "panel_schedule_open_run": {
+    "message": "Открытый пробег"
+  },
+  "panel_schedule_run_now": {
+    "message": "Беги сейчас"
+  },
+  "panel_schedule_weekdays_at": {
+    "message": "Будни в $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedules_empty": {
+    "message": "Расписаний пока нет. Добавьте один, чтобы запустить подсказку по таймеру."
+  },
+  "panel_scope_site": {
+    "message": "Этот сайт"
+  },
+  "panel_scope_site_domain": {
+    "message": "Этот сайт · $DOMAIN$",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_send": {
+    "message": "Отправить"
+  },
+  "panel_send_answers": {
+    "message": "Отправить ответы"
+  },
+  "panel_send_label": {
+    "message": "Отправить сообщение"
+  },
+  "panel_send_now": {
+    "message": "Отправить сейчас"
+  },
+  "panel_send_queue_label": {
+    "message": "Сообщение в очереди"
+  },
+  "panel_send_queue_title": {
+    "message": "Очередь — отправляется после текущего ответа."
+  },
+  "panel_send_stop_and_send": {
+    "message": "Остановить и отправить"
+  },
+  "panel_sent_with": {
+    "message": "Отправлено с: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_skill_ambiguous": {
+    "message": "Выберите, какой источник навыков использовать, из средства выбора."
+  },
+  "panel_skill_disabled": {
+    "message": "отключен"
+  },
+  "panel_skill_none": {
+    "message": "Нет навыков"
+  },
+  "panel_skill_unknown": {
+    "message": "Неизвестный или отключенный навык. Обновите навыки или выберите запись из средства выбора."
+  },
+  "panel_skill_use": {
+    "message": "Использование"
+  },
+  "panel_skills_empty": {
+    "message": "Для этого агента не найдено навыков."
+  },
+  "panel_speaker_assistant": {
+    "message": "Ассистент"
+  },
+  "panel_speaker_status": {
+    "message": "Статус ответа"
+  },
+  "panel_speaker_you": {
+    "message": "ты"
+  },
+  "panel_stall_banner": {
+    "message": "$TEXT$ Ничего не останавливалось автоматически.",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_no_activity": {
+    "message": "Агент некоторое время не проявлял никакой активности."
+  },
+  "panel_stall_no_progress": {
+    "message": "Страница не изменилась после последнего шага."
+  },
+  "panel_stall_repeated_failure": {
+    "message": "Тот же шаг не удался."
+  },
+  "panel_stall_repeated_failure_times": {
+    "message": "Тот же шаг $COUNT$ не удался несколько раз.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_repeated_result": {
+    "message": "Агент повторил тот же шаг с тем же результатом."
+  },
+  "panel_stall_repeated_result_times": {
+    "message": "Агент повторил тот же шаг с тем же результатом $COUNT$ раз.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_step_no_record": {
+    "message": "Нет записей о том, что он запускался"
+  },
+  "panel_step_reported_late": {
+    "message": "Сообщено после завершения запроса"
+  },
+  "panel_step_unfinished": {
+    "message": "Не закончил; возможно, сбежал"
+  },
+  "panel_steps_failed": {
+    "message": "$COUNT$ не удалось",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_failed_named": {
+    "message": "$COUNT$ не удалось: $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_steps_many": {
+    "message": "$COUNT$ шаги",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_one": {
+    "message": "$COUNT$ шаг",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stop": {
+    "message": "Стоп"
+  },
+  "panel_stray_no_record": {
+    "message": "$TOOL$: нет записей о его запуске",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stray_unfinished": {
+    "message": "$TOOL$: не закончил; возможно, сбежал",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_days_ago": {
+    "message": "$COUNT$ дн. назад",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_hours_ago": {
+    "message": "$COUNT$ ч назад",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_just_now": {
+    "message": "только что"
+  },
+  "panel_time_minutes_ago": {
+    "message": "$COUNT$ мин назад",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_tool_failed": {
+    "message": "Не удалось"
+  },
+  "panel_tool_running": {
+    "message": "Бег"
+  },
+  "panel_tools_browser_only": {
+    "message": "Только браузер"
+  },
+  "panel_tools_read_files": {
+    "message": "Браузер и чтение файлов"
+  },
+  "panel_tools_read_files_codex": {
+    "message": "Чтение браузера и файлов (остается оболочка Codex)"
+  },
+  "panel_tools_run_commands": {
+    "message": "Браузер, файлы и команды"
+  },
+  "panel_tools_write_files": {
+    "message": "Браузер, чтение и запись файлов"
+  },
+  "panel_unavailable_cancelled": {
+    "message": "Загрузка была отменена"
+  },
+  "panel_unavailable_changed": {
+    "message": "Файл изменился во время копирования"
+  },
+  "panel_unavailable_encoder_failed": {
+    "message": "ffmpeg не смог закодировать запись"
+  },
+  "panel_unavailable_encoder_missing": {
+    "message": "ffmpeg не установлен"
+  },
+  "panel_unavailable_failed": {
+    "message": "Не удалось захватить"
+  },
+  "panel_unavailable_interrupted": {
+    "message": "Захват был прерван"
+  },
+  "panel_unavailable_linked": {
+    "message": "Файл был ссылкой"
+  },
+  "panel_unavailable_missing": {
+    "message": "Файл отсутствует"
+  },
+  "panel_unavailable_not_owned": {
+    "message": "Файл принадлежит другому пользователю"
+  },
+  "panel_unavailable_not_regular": {
+    "message": "Не обычный файл"
+  },
+  "panel_unavailable_path_mismatch": {
+    "message": "Файл находился не там, где его положил chrome-use."
+  },
+  "panel_unavailable_quota": {
+    "message": "Для этого разговора недостаточно файлового пространства"
+  },
+  "panel_unavailable_timeout": {
+    "message": "Время захвата истекло"
+  },
+  "panel_unavailable_too_large": {
+    "message": "Слишком большой, чтобы сохранить копию"
+  },
+  "panel_unlinked_many": {
+    "message": "Записи браузера $COUNT$ не соответствуют шагу",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_unlinked_one": {
+    "message": "Запись браузера $COUNT$ не соответствует шагу",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_failed": {
+    "message": "Агенту не удалось получить эту вкладку, поэтому она работает в отдельном окне: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_page": {
+    "message": "Агент не может использовать эту страницу (страницу Chrome или не веб-страницу), поэтому он работает в своем собственном окне."
+  },
+  "panel_work_in_window_taken_back": {
+    "message": "Вы забрали вкладку обратно. Агент теперь работает в отдельном окне."
+  },
+  "panel_work_in_window_web_store": {
+    "message": "Chrome не позволяет расширениям использовать Chrome Web Store, поэтому агент работает в своем собственном окне."
+  },
+  "panel_working": {
+    "message": "Работаю"
+  },
+  "panel_working_folder": {
+    "message": "Рабочая папка: $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_your_answer": {
+    "message": "Ваш ответ"
+  },
+  "popup_desc_after_name": {
+    "message": "CLI управляет вашими собственными вкладками Chrome, вошедшими в систему, на этом компьютере только тогда, когда вы об этом спрашиваете."
+  },
+  "popup_desc_before_name": {
+    "message": "Ваш местный"
+  },
+  "popup_docs": {
+    "message": "Документы"
+  },
+  "popup_hint_check": {
+    "message": "Проверьте локальное соединение CLI:"
+  },
+  "popup_hint_check_and_reopen": {
+    "message": "Проверьте локальный CLI, затем снова откройте это всплывающее окно для повторного подключения:"
+  },
+  "popup_hint_install_host": {
+    "message": "Локальный chrome-use CLI не зарегистрировал собственный хост для этого Chrome. Если он был запущен отдельно с --user-data-dir (например, с помощью сценария), выполните команду ниже: она также регистрирует запущенные экземпляры Chrome с пользовательскими каталогами данных на macOS/Linux.. Затем снова откройте боковую панель."
+  },
+  "popup_inspect": {
+    "message": "Проверить элемент"
+  },
+  "popup_inspect_failed": {
+    "message": "Не удалось запустить Inspect & Ask на этой странице."
+  },
+  "popup_inspect_title": {
+    "message": "Выберите элемент на этой странице и отправьте запрос на изменение своему агенту кодирования (Alt+Shift+C)."
+  },
+  "popup_privacy": {
+    "message": "Запускается локально · никакого отслеживания"
+  },
+  "popup_settings": {
+    "message": "Настройки"
+  },
+  "popup_standalone": {
+    "message": "Откройте это всплывающее окно из расширения chrome-use."
+  },
+  "popup_status_checking": {
+    "message": "Проверка…"
+  },
+  "popup_status_checking_detail": {
+    "message": "передавай привет местному CLI"
+  },
+  "popup_status_connected": {
+    "message": "Подключено"
+  },
+  "popup_status_connected_detail": {
+    "message": "локальное соединение CLI подтверждено"
+  },
+  "popup_status_connecting": {
+    "message": "Подключение…"
+  },
+  "popup_status_connecting_detail": {
+    "message": "ждём ответа от местного CLI"
+  },
+  "popup_status_not_paired": {
+    "message": "Не в паре"
+  },
+  "popup_status_not_paired_detail": {
+    "message": "нет локального chrome-use, связанного с CLI"
+  },
+  "popup_tab_count": {
+    "message": "Вкладки $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "popup_tab_count_one": {
+    "message": "1 вкладка"
+  },
+  "popup_tagline": {
+    "message": "Мост автоматизации локального браузера"
+  },
+  "sidepanel_access_browser_only_claude_pi": {
+    "message": "Только браузер (Claude или Pi)"
+  },
+  "sidepanel_access_read_files": {
+    "message": "Браузер и чтение файлов"
+  },
+  "sidepanel_access_run_commands": {
+    "message": "Браузер, файлы и команды"
+  },
+  "sidepanel_access_write_files": {
+    "message": "Браузер, чтение и запись файлов"
+  },
+  "sidepanel_agent": {
+    "message": "Агент"
+  },
+  "sidepanel_agent_configuration": {
+    "message": "Конфигурация агента"
+  },
+  "sidepanel_agent_requests": {
+    "message": "Запросы агента"
+  },
+  "sidepanel_agent_settings": {
+    "message": "Настройки агента"
+  },
+  "sidepanel_agent_working": {
+    "message": "Агент работает"
+  },
+  "sidepanel_agents_and_models_label": {
+    "message": "Агенты и модели"
+  },
+  "sidepanel_agents_and_models_title": {
+    "message": "Агенты и модели"
+  },
+  "sidepanel_allowed_tools": {
+    "message": "Разрешенные инструменты"
+  },
+  "sidepanel_apply_config_hint": {
+    "message": "Обновляет настройки этого агента на компьютере. Запущенные разговоры сохраняют свою текущую конфигурацию."
+  },
+  "sidepanel_apply_configuration": {
+    "message": "Применить конфигурацию"
+  },
+  "sidepanel_attach_images": {
+    "message": "Прикрепите изображения"
+  },
+  "sidepanel_back_title": {
+    "message": "Вернуться к разговору"
+  },
+  "sidepanel_changes_to_apply": {
+    "message": "Изменения, которые необходимо применить"
+  },
+  "sidepanel_checking_connection": {
+    "message": "Проверка локального соединения…"
+  },
+  "sidepanel_clear_send_warning": {
+    "message": "Очистить предупреждение об отправке"
+  },
+  "sidepanel_cli_default": {
+    "message": "CLI по умолчанию"
+  },
+  "sidepanel_close": {
+    "message": "Закрыть"
+  },
+  "sidepanel_conversation_label": {
+    "message": "Разговор"
+  },
+  "sidepanel_conversation_options": {
+    "message": "Варианты разговора"
+  },
+  "sidepanel_conversation_scope": {
+    "message": "Какие разговоры"
+  },
+  "sidepanel_conversations": {
+    "message": "Разговоры"
+  },
+  "sidepanel_custom_model": {
+    "message": "Пользовательский идентификатор модели"
+  },
+  "sidepanel_custom_model_placeholder": {
+    "message": "Переопределяет меню модели"
+  },
+  "sidepanel_custom_program": {
+    "message": "Индивидуальная программа"
+  },
+  "sidepanel_custom_program_placeholder": {
+    "message": "Используйте обнаруженную программу"
+  },
+  "sidepanel_default_model": {
+    "message": "Модель по умолчанию"
+  },
+  "sidepanel_delete": {
+    "message": "Удалить"
+  },
+  "sidepanel_delete_confirm_detail": {
+    "message": "Удаляет историю панели, собственные файлы сеансов агента CLI и вкладки браузера с этого компьютера. Это невозможно отменить."
+  },
+  "sidepanel_delete_confirm_title": {
+    "message": "Удалить этот разговор?"
+  },
+  "sidepanel_delete_conversation": {
+    "message": "Удалить разговор"
+  },
+  "sidepanel_discard_preview": {
+    "message": "Отменить предварительный просмотр"
+  },
+  "sidepanel_empty_detail": {
+    "message": "По умолчанию агент работает в этой вкладке. Вы можете выбрать отдельное окно."
+  },
+  "sidepanel_empty_title": {
+    "message": "Чем я могу помочь?"
+  },
+  "sidepanel_enabled": {
+    "message": "Включено"
+  },
+  "sidepanel_example_tasks": {
+    "message": "Примеры задач"
+  },
+  "sidepanel_extension_settings": {
+    "message": "Настройки расширения"
+  },
+  "sidepanel_find_again": {
+    "message": "Найти снова"
+  },
+  "sidepanel_follow_permission_switch": {
+    "message": "Следовать за переключателем разрешений"
+  },
+  "sidepanel_full_access": {
+    "message": "Полный доступ"
+  },
+  "sidepanel_grant_take_back": {
+    "message": "Вернуть вкладку"
+  },
+  "sidepanel_import_archive": {
+    "message": "Локальный ZIP-архив или архив .skill"
+  },
+  "sidepanel_import_folder": {
+    "message": "Локальная папка"
+  },
+  "sidepanel_import_git": {
+    "message": "Git HTTPS URL"
+  },
+  "sidepanel_import_skills": {
+    "message": "Импортировать навыки"
+  },
+  "sidepanel_import_source": {
+    "message": "Источник импорта"
+  },
+  "sidepanel_import_source_placeholder": {
+    "message": "Абсолютный путь или репозиторий URL"
+  },
+  "sidepanel_inspect_chips": {
+    "message": "Выбранные элементы"
+  },
+  "sidepanel_inspect_replies": {
+    "message": "Ответы агентов"
+  },
+  "sidepanel_jump_latest": {
+    "message": "↓ Последние"
+  },
+  "sidepanel_keep": {
+    "message": "Держите"
+  },
+  "sidepanel_library_skill_name": {
+    "message": "Название навыка библиотеки"
+  },
+  "sidepanel_local_agents": {
+    "message": "Местные агенты"
+  },
+  "sidepanel_local_agents_hint": {
+    "message": "На этом компьютере обнаружены интерфейсы командной строки агента. Настройка редактирует собственные настройки CLI."
+  },
+  "sidepanel_message_keys": {
+    "message": "Enter для отправки · Ctrl/⌘+Enter для остановки и отправки · Shift+Enter для новой строки"
+  },
+  "sidepanel_message_label": {
+    "message": "Сообщение"
+  },
+  "sidepanel_message_placeholder": {
+    "message": "Спросите что угодно, @вкладку или/за навыки"
+  },
+  "sidepanel_model": {
+    "message": "Модель"
+  },
+  "sidepanel_model_status_unchecked": {
+    "message": "Доступ к модели CLI не проверялся."
+  },
+  "sidepanel_more_options": {
+    "message": "Больше возможностей"
+  },
+  "sidepanel_new_conversation": {
+    "message": "Новый разговор"
+  },
+  "sidepanel_new_conversation_options": {
+    "message": "Новые варианты разговора"
+  },
+  "sidepanel_new_schedule": {
+    "message": "Новое расписание"
+  },
+  "sidepanel_no_skill": {
+    "message": "Нет навыков"
+  },
+  "sidepanel_open_in_tab": {
+    "message": "Открыть во вкладке"
+  },
+  "sidepanel_page_detach": {
+    "message": "Не отправлять эту страницу"
+  },
+  "sidepanel_page_from_window": {
+    "message": "Страница:"
+  },
+  "sidepanel_page_picker": {
+    "message": "Какая вкладка этого окна"
+  },
+  "sidepanel_page_title": {
+    "message": "chrome-use помощник"
+  },
+  "sidepanel_phase_ready": {
+    "message": "Готово"
+  },
+  "sidepanel_pick_cancel": {
+    "message": "Отмена"
+  },
+  "sidepanel_pick_element": {
+    "message": "Выберите элемент"
+  },
+  "sidepanel_pick_hint": {
+    "message": "Щелкните элемент на странице · Shift+нажмите несколько раз · Esc отменяет действие"
+  },
+  "sidepanel_preview_changes": {
+    "message": "Предварительный просмотр изменений"
+  },
+  "sidepanel_privacy_hint": {
+    "message": "Ваш CLI может отправлять задачи и наблюдения за страницами в настроенную службу модели. История разговоров сохраняется на этом компьютере."
+  },
+  "sidepanel_prompt": {
+    "message": "Подскажите"
+  },
+  "sidepanel_queued_messages": {
+    "message": "Сообщения в очереди"
+  },
+  "sidepanel_reasoning_effort": {
+    "message": "Усилие рассуждения"
+  },
+  "sidepanel_record_task": {
+    "message": "Запишите это задание"
+  },
+  "sidepanel_record_task_hint": {
+    "message": "Запишите вкладку браузера агента только для этого сообщения. Запись останется на этом компьютере."
+  },
+  "sidepanel_recovery_hint": {
+    "message": "Доставка не подтверждена. Повторная попытка использует тот же идентификатор сообщения. Удаление этого предупреждения не отменяет задачу, которая могла быть доставлена ​​агенту."
+  },
+  "sidepanel_refresh": {
+    "message": "Обновить"
+  },
+  "sidepanel_refresh_schedules": {
+    "message": "Обновить расписания"
+  },
+  "sidepanel_refresh_skills": {
+    "message": "Обновить навыки"
+  },
+  "sidepanel_reload_models": {
+    "message": "Перезагрузить модели из CLI"
+  },
+  "sidepanel_restore_change": {
+    "message": "Восстановить это изменение"
+  },
+  "sidepanel_resume_queue": {
+    "message": "Резюме по порядку"
+  },
+  "sidepanel_retry_same_message": {
+    "message": "Повторить то же сообщение"
+  },
+  "sidepanel_save_conversation_options": {
+    "message": "Сохранить параметры разговора"
+  },
+  "sidepanel_save_library_skill": {
+    "message": "Сохранить навык библиотеки"
+  },
+  "sidepanel_save_schedule": {
+    "message": "Сохранить расписание"
+  },
+  "sidepanel_schedule_advanced": {
+    "message": "Модель и инструменты"
+  },
+  "sidepanel_schedule_automatic": {
+    "message": "Автоматически разрешать разрешенные инструменты"
+  },
+  "sidepanel_schedule_cron": {
+    "message": "Пятипольный cron"
+  },
+  "sidepanel_schedule_daily": {
+    "message": "Ежедневно в ЧЧ:ММ"
+  },
+  "sidepanel_schedule_effort_placeholder": {
+    "message": "CLI по умолчанию; Только Codex или Claude"
+  },
+  "sidepanel_schedule_interval": {
+    "message": "Каждые N минут"
+  },
+  "sidepanel_schedule_name": {
+    "message": "Имя"
+  },
+  "sidepanel_schedule_timing_placeholder": {
+    "message": "60, 09:00 или 0 9 * * 1-5"
+  },
+  "sidepanel_schedule_weekdays": {
+    "message": "Будние дни в HH:MM"
+  },
+  "sidepanel_schedule_when": {
+    "message": "Когда"
+  },
+  "sidepanel_scheduled_prompts": {
+    "message": "Запланированные подсказки"
+  },
+  "sidepanel_schedules_hint": {
+    "message": "Запускается во время работы службы локального агента. Время использует местный часовой пояс этого хоста. Пропущенные месячные проходят один раз. Забег с неизвестным результатом требует вашего рассмотрения, прежде чем можно будет начать следующий."
+  },
+  "sidepanel_scope_all": {
+    "message": "Все"
+  },
+  "sidepanel_scope_this_site": {
+    "message": "Этот сайт"
+  },
+  "sidepanel_send_message": {
+    "message": "Отправить сообщение"
+  },
+  "sidepanel_service_tier": {
+    "message": "Уровень обслуживания"
+  },
+  "sidepanel_skill": {
+    "message": "Навык"
+  },
+  "sidepanel_skill_editor": {
+    "message": "Напишите библиотечный навык"
+  },
+  "sidepanel_skill_library": {
+    "message": "Библиотека навыков"
+  },
+  "sidepanel_skill_library_hint": {
+    "message": "Записи библиотеки доступны агентам в этом профиле Chrome. Ваши существующие навыки здесь доступны только для чтения."
+  },
+  "sidepanel_skill_name_placeholder": {
+    "message": "имя в нижнем регистре"
+  },
+  "sidepanel_skills": {
+    "message": "Навыки"
+  },
+  "sidepanel_stop": {
+    "message": "Стоп"
+  },
+  "sidepanel_stop_and_send": {
+    "message": "Остановить и отправить"
+  },
+  "sidepanel_suggest_links": {
+    "message": "Объясните ссылки на этой странице"
+  },
+  "sidepanel_suggest_summarize": {
+    "message": "Подведите итоги на этой странице"
+  },
+  "sidepanel_suggest_table": {
+    "message": "Извлечь таблицу с этой страницы"
+  },
+  "sidepanel_tab_agents": {
+    "message": "Агенты"
+  },
+  "sidepanel_tab_schedules": {
+    "message": "Расписания"
+  },
+  "sidepanel_tier_priority": {
+    "message": "Приоритет"
+  },
+  "sidepanel_tier_priority_codex": {
+    "message": "Приоритет (Codex)"
+  },
+  "sidepanel_tier_standard": {
+    "message": "Стандартный"
+  },
+  "sidepanel_tier_standard_codex": {
+    "message": "Стандартный (Codex)"
+  },
+  "sidepanel_transcript": {
+    "message": "Стенограмма разговора"
+  },
+  "sidepanel_turn_options_hint": {
+    "message": "Применимо к этому разговору. Изменения вступят в силу при следующем ответе без редактирования настроек CLI."
+  },
+  "sidepanel_work_in": {
+    "message": "Агент работает в"
+  },
+  "sidepanel_work_in_tab": {
+    "message": "Эта вкладка"
+  },
+  "sidepanel_work_in_window": {
+    "message": "Своё окно"
+  },
+  "timeline_assessment_blocked": {
+    "message": "Заблокировано"
+  },
+  "timeline_assessment_checks_passed": {
+    "message": "Проверка браузера агента пройдена"
+  },
+  "timeline_assessment_not_checked": {
+    "message": "Не проверено"
+  },
+  "timeline_assessment_read_only": {
+    "message": "Только чтение, нечего проверять"
+  },
+  "timeline_assessment_not_recorded": {
+    "message": "Чеки не зарегистрированы"
+  },
+  "timeline_assessment_pending": {
+    "message": "Ожидается оценка"
+  },
+  "timeline_assessment_some_checks_passed": {
+    "message": "Некоторые проверки пройдены"
+  },
+  "timeline_error_chunks_out_of_order": {
+    "message": "Завершенные фрагменты ответа прибыли не по порядку."
+  },
+  "timeline_error_cursor_mismatch": {
+    "message": "Курсор разговора не соответствовал полученным событиям."
+  },
+  "timeline_error_history_gap": {
+    "message": "В истории разговоров есть пробел. Обновите страницу, прежде чем полагаться на это представление."
+  },
+  "timeline_note_failed_queue_paused": {
+    "message": "Ответ не удался. Сообщения в очереди приостанавливаются."
+  },
+  "timeline_note_interrupted_queue_paused": {
+    "message": "Ответ прерван. Сообщения в очереди приостанавливаются."
+  },
+  "timeline_outcome_completed": {
+    "message": "Завершено"
+  },
+  "timeline_outcome_failed": {
+    "message": "Не удалось"
+  },
+  "timeline_outcome_interrupted": {
+    "message": "Прерванный"
+  },
+  "timeline_outcome_unknown": {
+    "message": "Результат неизвестен"
+  },
+  "timeline_phase_failed": {
+    "message": "Ответ не выполнен"
+  },
+  "timeline_phase_idle": {
+    "message": "Готово"
+  },
+  "timeline_phase_interrupted": {
+    "message": "Ответ прерван"
+  },
+  "timeline_phase_recovery_required": {
+    "message": "Предыдущий результат не подтвержден"
+  },
+  "timeline_phase_running": {
+    "message": "Отвечая"
+  },
+  "timeline_phase_starting": {
+    "message": "Стартовый агент"
+  },
+  "timeline_phase_stopping": {
+    "message": "Ожидание подтверждения остановки"
+  },
+  "timeline_phase_waiting_input": {
+    "message": "Ждем вашего ответа"
+  },
+  "timeline_queue_edited": {
+    "message": "Отредактировано перед отправкой"
+  },
+  "timeline_queue_removed": {
+    "message": "Удален из очереди"
+  },
+  "timeline_tool_browser": {
+    "message": "Браузер · $TOOL$",
+    "placeholders": {
+      "tool": {
+        "content": "$1",
+        "example": "open"
+      }
+    }
+  },
+  "timeline_tool_changed_files": {
+    "message": "Измененные файлы"
+  },
+  "timeline_tool_generic": {
+    "message": "Инструмент"
+  },
+  "timeline_tool_preview_shortened": {
+    "message": "[Предварительный просмотр инструмента был сокращен]"
+  },
+  "timeline_tool_ran_command": {
+    "message": "Выполнил команду"
+  },
+  "timeline_tool_result": {
+    "message": "Результат инструмента"
+  },
+  "timeline_tool_searched_web": {
+    "message": "Искал в Интернете"
+  },
+  "timeline_verdict_confirmed": {
+    "message": "Подтверждено"
+  },
+  "timeline_verdict_failed": {
+    "message": "Не удалось"
+  },
+  "timeline_verdict_no_browser_record": {
+    "message": "Нет записи браузера"
+  },
+  "timeline_verdict_not_checked": {
+    "message": "Не проверено"
+  },
+  "timeline_verdict_page_not_recorded": {
+    "message": "Страница не записана"
+  },
+  "options_pick_all_name": {
+    "message": "Разрешить chrome-use на всех сайтах"
+  },
+  "options_pick_all_hint": {
+    "message": "Когда меню менеджера паролей (Bitwarden, 1Password…) закрывает поле на открытой вкладке chrome-use, chrome-use закрывает его, уводя фокус из поля; без этого он будет ждать, пока вы нажмете Escape. Он также позволяет выбирать элементы без подсказок на каждом сайте. Chrome спрашивает один раз. Расширение касается страницы только на открытой вкладке chrome-use или когда вы выбираете там элемент."
+  },
+  "options_site_access_heading": {
+    "message": "Доступ к сайту"
+  },
+  "popup_site_access_text": {
+    "message": "Доступ к сайту отключен. Когда меню менеджера паролей закрывает поле на вкладке chrome-use, агент ждет, пока вы нажмете Escape."
+  },
+  "popup_site_access_button": {
+    "message": "Разрешить на всех сайтах"
+  },
+  "bg_site_access_title": {
+    "message": "Меню менеджера паролей блокирует chrome-use"
+  },
+  "bg_site_access_message": {
+    "message": "Нажмите, чтобы разрешить chrome-use на всех сайтах, чтобы он мог закрыть меню в следующий раз."
+  },
+  "ext_version_cli_outdated": {
+    "message": "chrome-use CLI $LATEST$ доступен (у вас $CURRENT$).",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      },
+      "current": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_too_old": {
+    "message": "Ваш chrome-use CLI $CURRENT$ слишком стар для этого расширения. Обновите его до $LATEST$.",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "latest": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_switch": {
+    "message": "chrome-use CLI $VERSION$ установлен. Он вступает во владение, когда агент простаивает.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_cli_upgrading": {
+    "message": "Обновление chrome-use CLI…"
+  },
+  "ext_version_cli_failed": {
+    "message": "Обновление CLI не завершилось. Запустите это в терминале:"
+  },
+  "ext_version_cli_auto_failed": {
+    "message": "chrome-use CLI $LATEST$ не удалось установить автоматически. Запустите это в терминале:",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_pending": {
+    "message": "Расширение $VERSION$ загружается и устанавливается, когда агент простаивает.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_updated": {
+    "message": "Расширение обновлено до $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_hold_busy": {
+    "message": "Ожидание: выполняется команда."
+  },
+  "ext_version_hold_recent": {
+    "message": "Ожидание: агент использовал браузер в последнюю минуту."
+  },
+  "ext_version_hold_applying": {
+    "message": "Установка…"
+  },
+  "ext_version_action_upgrade_cli": {
+    "message": "Обновление CLI"
+  },
+  "ext_version_action_apply_update": {
+    "message": "Обновить сейчас"
+  },
+  "bg_cli_upgrade_timeout": {
+    "message": "Обновление CLI заняло более пяти минут, и от него отказались."
+  },
+  "bg_cli_upgrade_no_host": {
+    "message": "chrome-use CLI не подключен, поэтому не может обновиться самостоятельно."
+  },
+  "bg_update_not_now": {
+    "message": "Обновление невозможно установить прямо сейчас; он устанавливается, когда агент простаивает."
+  },
+  "popup_update_failed": {
+    "message": "Не удалось запустить обновление."
+  },
+  "ext_version_cli_legacy": {
+    "message": "Ваш chrome-use CLI слишком стар, чтобы обновляться отсюда. Переустановите его в терминале:"
+  },
+  "sidepanel_copy_elements": {
+    "message": "Копировать элементы"
+  },
+  "sidepanel_copy_input": {
+    "message": "Копировать сообщение"
+  },
+  "sidepanel_copy_input_title": {
+    "message": "Ваши слова и каждый выбранный элемент в виде текста"
+  },
+  "panel_copy_failed": {
+    "message": "Не удалось скопировать в буфер обмена"
+  },
+  "options_stealth_heading": {
+    "message": "Скрытый режим"
+  },
+  "options_stealth_lead": {
+    "message": "Не оставляйте на страницах, управляемых агентом, ничего, что мог бы видеть сайт."
+  },
+  "options_stealth_name": {
+    "message": "Скрытый режим"
+  },
+  "options_stealth_hint": {
+    "message": "Включено по умолчанию. Затем chrome-use не добавляет на страницу ничего собственного: ни наложения, ни глобальных переменных страницы, ни реальных событий ввода. Отключите его, чтобы использовать функции, отображаемые на страницах, например курсор агента. Inspect & Ask по-прежнему работает в любом случае, поскольку вы запускаете его самостоятельно."
+  },
+  "options_cursor_locked": {
+    "message": "Чтобы использовать его, отключите режим скрытности выше."
+  },
+  "options_cursor_cleanup_pending": {
+    "message": "Очистка курсора еще не подтверждена для всех вкладок. Перезагрузите затронутые страницы, прежде чем полагаться на скрытность. Очистка повторяется при следующем подключении агента."
+  },
+  "panel_window_unconfirmed": {
+    "message": "Не удалось подтвердить окно браузера. Обновите и повторите попытку."
+  },
+  "panel_window_no_page": {
+    "message": "Для этого разговора нет сохраненной веб-страницы. Откройте беседу и сначала выберите страницу."
+  },
+  "panel_window_focus_failed": {
+    "message": "Не удалось подтвердить, что запрошенное окно браузера находится впереди."
+  },
+  "panel_delete_page_failed": {
+    "message": "Не удалось очистить адрес сохраненной страницы: $1."
+  },
+  "panel_open_initial_page": {
+    "message": "Начальная страница"
+  },
+  "panel_open_final_page": {
+    "message": "Последняя страница"
+  },
+  "panel_window_no_initial_page": {
+    "message": "Для этого разговора не было записано исходной веб-страницы."
+  },
+  "panel_taint_title": {
+    "message": "Эта команда содержит текст с веб-страницы."
+  },
+  "panel_taint_remote_exec": {
+    "message": "Эта команда загружает и запускает код веб-страницы, на которую указывает"
+  },
+  "panel_taint_body": {
+    "message": "Агент прочитал эти строки на странице, а не в ваших сообщениях. Страницы могут размещать инструкции для агентов. Разрешить, только если вы хотели, чтобы это работало; оно не было одобрено автоматически."
+  },
+  "panel_onboard_title": {
+    "message": "Настройте chrome-use на этом компьютере"
+  },
+  "panel_onboard_intro": {
+    "message": "Панель работает через небольшую локальную программу, которая запускает на этом компьютере ваш агент кодирования (Codex, Claude Code, OpenCode или Pi). Он еще не установлен."
+  },
+  "panel_onboard_mac_step_download": {
+    "message": "Загрузите установщик ниже."
+  },
+  "panel_onboard_mac_step_open": {
+    "message": "Откройте его на панели загрузки, затем дважды щелкните ChromeUse и выберите «Открыть». Ни пароля, ни терминала."
+  },
+  "panel_onboard_step_back": {
+    "message": "Вернись сюда. Панель подключается сама за несколько секунд."
+  },
+  "panel_onboard_win_step_open": {
+    "message": "Откройте PowerShell (меню «Пуск», введите PowerShell)."
+  },
+  "panel_onboard_win_step_paste": {
+    "message": "Вставьте команду ниже и нажмите Enter."
+  },
+  "panel_onboard_linux_step_open": {
+    "message": "Откройте терминал."
+  },
+  "panel_onboard_linux_step_paste": {
+    "message": "Вставьте команду ниже и нажмите Enter."
+  },
+  "panel_onboard_download_mac": {
+    "message": "Скачать для Mac"
+  },
+  "panel_onboard_download_mac_arm": {
+    "message": "Скачать для Mac (Apple Silicon)"
+  },
+  "panel_onboard_download_mac_intel": {
+    "message": "Скачать для Mac (Intel)"
+  },
+  "panel_onboard_terminal_instead": {
+    "message": "Предпочитаете терминал?"
+  },
+  "panel_onboard_terminal_command": {
+    "message": "Команда установки"
+  },
+  "panel_onboard_waiting": {
+    "message": "Жду ответа chrome-use…"
+  },
+  "panel_onboard_help": {
+    "message": "Установить помощь"
+  },
+  "panel_onboard_downloading": {
+    "message": "Загрузка…"
+  },
+  "panel_onboard_downloaded": {
+    "message": "Скачано. Откройте его для установки."
+  },
+  "panel_onboard_download_failed": {
+    "message": "Загрузка не завершилась. Вместо этого используйте команду установки ниже."
+  },
+  "panel_onboard_show_download": {
+    "message": "Показать в папке"
+  },
+  "panel_onboard_connected": {
+    "message": "Подключено"
+  },
+  "panel_onboard_popup_next": {
+    "message": "Откройте боковую панель chrome-use, чтобы выбрать агента и задать свой первый вопрос."
+  },
+  "panel_onboard_agents_title": {
+    "message": "Ваши агенты кодирования"
+  },
+  "panel_onboard_agents_ready": {
+    "message": "Вы можете начать: введите запрос ниже."
+  },
+  "panel_onboard_agents_sign_in": {
+    "message": "Войдите в систему одного агента, а затем вернитесь. Панель проверит еще раз, когда вы вернетесь."
+  },
+  "panel_onboard_agents_none": {
+    "message": "Панели необходим один агент кодирования на этом компьютере. Установите его, войдите в систему и снова нажмите «Проверить»."
+  },
+  "panel_onboard_agent_ready": {
+    "message": "Готово"
+  },
+  "panel_onboard_agent_sign_in": {
+    "message": "Вышел из системы"
+  },
+  "panel_onboard_agent_unverified": {
+    "message": "Установлено"
+  },
+  "panel_onboard_agent_install": {
+    "message": "Не установлено"
+  },
+  "panel_onboard_agent_sign_in_how": {
+    "message": "Войдите один раз в терминал:"
+  },
+  "panel_onboard_agent_unverified_how": {
+    "message": "Вход еще не проверен. Нажмите «Проверить вход» или войдите один раз в терминал:"
+  },
+  "panel_onboard_agent_install_link": {
+    "message": "Как установить $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_onboard_recheck": {
+    "message": "Проверить вход"
+  },
+  "panel_onboard_hide": {
+    "message": "Скрыть"
+  },
+  "panel_onboard_status_missing": {
+    "message": "chrome-use еще не установлен на этом компьютере"
+  },
+  "panel_onboard_status_missing_detail": {
+    "message": "Следуйте инструкциям ниже; это обновляется само собой."
+  },
+  "panel_onboard_already_installed": {
+    "message": "Уже установили CLI? Зарегистрируйте его для этого Chrome:"
+  },
+  "panel_onboard_agent_check_failed": {
+    "message": "Не удалось прочитать состояние входа. Если первое сообщение не удалось, войдите в систему один раз в терминале:"
+  },
+  "panel_teach_start": {
+    "message": "Запишите поток для воспроизведения (модель не требуется)"
+  },
+  "panel_teach_stop": {
+    "message": "Остановите запись и просмотрите шаги."
+  },
+  "panel_teach_failed": {
+    "message": "Не удалось начать запись на этой странице."
+  },
+  "panel_teach_permission_denied": {
+    "message": "Для записи необходим доступ к этому сайту. Разрешите это, когда Chrome спросит."
+  },
+  "panel_teach_host_failed": {
+    "message": "chrome-use CLI не ответил. Обновите его (обновление chrome-use) и повторите попытку."
+  },
+  "panel_teach_review_title": {
+    "message": "Записанный поток: просмотрите перед сохранением"
+  },
+  "panel_teach_name": {
+    "message": "Название потока"
+  },
+  "panel_teach_param_secret": {
+    "message": "`$NAME$` — это введенный вами секрет (никогда не сохраняемый). Передайте его при запуске скрипта: --arg-env $NAME$=YOUR_ENV_VAR",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_param_file": {
+    "message": "`$NAME$` — это файл, который вы загрузили. Передайте его при запуске скрипта: --arg $NAME$=path/to/file",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_edit": {
+    "message": "Редактировать сценарий"
+  },
+  "panel_teach_source": {
+    "message": "Скрипт (список операций JSON)"
+  },
+  "panel_teach_save": {
+    "message": "Сохранить скрипт"
+  },
+  "panel_teach_discard": {
+    "message": "Отбросить"
+  },
+  "panel_teach_close": {
+    "message": "Закрыть"
+  },
+  "panel_teach_saved": {
+    "message": "Сохранено в $PATH$. Запустите его с помощью:",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_context": {
+    "message": "Просмотр контекста"
+  },
+  "panel_operator_live": {
+    "message": "Управляется $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_ended": {
+    "message": "Открыл $VALUE$ (сессия окончена)",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_unknown_agent": {
+    "message": "агент"
+  },
+  "panel_operator_last": {
+    "message": "последний: $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_loading": {
+    "message": "Загрузка…"
+  },
+  "panel_operator_no_context": {
+    "message": "Нет читабельного контекста для этого разговора."
+  },
+  "panel_handoff_title": {
+    "message": "Вручено вам"
+  },
+  "panel_handoff_until_url": {
+    "message": "Это продолжается, как только адрес соответствует $VALUE$.",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_text": {
+    "message": "Это продолжится, как только на странице появится «$VALUE$».",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_gone": {
+    "message": "Это продолжится, как только $VALUE$ исчезнет со страницы.",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_change": {
+    "message": "Он выглядит снова, когда страница меняется"
+  },
+  "panel_handoff_done": {
+    "message": "Готово, отдай назад"
+  },
+  "panel_handoff_sent": {
+    "message": "Отмечено как выполненное"
+  },
+  "panel_speed_fast": {
+    "message": "Быстро"
+  },
+  "panel_speed_thorough": {
+    "message": "Тщательный"
+  },
+  "panel_speed_fast_title": {
+    "message": "Быстро: минимум усилий и Sonnet для Claude Code, если вы не выбрали модель. Ответы начинаются раньше; подходит для большинства задач браузера. Применяется к новым разговорам; нажмите, чтобы увидеть «Тщательно»."
+  },
+  "panel_speed_thorough_title": {
+    "message": "Тщательное: стандартная модель рассуждения CLI. Медленнее запускается; для длительных или сложных задач. Применяется к новым разговорам; нажмите для быстрого."
+  },
+  "panel_plan_title": {
+    "message": "План утверждения"
+  },
+  "panel_plan_detail": {
+    "message": "Агент хочет реализовать этот план. Утвердите, чтобы продолжить, или отклоните, чтобы остановить задачу."
+  },
+  "panel_plan_reason": {
+    "message": "Почему нет? (необязательно, отправляется с отклонением)"
+  },
+  "panel_plan_approve": {
+    "message": "Утвердить план"
+  },
+  "panel_plan_reject": {
+    "message": "Отклонить"
+  },
+  "panel_plan_sites": {
+    "message": "Сайты: $SITES$",
+    "placeholders": {
+      "sites": {
+        "content": "$1"
+      }
+    }
+  }
+}

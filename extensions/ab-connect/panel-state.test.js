@@ -271,3 +271,11 @@ test('a read-only turn is labelled as owing no check', () => {
   assert.equal(assessmentLabel({ assessment: { final: { status: 'notChecked', reason: 'readOnly' } } }), 'Read only, nothing to check');
   assert.equal(assessmentLabel({ assessment: { final: { status: 'notChecked', reason: 'notAssessed' } } }), 'Not checked');
 });
+
+test('a confirmed automatic fork annotates only the current turn', () => {
+  const panel = new PanelTimeline();
+  panel.apply([event(1, 'user', { messageId: 'first' }), event(2, 'user', { messageId: 'next' }),
+    event(3, 'ready', { messageId: 'next', automaticCopy: true })], 3);
+  assert.ok(!panel.turns.get('first').autoCopy);
+  assert.equal(panel.turns.get('next').autoCopy, true);
+});

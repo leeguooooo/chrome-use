@@ -4,11 +4,12 @@
 // Opens standalone (file://) too, with a friendly demo state, so the design is
 // viewable without the extension context.
 
-import { t, applyI18n } from './i18n.js'
+import { t, i18nReady, applyI18n } from './i18n.js'
 import { SITE_ACCESS } from './site-access.js'
 import { MUTE_TASK_TABS } from './agent-tab-audio.js'
 import { CLOSE_RESTORED_CHOICE, CLOSE_RESTORED_POLICY, closeRestoredSwitchView } from './restored-groups.js'
 
+await i18nReady;
 applyI18n(document)
 
 const DEFAULTS = { ab_stealth: true, ab_notify: false, ab_turn_notify: true, ab_turn_sound: true, ab_cursor: false, ab_idle_detach_secs: 0, ab_work_in: 'tab', [MUTE_TASK_TABS]: true, [CLOSE_RESTORED_CHOICE]: false }

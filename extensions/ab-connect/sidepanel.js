@@ -1,11 +1,11 @@
 import { missingHostHint } from './native-host-hint.js';
 import { createPanelOnboarding } from './onboarding.js';
-import { PanelTimeline, phaseLabels, assessmentLabel, outcomeLabel, stepVerdict, verdictLabels, stepActions, actingPages, notStarted } from './panel-state.js';
+import { readableError, PanelTimeline, phaseLabels, assessmentLabel, outcomeLabel, stepVerdict, verdictLabels, stepActions, actingPages, notStarted } from './panel-state.js';
 import { heifConverter, isHeif, prepareImage } from './image-attachment.js';
 import { renderMarkdown } from './markdown.js';
 import { handoffSummary, operatorSummary, targetIdOfTab } from './tab-operator.js';
 import { oldBuildBlocking } from './panel-errors.js';
-import { t, messageMap, applyI18n, i18nReady } from './i18n.js';
+import { t, messageMap, applyI18n, i18nReady, languages, preference } from './i18n.js';
 import { renderReplies, validReplies } from './inspect-replies.js';
 import { createResumePicker, parseResumeCommand, importedView, RESUME_TEXT } from './resume-picker.js';
 import { createProjectChoice, folderLabel } from './project-picker.js';
@@ -241,7 +241,17 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       nodes.notice.textContent=t('panel_ui_stale');nodes.notice.hidden=false;return;
     }
     const blocking = oldBuildBlocking(text);
-    if (!blocking) { nodes.notice.textContent = text; nodes.notice.hidden = false; return; }
+    if (!blocking) {
+      const message = readableError(text);
+      nodes.notice.textContent = message.text;
+      if (message.detail) {
+        const details = element('details');
+        details.append(element('summary', t('panel_error_details')), element('pre', message.detail));
+        nodes.notice.append(details);
+      }
+      nodes.notice.hidden = false;
+      return;
+    }
     // An older build keeps its service while one of its conversations works
     // or waits for the user; name them and offer to open or stop each.
     const title = id => titleOf(conversations.find(c => c.id === id), 'panel_conversation_untitled');
@@ -342,6 +352,29 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   let receipt = null, mutatingQueue = false;
   // Independent of layout writes from other panels. A hidden panel never
   // keeps the animation strip mounted. The static frame survives playback.
+  const language = document.getElementById('panelLanguage');
+  const applyLanguage = document.getElementById('applyLanguage');
+  if (language && applyLanguage) {
+    for (const [code, name] of Object.entries(languages)) {
+      const option = element('option', name);
+      option.value = code;
+      language.append(option);
+    }
+    language.value = preference;
+    language.addEventListener('change', () => { applyLanguage.hidden = language.value === preference; });
+    applyLanguage.addEventListener('click', async () => {
+      if (sending || convertingImages || mutatingQueue || pendingMessages.size || nodes.message.value ||
+          chipRecord.items.length || [...drafts].some(([id, text]) => id !== selected && text) ||
+          [...imageDrafts.values()].some(images => images.length) || !nodes.scheduleEditor.hidden) {
+        language.closest('details').open = false;
+        return error(t('panel_language_draft'));
+      }
+      try {
+        await storage.local.set({ ab_panel_language: language.value });
+        location.reload();
+      } catch (reason) { error(reason); }
+    });
+  }
   const themePicker = document.getElementById('panelTheme');
   const stage = document.getElementById('stellarStage');
   let theme = 'default';
@@ -1295,8 +1328,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   function renderOutcome(card, turn) {
     const label = outcomeLabel(turn);
     card.outcome.classList.toggle('interrupted', turn.outcome === 'interrupted');
-    section(card, 'outcome', { label, error: turn.error, notes: turn.notes }, () => {
+    section(card, 'outcome', { label, autoCopy: turn.autoCopy, error: turn.error, notes: turn.notes }, () => {
       const lines = [];
+      if (turn.autoCopy) lines.push(element('div', t('panel_auto_copy'), 'outcome'));
       if (label) lines.push(element('div', label, `outcome ${turn.outcome || turn.legacyTerminal || ''}`));
       for (const key of turn.notes) { const row = timeline.rows.find(candidate => candidate.key === key); if (row) { const view = messageView(row); updateRowView(view, row, false); lines.push(view.container); } }
       return lines;
@@ -1328,6 +1362,17 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       if (turn.forkedTo) { block.append(element('p', t('panel_recovery_forked')), button(t('panel_open_new_conversation'), async () => { await list(); select(turn.forkedTo); })); return [block]; }
       if (copyable) {
         if (!turn.notes.length) block.append(element('p', t(busy ? 'panel_writer_busy' : 'panel_writer_legacy')));
+        if (busy && turn.user?.text && !turn.user.attachments?.length) {
+          block.append(button(t('panel_ui_draft'), async () => {
+            if (sending || nodes.message.value || chipRecord.items.length || imageDrafts.get(selected)?.length) {
+              nodes.message.focus?.();
+              return;
+            }
+            nodes.message.value = turn.user.text;
+            renderDelivery();
+            nodes.message.focus?.();
+          }));
+        }
         block.append(button(t('panel_writer_copy'), () => recoveryFork(), 'primary'));
         return [block];
       }
@@ -1702,7 +1747,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         const project = panelSupport?.projectDirectory ? projectChoice.value() : '';
         if (project) options.project = project;
         const result = await api('conversationCreate', options); rememberAgent(options.agentId);
-        conversations.unshift(result.conversation); conversationChoices(); select(result.conversation.id, true); nodes.message.value = typed;
+        conversations.unshift(result.conversation); conversationChoices(); select(result.conversation.id, true);
+        drafts.delete(''); // The new conversation now owns this draft.
+        nodes.message.value = typed;
         // Where it works was chosen before it existed; its first turn already
         // runs in this tab when it works here.
         if (tabBound) { await setWorkIn(result.conversation.id, workInFor('')); newWorkIn = null; await maybeAutoLend(); }

@@ -833,3 +833,12 @@ html[data-mode="tab"] .conversation-menu { left:auto; right:auto; width:min(calc
 }
 @keyframes stellar-spin{to{transform:translateX(-100%)}}
 @keyframes stellar-beam{0%,100%{transform:translate(-50%,-38%) scale(1)}50%{transform:translate(-50%,-38%) scale(1.08) rotate(3deg)}}
+
+/* Leave room for translated controls at the minimum panel width. */
+#chatMenu .pop-sheet { max-width:calc(100vw - 20px); max-height:calc(100dvh - 60px); overflow:auto }
+.panel-menu .theme-picker span { flex:0 1 auto; overflow-wrap:anywhere }
+.panel-menu .theme-picker select { min-width:0; flex-shrink:1 }
+.panel-menu button, .suggestions button, .recovery-block button, #disableStellar {
+  white-space:normal; overflow-wrap:anywhere; height:auto; max-width:100%;
+}
+#notice pre { white-space:pre-wrap; overflow-wrap:anywhere }

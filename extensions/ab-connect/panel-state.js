@@ -156,6 +156,8 @@ export class PanelTimeline {
         row.failed = item.is_error === true || item.status === 'failed' || Boolean(item.error);
         row.completed = data.completed === true;
         row.text = describeTool(item);
+      } else if (event.kind === 'ready' && data.automaticCopy) {
+        this.turn(data.messageId, event.at).autoCopy = true;
       } else if (event.kind === 'request') {
         // A request id can come back with a new revision (a re-sent request or a
         // new process reusing JSON-RPC ids); the older card is retired.
@@ -257,6 +259,16 @@ export function readableError(text) {
   const raw = String(text);
   if (raw.startsWith('[codex_thread_busy]')) return { text: t('panel_writer_busy') };
   if (raw === 'Backend refused thread/resume; its protocol error was not treated as success') return { text: t('panel_writer_legacy') };
+  const hints = [
+    [/^\[codex_fork_failed\]|^Backend did not confirm a distinct fork/, 'panel_error_fork'],
+    [/timed? out|timeout/i, 'panel_error_timeout'],
+    [/native host.*disconnected|agent disconnected/i, 'panel_error_offline'],
+    [/at capacity|rate limit exceeded/i, 'panel_error_limit'],
+    [/not logged in|authentication required/i, 'panel_error_signin'],
+    [/permission denied|EACCES/i, 'panel_error_permission'],
+    [/^Backend refused |^Codex could not resume/, 'panel_error_backend'],
+  ];
+  for (const [pattern, key] of hints) if (pattern.test(raw)) return { text: t(key), detail: raw };
   try {
     const parsed = JSON.parse(raw.slice(raw.indexOf('{')));
     const message = parsed?.error?.message || parsed?.message || (typeof parsed?.error === 'string' ? parsed.error : '');

@@ -42,3 +42,6 @@ if (mismatches.length > 0) {
 }
 
 console.log(`Versions are in sync: ${packageVersion}`);
+
+// Both CI and the private release runner call this preflight.
+await import('./check-locales.js');

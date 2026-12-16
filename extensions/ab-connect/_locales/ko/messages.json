@@ -1,0 +1,4435 @@
+{
+  "panel_language": {
+    "message": "언어"
+  },
+  "panel_auto_locale": {
+    "message": "Chrome 언어 사용"
+  },
+  "panel_language_save": {
+    "message": "적용 및 새로고침"
+  },
+  "panel_language_draft": {
+    "message": "언어를 변경하기 전에 초안과 첨부 파일을 보내거나 지웁니다."
+  },
+  "panel_auto_copy": {
+    "message": "다른 창이 이전 스레드를 사용하고 있습니다. 이 대화는 별도의 사본으로 계속되었습니다. 이전 메시지는 재전송되지 않았습니다."
+  },
+  "panel_error_backend": {
+    "message": "상담원이 요청을 거부했습니다. 모델과 연결을 확인하세요."
+  },
+  "panel_error_fork": {
+    "message": "별도의 사본을 확인할 수 없습니다. 아무것도 전송되지 않았습니다. 다른 창에서 원래 스레드를 닫고 다시 시도하십시오."
+  },
+  "panel_error_timeout": {
+    "message": "상담원이 응답하는 데 시간이 너무 오래 걸렸습니다. 다시 시도하기 전에 배송을 확인하세요."
+  },
+  "panel_error_offline": {
+    "message": "로컬 에이전트의 연결이 끊어졌습니다. 다시 시도하기 전에 다시 연결하세요."
+  },
+  "panel_error_limit": {
+    "message": "모델이 용량에 도달했습니다. 기다리거나 모델을 전환하세요."
+  },
+  "panel_error_signin": {
+    "message": "선택한 에이전트에 로그인하고 다시 시도하세요."
+  },
+  "panel_error_permission": {
+    "message": "허가가 거부되었습니다. 선택한 폴더와 접근 설정을 확인하세요."
+  },
+  "panel_error_details": {
+    "message": "기술적인 세부사항"
+  },
+  "panel_prompt_summary": {
+    "message": "이 페이지의 핵심 내용을 항목별로 요약해 주세요."
+  },
+  "panel_prompt_table": {
+    "message": "이 페이지의 기본 테이블 또는 목록을 Markdown 테이블로 추출합니다."
+  },
+  "panel_prompt_links": {
+    "message": "이 페이지에서 중요한 링크를 찾아 각 링크가 어디로 가는지 설명하세요."
+  },
+  "panel_theme_off": {
+    "message": "Stellar 끄기"
+  },
+  "panel_theme": {
+    "message": "테마"
+  },
+  "panel_theme_default": {
+    "message": "시스템"
+  },
+  "panel_theme_still": {
+    "message": "Stellar · 정적"
+  },
+  "panel_theme_motion": {
+    "message": "Stellar · 애니메이션"
+  },
+  "panel_ui_previous": {
+    "message": "원래 대기열 보기"
+  },
+  "panel_ui_previous_help": {
+    "message": "텍스트만 복사하세요. 첨부 파일과 탭 액세스는 그대로 유지됩니다. 원본은 대기열에 남아 있습니다. 두 번 보내지 마십시오."
+  },
+  "panel_ui_no_pending": {
+    "message": "원래 대기열이 비어 있습니다."
+  },
+  "panel_ui_draft": {
+    "message": "초안에 추가"
+  },
+  "panel_ui_copied": {
+    "message": "추가됨"
+  },
+  "panel_ui_hide": {
+    "message": "대기열 닫기"
+  },
+  "panel_ui_too_long": {
+    "message": "먼저 현재 초안을 줄이세요."
+  },
+  "panel_ui_save_first": {
+    "message": "메시지를 로드하고 이동하기 전에 편집 내용을 저장하세요."
+  },
+  "panel_ui_open": {
+    "message": "탭에서 열기"
+  },
+  "panel_ui_refresh": {
+    "message": "대화 새로고침"
+  },
+  "panel_ui_delete": {
+    "message": "대화 삭제"
+  },
+  "panel_ui_more": {
+    "message": "대화 메뉴"
+  },
+  "panel_ui_tools": {
+    "message": "도구 및 전송 옵션"
+  },
+  "panel_ui_compact": {
+    "message": "컴팩트한 레이아웃"
+  },
+  "panel_ui_enter": {
+    "message": "Enter는 줄 바꿈을 삽입합니다."
+  },
+  "panel_ui_search": {
+    "message": "채팅, 사이트 또는 모델 검색"
+  },
+  "panel_ui_tasks": {
+    "message": "활성 및 대기 중"
+  },
+  "panel_ui_pin": {
+    "message": "이 채팅을 고정하세요"
+  },
+  "panel_ui_unpin": {
+    "message": "이 채팅 고정 해제"
+  },
+  "panel_ui_pick": {
+    "message": "페이지 요소 선택"
+  },
+  "panel_ui_teach": {
+    "message": "워크플로 기록"
+  },
+  "panel_ui_mention": {
+    "message": "@ 탭 참조"
+  },
+  "panel_ui_no_match": {
+    "message": "일치하는 항목 없음"
+  },
+  "panel_ui_tab_notice": {
+    "message": "페이지 링크만 삽입하세요. 탭 액세스 권한이 부여되지 않습니다."
+  },
+  "panel_ui_sending": {
+    "message": "보내는 중…"
+  },
+  "panel_ui_uploading": {
+    "message": "첨부파일 업로드 중…"
+  },
+  "panel_ui_confirming": {
+    "message": "배송 확인 중…"
+  },
+  "panel_ui_busy": {
+    "message": "귀하의 요청을 처리하는 중입니다."
+  },
+  "panel_ui_stopping": {
+    "message": "중지 확인을 기다리는 중"
+  },
+  "panel_ui_held": {
+    "message": "이전 작업이 예기치 않게 실행되는 것을 방지하기 위해 일시 중지되었습니다. 재개하기 전에 검토하세요."
+  },
+  "panel_ui_wait": {
+    "message": "이 응답 후에 자동으로 시작됩니다."
+  },
+  "panel_ui_priority": {
+    "message": "현재 작업이 중지되기를 기다리는 중"
+  },
+  "panel_ui_recovery": {
+    "message": "계속하기 전에 이전 결과를 검토하세요."
+  },
+  "panel_ui_run": {
+    "message": "지금 보내기"
+  },
+  "panel_ui_first": {
+    "message": "다음 실행"
+  },
+  "panel_ui_up": {
+    "message": "위로 이동"
+  },
+  "panel_ui_down": {
+    "message": "아래로 이동"
+  },
+  "panel_ui_stale": {
+    "message": "대기열이 변경되었습니다. 새로고침하고 다시 검토하세요."
+  },
+  "panel_ui_link": {
+    "message": "페이지 컨텍스트"
+  },
+  "panel_ui_empty_image": {
+    "message": "첨부된 이미지를 설명해보세요."
+  },
+  "panel_ui_reconnect": {
+    "message": "다시 연결 중... 저장된 메시지를 먼저 확인합니다."
+  },
+  "panel_ui_shortcuts": {
+    "message": "Enter 전송 · 새 회선의 경우 Shift+Enter"
+  },
+  "panel_ui_caution": {
+    "message": "다음 메시지가 먼저 표시됩니다. 이전 작업은 일시 중지된 상태로 유지됩니다."
+  },
+  "panel_ui_paused_busy": {
+    "message": "새 메시지도 다시 시작할 때까지 기다립니다."
+  },
+  "panel_ui_confirmed": {
+    "message": "받았다. 진행 상황 확인 중…"
+  },
+  "sidepanel_site_approvals": {
+    "message": "사이트 승인"
+  },
+  "panel_site_approval_notification_title": {
+    "message": "chrome-use는 $HOST$에 대한 승인이 필요합니다",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_title": {
+    "message": "$HOST$에서 에이전트를 허용하시겠습니까?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_why": {
+    "message": "왜?"
+  },
+  "panel_site_approval_action": {
+    "message": "명령"
+  },
+  "panel_site_approval_session": {
+    "message": "세션"
+  },
+  "panel_site_allow_once": {
+    "message": "한 번만 허용"
+  },
+  "panel_site_allow_always": {
+    "message": "이 사이트에서 항상 허용"
+  },
+  "panel_site_decline": {
+    "message": "거절하다"
+  },
+  "panel_site_decision_failed": {
+    "message": "선택사항을 기록할 수 없습니다. 다시 시도해 보세요."
+  },
+  "panel_site_reason_sensitive_site": {
+    "message": "민감한 사이트(은행, 중개업, 암호화폐 또는 정부 ID)"
+  },
+  "panel_site_reason_download": {
+    "message": "다운로드 승인을 설정했습니다."
+  },
+  "panel_site_reason_payment_input": {
+    "message": "결제 카드 필드"
+  },
+  "panel_site_reason_password_input": {
+    "message": "비밀번호 또는 일회용 코드 필드"
+  },
+  "panel_site_reason_purchase": {
+    "message": "구매한 것 같네요"
+  },
+  "panel_site_reason_first_visit": {
+    "message": "이 사이트를 처음으로"
+  },
+  "panel_site_reason_confirm_site": {
+    "message": "먼저 물어보세요 목록에"
+  },
+  "panel_site_reason_managed": {
+    "message": "조직에서 요구하는 사항"
+  },
+  "options_perm_heading": {
+    "message": "권한 및 안전"
+  },
+  "options_perm_lead": {
+    "message": "상담원이 귀하에게 질문하기 전에 어떤 사이트에서 수행할 수 있는 작업입니다. CLI는 모든 작업 전에 이를 확인합니다. 페이지에는 아무것도 추가되지 않습니다."
+  },
+  "options_perm_managed_notice": {
+    "message": "이러한 설정 중 일부는 조직에서 관리하며 여기에서 변경할 수 없습니다."
+  },
+  "options_perm_sensitive_name": {
+    "message": "민감한 사이트에서는 먼저 물어보세요"
+  },
+  "options_perm_sensitive_hint": {
+    "message": "chrome-use 배송 목록의 은행, 중개업, 암호화폐 거래소 및 정부 ID 사이트. 사이트의 모든 작업은 귀하가 사이트를 허용할 때까지 귀하를 기다립니다."
+  },
+  "options_perm_locked": {
+    "message": "관리됨"
+  },
+  "options_perm_ask_name": {
+    "message": "전에는 항상 물어보세요"
+  },
+  "options_perm_ask_hint": {
+    "message": "모든 사이트에서 항상 허용하는 사이트도 마찬가지입니다. 결제 필드 및 구매는 기본적으로 켜져 있습니다. 상담원이 직접 로그인하고 다운로드하기 때문에 비밀번호 필드와 다운로드가 꺼져 있습니다."
+  },
+  "options_perm_first_name": {
+    "message": "새 사이트에서 처음으로 질문하기"
+  },
+  "options_perm_first_hint": {
+    "message": "기본적으로 꺼져 있습니다. 아직 결정하지 않은 사이트에서 에이전트가 수행할 수 없는 작업."
+  },
+  "options_perm_allowed_name": {
+    "message": "승인된 사이트"
+  },
+  "options_perm_allowed_hint": {
+    "message": "'이 사이트에서 항상 허용'을 선택한 사이트입니다. 사이트는 하위 도메인을 다룹니다."
+  },
+  "options_perm_add_allowed": {
+    "message": "승인된 사이트 추가"
+  },
+  "options_perm_add": {
+    "message": "추가"
+  },
+  "options_perm_blocked_name": {
+    "message": "차단된 사이트"
+  },
+  "options_perm_blocked_hint": {
+    "message": "대리인은 이에 대해 전혀 조치를 취하지 않을 수 있습니다."
+  },
+  "options_perm_add_blocked": {
+    "message": "차단된 사이트 추가"
+  },
+  "options_perm_managed_name": {
+    "message": "조직에서 설정"
+  },
+  "options_perm_history_name": {
+    "message": "허가 내역"
+  },
+  "options_perm_history_hint": {
+    "message": "귀하의 답변과 목록 변경 사항이 최신순으로 표시됩니다(최근 200개)."
+  },
+  "options_perm_history_clear": {
+    "message": "기록 지우기"
+  },
+  "options_perm_history_empty": {
+    "message": "아직 결정이 없습니다."
+  },
+  "options_perm_kind_download": {
+    "message": "다운로드(기본적으로 꺼져 있음)"
+  },
+  "options_perm_kind_payment_input": {
+    "message": "결제 카드 필드에 입력"
+  },
+  "options_perm_kind_password_input": {
+    "message": "비밀번호 및 일회용 코드 필드 입력(기본적으로 꺼져 있음)"
+  },
+  "options_perm_kind_purchase": {
+    "message": "구매"
+  },
+  "options_perm_cat_navigation": {
+    "message": "페이지 열기"
+  },
+  "options_perm_cat_click": {
+    "message": "클릭수"
+  },
+  "options_perm_cat_typing": {
+    "message": "타이핑"
+  },
+  "options_perm_cat_upload": {
+    "message": "업로드"
+  },
+  "options_perm_cat_download": {
+    "message": "다운로드"
+  },
+  "options_perm_decision_once": {
+    "message": "한 번 허용됨"
+  },
+  "options_perm_decision_always": {
+    "message": "항상 허용됨"
+  },
+  "options_perm_decision_decline": {
+    "message": "거절됨"
+  },
+  "options_perm_decision_withdrawn": {
+    "message": "대리인에 의해 철회됨"
+  },
+  "options_perm_history_added_allow": {
+    "message": "승인된 사이트가 추가되었습니다."
+  },
+  "options_perm_history_added_block": {
+    "message": "차단된 사이트가 추가되었습니다"
+  },
+  "options_perm_history_removed_allow": {
+    "message": "승인된 사이트가 삭제되었습니다."
+  },
+  "options_perm_history_removed_block": {
+    "message": "차단된 사이트가 삭제되었습니다."
+  },
+  "options_perm_none": {
+    "message": "없음."
+  },
+  "options_perm_also_kinds": {
+    "message": "$KINDS$도 묻지 않고",
+    "placeholders": {
+      "kinds": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_perm_remove": {
+    "message": "제거"
+  },
+  "options_perm_managed_allowed": {
+    "message": "이 사이트들만"
+  },
+  "options_perm_managed_blocked": {
+    "message": "차단됨"
+  },
+  "options_perm_managed_confirm": {
+    "message": "항상 물어보세요"
+  },
+  "options_perm_managed_agents": {
+    "message": "꺼진 에이전트"
+  },
+  "options_perm_managed_actions": {
+    "message": "행동정책"
+  },
+  "options_perm_managed_close_restored": {
+    "message": "브라우저 시작 시 복원된 에이전트 탭 닫기"
+  },
+  "bg_grant_action_title": {
+    "message": "chrome-use: 상담원은 이 탭을 사용할 수 있습니다(대화 \"$TITLE$\"). 측면 패널을 열어 다시 가져옵니다.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_grant_badge": {
+    "message": "AI"
+  },
+  "bg_grant_service_unavailable": {
+    "message": "로컬 에이전트 서비스가 탭을 허용하지 않았습니다. chrome-use를 1.5.221 이상으로 업데이트하고 연결되어 있는지 확인하세요."
+  },
+  "bg_grant_untitled": {
+    "message": "제목 없음"
+  },
+  "bg_notify_connected_message": {
+    "message": "로컬 CLI에 연결되어 탭을 구동할 준비가 되었습니다."
+  },
+  "bg_notify_connected_title": {
+    "message": "chrome-use 연결됨"
+  },
+  "bg_notify_disconnected_message": {
+    "message": "로컬 CLI에 대한 브리지가 끊어졌습니다."
+  },
+  "bg_notify_disconnected_title": {
+    "message": "chrome-use 연결이 끊어졌습니다."
+  },
+  "entry_error_popup_unavailable": {
+    "message": "연결 팝업을 사용할 수 없음: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid popup path"
+      }
+    }
+  },
+  "entry_error_side_panel_unconfirmed": {
+    "message": "Chrome는 측면 패널 진입을 확인하지 않았습니다."
+  },
+  "entry_error_side_panel_unsupported": {
+    "message": "이 Chrome 버전은 에이전트 측면 패널을 열 수 없습니다."
+  },
+  "ext_action_title": {
+    "message": "chrome-use"
+  },
+  "ext_command_toggle_panel": {
+    "message": "chrome-use 측면 패널을 엽니다. 다시 누르면 입력되고, 다시 누르면 닫힙니다."
+  },
+  "ext_command_inspect_element": {
+    "message": "검사 및 질문: 요소를 선택하고 코딩 에이전트에 변경 요청을 보냅니다."
+  },
+  "ext_description": {
+    "message": "로컬 chrome-use CLI 및 로컬 Codex, Claude Code, OpenCode 또는 Pi 에이전트를 사용한 브라우저 자동화."
+  },
+  "inspect_add_element": {
+    "message": "+ 요소 추가"
+  },
+  "inspect_add_element_title": {
+    "message": "페이지에서 다른 요소를 선택하세요."
+  },
+  "inspect_add_to_chat": {
+    "message": "채팅에 추가"
+  },
+  "inspect_add_to_chat_hint": {
+    "message": "⏎ 추가 · ⇧⏎ 새 줄"
+  },
+  "inspect_add_to_chat_title": {
+    "message": "이러한 요소를 이 탭의 측면 패널 채팅에 추가하세요. 거기로 보내기 전까지는 아무 것도 전송되지 않습니다."
+  },
+  "inspect_added_open_panel": {
+    "message": "추가되었습니다. 도구 모음에서 chrome-use 측면 패널을 열어서 확인하세요."
+  },
+  "inspect_agree_setup": {
+    "message": "동의합니다. 상담원이 설정하도록 하세요."
+  },
+  "inspect_attach_screenshot": {
+    "message": "스크린샷 첨부"
+  },
+  "inspect_bound_site": {
+    "message": "이제 $scope$의 요청이 $target$로 이동합니다.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_bound_tab": {
+    "message": "이 탭은 다시 로드될 때까지 $target$로 전송됩니다.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_cancel": {
+    "message": "취소"
+  },
+  "inspect_cancelled_blur": {
+    "message": "패널이 포커스를 잃었기 때문에 취소되었습니다. 다시 시도해 보세요."
+  },
+  "inspect_candidate_files_found": {
+    "message": "$count$ 소스 파일을 찾았습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_moved": {
+    "message": "캡처 중에 페이지가 이동되거나 크기가 조정되었습니다."
+  },
+  "inspect_capture_navigated": {
+    "message": "캡처 중에 페이지가 탐색되었습니다."
+  },
+  "inspect_capture_needs_visible_tab": {
+    "message": "스크린샷에는 페이지가 표시되는 탭이어야 합니다."
+  },
+  "inspect_capture_outside_view": {
+    "message": "일부 요소는 가시 영역 밖에 있었습니다."
+  },
+  "inspect_capture_page_no_answer": {
+    "message": "페이지가 응답하지 않았습니다."
+  },
+  "inspect_capture_prepare_failed": {
+    "message": "페이지에서 스크린샷을 준비할 수 없습니다."
+  },
+  "inspect_capture_proportions": {
+    "message": "스크린샷 비율이 페이지 표시 영역과 일치하지 않습니다."
+  },
+  "inspect_capture_size_unknown": {
+    "message": "스크린샷이나 뷰포트 크기를 알 수 없습니다."
+  },
+  "inspect_capture_tab_changed": {
+    "message": "캡처 중에 표시되는 탭이 변경되었습니다."
+  },
+  "inspect_capture_unavailable": {
+    "message": "스크린샷을 사용할 수 없음: $error$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_zoom_changed": {
+    "message": "캡처 중에 탭, 창 또는 확대/축소가 변경되었습니다."
+  },
+  "inspect_change": {
+    "message": "변경"
+  },
+  "inspect_change_project": {
+    "message": "프로젝트 변경"
+  },
+  "inspect_check_again": {
+    "message": "다시 확인하세요"
+  },
+  "inspect_check_status": {
+    "message": "상태 확인"
+  },
+  "inspect_checking_binding": {
+    "message": "OCS 및 프로젝트 바인딩 확인 중…"
+  },
+  "inspect_checking_visible": {
+    "message": "패널이 보이는지 확인하는 중…"
+  },
+  "inspect_checks_skipped": {
+    "message": "일부 확인을 건너뛰었습니다(시간 예산): $checks$",
+    "placeholders": {
+      "checks": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_chip_this_tab": {
+    "message": "이 탭만"
+  },
+  "inspect_choice_remembered": {
+    "message": "한 번 선택되었고 이 사이트에 대해 기억되었습니다. 페이지 데이터는 이 선택을 변경하지 않습니다."
+  },
+  "inspect_choose_destination": {
+    "message": "이 페이지의 요청이 어디로 이동할지 선택하세요."
+  },
+  "inspect_claim_accepted": {
+    "message": "청구가 승인되었습니다."
+  },
+  "inspect_claim_affects": {
+    "message": "교체는 $targets$에서 $scope$만 이동합니다. 다른 곳으로 향하는 더 좁은 경로는 목표를 유지합니다.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "targets": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_also_source": {
+    "message": "또한 소스로 간주됩니다: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_current": {
+    "message": "이 페이지는 현재 $target$로 전송됩니다.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_keep": {
+    "message": "최신 상태 유지"
+  },
+  "inspect_claim_kept": {
+    "message": "현재 목표를 유지했습니다."
+  },
+  "inspect_claim_no_target": {
+    "message": "목표 없음"
+  },
+  "inspect_claim_replace": {
+    "message": "바꾸기"
+  },
+  "inspect_claim_target": {
+    "message": "청구 대상 : $root$ · 세션 폴더 $folder$",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      },
+      "folder": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_title": {
+    "message": "$session$가 $scope$ 인수를 요청합니다.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claude_command": {
+    "message": "Claude Code 명령"
+  },
+  "inspect_close_title": {
+    "message": "닫기 (Esc)"
+  },
+  "inspect_closed": {
+    "message": "폐쇄."
+  },
+  "inspect_codex_command": {
+    "message": "Codex 명령"
+  },
+  "inspect_config_ignored": {
+    "message": "프로젝트 구성이 무시됨: $path$: $reason$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_connecting": {
+    "message": "연결 중…"
+  },
+  "inspect_copied_markdown": {
+    "message": "Markdown로 복사되었습니다."
+  },
+  "inspect_copy": {
+    "message": "복사"
+  },
+  "inspect_copy_command": {
+    "message": "복사 명령"
+  },
+  "inspect_copy_title": {
+    "message": "요청을 Markdown로 복사"
+  },
+  "inspect_delivery_failed": {
+    "message": "배송에 실패했습니다. 아무것도 저장되지 않았습니다."
+  },
+  "inspect_delivery_failed_error": {
+    "message": "배송 실패: $error$. 아무것도 저장되지 않았습니다.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_no_binding": {
+    "message": "먼저 이 사이트에 대한 프로젝트를 선택하세요."
+  },
+  "inspect_delivery_no_ocs": {
+    "message": "ocs가 설치되어 있지 않습니다. 위의 명령어로 설치한 후 다시 전송하세요."
+  },
+  "inspect_delivery_no_session": {
+    "message": "이 프로젝트에 실행 중인 에이전트 세션이 없습니다. 하나를 시작한 다음 확인을 다시 누릅니다."
+  },
+  "inspect_delivery_page_changed": {
+    "message": "페이지를 검토한 이후 페이지가 다른 경로로 이동했습니다. 아무것도 전송되지 않았습니다. 대상과 선택한 요소를 확인한 후 다시 전송하세요."
+  },
+  "inspect_delivery_sent": {
+    "message": "세션으로 보냈습니다. 상담원의 대기열에 있습니다. 상담원의 답변을 지켜보세요."
+  },
+  "inspect_delivery_sent_wake": {
+    "message": "세션으로 전송됩니다(wake: $wake$). 상담원의 대기열에 있습니다. 상담원의 답변을 지켜보세요.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_session_changed": {
+    "message": "바인딩된 세션이 사라지거나 다른 폴더로 이동되었습니다. 세션을 다시 선택하세요."
+  },
+  "inspect_delivery_stored": {
+    "message": "ocs에 저장되었지만 세션이 깨어나지 않았습니다. 다시 보내지 마십시오. 에이전트는 다음에 받은 편지함을 읽을 때 이를 보게 됩니다."
+  },
+  "inspect_delivery_stored_wake": {
+    "message": "ocs에 저장되었지만 세션이 깨어나지 않았습니다(wake: $wake$). 다시 보내지 마십시오. 에이전트는 다음에 받은 편지함을 읽을 때 이를 보게 됩니다.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_target_changed": {
+    "message": "패널에 표시된 이후 대상이 변경되었습니다(다른 세션이 인계받았거나 바인드 해제되었거나 개발 서버가 이동됨). 아무것도 전송되지 않았습니다. 대상을 확인한 후 다시 전송하세요."
+  },
+  "inspect_delivery_unconfirmed": {
+    "message": "기본 호스트로부터 확인이 없습니다. 분개하지 마십시오. chrome-use가 연결되면 상태를 확인하세요."
+  },
+  "inspect_delivery_unconfirmed_error": {
+    "message": "기본 호스트($error$)에서 확인이 없습니다. 분개하지 마십시오. chrome-use가 연결되면 상태를 확인하세요.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unknown": {
+    "message": "결과를 알 수 없음: ocs가 이를 저장했을 수 있습니다. 분개하지 마십시오. 새 배치를 시작하기 전에 상태를 확인하세요."
+  },
+  "inspect_delivery_unknown_warning": {
+    "message": "결과를 알 수 없음: ocs가 이를 저장했을 수 있습니다($warning$). 분개하지 마십시오. 새 배치를 시작하기 전에 상태를 확인하세요.",
+    "placeholders": {
+      "warning": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unrecognized": {
+    "message": "인식할 수 없는 배송 결과입니다. 분개하지 마십시오."
+  },
+  "inspect_delivery_upgrade_required": {
+    "message": "이 사이트에는 경로별 대상이 있거나 이 chrome-use 버전을 적용할 수 없는 보류 중인 청구가 있습니다. 아무것도 전송되지 않았습니다. `chrome-use upgrade`로 업그레이드하세요."
+  },
+  "inspect_delivery_with_note": {
+    "message": "$message$ 참고: $warning$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      },
+      "warning": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_deployed_revision": {
+    "message": "배포된 개정(페이지 메타, 확인되지 않음): $revision$",
+    "placeholders": {
+      "revision": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_destination_label": {
+    "message": "선택한 요소의 위치"
+  },
+  "inspect_destination_panel": {
+    "message": "측면 패널 채팅"
+  },
+  "inspect_destination_terminal": {
+    "message": "터미널 세션(ocs)"
+  },
+  "inspect_draw_clear": {
+    "message": "지우기"
+  },
+  "inspect_draw_done": {
+    "message": "완료"
+  },
+  "inspect_draw_reset": {
+    "message": "재설정"
+  },
+  "inspect_enable_button": {
+    "message": "검사 및 질문 활성화"
+  },
+  "inspect_enable_intro": {
+    "message": "검사 및 질문을 사용하면 페이지의 요소를 클릭하고 해당 프로젝트에서 작업하는 AI 코딩 세션에 요소의 소스 위치 및 스크린샷과 함께 변경 요청을 보낼 수 있습니다."
+  },
+  "inspect_enable_point_ocs": {
+    "message": "Delivery는 ocs를 사용하여 선택한 세션에 도달합니다. 에이전트를 시작하거나 권한을 변경하지 않습니다."
+  },
+  "inspect_enable_point_shortcut": {
+    "message": "단축키나 팝업버튼을 눌렀을 때만 실행됩니다."
+  },
+  "inspect_enable_point_untrusted": {
+    "message": "페이지 콘텐츠는 귀하가 입력한 단어 옆에 신뢰할 수 없는 데이터로 전송됩니다. 보내기를 누를 때까지 아무 것도 전송되지 않습니다."
+  },
+  "inspect_env_local": {
+    "message": "로컬 개발자"
+  },
+  "inspect_env_test": {
+    "message": "테스트 환경"
+  },
+  "inspect_error_already_sent": {
+    "message": "이 배치는 이미 전송되었거나 결과가 확인되지 않았습니다. 상태를 확인하거나 새 배치를 시작하세요."
+  },
+  "inspect_error_cannot_inspect": {
+    "message": "이 페이지를 검사할 수 없습니다."
+  },
+  "inspect_error_cli_too_old": {
+    "message": "이 chrome-use CLI는 이 선택을 하기에는 너무 오래되었습니다. `chrome-use upgrade`로 업그레이드하세요."
+  },
+  "inspect_error_enable_needs_click": {
+    "message": "활성화하려면 패널에서 클릭이 필요합니다."
+  },
+  "inspect_error_host_offline": {
+    "message": "chrome-use 기본 호스트가 연결되어 있지 않습니다. `chrome-use doctor`를 실행하거나 chrome-use를 다시 설치한 후 바로가기를 다시 누르세요."
+  },
+  "inspect_error_http_only": {
+    "message": "검사 및 질문은 http(s) 페이지에서만 작동합니다."
+  },
+  "inspect_error_no_document": {
+    "message": "페이지 문서를 식별할 수 없습니다."
+  },
+  "inspect_error_nothing_selected": {
+    "message": "선택한 항목이 없습니다."
+  },
+  "inspect_error_select_first": {
+    "message": "먼저 하나 이상의 요소를 선택하세요."
+  },
+  "inspect_error_selection_changed_sending": {
+    "message": "보내는 동안 선택 항목이 변경되었습니다. 검토한 후 다시 보내주세요."
+  },
+  "inspect_error_write_first": {
+    "message": "무엇을 먼저 바꿔야 할지 적어보세요."
+  },
+  "inspect_evidence_config": {
+    "message": "프로젝트 구성"
+  },
+  "inspect_evidence_config_wildcard": {
+    "message": "프로젝트 구성(와일드카드)"
+  },
+  "inspect_evidence_dev_server": {
+    "message": "개발 서버"
+  },
+  "inspect_evidence_matched_many": {
+    "message": "$count$ 소스 파일이 일치함",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_matched_one": {
+    "message": "$count$ 소스 파일이 일치함",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_previous": {
+    "message": "이전에 사용"
+  },
+  "inspect_evidence_session_folder": {
+    "message": "에이전트 세션 폴더"
+  },
+  "inspect_host_offline_copy": {
+    "message": "chrome-use 기본 호스트가 연결되어 있지 않습니다. 복사는 여전히 작동합니다."
+  },
+  "inspect_install_ocs_body": {
+    "message": "ocs는 실행 중인 Claude Code, Codex 또는 Pi 세션에 요청을 전달합니다. 터미널에서 이것을 실행한 다음 다시 확인을 누르십시오. 초안이 보관됩니다."
+  },
+  "inspect_install_ocs_title": {
+    "message": "에이전트 세션에 전달하려면 ocs를 설치하세요."
+  },
+  "inspect_instruction_placeholder": {
+    "message": "무엇이 바뀌어야 할까요?"
+  },
+  "inspect_mapping_requested_plugin": {
+    "message": "소스 매핑 설정이 요청되었습니다. 에이전트가 code-inspector-plugin을 추가하고 개발 서버가 다시 시작되면 여기에 요소가 file:line을 표시합니다."
+  },
+  "inspect_mapping_requested_test": {
+    "message": "테스트-빌드 소스 매핑이 요청되었습니다. 다음 테스트 배포 후에 적용됩니다."
+  },
+  "inspect_mapping_site_default": {
+    "message": "소스 매핑 설정은 사이트 기본 대상으로 이동합니다. 요청하려면 사이트 기본값(\"이 탭만\" 아님)을 사용하세요."
+  },
+  "inspect_new_batch": {
+    "message": "새로운 배치"
+  },
+  "inspect_no_batch_record": {
+    "message": "기본 호스트에는 이 일괄 처리에 대한 기록이 없으므로 결과를 확인할 수 없습니다. 새 배치를 시작하기 전에 에이전트 세션을 확인하세요."
+  },
+  "inspect_no_candidates": {
+    "message": "후보자를 찾을 수 없습니다. 프로젝트 폴더를 입력하세요."
+  },
+  "inspect_no_marks_body": {
+    "message": "\"소스 위치 없음\"이라는 라벨이 붙은 요소는 계속해서 전송될 수 있습니다. 파일:라인의 경우 에이전트는 이 프로젝트에서 소스 매핑을 설정할 수 있습니다."
+  },
+  "inspect_no_marks_title": {
+    "message": "이 페이지에는 소스 표시가 없습니다."
+  },
+  "inspect_no_match_body": {
+    "message": "프로젝트에서 Claude Code, Codex 또는 Pi를 시작한 다음 확인을 다시 누르십시오. 또는 요청을 수신해야 하는 세션에서 다음을 실행합니다."
+  },
+  "inspect_no_match_title": {
+    "message": "실행 중인 에이전트 세션이 이 페이지와 일치하지 않습니다."
+  },
+  "inspect_no_running_session_here": {
+    "message": "여기에는 실행 중인 세션이 없습니다."
+  },
+  "inspect_no_screenshot": {
+    "message": "스크린샷 없음"
+  },
+  "inspect_no_session": {
+    "message": "세션 없음"
+  },
+  "inspect_no_sessions_in_root": {
+    "message": "$root$에서는 Claude Code, Codex 또는 Pi 세션이 실행되지 않습니다. 거기에서 시작한 다음 다시 확인을 누르십시오.",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_no_source_location": {
+    "message": "소스 위치 없음"
+  },
+  "inspect_not_now": {
+    "message": "지금은 아님"
+  },
+  "inspect_note_placeholder": {
+    "message": "이 요소에 대한 참고 사항(선택 사항)"
+  },
+  "inspect_open": {
+    "message": "열기"
+  },
+  "inspect_option_also_source": {
+    "message": "출처: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_option_runs_in": {
+    "message": "$folder$에서 실행",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_other_matches_count": {
+    "message": "다른 경기($count$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_page_moved": {
+    "message": "페이지가 다른 경로로 이동했습니다. 전송하기 전에 대상과 선택한 요소를 확인하십시오."
+  },
+  "inspect_pair_title": {
+    "message": "$scope$에서 $session$로 요청 보내기",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "session": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_panel_unavailable": {
+    "message": "이 Chrome에서는 측면 패널을 사용할 수 없습니다."
+  },
+  "inspect_pause_title": {
+    "message": "애니메이션 일시 정지(P)"
+  },
+  "inspect_pick_hint": {
+    "message": "시작하려면 페이지의 요소를 클릭하세요. Shift+클릭하거나 드래그하여 여러 개를 선택할 수 있습니다."
+  },
+  "inspect_pick_hint_panel": {
+    "message": "페이지의 요소를 클릭하여 이 탭의 채팅에 추가하세요. Shift+클릭하거나 드래그하여 여러 개를 선택할 수 있습니다."
+  },
+  "inspect_picker_added": {
+    "message": "채팅에 추가됨"
+  },
+  "inspect_picker_hint": {
+    "message": "요소 클릭 · Shift+클릭 또는 드래그하여 여러 선택 · ↑/↓ parent/child · P 일시 정지 애니메이션 · Esc 종료"
+  },
+  "inspect_picker_hint_direct": {
+    "message": "요소를 클릭하여 채팅에 추가하세요 · Shift+여러 항목을 클릭 · Esc 취소"
+  },
+  "inspect_plugin_change_dependency": {
+    "message": "devDependency로 code-inspector-plugin 추가"
+  },
+  "inspect_plugin_change_dev_only": {
+    "message": "개발 빌드에만 등록하세요. (pathType:relative, hotKeys:false)"
+  },
+  "inspect_plugin_change_no_commit": {
+    "message": "프로덕션 변경, 커밋, 푸시가 없습니다. 상담원이 차이점을 보고합니다."
+  },
+  "inspect_project_path_placeholder": {
+    "message": "또는 프로젝트 폴더 경로를 입력하세요."
+  },
+  "inspect_question_placeholder": {
+    "message": "이러한 요소에 대해 물어보세요(선택 사항)…"
+  },
+  "inspect_reason_port_moved": {
+    "message": "이 포트의 개발 서버는 이제 다른 폴더에서 실행됩니다. 지금 요청이 어디로 갈지 선택하세요."
+  },
+  "inspect_reason_root_missing": {
+    "message": "바인딩된 프로젝트 폴더가 사라지거나 이동되었습니다. 지금 요청이 어디로 갈지 선택하세요."
+  },
+  "inspect_reason_session_default": {
+    "message": "세션"
+  },
+  "inspect_reason_session_ended": {
+    "message": "$session$는 더 이상 실행되지 않습니다. 지금 요청이 어디로 갈지 선택하세요.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_reason_session_moved": {
+    "message": "$session$는 이제 다른 폴더에서 작동합니다. 지금 요청이 어디로 갈지 선택하세요.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_aria": {
+    "message": "요소 $number$ 제거",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_title": {
+    "message": "이 요소를 제거하세요"
+  },
+  "inspect_reply_from": {
+    "message": "$AGENT$의 답장",
+    "placeholders": {
+      "agent": {
+        "content": "$1",
+        "example": "chrome-use-91"
+      }
+    }
+  },
+  "inspect_reply_truncated": {
+    "message": "답변이 짧아졌습니다. 에이전트 세션에 전체 텍스트가 있습니다."
+  },
+  "inspect_reply_unlinked": {
+    "message": "전송된 배치에 연결되지 않음"
+  },
+  "inspect_reply_waiting": {
+    "message": "상담원의 답변이 여기에 표시됩니다."
+  },
+  "inspect_retake_screenshots": {
+    "message": "스크린샷 다시 찍기"
+  },
+  "inspect_revision_ahead_many": {
+    "message": "local은 배포된 빌드보다 앞서 $count$ 커밋입니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_ahead_one": {
+    "message": "local은 배포된 빌드보다 앞서 $count$ 커밋입니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_many": {
+    "message": "local은 배포된 빌드 뒤의 $count$ 커밋입니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_one": {
+    "message": "local은 배포된 빌드 뒤의 $count$ 커밋입니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_diverged": {
+    "message": "로컬 및 배포 빌드가 다양함(앞으로 $ahead$, 뒤처짐 $behind$)",
+    "placeholders": {
+      "ahead": {
+        "content": "$1"
+      },
+      "behind": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_revision_same": {
+    "message": "배포된 빌드는 로컬 HEAD입니다."
+  },
+  "inspect_revision_unknown": {
+    "message": "이 체크아웃에서 배포된 빌드를 찾을 수 없습니다."
+  },
+  "inspect_roster_error": {
+    "message": "실행 중인 에이전트 세션($error$)을 나열할 수 없습니다. 지금은 대상을 확인할 수 없습니다. 가능할 때까지는 아무것도 전송되지 않습니다.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_alt": {
+    "message": "요소 $number$의 스크린샷",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_draw_title": {
+    "message": "스크린샷에 그리려면 클릭하세요."
+  },
+  "inspect_selection_changed_checking": {
+    "message": "확인하는 동안 선택 항목이 변경되었습니다. 검토한 후 다시 보내주세요."
+  },
+  "inspect_send": {
+    "message": "보내기"
+  },
+  "inspect_send_hint": {
+    "message": "⏎ 보내기 · ⇧⏎ 새 줄"
+  },
+  "inspect_sending": {
+    "message": "보내는 중…"
+  },
+  "inspect_session_ended": {
+    "message": "이 검사 및 질문 세션이 종료되었습니다. 새로운 단축키를 시작하려면 단축키를 다시 누르세요."
+  },
+  "inspect_session_fallback": {
+    "message": "세션"
+  },
+  "inspect_session_revoked": {
+    "message": "이 검사 및 질문 세션이 종료되었습니다($reason$). 단축키를 다시 누르세요.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_setup_myself": {
+    "message": "직접 설정해 보세요"
+  },
+  "inspect_start_session_hint": {
+    "message": "실행 중인 세션 없이 프로젝트를 사용하려면 그곳에서 Claude Code 또는 Codex를 시작하거나 요청을 받아야 하는 세션에서 $command$를 실행하세요.",
+    "placeholders": {
+      "command": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_target_changed_checking": {
+    "message": "확인 중 타겟이 변경되었습니다. 검토한 후 다시 보내주세요."
+  },
+  "inspect_target_not_chosen": {
+    "message": "대상: 아직 선택되지 않음"
+  },
+  "inspect_test_change_flag": {
+    "message": "테스트 빌드(프로덕션 아님)에서 상대 경로를 사용하여 code-inspector-plugin을 활성화하도록 명시적 플래그를 추가합니다."
+  },
+  "inspect_test_change_meta": {
+    "message": "빌드 테스트를 위해 git 커밋과 함께 <meta name=\"chrome-use-revision\">을 추가하세요."
+  },
+  "inspect_test_change_verify": {
+    "message": "프로덕션 빌드에 data-insp-path가 없는지 확인하십시오. 커밋이나 푸시 없음"
+  },
+  "inspect_test_exposure_warning": {
+    "message": "테스트 환경을 열 수 있는 사람은 누구나 페이지에서 소스 파일 경로를 볼 수 있습니다. 생산은 변경되지 않습니다. 다음 테스트 배포 후에 적용됩니다."
+  },
+  "inspect_test_no_marks_title": {
+    "message": "이 테스트 빌드에는 소스 표시가 없습니다."
+  },
+  "inspect_this_tab_only": {
+    "message": "이 탭만"
+  },
+  "inspect_this_tab_only_title": {
+    "message": "새로고침될 때까지 이 탭만"
+  },
+  "inspect_title": {
+    "message": "검사하고 물어보세요"
+  },
+  "inspect_use_for_site": {
+    "message": "이 사이트에 사용"
+  },
+  "inspect_use_for_site_title": {
+    "message": "$host$의 모든 탭이 여기로 전송됩니다.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_use_project": {
+    "message": "이 프로젝트를 사용하세요"
+  },
+  "inspect_use_session": {
+    "message": "이 세션을 사용하세요"
+  },
+  "inspect_use_site_default": {
+    "message": "사이트 기본값 사용"
+  },
+  "inspect_visibility_covered": {
+    "message": "패널이 덮여 있거나, 색이 바래거나, 움직였습니다. 스크롤하거나 바로가기를 다시 누릅니다."
+  },
+  "inspect_visibility_page_hidden": {
+    "message": "페이지가 숨겨져 있습니다. 앞으로 가져와 다시 시도하십시오."
+  },
+  "inspect_visibility_unconfirmed": {
+    "message": "패널이 표시되는지 확인할 수 없습니다. 다시 시도해 보세요."
+  },
+  "inspect_visibility_unsupported": {
+    "message": "이 브라우저는 패널이 보이는지 확인할 수 없으므로 전송이 꺼져 있습니다. 대신 복사를 사용하세요."
+  },
+  "inspect_which_project": {
+    "message": "$origin$는 어떤 프로젝트인가요?",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_which_session": {
+    "message": "어떤 에이전트 세션이 요청을 수신해야 하나요?"
+  },
+  "notify_turn_done": {
+    "message": "완료"
+  },
+  "notify_turn_done_preview": {
+    "message": "완료: $PREVIEW$",
+    "placeholders": {
+      "preview": {
+        "content": "$1",
+        "example": "The order was placed."
+      }
+    }
+  },
+  "notify_turn_failed": {
+    "message": "실패"
+  },
+  "notify_turn_failed_error": {
+    "message": "실패: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Rate limit reached"
+      }
+    }
+  },
+  "notify_turn_outcome_unconfirmed": {
+    "message": "주의가 필요합니다. 결과가 확인되지 않았습니다."
+  },
+  "notify_turn_stopped": {
+    "message": "중지됨"
+  },
+  "notify_turn_waiting_approval": {
+    "message": "주의가 필요합니다. 승인을 기다리는 중입니다."
+  },
+  "options_connection_heading": {
+    "message": "연결"
+  },
+  "options_connection_lead": {
+    "message": "로컬 chrome-use CLI에 대한 브리지 상태."
+  },
+  "options_connection_notify_hint": {
+    "message": "chrome-use가 Chrome에 연결되거나 연결 해제되면 나에게 알립니다."
+  },
+  "options_connection_notify_name": {
+    "message": "연결 알림"
+  },
+  "options_copied": {
+    "message": "복사됨 ✓"
+  },
+  "options_copy": {
+    "message": "복사"
+  },
+  "options_cursor_heading": {
+    "message": "에이전트 커서"
+  },
+  "options_cursor_hint": {
+    "message": "chrome-use가 탭을 구동하는 동안 소프트 커서와 클릭 잔물결이 발생합니다. 페이지에 그려지므로 스텔스 모드를 꺼야 합니다."
+  },
+  "options_cursor_lead": {
+    "message": "상담원이 클릭할 때 친숙한 커서가 움직이는 모습을 지켜보세요."
+  },
+  "options_cursor_name": {
+    "message": "상담원 커서 표시"
+  },
+  "options_debugger_heading": {
+    "message": "\"이 브라우저 디버깅을 시작했습니다\" 표시줄"
+  },
+  "options_debugger_lead": {
+    "message": "chrome-use는 DevTools 프로토콜을 통해 Chrome를 구동하므로 Chrome는 에이전트가 탭을 구동하는 동안 해당 막대를 표시합니다. 자동 디버거 릴리스는 기본적으로 비활성화되어 있습니다(0초). 작업 사이에 유휴 탭을 해제하려면 \"다음 이후에 유휴 탭 해제\"를 긍정적인 시간 제한으로 설정하세요. 시작 플래그를 사용하여 한 번만 다시 시작하면 완전히 제거됩니다(탭 및 로그인은 자동으로 복원됩니다)."
+  },
+  "options_docs": {
+    "message": "문서 ↗"
+  },
+  "options_idle_aria": {
+    "message": "유휴 탭이 해제되기 몇 초 전"
+  },
+  "options_idle_hint": {
+    "message": "디버거가 탭에서 분리되기 전까지 에이전트 활동이 없는 시간(초)입니다(막대 표시줄이 사라짐). 다음 명령은 자동으로 다시 연결됩니다. 0은 세션이 끝날 때까지 탭을 연결된 상태로 유지합니다."
+  },
+  "options_idle_name": {
+    "message": "다음 시간 이후 유휴 탭 해제"
+  },
+  "options_idle_unit": {
+    "message": "초"
+  },
+  "options_inspect_binding_consented": {
+    "message": "동의함: $KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1",
+        "example": "dev source mapping"
+      }
+    }
+  },
+  "options_inspect_binding_linked": {
+    "message": "세션으로 연결됨"
+  },
+  "options_inspect_binding_project_only": {
+    "message": "프로젝트 전용: 에이전트 세션 없음"
+  },
+  "options_inspect_bindings_empty": {
+    "message": "아직 바인딩된 사이트가 없습니다. 사이트의 첫 번째 선택은 요청이 어디로 가는지 묻습니다."
+  },
+  "options_inspect_bindings_heading": {
+    "message": "프로젝트에 바인딩된 사이트"
+  },
+  "options_inspect_bindings_hint": {
+    "message": "사이트(선택적으로 경로로 제한됨)는 하나의 에이전트 세션으로 전송합니다. 다시 선택하려면 바인딩을 해제하세요. 세션은 `chrome-use inspect link <url>`를 사용하여 사이트를 요청할 수도 있습니다. 사이트의 새로운 측면 패널 대화는 해당 프로젝트에서 시작됩니다. 해당 저장소를 다른 프로젝트에 바인딩하지 않는 한 저장소의 페이지는 최근 체크아웃에서 시작됩니다."
+  },
+  "options_inspect_bindings_loading": {
+    "message": "로드 중…"
+  },
+  "options_inspect_bindings_preview": {
+    "message": "사이트가 바인딩되면 여기에 바인딩이 나타납니다."
+  },
+  "options_inspect_bindings_unavailable": {
+    "message": "사용할 수 없는 바인딩: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Native host is not connected"
+      }
+    }
+  },
+  "options_inspect_change_shortcut": {
+    "message": "바로가기 변경"
+  },
+  "options_inspect_claim_keep": {
+    "message": "최신 상태 유지"
+  },
+  "options_inspect_claim_pending": {
+    "message": "보류 중: $SESSION$가 $SCOPE$를 요청합니다.",
+    "placeholders": {
+      "session": {
+        "content": "$1",
+        "example": "frontend-1"
+      },
+      "scope": {
+        "content": "$2",
+        "example": "https://example.com/app"
+      }
+    }
+  },
+  "options_inspect_claim_replace": {
+    "message": "바꾸기"
+  },
+  "options_inspect_claim_replaces": {
+    "message": "$ROOT$ · $AFFECTED$를 대체합니다.",
+    "placeholders": {
+      "root": {
+        "content": "$1",
+        "example": "~/code/app"
+      },
+      "affected": {
+        "content": "$2",
+        "example": "frontend-1 (https://example.com)"
+      }
+    }
+  },
+  "options_inspect_consent_dev": {
+    "message": "개발 소스 매핑"
+  },
+  "options_inspect_consent_test": {
+    "message": "테스트-빌드 소스 매핑"
+  },
+  "options_inspect_editor_aria": {
+    "message": "소스 링크 편집자"
+  },
+  "options_inspect_editor_hint": {
+    "message": "소스 링크는 이 편집기의 해당 줄에서 파일을 엽니다."
+  },
+  "options_inspect_editor_name": {
+    "message": "\"편집기에서 열기\" 사용"
+  },
+  "options_inspect_editor_none": {
+    "message": "표시하지 않음"
+  },
+  "options_inspect_enable_hint": {
+    "message": "기본적으로 꺼져 있습니다. 측면 패널 채팅에 요소를 추가하는 데에는 설정이 필요하지 않습니다. 이 스위치는 ocs를 통해 터미널 세션으로 전송하기 위한 것입니다. 바로가기($SHORTCUT$)나 팝업 버튼을 누를 때까지 페이지에 아무것도 삽입되지 않습니다.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "options_inspect_enable_name": {
+    "message": "터미널 세션(ocs)으로 전송 허용"
+  },
+  "options_inspect_heading": {
+    "message": "검사하고 물어보세요"
+  },
+  "options_inspect_lead": {
+    "message": "바로가기를 누르고 요소를 클릭합니다. 이 탭의 측면 패널 채팅으로 이동하거나 터미널 세션으로 설정된 사이트에서 소스 위치 및 스크린샷과 함께 해당 프로젝트에서 작업하는 코딩 세션(ocs를 통해)으로 이동합니다."
+  },
+  "options_inspect_revoke_dev": {
+    "message": "개발자 동의 취소"
+  },
+  "options_inspect_revoke_test": {
+    "message": "테스트 동의 철회"
+  },
+  "options_inspect_shortcut_not_set": {
+    "message": "설정되지 않음"
+  },
+  "options_inspect_unbind": {
+    "message": "바인딩 해제"
+  },
+  "options_inspect_rescope": {
+    "message": "범위 변경"
+  },
+  "options_inspect_rescope_hint": {
+    "message": "$ORIGIN$의 경로는 /owner/repo와 같은 바인딩 커버를 덮습니다. /는 전체 사이트입니다.",
+    "placeholders": {
+      "origin": {
+        "content": "$1",
+        "example": "https://github.com"
+      }
+    }
+  },
+  "options_inspect_rescope_save": {
+    "message": "저장"
+  },
+  "options_inspect_rescope_cancel": {
+    "message": "취소"
+  },
+  "options_notifications_heading": {
+    "message": "알림"
+  },
+  "options_notifications_lead": {
+    "message": "브리지가 연결되거나 떨어지거나 패널 작업이 완료되면 부드럽게 미리 알려줍니다."
+  },
+  "options_page_title": {
+    "message": "chrome-use 설정"
+  },
+  "options_privacy": {
+    "message": "로컬로 실행 · 추적 없음 · 클라우드 없음"
+  },
+  "options_request_failed": {
+    "message": "요청 실패"
+  },
+  "options_saved": {
+    "message": "저장됨 ✓"
+  },
+  "options_status_checking": {
+    "message": "확인 중…"
+  },
+  "options_status_checking_detail": {
+    "message": "지역 CLI에게 인사하기"
+  },
+  "options_status_connected": {
+    "message": "연결됨"
+  },
+  "options_status_connected_detail": {
+    "message": "로컬 CLI에 연결됨 · 준비됨"
+  },
+  "options_status_not_paired": {
+    "message": "페어링되지 않음"
+  },
+  "options_status_not_paired_detail": {
+    "message": "`chrome-use extension install`를 실행한 다음 다시 엽니다."
+  },
+  "options_tabs_attached": {
+    "message": "$COUNT$ 탭 부착",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "options_tabs_attached_one": {
+    "message": "탭 1개 부착"
+  },
+  "options_tagline": {
+    "message": "로컬 브라우저 자동화 브리지"
+  },
+  "options_turn_notify_hint": {
+    "message": "측면 패널 작업이 완료되거나, 실패하거나, 중지되거나, 승인을 기다리는 경우 도구 모음 아이콘에 알림과 개수를 표시합니다. 패널이 이미 포커스가 있는 창에 열려 있는 대화에 대해서는 아무것도 표시되지 않습니다."
+  },
+  "options_turn_notify_name": {
+    "message": "작업이 완료되면 알림"
+  },
+  "options_turn_sound_hint": {
+    "message": "열린 측면 패널에 표시된 대화가 완료되거나 패널이 숨겨져 있거나 해당 창이 배경에 있는 동안 승인을 기다리는 경우 짧은 차임벨이 울립니다."
+  },
+  "options_turn_sound_name": {
+    "message": "작업이 완료되면 소리 재생"
+  },
+  "options_task_tabs_heading": {
+    "message": "작업 탭"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "새 작업 탭 음소거"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "에이전트가 만든 새 탭과 해당 팝업의 오디오를 음소거합니다. 직접 연 탭에는 오디오 설정이 유지됩니다."
+  },
+  "options_close_restored_name": {
+    "message": "에이전트 탭 닫기 Chrome 복원"
+  },
+  "options_close_restored_hint": {
+    "message": "Chrome가 마지막 세션을 복원하면 열려 있던 에이전트 탭 그룹이 함께 돌아옵니다. 꺼짐: 해당 탭이 그룹에서 나가고 계속 열려 있습니다. 켜짐: 마지막 창이 닫히지 않는 한 브라우저 시작 시 해당 그룹의 탭이 닫힙니다. 상담원 그룹 외부의 탭은 닫히지 않습니다."
+  },
+  "options_close_restored_locked": {
+    "message": "조직의 정책에 따라 설정됩니다."
+  },
+  "options_work_in_heading": {
+    "message": "사이드 패널 에이전트"
+  },
+  "options_work_in_hint": {
+    "message": "이 탭: 탭의 측면 패널에 있는 대화는 로그인과 함께 해당 탭에서 작동합니다(AI 배지가 표시되며 다시 가져올 수 있음). 자체 창: 에이전트가 별도의 창에서 자체 탭을 엽니다. 각 대화가 이를 바꿀 수 있습니다."
+  },
+  "options_work_in_name": {
+    "message": "에이전트가 근무하는 곳"
+  },
+  "options_work_in_tab": {
+    "message": "이 탭"
+  },
+  "options_work_in_window": {
+    "message": "자신만의 창문"
+  },
+  "panel_a_tool": {
+    "message": "도구"
+  },
+  "panel_access_allow_tools": {
+    "message": "자동으로 도구 허용"
+  },
+  "panel_access_ask_first": {
+    "message": "먼저 물어보세요"
+  },
+  "panel_access_cli_permissions": {
+    "message": "CLI 권한"
+  },
+  "panel_access_follow_switch": {
+    "message": "권한 스위치 따르기"
+  },
+  "panel_access_full": {
+    "message": "전체 액세스"
+  },
+  "panel_access_review_tools": {
+    "message": "도구 승인 검토"
+  },
+  "panel_access_title_ask": {
+    "message": "각 도구, 명령 또는 파일을 변경하기 전에 묻습니다. 전체 액세스를 원하시면 클릭하세요."
+  },
+  "panel_access_title_full": {
+    "message": "이 대화에서 권한 요청을 자동으로 허용합니다. 이 기능을 끄려면 클릭하세요."
+  },
+  "panel_access_title_opencode": {
+    "message": "OpenCode는 자체 권한 규칙을 사용하며 묻지 않고도 도구를 허용할 수 있습니다. 보낸 요청이 여기에 표시됩니다. 해당 요청을 자동으로 허용하려면 클릭하세요."
+  },
+  "panel_access_title_pi_browser": {
+    "message": "Pi는 도구가 실행되기 전에 묻지 않으므로 브라우저 도구만 가져옵니다. 셸이나 파일은 변경되지 않습니다. 전체 액세스를 원하시면 클릭하세요."
+  },
+  "panel_access_title_pi_full": {
+    "message": "Pi는 브라우저 도구, 명령 및 파일 변경을 실행합니다. 브라우저 도구만 보려면 클릭하세요."
+  },
+  "panel_account_login_unknown": {
+    "message": "로그인 알 수 없음"
+  },
+  "panel_account_reported": {
+    "message": "신고된 계정"
+  },
+  "panel_account_signed_in": {
+    "message": "로그인됨"
+  },
+  "panel_account_signed_out": {
+    "message": "로그아웃됨"
+  },
+  "panel_acted_not_recorded": {
+    "message": "작업한 페이지: 기록되지 않음"
+  },
+  "panel_acted_on": {
+    "message": "행동: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_action_reported_late": {
+    "message": "요청이 종료된 후 보고됨"
+  },
+  "panel_action_unreported": {
+    "message": "인정, 보고한 적 없음"
+  },
+  "panel_agent_chat_unsupported": {
+    "message": "설치됨 · 아직 패널에서 채팅이 지원되지 않음"
+  },
+  "panel_agent_checking": {
+    "message": "설치됨 · 확인 중…"
+  },
+  "panel_agent_config_only": {
+    "message": "구성을 찾았습니다. 프로그램이 설치되지 않았습니다"
+  },
+  "panel_agent_configure": {
+    "message": "구성"
+  },
+  "panel_agent_installed": {
+    "message": "설치됨"
+  },
+  "panel_agent_not_installed": {
+    "message": "설치되지 않음"
+  },
+  "panel_agent_status_failed": {
+    "message": "설치됨 · 상태를 알 수 없음"
+  },
+  "panel_agent_status_failed_reason": {
+    "message": "설치됨 · 상태를 알 수 없음: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_agent_status_title": {
+    "message": "CLI에 의해 보고되었습니다. 대화가 실행되면 모델 액세스가 확인됩니다."
+  },
+  "panel_allow_all": {
+    "message": "이 대화에서 모두 허용"
+  },
+  "panel_allow_once": {
+    "message": "한 번만 허용"
+  },
+  "panel_allow_turn": {
+    "message": "이번 턴을 허용하세요"
+  },
+  "panel_answer_each": {
+    "message": "보내기 전에 각 질문에 답변하세요."
+  },
+  "panel_answer_label": {
+    "message": "답: $QUESTION$",
+    "placeholders": {
+      "question": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_captured": {
+    "message": "캡처된 파일: 예"
+  },
+  "panel_artifact_capturing": {
+    "message": "캡처 중…"
+  },
+  "panel_artifact_changed": {
+    "message": "표시되지 않음: 파일을 읽는 동안 파일이 변경되었습니다."
+  },
+  "panel_artifact_delivered": {
+    "message": "경로에 저장됨: 예"
+  },
+  "panel_artifact_download": {
+    "message": "다운로드"
+  },
+  "panel_artifact_empty": {
+    "message": "비어 있지 않음: 아니요, 파일이 비어 있습니다."
+  },
+  "panel_artifact_file": {
+    "message": "파일"
+  },
+  "panel_artifact_finalizing": {
+    "message": "녹음을 마치는 중…"
+  },
+  "panel_artifact_gone": {
+    "message": "파일을 더 이상 사용할 수 없습니다."
+  },
+  "panel_artifact_not_delivered": {
+    "message": "경로에 저장됨: 아니요"
+  },
+  "panel_artifact_not_delivered_detail": {
+    "message": "경로에 저장됨: 아니요($DETAIL$)",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_not_empty": {
+    "message": "비어 있지 않음: 예"
+  },
+  "panel_artifact_not_kept": {
+    "message": "파일을 보관할 수 없습니다"
+  },
+  "panel_artifact_read_failed": {
+    "message": "파일을 읽을 수 없습니다: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_reading": {
+    "message": "파일을 읽는 중…"
+  },
+  "panel_artifact_recording": {
+    "message": "녹음"
+  },
+  "panel_artifact_recording_now": {
+    "message": "녹음 중…"
+  },
+  "panel_artifact_save": {
+    "message": "저장"
+  },
+  "panel_artifact_save_copy": {
+    "message": "사본 저장"
+  },
+  "panel_artifact_screenshot": {
+    "message": "스크린샷"
+  },
+  "panel_artifact_size": {
+    "message": "크기: $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_no": {
+    "message": "유형이 .$EXT$와 일치합니다: 아니요($MIME$)",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      },
+      "mime": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_artifact_type_unchecked": {
+    "message": "유형이 .$EXT$와 일치함: 선택되지 않음",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_yes": {
+    "message": "유형이 .$EXT$와 일치합니다: 예",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unavailable": {
+    "message": "사용할 수 없음: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unknown_type": {
+    "message": "알 수 없는 유형"
+  },
+  "panel_artifact_waiting": {
+    "message": "파일을 기다리는 중…"
+  },
+  "panel_assessment_blocked": {
+    "message": "차단됨: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_disclaimer": {
+    "message": "이는 상담원이 선택한 수표입니다. 그들은 전체 요청이 완료되었음을 증명하지 않습니다."
+  },
+  "panel_assessment_lowered": {
+    "message": "하향: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_not_assessed": {
+    "message": "상담원은 이 요청을 평가하지 않았습니다."
+  },
+  "panel_browser_tool": {
+    "message": "브라우저 도구"
+  },
+  "panel_cancel_request": {
+    "message": "요청 취소"
+  },
+  "panel_change_default_model": {
+    "message": "기본 모델 변경"
+  },
+  "panel_check_checked": {
+    "message": "체크됨"
+  },
+  "panel_check_claimed": {
+    "message": "상담원이 주장함"
+  },
+  "panel_check_evidence": {
+    "message": "$VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_evidence_when": {
+    "message": "$TIME$의 $VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "time": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where": {
+    "message": "$PLACE$의 $VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where_when": {
+    "message": "$VERB$ $TIME$의 $PLACE$에 '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      },
+      "time": {
+        "content": "$4"
+      }
+    }
+  },
+  "panel_check_failed": {
+    "message": "확인 실패"
+  },
+  "panel_check_file": {
+    "message": "파일 $NAME$는 $PREDICATE$입니다.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_predicate": {
+    "message": "확인: $PREDICATE$",
+    "placeholders": {
+      "predicate": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_check_stale": {
+    "message": "확인이 오래되었습니다. 페이지가 나중에 실행되었습니다."
+  },
+  "panel_check_unknown": {
+    "message": "알 수 없음"
+  },
+  "panel_check_unmet": {
+    "message": "충족되지 않음"
+  },
+  "panel_check_verb_expect": {
+    "message": "페이지가 표시됨"
+  },
+  "panel_check_verb_other": {
+    "message": "확인:"
+  },
+  "panel_check_verb_read_back": {
+    "message": "현장 확인:"
+  },
+  "panel_check_verb_url": {
+    "message": "브라우저가 착륙했습니다"
+  },
+  "panel_cli_account_metadata": {
+    "message": "CLI는 계정 메타데이터를 보고합니다."
+  },
+  "panel_cli_account_unverified": {
+    "message": "계정 상태가 확인되지 않음"
+  },
+  "panel_cli_default": {
+    "message": "CLI 기본값"
+  },
+  "panel_cli_no_answer": {
+    "message": "CLI가 응답하지 않았습니다"
+  },
+  "panel_cli_signed_in": {
+    "message": "CLI 보고서는 로그인되어 있습니다."
+  },
+  "panel_cli_signed_out": {
+    "message": "CLI 보고서 로그아웃됨"
+  },
+  "panel_config_hidden_value": {
+    "message": "숨겨진 구조적 값 또는 민감한 값"
+  },
+  "panel_config_invalid_type": {
+    "message": "저장된 값에 지원되지 않는 유형이 있습니다. 수리하려면 교체품을 입력하세요."
+  },
+  "panel_config_no_changes": {
+    "message": "미리보기 전에 필드를 변경하세요."
+  },
+  "panel_config_restore_conflicts": {
+    "message": "변경되지 않은 필드를 복원했습니다. 이후 편집 내용 보존: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_restored": {
+    "message": "원래 구성이 복원되어 다시 읽혀졌습니다."
+  },
+  "panel_config_saved": {
+    "message": "구성이 저장되고 다시 읽혀집니다. 기존 대화는 현재 설정을 유지합니다."
+  },
+  "panel_config_title": {
+    "message": "$NAME$ 구성",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_unavailable": {
+    "message": "이 호스트에서는 구성을 변경할 수 없습니다."
+  },
+  "panel_connection_connected": {
+    "message": "로컬 브릿지가 연결됨"
+  },
+  "panel_connection_read_only": {
+    "message": "연결되었습니다. 이 Windows 패널은 읽기 전용입니다. 브라우저 CLI 자동화는 계속 사용할 수 있습니다."
+  },
+  "panel_connection_unavailable": {
+    "message": "로컬 브리지를 사용할 수 없습니다. chrome-use 확장 설치를 실행한 다음 새로 고칩니다."
+  },
+  "panel_connection_update_cli": {
+    "message": "브리지가 연결되었습니다. chrome-use CLI를 업데이트한 다음 새로 고쳐 에이전트 패널을 활성화하세요."
+  },
+  "panel_connection_waiting": {
+    "message": "로컬 브리지를 기다리는 중…"
+  },
+  "panel_control_agent": {
+    "message": "에이전트 작업 중"
+  },
+  "panel_control_resuming": {
+    "message": "재개 중"
+  },
+  "panel_control_stop_requested": {
+    "message": "중지를 요청했으며 확인을 기다리는 중입니다."
+  },
+  "panel_control_stopped": {
+    "message": "이 대화의 에이전트가 중지되었습니다."
+  },
+  "panel_control_unknown": {
+    "message": "에이전트 상태를 알 수 없음"
+  },
+  "panel_conversation_untitled": {
+    "message": "대화"
+  },
+  "panel_copied": {
+    "message": "복사됨 ✓"
+  },
+  "panel_copy_command": {
+    "message": "복사 명령"
+  },
+  "panel_decline": {
+    "message": "거절하다"
+  },
+  "panel_default_model": {
+    "message": "기본 모델"
+  },
+  "panel_delete_done_with_problems": {
+    "message": "대화가 삭제되었습니다. $PROBLEMS$",
+    "placeholders": {
+      "problems": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_not_removed": {
+    "message": "제거할 수 없음: $ITEMS$",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_session_files": {
+    "message": "에이전트 세션 파일이 제거되지 않았습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_tabs_unconfirmed": {
+    "message": "chrome-use는 모든 브라우저 탭이 닫혔는지 확인할 수 없습니다. 남은 탭이 AI 창에 남아 있을 수 있습니다."
+  },
+  "panel_details": {
+    "message": "세부정보"
+  },
+  "panel_disable": {
+    "message": "비활성화"
+  },
+  "panel_edit": {
+    "message": "편집"
+  },
+  "panel_empty_answer": {
+    "message": "상담원이 답변 텍스트를 반환하지 않았습니다."
+  },
+  "panel_empty_detail_window": {
+    "message": "에이전트는 자체 브라우저 창에서 작동합니다. 이 페이지는 계속 표시됩니다."
+  },
+  "panel_enable": {
+    "message": "활성화"
+  },
+  "panel_error_cli_required": {
+    "message": "로컬 에이전트 대화에는 지원되는 최신 CLI가 필요합니다."
+  },
+  "panel_error_direct_waiting": {
+    "message": "직접 메시지가 이미 중지 확인을 기다리고 있습니다."
+  },
+  "panel_error_host_unconfirmed": {
+    "message": "로컬 호스트가 이 작업을 확인하지 않았습니다."
+  },
+  "panel_error_open_from_extension": {
+    "message": "chrome-use 확장에서 이 페이지를 엽니다."
+  },
+  "panel_error_pending_storage": {
+    "message": "메시지 ID 저장소를 사용할 수 없습니다. 메시지가 전송되지 않았습니다."
+  },
+  "panel_field_effort": {
+    "message": "추론 노력"
+  },
+  "panel_field_haiku_model": {
+    "message": "하이쿠 모델"
+  },
+  "panel_field_model": {
+    "message": "모델"
+  },
+  "panel_field_opus_model": {
+    "message": "Opus 모델"
+  },
+  "panel_field_provider": {
+    "message": "공급자"
+  },
+  "panel_field_service_tier": {
+    "message": "서비스 계층"
+  },
+  "panel_field_small_model": {
+    "message": "소형 모델"
+  },
+  "panel_field_sonnet_model": {
+    "message": "소네트 모델"
+  },
+  "panel_fork_context": {
+    "message": "이 대화는 마지막 요청이 알 수 없는 결과로 끝난 대화로 이어집니다. 여기에 나열된 작업이 이미 적용되었을 수 있습니다."
+  },
+  "panel_grant_active": {
+    "message": "상담원은 귀하의 탭을 사용할 수 있습니다: $TITLE$ · $ORIGIN$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_grant_not_adopted": {
+    "message": "상담원에게 귀하의 탭에 대한 설명이 전달되었으나 브라우저 세션에서 아직 이를 받아들이지 않았습니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_grant_page_unusable": {
+    "message": "이제 탭에 상담원이 사용할 수 없는 페이지가 표시됩니다. 보조금은 다시 가져오거나 탭을 닫을 때까지 유지됩니다."
+  },
+  "panel_grant_refused_agent_tab": {
+    "message": "이 탭은 이미 상담원의 자체 탭 중 하나입니다."
+  },
+  "panel_grant_refused_closed": {
+    "message": "탭이 닫혔습니다."
+  },
+  "panel_grant_refused_not_web": {
+    "message": "에이전트에게는 웹페이지만 제공할 수 있습니다. Chrome 자체 페이지는 그럴 수 없습니다."
+  },
+  "panel_grant_refused_other": {
+    "message": "또 다른 대화가 이 탭을 사용하고 있습니다. 먼저 그곳으로 다시 가져가세요."
+  },
+  "panel_grant_refused_web_store": {
+    "message": "Chrome에서는 확장 프로그램이 Chrome Web Store를 사용하는 것을 허용하지 않으므로 상담원이 이 탭을 사용할 수 없습니다."
+  },
+  "panel_grant_switch": {
+    "message": "상담원이 대신 이 탭을 사용하도록 허용"
+  },
+  "panel_grant_use": {
+    "message": "상담원이 이 탭을 사용하도록 허용"
+  },
+  "panel_grant_use_title": {
+    "message": "에이전트는 탭을 다시 가져올 때까지 이 대화에 대한 로그인을 사용하여 $URL$에서 작동합니다. 툴바 배지에는 대여하는 동안 AI가 표시됩니다.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_image_attached": {
+    "message": "첨부된 이미지"
+  },
+  "panel_image_limit": {
+    "message": "메시지당 최대 5개의 이미지를 첨부할 수 있습니다."
+  },
+  "panel_image_remove": {
+    "message": "이미지 삭제"
+  },
+  "panel_image_unavailable": {
+    "message": "저장된 이미지를 사용할 수 없습니다"
+  },
+  "panel_inspect_added_live": {
+    "message": "메시지에 추가됨: $NAMES$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_inside": {
+    "message": "내부"
+  },
+  "panel_inspect_card_no_shot": {
+    "message": "스크린샷 없음"
+  },
+  "panel_inspect_card_page": {
+    "message": "페이지"
+  },
+  "panel_inspect_card_selector": {
+    "message": "선택기"
+  },
+  "panel_inspect_card_shot_alt": {
+    "message": "$NAME$의 스크린샷",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_shot_pending": {
+    "message": "스크린샷을 찍는 중…"
+  },
+  "panel_inspect_card_source": {
+    "message": "소스"
+  },
+  "panel_inspect_card_source_pending": {
+    "message": "찾고…"
+  },
+  "panel_inspect_card_text": {
+    "message": "텍스트"
+  },
+  "panel_inspect_chip_aria": {
+    "message": "요소 $NAME$를 선택했습니다. 삭제하면 제거됩니다.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_aria_stale": {
+    "message": "선택한 요소 $NAME$, 이후 페이지가 변경되었습니다. 삭제하면 제거됩니다.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_foreign_frame": {
+    "message": "다른 사이트 프레임"
+  },
+  "panel_inspect_chip_in_frame": {
+    "message": "프레임에"
+  },
+  "panel_inspect_chip_in_shadow": {
+    "message": "섀도우 DOM에서"
+  },
+  "panel_inspect_chip_pending": {
+    "message": "스크린샷과 소스는 계속 나오네요"
+  },
+  "panel_inspect_chip_remove": {
+    "message": "이 요소를 제거하세요"
+  },
+  "panel_inspect_chip_remove_named": {
+    "message": "$NAME$ 제거",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_stale": {
+    "message": "페이지가 변경되었습니다"
+  },
+  "panel_inspect_chip_stale_title": {
+    "message": "이것을 선택한 후 페이지가 변경되었습니다. 상담원은 더 이상 거기에 없을 수도 있다는 말을 들었습니다."
+  },
+  "panel_inspect_context_summary": {
+    "message": "$COUNT$ 선택 요소",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_removed_live": {
+    "message": "$NAME$ 제거됨",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_keep_going": {
+    "message": "계속하세요"
+  },
+  "panel_memory_summarized": {
+    "message": "메모리 요약"
+  },
+  "panel_memory_summarized_note": {
+    "message": "이 요청 중에 에이전트의 메모리가 요약되었습니다. 표시된 기록이 완료되었습니다."
+  },
+  "panel_model_inspection_unavailable": {
+    "message": "이 호스트에서는 CLI 모델 검사를 사용할 수 없습니다."
+  },
+  "panel_model_metadata_failed": {
+    "message": "사용할 수 없는 모델 메타데이터: $REASON$. 대체 목록이 없습니다. 맞춤 모델 ID를 계속 입력할 수 있습니다.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_model_not_checked": {
+    "message": "CLI 모델 액세스가 확인되지 않았습니다."
+  },
+  "panel_model_reading": {
+    "message": "CLI 모델 메타데이터를 읽는 중…"
+  },
+  "panel_model_status": {
+    "message": "CLI 버전은 확인되지 않았습니다. $COUNT$ 모델. $ACCOUNT$. 모델 실행 액세스가 확인되지 않았습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_partial": {
+    "message": "CLI 버전은 확인되지 않았습니다. $COUNT$ 모델(부분 카탈로그). $ACCOUNT$. 모델 실행 액세스가 확인되지 않았습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_version": {
+    "message": "CLI $VERSION$. $COUNT$ 모델. $ACCOUNT$. 모델 실행 액세스가 확인되지 않았습니다.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_model_status_version_partial": {
+    "message": "CLI $VERSION$. $COUNT$ 모델(부분 카탈로그). $ACCOUNT$. 모델 실행 액세스가 확인되지 않았습니다.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_models_count": {
+    "message": "$COUNT$ 모델",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_new_conversation": {
+    "message": "새로운 대화"
+  },
+  "panel_new_conversation_item": {
+    "message": "＋ 새로운 대화"
+  },
+  "panel_no_answer": {
+    "message": "대답이 없다"
+  },
+  "panel_no_conversations": {
+    "message": "아직 대화가 없습니다."
+  },
+  "panel_no_conversations_on": {
+    "message": "아직 $DOMAIN$에 대한 대화가 없습니다.",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_old_build_busy": {
+    "message": "이 프로필에 대해 이전 chrome-use 빌드가 아직 실행 중이므로 업데이트가 아직 인계될 수 없습니다. 아래 대화에 응답하거나 중단한 후 다시 보내세요."
+  },
+  "panel_old_build_force_hint": {
+    "message": "또는 터미널에서 이를 실행하여 이전 빌드의 모든 대화를 중지하고 업데이트가 이어받도록 하세요."
+  },
+  "panel_old_build_open": {
+    "message": "열기"
+  },
+  "panel_old_build_stop": {
+    "message": "그만해"
+  },
+  "panel_open_earlier_conversation": {
+    "message": "이전 대화 열기"
+  },
+  "panel_open_new_conversation": {
+    "message": "새 대화 열기"
+  },
+  "panel_page_chip_title": {
+    "message": "귀하의 메시지와 함께 보냈습니다: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_fallback": {
+    "message": "페이지"
+  },
+  "panel_page_tab_last_active": {
+    "message": "이 창에서 사용한 마지막 탭은 $URL$입니다. 목록에서 다른 것을 선택하세요.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_tab_picked": {
+    "message": "당신이 선택한 탭: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_you_sent": {
+    "message": "당신이 보낸 페이지"
+  },
+  "panel_pending_text_missing": {
+    "message": "원본 텍스트를 사용할 수 없습니다. 경고를 지우거나 대화 기록을 검사하세요."
+  },
+  "panel_phase_read_only": {
+    "message": "읽기 전용 검색"
+  },
+  "panel_phase_ready": {
+    "message": "준비"
+  },
+  "panel_phase_unknown": {
+    "message": "알 수 없는 응답 상태"
+  },
+  "panel_pick_cancel_title": {
+    "message": "피킹 중지(Esc)"
+  },
+  "panel_pick_failed": {
+    "message": "이 페이지에서 선택을 시작할 수 없습니다."
+  },
+  "panel_pick_permission_denied": {
+    "message": "피킹은 이 사이트에 대한 액세스가 필요합니다. Chrome가 요청할 때 허용하거나 페이지에서 Alt+Shift+C를 누르세요. 사이트별 요청을 중지하려면 옵션에서 \"모든 사이트에서 요소 선택 허용\"을 켜세요."
+  },
+  "panel_pick_title": {
+    "message": "요소 선택: 페이지에서 하나를 클릭하면 여기에 표시됩니다(여러 경우에는 Shift)."
+  },
+  "panel_pick_unavailable": {
+    "message": "이 페이지에서는 요소를 선택할 수 없습니다."
+  },
+  "panel_pointed_at": {
+    "message": "다음을 가리키는 브라우저 도구: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_choose_prompt": {
+    "message": "이 대화에 대한 프로젝트 폴더를 선택하세요"
+  },
+  "panel_project_header": {
+    "message": "프로젝트: $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_label": {
+    "message": "프로젝트 폴더"
+  },
+  "panel_project_manual": {
+    "message": "폴더 경로"
+  },
+  "panel_project_manual_hint": {
+    "message": "이 컴퓨터에는 폴더 선택기가 없습니다. 폴더의 전체 경로를 입력합니다."
+  },
+  "panel_project_none_hint": {
+    "message": "상담원은 이 대화를 위해 비공개 폴더에서 작업합니다. 프로젝트를 읽고 편집할 수 있는 프로젝트 폴더를 선택하세요."
+  },
+  "panel_project_other": {
+    "message": "폴더를 선택하세요…"
+  },
+  "panel_project_pi": {
+    "message": "Pi는 개인 폴더에서 작동합니다."
+  },
+  "panel_project_private": {
+    "message": "프로젝트 폴더 없음"
+  },
+  "panel_project_remember": {
+    "message": "이제부터 $SITE$에 이 프로젝트를 사용하시겠습니까?",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_remember_no": {
+    "message": "지금은 아님"
+  },
+  "panel_project_remember_yes": {
+    "message": "기억하다"
+  },
+  "panel_project_remembered": {
+    "message": "$SITE$는 이제 이 프로젝트를 사용합니다.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_site_hint": {
+    "message": "$SITE$를 위해 기억됩니다",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_repo_hint": {
+    "message": "저장소 $REPO$와 일치",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_key_hint": {
+    "message": "프로젝트 $PROJECT$와 일치",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_label": {
+    "message": "그것을 기억할 곳"
+  },
+  "panel_project_scope_repository": {
+    "message": "이 저장소 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_scope_app": {
+    "message": "이 앱 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_project": {
+    "message": "이 프로젝트 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_site": {
+    "message": "전체 사이트 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com"
+      }
+    }
+  },
+  "panel_project_scope_path": {
+    "message": "이 길 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "example.com/docs"
+      }
+    }
+  },
+  "panel_project_named": {
+    "message": "$NAME$ ($SCOPE$)",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_project_use": {
+    "message": "사용"
+  },
+  "panel_question": {
+    "message": "질문"
+  },
+  "panel_queue_count": {
+    "message": "$COUNT$ 대기 중",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_count_paused": {
+    "message": "$COUNT$ 대기 중, 일시 중지됨",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_unconfirmed": {
+    "message": "확인되지 않은 상태로 보내십시오. 저장된 메시지 확인 중"
+  },
+  "panel_queued": {
+    "message": "$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_direct": {
+    "message": "정지 후 전송: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_edit_label": {
+    "message": "대기 중인 메시지 편집"
+  },
+  "panel_queued_empty": {
+    "message": "메시지를 Enter하거나 대기열에서 제거합니다."
+  },
+  "panel_queued_load_first": {
+    "message": "변경하기 전에 대기열에 있는 전체 메시지를 로드하세요."
+  },
+  "panel_queued_load_full": {
+    "message": "전체 텍스트 로드"
+  },
+  "panel_queued_loaded": {
+    "message": "대기 중인 전체 메시지가 로드되었습니다."
+  },
+  "panel_queued_remove": {
+    "message": "제거"
+  },
+  "panel_queued_save": {
+    "message": "수정사항 저장"
+  },
+  "panel_queued_saved": {
+    "message": "변경사항이 저장되었습니다. 대기열을 읽고 있습니다."
+  },
+  "panel_queued_unconfirmed": {
+    "message": "변경이 확인되지 않았습니다. 다시 편집하기 전에 대기열을 새로 고치십시오."
+  },
+  "panel_recovery_action": {
+    "message": "$TOOL$ · 발효되었을 수도 있습니다",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_action_on": {
+    "message": "$HOST$의 $TOOL$ · 적용되었을 수 있습니다",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_recovery_alive": {
+    "message": "이전 에이전트 프로세스가 아직 실행 중입니다."
+  },
+  "panel_writer_busy": {
+    "message": "다른 Codex 창이 이 대화를 사용하고 있습니다. 메시지가 전송되지 않았습니다. 그곳에서 대화를 해제하고 여기에서 다시 보내거나, 별도의 사본으로 저장된 기록에서 계속하세요."
+  },
+  "panel_writer_legacy": {
+    "message": "Codex는 이 대화를 재개할 수 없습니다. 다른 창이 사용 중일 수 있습니다. 원본을 닫지 않고도 저장된 기록에서 계속할 수 있습니다."
+  },
+  "panel_writer_copy": {
+    "message": "사본에서 계속"
+  },
+  "panel_writer_context": {
+    "message": "첫 번째 메시지는 저장된 기록에서 독립적인 Codex 스레드를 시작합니다. 실패한 메시지는 재생되지 않습니다."
+  },
+  "panel_recovery_continue": {
+    "message": "새 대화에서 계속"
+  },
+  "panel_recovery_end": {
+    "message": "이전 에이전트 프로세스 종료"
+  },
+  "panel_recovery_end_unconfirmed": {
+    "message": "이전 에이전트 프로세스 종료가 확인되지 않았습니다."
+  },
+  "panel_recovery_ended": {
+    "message": "이전 에이전트 프로세스가 종료되었습니다."
+  },
+  "panel_recovery_exited": {
+    "message": "이전 에이전트 프로세스가 종료되었습니다."
+  },
+  "panel_recovery_forked": {
+    "message": "이 요청은 새로운 대화에서 계속되었습니다."
+  },
+  "panel_recovery_no_options": {
+    "message": "상태를 입증할 수 없기 때문에 종료하거나 새로운 대화를 계속하는 것은 제공되지 않습니다. 정상적으로 시작된 새 대화는 이전 에이전트를 중지하지 않습니다."
+  },
+  "panel_recovery_review": {
+    "message": "무슨 일이 일어났을지 검토해 보세요"
+  },
+  "panel_recovery_review_failed": {
+    "message": "검토 실패: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_state_unknown": {
+    "message": "chrome-use는 이전 에이전트 프로세스가 아직 실행 중인지 알 수 없습니다."
+  },
+  "panel_recovery_unknown": {
+    "message": "이 요청의 결과는 알 수 없습니다. 브라우저 작업이 이미 적용되었을 수 있습니다."
+  },
+  "panel_redirect": {
+    "message": "$ASKED$를 요청하여 $LANDED$에 착륙함",
+    "placeholders": {
+      "asked": {
+        "content": "$1"
+      },
+      "landed": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_request_changed": {
+    "message": "이 요청이 변경되었습니다. 답변하기 전에 다시 검토해 보세요."
+  },
+  "panel_request_decision": {
+    "message": "이 조치에는 결정이 필요합니다."
+  },
+  "panel_request_form_unsafe": {
+    "message": "이 양식은 여기서 안전하게 작성할 수 없습니다. 이 요청을 거부하거나 취소하세요."
+  },
+  "panel_request_mcp": {
+    "message": "MCP 서버에는 결정이 필요합니다."
+  },
+  "panel_request_needs_input": {
+    "message": "상담원은 귀하의 의견이 필요합니다"
+  },
+  "panel_request_opencode": {
+    "message": "OpenCode 도구 요청"
+  },
+  "panel_request_permissions": {
+    "message": "이번 차례에 요청된 액세스 권한을 검토하세요."
+  },
+  "panel_request_review": {
+    "message": "상담원 요청 검토"
+  },
+  "panel_request_sent": {
+    "message": "선택사항이 전송되었습니다. 에이전트가 계속되기를 기다리고 있습니다."
+  },
+  "panel_request_stop_requested": {
+    "message": "중지를 요청했습니다. 허용이 비활성화되었습니다. 여전히 거절할 수 있습니다."
+  },
+  "panel_request_tool": {
+    "message": "도구 요청"
+  },
+  "panel_request_truncated": {
+    "message": "요청 미리보기가 불완전합니다. 승인하기 전에 이 응답을 중지하세요."
+  },
+  "panel_request_unconfirmed": {
+    "message": "응답이 확인되지 않았습니다. 현재 에이전트 상태를 기다리는 중입니다."
+  },
+  "panel_request_unsupported": {
+    "message": "이 요청에는 이 보기가 제공할 수 없는 응답 형식이 필요합니다. 응답을 중지하고 CLI 요청을 검사합니다."
+  },
+  "panel_requirement": {
+    "message": "요구 사항"
+  },
+  "panel_respond_unconfirmed": {
+    "message": "응답이 확인되지 않았습니다. 재시도하기 전에 현재 상태를 읽어보세요."
+  },
+  "panel_resume_agent": {
+    "message": "대리인"
+  },
+  "panel_resume_cancel": {
+    "message": "취소"
+  },
+  "panel_resume_close": {
+    "message": "닫기"
+  },
+  "panel_resume_command_hint": {
+    "message": "터미널에서 시작된 세션 계속하기"
+  },
+  "panel_resume_confirm": {
+    "message": "어쨌든 여기서 계속하세요"
+  },
+  "panel_resume_continued": {
+    "message": "$AGENT$ 세션에서 계속됩니다.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_continued_in": {
+    "message": "$DIR$의 $AGENT$ 세션에서 계속됩니다.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      },
+      "dir": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_resume_delete_keeps": {
+    "message": "이 컴퓨터에서 패널 기록과 브라우저 탭을 제거합니다. 계속된 CLI 세션은 그대로 유지되며 터미널에서 계속 사용할 수 있습니다."
+  },
+  "panel_resume_earlier": {
+    "message": "이 세션의 앞부분 · $COUNT$ 메시지",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_earlier_one": {
+    "message": "이 세션의 앞부분 · 메시지 1개"
+  },
+  "panel_resume_empty": {
+    "message": "세션을 찾을 수 없습니다."
+  },
+  "panel_resume_empty_query": {
+    "message": "“$QUERY$”와 일치하는 세션이 없습니다.",
+    "placeholders": {
+      "query": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_loading": {
+    "message": "세션을 찾는 중…"
+  },
+  "panel_resume_menu_item": {
+    "message": "세션 재개…"
+  },
+  "panel_resume_not_recorded": {
+    "message": "이전 기록은 기록되지 않습니다."
+  },
+  "panel_resume_omitted": {
+    "message": "$COUNT$ 이전 메시지는 가져오지 않았습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_omitted_one": {
+    "message": "이전 메시지 1개를 가져오지 못했습니다."
+  },
+  "panel_resume_open": {
+    "message": "패널에서 열기"
+  },
+  "panel_resume_other": {
+    "message": "기타"
+  },
+  "panel_resume_ownership": {
+    "message": "여기에서 세션을 계속한 후에는 터미널에서 동시에 계속 사용하지 마세요."
+  },
+  "panel_resume_project_refused": {
+    "message": "세션 폴더 $FOLDER$는 시스템 또는 홈 폴더이므로 이 대화는 대신 개인 폴더에서 작동합니다.",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_project_toggle": {
+    "message": "$FOLDER$에서 세션 표시 또는 숨기기",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_resuming": {
+    "message": "여는 중…"
+  },
+  "panel_resume_running": {
+    "message": "다른 곳에서 활동 중"
+  },
+  "panel_resume_search": {
+    "message": "세션 검색"
+  },
+  "panel_resume_show_less": {
+    "message": "간략히 보기"
+  },
+  "panel_resume_show_more": {
+    "message": "$COUNT$ 더 보기",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_site_project": {
+    "message": "이 사이트"
+  },
+  "panel_resume_title": {
+    "message": "세션 재개"
+  },
+  "panel_resume_tools": {
+    "message": "도구"
+  },
+  "panel_resume_unsafe": {
+    "message": "이 세션은 다른 터미널에서 여전히 활성 상태입니다. 여기서 계속하면 역사가 손상될 수 있습니다."
+  },
+  "panel_resume_unsafe_hint": {
+    "message": "먼저 닫거나 계속 진행하세요."
+  },
+  "panel_resume_unsupported": {
+    "message": "여기서는 $AGENT$ 세션을 계속할 수 없습니다.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_untitled": {
+    "message": "제목 없는 세션"
+  },
+  "panel_resume_update_cli": {
+    "message": "세션을 재개하려면 chrome-use CLI를 업데이트하세요."
+  },
+  "panel_retry_default_model": {
+    "message": "기본 모델로 다시 시도"
+  },
+  "panel_role_answer": {
+    "message": "답변"
+  },
+  "panel_role_progress": {
+    "message": "진행상황 참고"
+  },
+  "panel_role_response": {
+    "message": "응답"
+  },
+  "panel_schedule_acknowledge": {
+    "message": "알 수 없는 결과 확인"
+  },
+  "panel_schedule_daily_at": {
+    "message": "$TIME$에서 매일",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_delete": {
+    "message": "일정 삭제"
+  },
+  "panel_schedule_disabled": {
+    "message": "장애인"
+  },
+  "panel_schedule_editing": {
+    "message": "\"$NAME$\" 편집",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_enabled": {
+    "message": "활성화됨"
+  },
+  "panel_schedule_every": {
+    "message": "$MINUTES$ 분마다",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_last": {
+    "message": "마지막: $RESULT$",
+    "placeholders": {
+      "result": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_next": {
+    "message": "다음 : $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_not_run": {
+    "message": "아직 실행되지 않음"
+  },
+  "panel_schedule_open_run": {
+    "message": "오픈런"
+  },
+  "panel_schedule_run_now": {
+    "message": "지금 실행"
+  },
+  "panel_schedule_weekdays_at": {
+    "message": "$TIME$의 평일",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedules_empty": {
+    "message": "아직 일정이 없습니다. 타이머에 대한 프롬프트를 실행하려면 하나를 추가하세요."
+  },
+  "panel_scope_site": {
+    "message": "이 사이트"
+  },
+  "panel_scope_site_domain": {
+    "message": "이 사이트 · $DOMAIN$",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_send": {
+    "message": "보내기"
+  },
+  "panel_send_answers": {
+    "message": "답변 보내기"
+  },
+  "panel_send_label": {
+    "message": "메시지 보내기"
+  },
+  "panel_send_now": {
+    "message": "지금 보내기"
+  },
+  "panel_send_queue_label": {
+    "message": "대기열 메시지"
+  },
+  "panel_send_queue_title": {
+    "message": "대기열 — 현재 응답 이후에 보냅니다."
+  },
+  "panel_send_stop_and_send": {
+    "message": "중지하고 보내기"
+  },
+  "panel_sent_with": {
+    "message": "전송 대상: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_skill_ambiguous": {
+    "message": "선택기에서 사용할 스킬 소스를 선택하세요."
+  },
+  "panel_skill_disabled": {
+    "message": "장애인"
+  },
+  "panel_skill_none": {
+    "message": "기술 없음"
+  },
+  "panel_skill_unknown": {
+    "message": "알 수 없거나 비활성화된 기술입니다. 기술을 새로 고치거나 선택기에서 항목을 선택하세요."
+  },
+  "panel_skill_use": {
+    "message": "사용"
+  },
+  "panel_skills_empty": {
+    "message": "이 에이전트에 대한 기술을 찾을 수 없습니다."
+  },
+  "panel_speaker_assistant": {
+    "message": "어시스턴트"
+  },
+  "panel_speaker_status": {
+    "message": "응답상태"
+  },
+  "panel_speaker_you": {
+    "message": "당신"
+  },
+  "panel_stall_banner": {
+    "message": "$TEXT$ 아무것도 자동으로 중지되지 않았습니다.",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_no_activity": {
+    "message": "상담원이 한동안 활동을 하지 않았습니다."
+  },
+  "panel_stall_no_progress": {
+    "message": "마지막 단계 이후 페이지가 변경되지 않았습니다."
+  },
+  "panel_stall_repeated_failure": {
+    "message": "같은 단계가 실패했습니다."
+  },
+  "panel_stall_repeated_failure_times": {
+    "message": "동일한 단계가 $COUNT$에 여러 번 실패했습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_repeated_result": {
+    "message": "에이전트는 동일한 단계를 반복하여 동일한 결과를 얻었습니다."
+  },
+  "panel_stall_repeated_result_times": {
+    "message": "에이전트는 동일한 단계를 $COUNT$번 반복하여 동일한 결과를 얻었습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_step_no_record": {
+    "message": "실행했다는 기록이 없습니다"
+  },
+  "panel_step_reported_late": {
+    "message": "요청이 종료된 후 보고됨"
+  },
+  "panel_step_unfinished": {
+    "message": "끝나지 않았습니다. 달렸을지도 몰라"
+  },
+  "panel_steps_failed": {
+    "message": "$COUNT$ 실패",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_failed_named": {
+    "message": "$COUNT$ 실패: $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_steps_many": {
+    "message": "$COUNT$ 단계",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_one": {
+    "message": "$COUNT$ 단계",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stop": {
+    "message": "중지"
+  },
+  "panel_stray_no_record": {
+    "message": "$TOOL$: 실행된 기록이 없습니다",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stray_unfinished": {
+    "message": "$TOOL$: 완료되지 않았습니다. 달렸을지도 몰라",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_days_ago": {
+    "message": "$COUNT$일 전",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_hours_ago": {
+    "message": "$COUNT$시간 전",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_just_now": {
+    "message": "지금 막"
+  },
+  "panel_time_minutes_ago": {
+    "message": "$COUNT$분 전",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_tool_failed": {
+    "message": "실패"
+  },
+  "panel_tool_running": {
+    "message": "달리기"
+  },
+  "panel_tools_browser_only": {
+    "message": "브라우저만"
+  },
+  "panel_tools_read_files": {
+    "message": "브라우저 및 파일 읽기"
+  },
+  "panel_tools_read_files_codex": {
+    "message": "브라우저 및 파일 읽기(Codex 쉘은 그대로 유지됨)"
+  },
+  "panel_tools_run_commands": {
+    "message": "브라우저, 파일 및 명령"
+  },
+  "panel_tools_write_files": {
+    "message": "브라우저, 파일 읽기 및 쓰기"
+  },
+  "panel_unavailable_cancelled": {
+    "message": "다운로드가 취소되었습니다."
+  },
+  "panel_unavailable_changed": {
+    "message": "복사하는 동안 파일이 변경되었습니다."
+  },
+  "panel_unavailable_encoder_failed": {
+    "message": "ffmpeg가 녹음을 인코딩할 수 없습니다"
+  },
+  "panel_unavailable_encoder_missing": {
+    "message": "ffmpeg가 설치되지 않았습니다"
+  },
+  "panel_unavailable_failed": {
+    "message": "캡처 실패"
+  },
+  "panel_unavailable_interrupted": {
+    "message": "캡처가 중단되었습니다."
+  },
+  "panel_unavailable_linked": {
+    "message": "파일이 링크였군요"
+  },
+  "panel_unavailable_missing": {
+    "message": "파일이 없습니다"
+  },
+  "panel_unavailable_not_owned": {
+    "message": "파일이 다른 사용자의 것입니다."
+  },
+  "panel_unavailable_not_regular": {
+    "message": "일반 파일이 아님"
+  },
+  "panel_unavailable_path_mismatch": {
+    "message": "파일이 chrome-use가 저장한 위치에 없습니다."
+  },
+  "panel_unavailable_quota": {
+    "message": "이 대화에는 파일 공간이 부족합니다."
+  },
+  "panel_unavailable_timeout": {
+    "message": "캡처 시간이 초과되었습니다."
+  },
+  "panel_unavailable_too_large": {
+    "message": "너무 커서 사본을 보관할 수 없음"
+  },
+  "panel_unlinked_many": {
+    "message": "$COUNT$ 브라우저 기록이 단계와 일치하지 않습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_unlinked_one": {
+    "message": "$COUNT$ 브라우저 기록이 단계와 일치하지 않습니다.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_failed": {
+    "message": "에이전트가 이 탭을 가져올 수 없으므로 자체 창에서 작동합니다: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_page": {
+    "message": "에이전트는 이 페이지(Chrome 페이지 또는 웹 페이지 아님)를 사용할 수 없으므로 자체 창에서 작동합니다."
+  },
+  "panel_work_in_window_taken_back": {
+    "message": "당신은 탭을 다시 가져갔습니다. 이제 에이전트가 자체 창에서 작동합니다."
+  },
+  "panel_work_in_window_web_store": {
+    "message": "Chrome는 확장이 Chrome Web Store를 사용하는 것을 허용하지 않으므로 에이전트는 자체 창에서 작동합니다."
+  },
+  "panel_working": {
+    "message": "일 중"
+  },
+  "panel_working_folder": {
+    "message": "작업 폴더: $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_your_answer": {
+    "message": "귀하의 답변"
+  },
+  "popup_desc_after_name": {
+    "message": "CLI는 사용자가 요청할 때만 이 시스템에서 로그인한 Chrome 탭을 구동합니다."
+  },
+  "popup_desc_before_name": {
+    "message": "귀하의 지역"
+  },
+  "popup_docs": {
+    "message": "문서"
+  },
+  "popup_hint_check": {
+    "message": "로컬 CLI 연결을 확인하십시오."
+  },
+  "popup_hint_check_and_reopen": {
+    "message": "로컬 CLI를 확인한 후 이 팝업을 다시 열어 다시 연결하세요."
+  },
+  "popup_hint_install_host": {
+    "message": "로컬 chrome-use CLI는 이 Chrome에 대한 기본 호스트를 등록하지 않았습니다. --user-data-dir와 별도로 시작된 경우(예: 스크립트를 통해) 아래 명령을 실행하십시오. 또한 실행 중인 Chrome 인스턴스를 macOS/Linux.의 사용자 정의 데이터 디렉터리에 등록합니다. 그런 다음 측면 패널을 다시 엽니다."
+  },
+  "popup_inspect": {
+    "message": "요소 검사"
+  },
+  "popup_inspect_failed": {
+    "message": "이 페이지에서 검사 및 질문을 시작할 수 없습니다."
+  },
+  "popup_inspect_title": {
+    "message": "이 페이지에서 요소를 선택하고 코딩 에이전트에 변경 요청을 보냅니다(Alt+Shift+C)."
+  },
+  "popup_privacy": {
+    "message": "로컬에서 실행됨 · 추적 없음"
+  },
+  "popup_settings": {
+    "message": "설정"
+  },
+  "popup_standalone": {
+    "message": "chrome-use 확장에서 이 팝업을 엽니다."
+  },
+  "popup_status_checking": {
+    "message": "확인 중…"
+  },
+  "popup_status_checking_detail": {
+    "message": "지역 CLI에게 인사하기"
+  },
+  "popup_status_connected": {
+    "message": "연결됨"
+  },
+  "popup_status_connected_detail": {
+    "message": "로컬 CLI 연결이 확인되었습니다."
+  },
+  "popup_status_connecting": {
+    "message": "연결 중…"
+  },
+  "popup_status_connecting_detail": {
+    "message": "로컬 CLI가 응답하기를 기다리는 중"
+  },
+  "popup_status_not_paired": {
+    "message": "페어링되지 않음"
+  },
+  "popup_status_not_paired_detail": {
+    "message": "로컬 chrome-use CLI가 연결되지 않았습니다."
+  },
+  "popup_tab_count": {
+    "message": "$COUNT$ 탭",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "popup_tab_count_one": {
+    "message": "탭 1개"
+  },
+  "popup_tagline": {
+    "message": "로컬 브라우저 자동화 브리지"
+  },
+  "sidepanel_access_browser_only_claude_pi": {
+    "message": "브라우저만 해당(Claude 또는 Pi)"
+  },
+  "sidepanel_access_read_files": {
+    "message": "브라우저 및 파일 읽기"
+  },
+  "sidepanel_access_run_commands": {
+    "message": "브라우저, 파일 및 명령"
+  },
+  "sidepanel_access_write_files": {
+    "message": "브라우저, 파일 읽기 및 쓰기"
+  },
+  "sidepanel_agent": {
+    "message": "대리인"
+  },
+  "sidepanel_agent_configuration": {
+    "message": "에이전트 구성"
+  },
+  "sidepanel_agent_requests": {
+    "message": "상담원 요청"
+  },
+  "sidepanel_agent_settings": {
+    "message": "에이전트 설정"
+  },
+  "sidepanel_agent_working": {
+    "message": "에이전트가 작업 중입니다."
+  },
+  "sidepanel_agents_and_models_label": {
+    "message": "에이전트 및 모델"
+  },
+  "sidepanel_agents_and_models_title": {
+    "message": "에이전트 및 모델"
+  },
+  "sidepanel_allowed_tools": {
+    "message": "허용된 도구"
+  },
+  "sidepanel_apply_config_hint": {
+    "message": "머신에서 이 에이전트의 설정을 업데이트합니다. 실행 중인 대화는 현재 구성을 유지합니다."
+  },
+  "sidepanel_apply_configuration": {
+    "message": "구성 적용"
+  },
+  "sidepanel_attach_images": {
+    "message": "이미지 첨부"
+  },
+  "sidepanel_back_title": {
+    "message": "대화로 돌아가기"
+  },
+  "sidepanel_changes_to_apply": {
+    "message": "적용할 변경사항"
+  },
+  "sidepanel_checking_connection": {
+    "message": "로컬 연결 확인 중…"
+  },
+  "sidepanel_clear_send_warning": {
+    "message": "보내기 경고 지우기"
+  },
+  "sidepanel_cli_default": {
+    "message": "CLI 기본값"
+  },
+  "sidepanel_close": {
+    "message": "닫기"
+  },
+  "sidepanel_conversation_label": {
+    "message": "대화"
+  },
+  "sidepanel_conversation_options": {
+    "message": "대화 옵션"
+  },
+  "sidepanel_conversation_scope": {
+    "message": "어떤 대화"
+  },
+  "sidepanel_conversations": {
+    "message": "대화"
+  },
+  "sidepanel_custom_model": {
+    "message": "맞춤 모델 ID"
+  },
+  "sidepanel_custom_model_placeholder": {
+    "message": "모델 메뉴를 재정의합니다."
+  },
+  "sidepanel_custom_program": {
+    "message": "맞춤형 프로그램"
+  },
+  "sidepanel_custom_program_placeholder": {
+    "message": "검색된 프로그램 사용"
+  },
+  "sidepanel_default_model": {
+    "message": "기본 모델"
+  },
+  "sidepanel_delete": {
+    "message": "삭제"
+  },
+  "sidepanel_delete_confirm_detail": {
+    "message": "이 컴퓨터에서 패널 기록, 에이전트 CLI의 자체 세션 파일 및 브라우저 탭을 제거합니다. 이 작업은 취소할 수 없습니다."
+  },
+  "sidepanel_delete_confirm_title": {
+    "message": "이 대화를 삭제하시겠습니까?"
+  },
+  "sidepanel_delete_conversation": {
+    "message": "대화 삭제"
+  },
+  "sidepanel_discard_preview": {
+    "message": "미리보기 삭제"
+  },
+  "sidepanel_empty_detail": {
+    "message": "에이전트는 기본적으로 이 탭에서 작동합니다. 별도의 창을 선택할 수 있습니다."
+  },
+  "sidepanel_empty_title": {
+    "message": "무엇을 도와드릴까요?"
+  },
+  "sidepanel_enabled": {
+    "message": "활성화됨"
+  },
+  "sidepanel_example_tasks": {
+    "message": "예시 작업"
+  },
+  "sidepanel_extension_settings": {
+    "message": "확장 설정"
+  },
+  "sidepanel_find_again": {
+    "message": "다시 찾기"
+  },
+  "sidepanel_follow_permission_switch": {
+    "message": "권한 스위치 따르기"
+  },
+  "sidepanel_full_access": {
+    "message": "전체 액세스"
+  },
+  "sidepanel_grant_take_back": {
+    "message": "탭을 다시 가져가세요"
+  },
+  "sidepanel_import_archive": {
+    "message": "로컬 ZIP 또는 .skill 아카이브"
+  },
+  "sidepanel_import_folder": {
+    "message": "로컬 폴더"
+  },
+  "sidepanel_import_git": {
+    "message": "힘내 HTTPS URL"
+  },
+  "sidepanel_import_skills": {
+    "message": "기술 가져오기"
+  },
+  "sidepanel_import_source": {
+    "message": "수입원"
+  },
+  "sidepanel_import_source_placeholder": {
+    "message": "절대 경로 또는 저장소 URL"
+  },
+  "sidepanel_inspect_chips": {
+    "message": "선택한 요소"
+  },
+  "sidepanel_inspect_replies": {
+    "message": "상담원의 답변"
+  },
+  "sidepanel_jump_latest": {
+    "message": "↓ 최신"
+  },
+  "sidepanel_keep": {
+    "message": "유지하다"
+  },
+  "sidepanel_library_skill_name": {
+    "message": "라이브러리 스킬 이름"
+  },
+  "sidepanel_local_agents": {
+    "message": "현지 대리점"
+  },
+  "sidepanel_local_agents_hint": {
+    "message": "이 컴퓨터에서 에이전트 CLI를 찾았습니다. 구성은 CLI의 자체 설정을 편집합니다."
+  },
+  "sidepanel_message_keys": {
+    "message": "전송을 위한 Enter · 중지 및 전송을 위한 Ctrl/⌘+Enter · 새 회선의 경우 Shift+Enter"
+  },
+  "sidepanel_message_label": {
+    "message": "메시지"
+  },
+  "sidepanel_message_placeholder": {
+    "message": "@ 탭이나 / 기술에 대해 무엇이든 물어보세요"
+  },
+  "sidepanel_model": {
+    "message": "모델"
+  },
+  "sidepanel_model_status_unchecked": {
+    "message": "CLI 모델 액세스가 확인되지 않았습니다."
+  },
+  "sidepanel_more_options": {
+    "message": "추가 옵션"
+  },
+  "sidepanel_new_conversation": {
+    "message": "새로운 대화"
+  },
+  "sidepanel_new_conversation_options": {
+    "message": "새로운 대화 옵션"
+  },
+  "sidepanel_new_schedule": {
+    "message": "새로운 일정"
+  },
+  "sidepanel_no_skill": {
+    "message": "기술 없음"
+  },
+  "sidepanel_open_in_tab": {
+    "message": "탭에서 열기"
+  },
+  "sidepanel_page_detach": {
+    "message": "이 페이지를 보내지 마세요"
+  },
+  "sidepanel_page_from_window": {
+    "message": "페이지:"
+  },
+  "sidepanel_page_picker": {
+    "message": "이 창의 어느 탭"
+  },
+  "sidepanel_page_title": {
+    "message": "chrome-use 어시스턴트"
+  },
+  "sidepanel_phase_ready": {
+    "message": "준비"
+  },
+  "sidepanel_pick_cancel": {
+    "message": "취소"
+  },
+  "sidepanel_pick_element": {
+    "message": "요소 선택"
+  },
+  "sidepanel_pick_hint": {
+    "message": "페이지의 요소 클릭 · Shift+여러 항목 클릭 · Esc 취소"
+  },
+  "sidepanel_preview_changes": {
+    "message": "변경사항 미리보기"
+  },
+  "sidepanel_privacy_hint": {
+    "message": "CLI는 구성된 모델 서비스에 작업 및 페이지 관찰을 보낼 수 있습니다. 대화 기록은 이 컴퓨터에 유지됩니다."
+  },
+  "sidepanel_prompt": {
+    "message": "프롬프트"
+  },
+  "sidepanel_queued_messages": {
+    "message": "대기 중인 메시지"
+  },
+  "sidepanel_reasoning_effort": {
+    "message": "추론 노력"
+  },
+  "sidepanel_record_task": {
+    "message": "이 작업을 기록하세요"
+  },
+  "sidepanel_record_task_hint": {
+    "message": "이 메시지에 대해서만 상담원의 브라우저 탭을 기록하세요. 녹음 내용은 이 컴퓨터에 남아 있습니다."
+  },
+  "sidepanel_recovery_hint": {
+    "message": "배송은 미확인입니다. 재시도는 동일한 메시지 ID를 사용합니다. 이 경고를 지워도 에이전트에 도달했을 수 있는 작업은 취소되지 않습니다."
+  },
+  "sidepanel_refresh": {
+    "message": "새로고침"
+  },
+  "sidepanel_refresh_schedules": {
+    "message": "새로 고침 일정"
+  },
+  "sidepanel_refresh_skills": {
+    "message": "리프레시 스킬"
+  },
+  "sidepanel_reload_models": {
+    "message": "CLI에서 모델 다시 로드"
+  },
+  "sidepanel_restore_change": {
+    "message": "이 변경사항을 복원하세요."
+  },
+  "sidepanel_resume_queue": {
+    "message": "순서대로 재개"
+  },
+  "sidepanel_retry_same_message": {
+    "message": "같은 메시지를 다시 시도하세요."
+  },
+  "sidepanel_save_conversation_options": {
+    "message": "대화 옵션 저장"
+  },
+  "sidepanel_save_library_skill": {
+    "message": "라이브러리 스킬 저장"
+  },
+  "sidepanel_save_schedule": {
+    "message": "일정 저장"
+  },
+  "sidepanel_schedule_advanced": {
+    "message": "모델 및 도구"
+  },
+  "sidepanel_schedule_automatic": {
+    "message": "허용된 도구를 자동으로 허용"
+  },
+  "sidepanel_schedule_cron": {
+    "message": "5개 필드 크론"
+  },
+  "sidepanel_schedule_daily": {
+    "message": "매일 HH:MM"
+  },
+  "sidepanel_schedule_effort_placeholder": {
+    "message": "CLI 기본값; Codex 또는 Claude에만 해당"
+  },
+  "sidepanel_schedule_interval": {
+    "message": "N분마다"
+  },
+  "sidepanel_schedule_name": {
+    "message": "이름"
+  },
+  "sidepanel_schedule_timing_placeholder": {
+    "message": "60, 09:00 또는 0 9 * * 1-5"
+  },
+  "sidepanel_schedule_weekdays": {
+    "message": "평일 HH:MM"
+  },
+  "sidepanel_schedule_when": {
+    "message": "언제"
+  },
+  "sidepanel_scheduled_prompts": {
+    "message": "예약된 프롬프트"
+  },
+  "sidepanel_schedules_hint": {
+    "message": "로컬 에이전트 서비스가 실행되는 동안 실행됩니다. 시간은 이 호스트의 현지 시간대를 사용합니다. 누락된 기간은 한 번만 실행됩니다. 결과를 알 수 없는 실행은 다른 실행을 시작하기 전에 검토가 필요합니다."
+  },
+  "sidepanel_scope_all": {
+    "message": "모두"
+  },
+  "sidepanel_scope_this_site": {
+    "message": "이 사이트"
+  },
+  "sidepanel_send_message": {
+    "message": "메시지 보내기"
+  },
+  "sidepanel_service_tier": {
+    "message": "서비스 계층"
+  },
+  "sidepanel_skill": {
+    "message": "스킬"
+  },
+  "sidepanel_skill_editor": {
+    "message": "라이브러리 스킬 작성"
+  },
+  "sidepanel_skill_library": {
+    "message": "스킬 라이브러리"
+  },
+  "sidepanel_skill_library_hint": {
+    "message": "라이브러리 항목은 이 Chrome 프로필의 에이전트에 의해 공유됩니다. 여기에서는 기존 기술이 읽기 전용입니다."
+  },
+  "sidepanel_skill_name_placeholder": {
+    "message": "소문자 이름"
+  },
+  "sidepanel_skills": {
+    "message": "기술"
+  },
+  "sidepanel_stop": {
+    "message": "중지"
+  },
+  "sidepanel_stop_and_send": {
+    "message": "중지하고 보내기"
+  },
+  "sidepanel_suggest_links": {
+    "message": "이 페이지의 링크를 설명하세요."
+  },
+  "sidepanel_suggest_summarize": {
+    "message": "이 페이지를 요약하세요"
+  },
+  "sidepanel_suggest_table": {
+    "message": "이 페이지에서 테이블 추출"
+  },
+  "sidepanel_tab_agents": {
+    "message": "에이전트"
+  },
+  "sidepanel_tab_schedules": {
+    "message": "일정"
+  },
+  "sidepanel_tier_priority": {
+    "message": "우선순위"
+  },
+  "sidepanel_tier_priority_codex": {
+    "message": "우선순위(Codex)"
+  },
+  "sidepanel_tier_standard": {
+    "message": "표준"
+  },
+  "sidepanel_tier_standard_codex": {
+    "message": "표준(Codex)"
+  },
+  "sidepanel_transcript": {
+    "message": "대화 내용"
+  },
+  "sidepanel_turn_options_hint": {
+    "message": "이 대화에 적용됩니다. 변경 사항은 CLI 설정을 편집하지 않고도 다음 응답에 적용됩니다."
+  },
+  "sidepanel_work_in": {
+    "message": "에이전트가 근무하는 곳"
+  },
+  "sidepanel_work_in_tab": {
+    "message": "이 탭"
+  },
+  "sidepanel_work_in_window": {
+    "message": "자신만의 창문"
+  },
+  "timeline_assessment_blocked": {
+    "message": "차단됨"
+  },
+  "timeline_assessment_checks_passed": {
+    "message": "상담원의 브라우저 확인을 통과했습니다."
+  },
+  "timeline_assessment_not_checked": {
+    "message": "체크하지 않음"
+  },
+  "timeline_assessment_read_only": {
+    "message": "읽기 전용, 확인할 사항 없음"
+  },
+  "timeline_assessment_not_recorded": {
+    "message": "기록되지 않은 수표"
+  },
+  "timeline_assessment_pending": {
+    "message": "평가 보류 중"
+  },
+  "timeline_assessment_some_checks_passed": {
+    "message": "일부 검사가 통과되었습니다."
+  },
+  "timeline_error_chunks_out_of_order": {
+    "message": "완료된 응답 청크가 순서 없이 도착했습니다."
+  },
+  "timeline_error_cursor_mismatch": {
+    "message": "대화 커서가 수신된 이벤트와 일치하지 않습니다."
+  },
+  "timeline_error_history_gap": {
+    "message": "대화 기록에 공백이 있습니다. 이 보기를 사용하기 전에 새로 고치십시오."
+  },
+  "timeline_note_failed_queue_paused": {
+    "message": "응답에 실패했습니다. 대기 중인 메시지가 일시 중지되었습니다."
+  },
+  "timeline_note_interrupted_queue_paused": {
+    "message": "응답이 중단되었습니다. 대기 중인 메시지가 일시 중지되었습니다."
+  },
+  "timeline_outcome_completed": {
+    "message": "완료됨"
+  },
+  "timeline_outcome_failed": {
+    "message": "실패"
+  },
+  "timeline_outcome_interrupted": {
+    "message": "중단됨"
+  },
+  "timeline_outcome_unknown": {
+    "message": "결과를 알 수 없음"
+  },
+  "timeline_phase_failed": {
+    "message": "응답 실패"
+  },
+  "timeline_phase_idle": {
+    "message": "준비"
+  },
+  "timeline_phase_interrupted": {
+    "message": "응답이 중단되었습니다."
+  },
+  "timeline_phase_recovery_required": {
+    "message": "이전 결과는 확인되지 않았습니다."
+  },
+  "timeline_phase_running": {
+    "message": "응답"
+  },
+  "timeline_phase_starting": {
+    "message": "에이전트 시작"
+  },
+  "timeline_phase_stopping": {
+    "message": "중지 확인을 기다리는 중"
+  },
+  "timeline_phase_waiting_input": {
+    "message": "귀하의 의견을 기다리는 중입니다."
+  },
+  "timeline_queue_edited": {
+    "message": "보내기 전에 수정됨"
+  },
+  "timeline_queue_removed": {
+    "message": "대기열에서 삭제됨"
+  },
+  "timeline_tool_browser": {
+    "message": "브라우저 · $TOOL$",
+    "placeholders": {
+      "tool": {
+        "content": "$1",
+        "example": "open"
+      }
+    }
+  },
+  "timeline_tool_changed_files": {
+    "message": "변경된 파일"
+  },
+  "timeline_tool_generic": {
+    "message": "도구"
+  },
+  "timeline_tool_preview_shortened": {
+    "message": "[도구 미리보기가 단축되었습니다]"
+  },
+  "timeline_tool_ran_command": {
+    "message": "명령을 실행했습니다."
+  },
+  "timeline_tool_result": {
+    "message": "도구 결과"
+  },
+  "timeline_tool_searched_web": {
+    "message": "웹에서 검색함"
+  },
+  "timeline_verdict_confirmed": {
+    "message": "확인됨"
+  },
+  "timeline_verdict_failed": {
+    "message": "실패"
+  },
+  "timeline_verdict_no_browser_record": {
+    "message": "브라우저 기록 없음"
+  },
+  "timeline_verdict_not_checked": {
+    "message": "체크하지 않음"
+  },
+  "timeline_verdict_page_not_recorded": {
+    "message": "페이지가 기록되지 않았습니다."
+  },
+  "options_pick_all_name": {
+    "message": "모든 사이트에서 chrome-use 허용"
+  },
+  "options_pick_all_hint": {
+    "message": "비밀번호 관리자의 메뉴(Bitwarden, 1Password…)가 열린 탭 chrome-use의 필드를 덮으면 chrome-use는 필드에서 초점을 가져와 해당 메뉴를 닫습니다. 이것이 없으면 Esc를 누를 때까지 기다립니다. 또한 각 사이트에서 프롬프트 없이 요소를 선택할 수도 있습니다. Chrome가 한 번 묻습니다. 확장 프로그램은 chrome-use 탭이 열려 있거나 거기에서 요소를 선택할 때만 페이지를 터치합니다."
+  },
+  "options_site_access_heading": {
+    "message": "사이트 접속"
+  },
+  "popup_site_access_text": {
+    "message": "사이트 접속이 꺼져있습니다. 비밀번호 관리자의 메뉴가 chrome-use 탭의 필드를 덮으면 에이전트는 사용자가 Esc를 누를 때까지 기다립니다."
+  },
+  "popup_site_access_button": {
+    "message": "모든 사이트에서 허용"
+  },
+  "bg_site_access_title": {
+    "message": "비밀번호 관리자의 메뉴가 chrome-use를 차단하고 있습니다."
+  },
+  "bg_site_access_message": {
+    "message": "모든 사이트에서 chrome-use를 허용하려면 클릭하세요. 그러면 다음에 메뉴 자체를 닫을 수 있습니다."
+  },
+  "ext_version_cli_outdated": {
+    "message": "chrome-use CLI $LATEST$를 사용할 수 있습니다($CURRENT$가 있습니다).",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      },
+      "current": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_too_old": {
+    "message": "귀하의 chrome-use CLI $CURRENT$는 이 확장 프로그램을 사용하기에는 너무 오래되었습니다. $LATEST$로 업데이트하세요.",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "latest": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_switch": {
+    "message": "chrome-use CLI $VERSION$가 설치되었습니다. 에이전트가 유휴 상태가 되면 인계받습니다.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_cli_upgrading": {
+    "message": "chrome-use CLI 업데이트 중…"
+  },
+  "ext_version_cli_failed": {
+    "message": "CLI 업데이트가 완료되지 않았습니다. 터미널에서 이것을 실행하세요:"
+  },
+  "ext_version_cli_auto_failed": {
+    "message": "chrome-use CLI $LATEST$를 자동으로 설치할 수 없습니다. 터미널에서 이것을 실행하세요:",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_pending": {
+    "message": "에이전트가 유휴 상태가 되면 확장 $VERSION$가 다운로드되어 설치됩니다.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_updated": {
+    "message": "확장 기능이 $VERSION$로 업데이트되었습니다.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_hold_busy": {
+    "message": "대기 중: 명령이 실행 중입니다."
+  },
+  "ext_version_hold_recent": {
+    "message": "대기 중: 상담원이 마지막 순간에 브라우저를 사용했습니다."
+  },
+  "ext_version_hold_applying": {
+    "message": "설치 중…"
+  },
+  "ext_version_action_upgrade_cli": {
+    "message": "CLI 업데이트"
+  },
+  "ext_version_action_apply_update": {
+    "message": "지금 업데이트"
+  },
+  "bg_cli_upgrade_timeout": {
+    "message": "CLI 업데이트는 5분 이상 소요되어 포기되었습니다."
+  },
+  "bg_cli_upgrade_no_host": {
+    "message": "chrome-use CLI는 연결되어 있지 않아 자체적으로 업데이트할 수 없습니다."
+  },
+  "bg_update_not_now": {
+    "message": "지금은 업데이트를 설치할 수 없습니다. 에이전트가 유휴 상태가 되면 설치됩니다."
+  },
+  "popup_update_failed": {
+    "message": "업데이트를 시작할 수 없습니다."
+  },
+  "ext_version_cli_legacy": {
+    "message": "귀하의 chrome-use CLI는 너무 오래되어 여기서 업데이트할 수 없습니다. 터미널에 다시 설치하세요."
+  },
+  "sidepanel_copy_elements": {
+    "message": "요소 복사"
+  },
+  "sidepanel_copy_input": {
+    "message": "메시지 복사"
+  },
+  "sidepanel_copy_input_title": {
+    "message": "귀하의 단어와 선택한 모든 요소를 텍스트로"
+  },
+  "panel_copy_failed": {
+    "message": "클립보드에 복사할 수 없습니다."
+  },
+  "options_stealth_heading": {
+    "message": "스텔스 모드"
+  },
+  "options_stealth_lead": {
+    "message": "사이트에서 볼 수 있는 에이전트가 구동하는 페이지에는 아무 것도 남기지 마십시오."
+  },
+  "options_stealth_name": {
+    "message": "스텔스 모드"
+  },
+  "options_stealth_hint": {
+    "message": "기본적으로 켜져 있습니다. 그런 다음 chrome-use는 페이지에 자체 아무것도 추가하지 않습니다. 오버레이도 없고, 페이지 전역도 없고, 실제 입력 이벤트도 없습니다. 에이전트 커서와 같이 페이지에 그리는 기능을 사용하려면 이 기능을 끄십시오. 검사 및 질문은 사용자가 직접 시작하므로 여전히 작동합니다."
+  },
+  "options_cursor_locked": {
+    "message": "위의 스텔스 모드를 끄고 사용하세요."
+  },
+  "options_cursor_cleanup_pending": {
+    "message": "모든 탭에 대해 커서 정리가 아직 확인되지 않았습니다. 스텔스에 의존하기 전에 영향을 받은 페이지를 다시 로드하세요. 다음에 에이전트가 연결되면 정리가 다시 시도됩니다."
+  },
+  "panel_window_unconfirmed": {
+    "message": "브라우저 창을 확인할 수 없습니다. 새로고침하고 다시 시도하세요."
+  },
+  "panel_window_no_page": {
+    "message": "이 대화에 대해 저장된 웹페이지가 없습니다. 대화를 열고 먼저 페이지를 선택하세요."
+  },
+  "panel_window_focus_failed": {
+    "message": "요청한 브라우저 창이 앞에 있는지 확인할 수 없습니다."
+  },
+  "panel_delete_page_failed": {
+    "message": "저장된 페이지 주소 정리 실패: $1"
+  },
+  "panel_open_initial_page": {
+    "message": "초기 페이지"
+  },
+  "panel_open_final_page": {
+    "message": "마지막 페이지"
+  },
+  "panel_window_no_initial_page": {
+    "message": "이 대화에 대해 녹음된 초기 웹페이지가 없습니다."
+  },
+  "panel_taint_title": {
+    "message": "이 명령에는 웹페이지의 텍스트가 포함되어 있습니다."
+  },
+  "panel_taint_remote_exec": {
+    "message": "이 명령은 웹 페이지가 가리키는 코드를 다운로드하고 실행합니다."
+  },
+  "panel_taint_body": {
+    "message": "상담원은 메시지가 아닌 페이지에서 이러한 문자열을 읽습니다. 페이지에서는 상담원을 위한 지침을 심을 수 있습니다. 실행하려는 경우에만 허용하십시오. 자동으로 승인되지 않았습니다."
+  },
+  "panel_onboard_title": {
+    "message": "이 컴퓨터에 chrome-use 설정"
+  },
+  "panel_onboard_intro": {
+    "message": "패널은 이 컴퓨터에서 코딩 에이전트(Codex, Claude Code, OpenCode 또는 Pi)를 실행하는 작은 로컬 프로그램을 통해 작동합니다. 아직 설치되지 않았습니다."
+  },
+  "panel_onboard_mac_step_download": {
+    "message": "아래에서 설치 프로그램을 다운로드하세요."
+  },
+  "panel_onboard_mac_step_open": {
+    "message": "다운로드 표시줄에서 연 다음 Chrome 사용을 두 번 클릭하고 열기를 선택합니다. 비밀번호도 없고 터미널도 없습니다."
+  },
+  "panel_onboard_step_back": {
+    "message": "여기로 돌아오세요. 패널은 몇 초 내에 자체적으로 연결됩니다."
+  },
+  "panel_onboard_win_step_open": {
+    "message": "PowerShell을 엽니다(시작 메뉴, PowerShell 입력)."
+  },
+  "panel_onboard_win_step_paste": {
+    "message": "아래 명령을 붙여넣고 Enter를 누르세요."
+  },
+  "panel_onboard_linux_step_open": {
+    "message": "터미널을 엽니다."
+  },
+  "panel_onboard_linux_step_paste": {
+    "message": "아래 명령을 붙여넣고 Enter를 누르세요."
+  },
+  "panel_onboard_download_mac": {
+    "message": "Mac용 다운로드"
+  },
+  "panel_onboard_download_mac_arm": {
+    "message": "Mac용 다운로드(Apple Silicon)"
+  },
+  "panel_onboard_download_mac_intel": {
+    "message": "Mac(인텔)용 다운로드"
+  },
+  "panel_onboard_terminal_instead": {
+    "message": "터미널을 선호하시나요?"
+  },
+  "panel_onboard_terminal_command": {
+    "message": "설치 명령"
+  },
+  "panel_onboard_waiting": {
+    "message": "chrome-use의 답변을 기다리는 중…"
+  },
+  "panel_onboard_help": {
+    "message": "도움말 설치"
+  },
+  "panel_onboard_downloading": {
+    "message": "다운로드 중…"
+  },
+  "panel_onboard_downloaded": {
+    "message": "다운로드되었습니다. 열어서 설치하세요."
+  },
+  "panel_onboard_download_failed": {
+    "message": "다운로드가 완료되지 않았습니다. 대신 아래 설치 명령을 사용하세요."
+  },
+  "panel_onboard_show_download": {
+    "message": "폴더에 표시"
+  },
+  "panel_onboard_connected": {
+    "message": "연결됨"
+  },
+  "panel_onboard_popup_next": {
+    "message": "chrome-use 측면 패널을 열어 상담원을 선택하고 첫 번째 질문을 하세요."
+  },
+  "panel_onboard_agents_title": {
+    "message": "귀하의 코딩 에이전트"
+  },
+  "panel_onboard_agents_ready": {
+    "message": "시작할 수 있습니다. 아래에 요청을 입력하세요."
+  },
+  "panel_onboard_agents_sign_in": {
+    "message": "한 에이전트에 로그인한 다음 다시 돌아옵니다. 돌아오면 패널이 다시 확인합니다."
+  },
+  "panel_onboard_agents_none": {
+    "message": "패널에는 이 컴퓨터에 하나의 코딩 에이전트가 필요합니다. 하나를 설치하고 로그인한 다음 확인을 다시 누릅니다."
+  },
+  "panel_onboard_agent_ready": {
+    "message": "준비"
+  },
+  "panel_onboard_agent_sign_in": {
+    "message": "로그아웃됨"
+  },
+  "panel_onboard_agent_unverified": {
+    "message": "설치됨"
+  },
+  "panel_onboard_agent_install": {
+    "message": "설치되지 않음"
+  },
+  "panel_onboard_agent_sign_in_how": {
+    "message": "터미널에서 한 번 로그인하세요."
+  },
+  "panel_onboard_agent_unverified_how": {
+    "message": "아직 로그인이 확인되지 않았습니다. 로그인 확인을 누르거나 터미널에서 한 번 로그인하세요."
+  },
+  "panel_onboard_agent_install_link": {
+    "message": "$NAME$ 설치 방법",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_onboard_recheck": {
+    "message": "로그인 확인"
+  },
+  "panel_onboard_hide": {
+    "message": "숨기기"
+  },
+  "panel_onboard_status_missing": {
+    "message": "chrome-use는 아직 이 컴퓨터에 설치되지 않았습니다."
+  },
+  "panel_onboard_status_missing_detail": {
+    "message": "아래 단계를 따르십시오. 이것은 자동으로 업데이트됩니다."
+  },
+  "panel_onboard_already_installed": {
+    "message": "이미 CLI를 설치하셨나요? 이 Chrome에 등록하세요:"
+  },
+  "panel_onboard_agent_check_failed": {
+    "message": "로그인 상태를 읽을 수 없습니다. 첫 번째 메시지가 실패하면 터미널에서 한 번 로그인하세요."
+  },
+  "panel_teach_start": {
+    "message": "재생할 흐름을 기록합니다(모델이 필요하지 않음)"
+  },
+  "panel_teach_stop": {
+    "message": "기록을 중지하고 단계를 검토하세요."
+  },
+  "panel_teach_failed": {
+    "message": "이 페이지에서는 녹화를 시작할 수 없습니다."
+  },
+  "panel_teach_permission_denied": {
+    "message": "녹음하려면 이 사이트에 액세스해야 합니다. Chrome가 요청하면 허용합니다."
+  },
+  "panel_teach_host_failed": {
+    "message": "chrome-use CLI가 응답하지 않았습니다. 업데이트(chrome-use 업그레이드)하고 다시 시도하세요."
+  },
+  "panel_teach_review_title": {
+    "message": "기록된 흐름: 저장 전 검토"
+  },
+  "panel_teach_name": {
+    "message": "흐름 이름"
+  },
+  "panel_teach_param_secret": {
+    "message": "`$NAME$`는 귀하가 입력한 비밀입니다(저장되지 않음). 스크립트를 실행할 때 이를 전달하십시오: --arg-env $NAME$=YOUR_ENV_VAR",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_param_file": {
+    "message": "`$NAME$`는 귀하가 업로드한 파일입니다. 스크립트를 실행할 때 이를 전달하십시오: --arg $NAME$=path/to/file",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_edit": {
+    "message": "스크립트 편집"
+  },
+  "panel_teach_source": {
+    "message": "스크립트(JSON 작전 목록)"
+  },
+  "panel_teach_save": {
+    "message": "스크립트 저장"
+  },
+  "panel_teach_discard": {
+    "message": "폐기"
+  },
+  "panel_teach_close": {
+    "message": "닫기"
+  },
+  "panel_teach_saved": {
+    "message": "$PATH$에 저장되었습니다. 다음을 사용하여 실행하세요.",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_context": {
+    "message": "컨텍스트 보기"
+  },
+  "panel_operator_live": {
+    "message": "$VALUE$로 운영",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_ended": {
+    "message": "$VALUE$에 의해 열림(세션 종료)",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_unknown_agent": {
+    "message": "대리인"
+  },
+  "panel_operator_last": {
+    "message": "마지막 : $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_loading": {
+    "message": "로드 중…"
+  },
+  "panel_operator_no_context": {
+    "message": "이 대화에 대해 읽을 수 있는 컨텍스트가 없습니다."
+  },
+  "panel_handoff_title": {
+    "message": "당신에게 건네준"
+  },
+  "panel_handoff_until_url": {
+    "message": "주소가 $VALUE$와 일치하면 계속됩니다.",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_text": {
+    "message": "페이지에 \"$VALUE$\"가 표시되면 계속됩니다.",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_gone": {
+    "message": "$VALUE$가 페이지에서 사라지면 계속됩니다.",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_change": {
+    "message": "페이지가 바뀌면 다시 보입니다"
+  },
+  "panel_handoff_done": {
+    "message": "끝났어, 돌려줘"
+  },
+  "panel_handoff_sent": {
+    "message": "완료로 표시됨"
+  },
+  "panel_speed_fast": {
+    "message": "빠르게"
+  },
+  "panel_speed_thorough": {
+    "message": "철저한"
+  },
+  "panel_speed_fast_title": {
+    "message": "빠름: 추론 노력이 적고 모델을 선택하지 않는 한 Claude Code용 Sonnet. 답변이 더 빨리 시작됩니다. 대부분의 브라우저 작업에 적합합니다. 새로운 대화에 적용됩니다. 철저하게를 클릭하세요."
+  },
+  "panel_speed_thorough_title": {
+    "message": "철저함: CLI의 기본 추론 노력 및 모델입니다. 시작 속도가 더 느립니다. 길거나 까다로운 작업에 적합합니다. 새로운 대화에 적용됩니다. 빨리 클릭하세요."
+  },
+  "panel_plan_title": {
+    "message": "승인할 계획"
+  },
+  "panel_plan_detail": {
+    "message": "상담원은 이 계획을 실행하려고 합니다. 작업을 계속하려면 승인하고, 작업을 중지하려면 거부하세요."
+  },
+  "panel_plan_reason": {
+    "message": "왜 안 돼? (선택사항, 거부와 함께 전송됨)"
+  },
+  "panel_plan_approve": {
+    "message": "계획 승인"
+  },
+  "panel_plan_reject": {
+    "message": "거부"
+  },
+  "panel_plan_sites": {
+    "message": "사이트: $SITES$",
+    "placeholders": {
+      "sites": {
+        "content": "$1"
+      }
+    }
+  }
+}

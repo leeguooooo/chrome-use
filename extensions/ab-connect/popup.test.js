@@ -12,6 +12,7 @@ import { HostSetupTracker, HOST_POLL_MS, hostSetupPlan, renderHostSetup, readArc
 
 // popup.js is a module; vm runs it as a script with its i18n import supplied.
 const source = readFileSync(new URL('./popup.js', import.meta.url), 'utf8')
+  .replace('await i18nReady;', '') // test-i18n already installed the synchronous fixture
   .replace(/^import .*\n/gm, '')
 
 function popup(initial, extensionAvailable = true, deferred = false, permissions = undefined) {
