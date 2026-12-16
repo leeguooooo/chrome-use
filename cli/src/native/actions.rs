@@ -388,9 +388,10 @@ pub struct RouteEntry {
     /// `response`: a `response` fulfills (short-circuits) the request, so it
     /// takes priority and the request is never sent.
     pub request_override: Option<RouteRequestOverride>,
-    /// Response-stage edits applied via `Fetch.getResponseBody` + `fulfillRequest`
-    /// (rewrite the REAL response). When set, this route is intercepted at the
-    /// response stage instead of the request stage.
+    /// Response-stage edits that rewrite the REAL response: status/header-only
+    /// edits go through `Fetch.continueResponse`; body edits go through
+    /// `Fetch.getResponseBody` + `fulfillRequest`. When set, this route is
+    /// intercepted at the response stage instead of the request stage.
     pub response_edit: Option<ResponseEdit>,
     pub abort: bool,
     /// When non-empty, only requests whose `resourceType` (as reported by
@@ -23113,15 +23114,74 @@ fn route_matches(route: &RouteEntry, paused: &FetchPausedRequest) -> bool {
     url_matches && resource_type_matches
 }
 
-/// Response-stage edit: pull the real body, apply substring replacements, and
+/// Merge original response headers with case-insensitive edit overrides.
+fn merged_response_headers(
+    paused_headers: Option<&Value>,
+    overrides: Option<&HashMap<String, String>>,
+) -> Vec<Value> {
+    let mut headers: Vec<Value> = Vec::new();
+    if let Some(Value::Array(arr)) = paused_headers {
+        for h in arr {
+            let name = h.get("name").and_then(|x| x.as_str()).unwrap_or("");
+            let overridden = overrides
+                .map(|m| m.keys().any(|k| k.eq_ignore_ascii_case(name)))
+                .unwrap_or(false);
+            if !overridden {
+                headers.push(h.clone());
+            }
+        }
+    }
+    if let Some(m) = overrides {
+        for (k, v) in m {
+            headers.push(json!({ "name": k, "value": v }));
+        }
+    }
+    headers
+}
+
+/// Build `Fetch.continueResponse` params when an edit only changes status and/or
+/// headers (no body replacements or JSON edits), avoiding `Fetch.getResponseBody`
+/// and `Fetch.fulfillRequest` (and Chrome's 1 MiB native-messaging host->extension
+/// frame cap on large HTML documents).
+fn header_only_continue_response_params(
+    paused: &FetchPausedRequest,
+    edit: &ResponseEdit,
+) -> Option<Value> {
+    if !edit.replacements.is_empty() || !edit.json_sets.is_empty() {
+        return None;
+    }
+    let status = edit
+        .status
+        .map(|s| s as i64)
+        .or(paused.response_status)
+        .unwrap_or(200);
+    let headers = merged_response_headers(paused.response_headers.as_ref(), edit.headers.as_ref());
+    Some(json!({
+        "requestId": paused.request_id,
+        "responseCode": status,
+        "responsePhrase": reason_phrase(status),
+        "responseHeaders": headers,
+    }))
+}
+
+/// Response-stage edit: for header/status-only edits, continue directly via
+/// `Fetch.continueResponse` without reading or re-sending the body; for body
+/// edits (`--replace` / `--set-json`), pull the real body, apply edits, and
 /// fulfill with the (optionally) overridden status + merged headers. Falls back
-/// to releasing the response unchanged if the body can't be read.
+/// to releasing the response unchanged if a required body can't be read.
 async fn apply_response_edit(
     client: &CdpClient,
     session_id: &str,
     paused: &FetchPausedRequest,
     edit: &ResponseEdit,
 ) {
+    if let Some(params) = header_only_continue_response_params(paused, edit) {
+        let _ = client
+            .send_command("Fetch.continueResponse", Some(params), Some(session_id))
+            .await;
+        return;
+    }
+
     let body_resp = client
         .send_command(
             "Fetch.getResponseBody",
@@ -23188,27 +23248,7 @@ async fn apply_response_edit(
         .or(paused.response_status)
         .unwrap_or(200);
 
-    // Keep the real headers, minus any the edit overrides by name, then append
-    // the overrides.
-    let mut headers: Vec<Value> = Vec::new();
-    if let Some(Value::Array(arr)) = &paused.response_headers {
-        for h in arr {
-            let name = h.get("name").and_then(|x| x.as_str()).unwrap_or("");
-            let overridden = edit
-                .headers
-                .as_ref()
-                .map(|m| m.keys().any(|k| k.eq_ignore_ascii_case(name)))
-                .unwrap_or(false);
-            if !overridden {
-                headers.push(h.clone());
-            }
-        }
-    }
-    if let Some(m) = &edit.headers {
-        for (k, v) in m {
-            headers.push(json!({ "name": k, "value": v }));
-        }
-    }
+    let headers = merged_response_headers(paused.response_headers.as_ref(), edit.headers.as_ref());
 
     let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
     let _ = client
@@ -32936,5 +32976,109 @@ mod frame_session_recovery_tests {
         let mut frame = Some("F1".to_string());
         assert_eq!(left_vanished_frame(&mut frame, "x".to_string()), "x");
         assert_eq!(frame.as_deref(), Some("F1"));
+    }
+}
+
+#[cfg(test)]
+mod response_edit_continue_tests {
+    use super::{
+        header_only_continue_response_params, merged_response_headers, FetchPausedRequest,
+        ResponseEdit,
+    };
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    fn sample_paused() -> FetchPausedRequest {
+        FetchPausedRequest {
+            request_id: "req-1".into(),
+            url: "https://example.com/".into(),
+            resource_type: "Document".into(),
+            session_id: "sess-1".into(),
+            request_headers: None,
+            response_status: Some(200),
+            response_headers: Some(json!([
+                { "name": "Content-Type", "value": "text/html" },
+                { "name": "permissions-policy", "value": "ch-ua-arch=*" }
+            ])),
+        }
+    }
+
+    #[test]
+    fn header_only_edit_uses_continue_response_with_merged_headers() {
+        let paused = sample_paused();
+        let mut headers = HashMap::new();
+        headers.insert(
+            "Permissions-Policy".into(),
+            "microphone=(), camera=(), display-capture=()".into(),
+        );
+        let edit = ResponseEdit {
+            status: None,
+            headers: Some(headers),
+            replacements: vec![],
+            json_sets: vec![],
+        };
+        let params = header_only_continue_response_params(&paused, &edit).unwrap();
+        assert_eq!(params["requestId"], "req-1");
+        assert_eq!(params["responseCode"], 200);
+        assert_eq!(params["responsePhrase"], "OK");
+        let out = params["responseHeaders"].as_array().unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["name"], "Content-Type");
+        assert_eq!(out[1]["name"], "Permissions-Policy");
+        assert_eq!(
+            out[1]["value"],
+            "microphone=(), camera=(), display-capture=()"
+        );
+    }
+
+    #[test]
+    fn status_only_edit_uses_continue_response_with_original_headers() {
+        let paused = sample_paused();
+        let edit = ResponseEdit {
+            status: Some(202),
+            headers: None,
+            replacements: vec![],
+            json_sets: vec![],
+        };
+        let params = header_only_continue_response_params(&paused, &edit).unwrap();
+        assert_eq!(params["responseCode"], 202);
+        assert_eq!(params["responsePhrase"], "Accepted");
+        assert_eq!(params["responseHeaders"], paused.response_headers.unwrap());
+        assert!(params.get("body").is_none());
+    }
+
+    #[test]
+    fn body_edit_returns_none_for_continue_response() {
+        let paused = sample_paused();
+        let edit_replace = ResponseEdit {
+            status: None,
+            headers: None,
+            replacements: vec![("a".into(), "b".into())],
+            json_sets: vec![],
+        };
+        assert!(header_only_continue_response_params(&paused, &edit_replace).is_none());
+
+        let edit_json = ResponseEdit {
+            status: None,
+            headers: None,
+            replacements: vec![],
+            json_sets: vec![("x".into(), json!(1))],
+        };
+        assert!(header_only_continue_response_params(&paused, &edit_json).is_none());
+    }
+
+    #[test]
+    fn merged_headers_replace_case_insensitively() {
+        let existing = json!([
+            { "name": "X-Keep", "value": "1" },
+            { "name": "permissions-policy", "value": "old" }
+        ]);
+        let mut overrides = HashMap::new();
+        overrides.insert("Permissions-Policy".into(), "new".into());
+        let merged = merged_response_headers(Some(&existing), Some(&overrides));
+        assert_eq!(merged.len(), 2);
+        assert_eq!(merged[0]["name"], "X-Keep");
+        assert_eq!(merged[1]["name"], "Permissions-Policy");
+        assert_eq!(merged[1]["value"], "new");
     }
 }
