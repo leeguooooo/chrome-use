@@ -1,4 +1,19 @@
 {
+  "panel_theme_off": {
+    "message": "关闭星幕"
+  },
+  "panel_theme": {
+    "message": "侧栏主题"
+  },
+  "panel_theme_default": {
+    "message": "默认 · 跟随系统"
+  },
+  "panel_theme_still": {
+    "message": "星幕 · 静态"
+  },
+  "panel_theme_motion": {
+    "message": "星幕 · 动态"
+  },
   "panel_ui_previous": {
     "message": "查看原会话队列"
   },

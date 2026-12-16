@@ -68,6 +68,8 @@ the picker dismisses old confirmations and ignores earlier resume responses.
 An already-issued host request may still finish; fresh results remain selectable
 while it is pending.
 
+In the side panel, open the top-right **…** menu and choose **Theme → Stellar · Still** or **Stellar · Motion**. System is the default. Turn off Stellar on the artwork itself to restore it. The choice is saved locally per Chrome profile. Motion runs for about 13 seconds when the panel becomes visible, then settles to a still. It stops when hidden and respects reduced motion.
+
 Use **Ctrl/Cmd+K** to search conversation titles, sites and models. Pin a conversation or filter to active tasks and queued messages. Use **@** to insert a tab title and link from this window. The reference omits query strings and fragments and grants no control. Use **+** for page selection, recording and priority sending. The top menu includes compact layout and Enter preferences.
 
 The queue shows the next actions in order. Expand an item to edit, remove or move it, mark it next during a reply, or send just that item when idle. Successful replies run ordinary follow-ups automatically. Earlier paused work still waits for **Resume in order**. With default shortcuts, Enter sends, Shift+Enter adds a line and Ctrl/Cmd+Enter requests a stop before priority sending. Escape in the empty composer stops a running task. A reconnect checks the saved message ID before offering a retry. In a copy, View original queue lets you bring one message into your draft as text. The original remains queued.

@@ -1,4 +1,19 @@
 {
+  "panel_theme_off": {
+    "message": "Turn off Stellar"
+  },
+  "panel_theme": {
+    "message": "Theme"
+  },
+  "panel_theme_default": {
+    "message": "System"
+  },
+  "panel_theme_still": {
+    "message": "Stellar · Still"
+  },
+  "panel_theme_motion": {
+    "message": "Stellar · Motion"
+  },
   "panel_ui_previous": {
     "message": "View original queue"
   },

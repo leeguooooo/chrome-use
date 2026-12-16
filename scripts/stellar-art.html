@@ -1,0 +1,125 @@
+<!doctype html><meta charset="utf-8"><title>Stellar artwork generator</title>
+<!-- Offline release tool only. Render via Chromium --headless --dump-dom.
+     Decode the three WebP fields in pre to stellar-{sky,still,spin}.webp.
+     No canvas or generator runs in the extension. -->
+<canvas></canvas><pre></pre><script>
+const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d')
+
+const W=440,H=308,cx=220,cy=117,R=67,pi=Math.PI,{cos,sin,pow,max,min}=Math
+canvas.width=W*1.5;canvas.height=H*1.5;ctx.scale(1.5,1.5)
+let seed=35
+const rand=()=> (seed=seed*16807%2147483647)/2147483647
+const beams=Array.from({length:42},(_,i)=>[i*2*pi/42+rand()*.09,.014+rand()**2*.14,rand(),i%4])
+const dust=Array.from({length:80},()=>[rand()*W,rand()*H,rand(),rand()*6,rand()])
+const gems=Array.from({length:19},()=>[rand()*W,rand()*H,rand()*3+1,rand()*pi,rand()])
+const tiles=[]
+for(let j=-9;j<9;j++){
+ const step=pi/18,mid=(j+.5)*step,N=38
+ for(let i=0;i<N;i++)tiles.push({phi:i*2*pi/N,lat:mid,u:pi/N,v:step/2,s:rand()})
+}
+function halo(x,y,r,rgb,a){
+ const g=ctx.createRadialGradient(x,y,0,x,y,r)
+ g.addColorStop(0,'rgba('+rgb+','+a+')');g.addColorStop(.26,'rgba('+rgb+','+a*.54+')');g.addColorStop(1,'rgba('+rgb+',0)')
+ ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)
+}
+function star(x,y,r,angle,color){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle);halo(0,0,r*1.5,color,.38)
+ ctx.beginPath()
+ for(let i=0;i<8;i++){let a=i*pi/4,l=i%2?r*.14:r;ctx.lineTo(cos(a)*l,sin(a)*l*1.22)}
+ ctx.closePath();ctx.fillStyle='rgba('+color+',.96)';ctx.fill();ctx.restore()
+}
+function prism(x,y,r,angle){
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle)
+ const p=[[0,-1],[-.55,0],[0,1],[.55,0]]
+ const col=['#fff4c7','#ffb24a','#fa4986','#ffdf87']
+ for(let i=0;i<4;i++){ctx.beginPath();ctx.moveTo(0,-r*.22); for(let k of [i,(i+1)%4])ctx.lineTo(p[k][0]*r,p[k][1]*r);ctx.fillStyle=col[i];ctx.fill()}
+ ctx.restore()
+}
+function project(a,b){
+ const x=sin(a)*cos(b),y=sin(b),z=cos(a)*cos(b),v=y*.9798-z*.2,w=y*.2+z*.9798
+ return [(x*.966-v*.259),(x*.259+v*.966),w]
+}
+function sphere(t){
+ ctx.save();ctx.translate(cx,cy)
+ ctx.beginPath();ctx.arc(0,0,R+.25,0,2*pi);ctx.clip();ctx.fillStyle='#301454';ctx.fillRect(-R,-R,R*2,R*2)
+ const sparks=[]
+ for(const {lat,phi,u,v,s} of tiles){
+  const a=phi+.234+t*2*pi/38
+  const [x,y,z]=project(a,lat);if(z<0)continue
+  const rx=2*z*x,ry=2*z*y,rz=2*z*z-1
+  const waves=sin(5*rx+3*rz+.25)+cos(6*ry-3*rz)+sin(9*rz+2*rx)
+  const light=(dx,dy,dz,n)=>pow(max(0,rx*dx+ry*dy+rz*dz),n)
+  const white=light(-.65,-.61,.45,21)+light(.86,-.12,.494,47)+light(.12,.88,-.46,32)
+  const stripe=pow(max(0,cos(16*(ry+.28*rx)+.46)),10)
+  const hue=258+41*rx-23*ry+18*sin(rz*6)+28*(.5*cos(37*lat+8*rx))
+  const L=min(99,33+waves*7+stripe*19+white*81+19*sin(58*lat+18*rx+9*rz)+pow(1-z,3)*37)
+  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>project(a+i*u*.975,lat+j*v*.97))
+  const path=new Path2D()
+  for(let [i,j] of corners)path.lineTo(i*R,j*R)
+  path.closePath();ctx.fillStyle='hsl('+hue+' 86% '+L+'%)';ctx.fill(path)
+  ctx.strokeStyle='#19083cb0';ctx.lineWidth=.55;ctx.stroke(path)
+  ctx.beginPath()
+  for(let k of [3,0,1])ctx.lineTo(corners[k][0]*R,corners[k][1]*R)
+  ctx.lineWidth=.55;ctx.strokeStyle='rgba(255,245,255,'+(.23+.44*s)+')';ctx.stroke()
+  if(white>.48&&sin(lat*12)>.1)sparks.push([x*R,y*R,white])
+ }
+ ctx.globalCompositeOperation='screen'
+ halo(-26,-29,33,'169,229,255',.58);halo(48,-10,24,'255,158,255',.58)
+ const rim=ctx.createRadialGradient(0,0,R*.79,0,0,R)
+ rim.addColorStop(0,'#b7b2ff00');rim.addColorStop(.78,'#ba72ff36');rim.addColorStop(1,'#fff1ffba')
+ ctx.fillStyle=rim;ctx.fillRect(-R,-R,R*2,R*2)
+ ctx.restore()
+ for(const [x,y,l] of sparks.slice(0,3))star(cx+x,cy+y,5+9*l,.2,'255,250,255')
+}
+function frame(t){
+ ctx.clearRect(0,0,W,H)
+ ctx.globalCompositeOperation='source-over'
+ const palette=['130,99,255','248,81,255','62,205,255','244,167,255']
+ halo(217,118,230,'81,22,196',.98);halo(364,114,166,'182,24,147',.59);halo(70,126,145,'36,58,188',.74)
+ ctx.globalCompositeOperation='screen'
+ for(const [a,width,s,k] of beams){
+   const b=a+.09*sin(t*.33+s*4)+t*.022
+   ctx.save();ctx.translate(cx,cy);ctx.rotate(b)
+   const g=ctx.createLinearGradient(36,0,277,0),rgb=palette[k]
+   g.addColorStop(0,'rgba('+rgb+',.86)');g.addColorStop(.27,'rgba('+rgb+','+(.12+s*.33)+')');g.addColorStop(1,'rgba('+rgb+',0)')
+   ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(280,-width*135);ctx.lineTo(280,width*135);ctx.closePath()
+   ctx.fillStyle=g;ctx.fill();ctx.restore()
+ }
+ halo(cx,cy,109,'237,117,255',1);halo(cx-51,cy-48,46,'100,211,255',.8)
+ for(let [x,y,s,a,v] of dust){
+   y=(y+H-(t*(3+v*7))%H)%H
+   ctx.globalAlpha=.54+.38*sin(a+t)
+   if(s>.79)halo(x,y,6+s*6,palette[Math.floor(v*4)],.7)
+   else if(s<.14)star(x,y,2+v*3,.22,'240,230,255')
+   else {ctx.fillStyle='#fce9ff';ctx.beginPath();ctx.arc(x,y,s*1.9,0,2*pi);ctx.fill()}
+ }
+ ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over'
+ ctx.fillStyle='#d7c6ff8a';ctx.fillRect(cx-1,0,2,cy-R)
+
+ for(const [x,y,s,a,v] of gems){
+   const yp=(y+t*6)%H
+   if(Math.abs(x-cx)<85||yp<50)continue
+   prism(x+8*sin(t*.35+a),yp,s*1.9,a+t*.27)
+ }
+ star(cx-49,cy-43,16+4*sin(t*2),.23,'244,255,255');star(cx+51,cy+37,10+3*cos(t*2),.23,'255,226,255')
+ star(90,146,6+3*sin(t),.33,'255,212,139');star(354,100,6+3*cos(t),.32,'255,224,179')
+}
+
+frame(1.8)
+const encode=()=>canvas.toDataURL('image/webp',.94).split(',')[1]
+const sky=encode()
+const edge=192, count=16
+function tile(i){
+ ctx.save();ctx.translate(edge*i,0);ctx.beginPath();ctx.rect(0,0,edge,edge);ctx.clip()
+ ctx.scale(edge/158,edge/158);ctx.translate(79-cx,79-cy)
+ sphere(i/count)
+ star(cx-49,cy-43,15+4*sin(i*pi/8),.23,'244,255,255')
+ star(cx+51,cy+37,10+3*cos(i*pi/8),.23,'255,226,255')
+ ctx.restore()
+}
+canvas.width=canvas.height=edge;tile(0)
+const still=encode()
+canvas.width=edge*count
+for(let i=0;i<count;i++)tile(i)
+document.querySelector('pre').textContent=JSON.stringify({sky,still,spin:encode()})
+</script>

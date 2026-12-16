@@ -1780,3 +1780,40 @@ test('tab references omit parameters and fragments and grant no access',async()=
   assert.ok(!f.calls.some(c=>c.type==='ab-tab-grant' && c.action==='grant'));
   f.panel.close();
 });
+
+test('stellar theme is opt-in, independent of queue preferences and stops on hide or close',async()=>{
+  const f=await fixture({}, {ab_panel_layout:{multiline:true,pins:['b']}});
+  const picker=f.nodes.get('panelTheme'),stage=f.nodes.get('stellarStage');
+  assert.equal(picker.value,'default');
+  assert.equal(stage.hidden,true);
+  const classes=new Set();
+  stage.classList.toggle=(name,on)=>on?classes.add(name):classes.delete(name);
+  picker.value='motion';picker.fire('change');
+  assert.deepEqual(f.writes.at(-1),{ab_panel_theme:'motion'});
+  assert.ok(classes.has('playing'));
+  f.document.hidden=true;
+  for(const handler of f.document.listeners.visibilitychange)handler();
+  assert.ok(!classes.has('playing'));
+  f.document.hidden=false;
+  for(const handler of f.document.listeners.visibilitychange)handler();
+  assert.ok(classes.has('playing'));
+  stage.fire('animationend',{animationName:'stellar-spin'});
+  assert.ok(!classes.has('playing'));
+  picker.value='still';picker.fire('change');
+  assert.ok(!classes.has('playing'));assert.equal(stage.hidden,false);
+  f.nodes.get('disableStellar').fire('click');
+  assert.equal(stage.hidden,true);
+  assert.equal(picker.value,'default');
+  assert.deepEqual(f.writes.at(-1),{ab_panel_theme:'default'});
+  picker.value='motion';picker.fire('change');f.panel.close();
+  assert.ok(!classes.has('playing'));
+});
+
+test('restores the local theme and ignores unknown values',async()=>{
+  for(const [value,expected] of [['still','still'],['motion','motion'],['invalid','default']]){
+    const f=await fixture({}, {ab_panel_theme:value});
+    assert.equal(f.nodes.get('panelTheme').value,expected);
+    assert.equal(f.nodes.get('stellarStage').hidden,expected==='default');
+    f.panel.close();
+  }
+});

@@ -781,3 +781,55 @@ html[data-mode="tab"] .conversation-menu { left:auto; right:auto; width:min(calc
 .previous-message{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line);padding:6px 0;font-size:12px}
 .previous-message span{flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
 .previous-message button{flex:none}
+
+/* Stellar. Only the optional theme references the artwork. */
+.panel-menu .theme-picker span{flex:none}
+.panel-menu .theme-picker select{margin-left:auto;width:auto;max-width:68%;padding:4px;font-size:12px;background:var(--surface)}
+#chatView.stellar{
+  color-scheme:dark;
+  --bg:#160f26;--raised:#251a38;--surface:#332447;--bubble:#3b2856;
+  --ink:#faf6ff;--muted:#c6b9d8;--line:#493855;--line-strong:#69507e;
+  --accent:#e1c0ff;--accent-ink:#26143a;--accent-soft:#423055;
+  --full:#ffbf84;--warning:#ffce88;--warning-bg:#392938;
+  --error:#ffadb9;--error-bg:#422337;--ok:#7ee0bf;--agent:#d7c1ff;
+  --agent-soft:#31254c;--shadow-color:9 3 24;
+  --orb:min(34vw,134px,16vh);
+  color:var(--ink);
+  background:radial-gradient(ellipse 85% 37% at 100% 110%,#59205d,transparent),
+    radial-gradient(ellipse 78% 33% at 0 99%,#2c205a,transparent),linear-gradient(#1c0d39,#150e25 50%,#171025)
+}
+.stellar>.toolbar{background:linear-gradient(#150920cd,transparent)}
+.stellar .toolbar .icon,.stellar .panel-menu>summary{color:var(--ink)}
+.stellar-stage{height:var(--orb);flex:none;position:relative;pointer-events:none}
+.stellar-stage::before,.stellar-sphere{z-index:-1}
+#disableStellar{position:absolute;right:13px;bottom:6px;pointer-events:auto;border:1px solid #fff3;background:#160d32bf;color:#fff;font-size:11px;line-height:1.4;padding:5px 9px;border-radius:14px}
+#disableStellar:hover{background:#372055}
+.stellar>.toolbar{position:relative;z-index:6}
+.stellar #chatMenu .pop-sheet{z-index:12}
+.stellar .conversation-menu{z-index:7}
+.stellar-stage::before{max-width:100%}
+.stellar .stellar-stage::before{content:"";position:absolute;left:50%;top:50%;width:max(100%,calc(var(--orb)*3.28));height:calc(var(--orb)*2.3);transform:translate(-50%,-38%);background:url(stellar-sky.webp) center/100% 100% no-repeat;mask-image:linear-gradient(transparent 0%,black 16%,black 55%,transparent 72%)}
+.stellar .stellar-sphere{position:absolute;top:50%;left:50%;width:calc(var(--orb)*1.18);aspect-ratio:1;transform:translate(-50%,-50%);overflow:hidden;background:url(stellar-still.webp) center/contain no-repeat}
+.stellar .conversation-status{background:linear-gradient(transparent,#160f2660);padding-top:9px;border:0}
+.stellar .conversation-status #phase,.stellar .conversation-status #effectiveModel{color:#f7edff}
+.stellar .input-box{background:linear-gradient(120deg,#2e2148,#251c38);border-color:#785d93;box-shadow:0 7px 22px #0a021c36}
+.stellar .input-box:focus-within{border-color:#c3a1f0}
+.stellar .message-row.user .content{border:1px solid #ffffff29;box-shadow:0 4px 18px #12082638}
+.stellar .context-row .page-chip{background:#ffffff0e}
+.stellar .context-row .page-chip>svg{color:#ffa7a8}
+.stellar .composer-send .send:not(:disabled):not(.empty-send),.stellar #resume{background:linear-gradient(130deg,#ffe1fb,#bea2ff);color:#26143a}
+.stellar .queue-bar:not(.paused),.stellar .queued-messages{background:#211833}
+.stellar .empty{padding-top:12px;margin-top:clamp(6px,5vh,56px)}
+.stellar .suggestions button{background:linear-gradient(130deg,#382b4d,#231b37)}
+.stellar .turn-card,.stellar .empty,.stellar .message-row,.stellar .turn-banner{color:var(--ink)}
+.stellar .message-row.note{color:var(--error)}
+#chatView.stellar:has(.turn-card),#chatView.stellar:has(.queue-bar:not([hidden])),.compact #chatView.stellar{--orb:min(24vw,86px,10vh)}
+@media(max-height:660px){#chatView.stellar{--orb:56px}}
+@media(max-height:520px){.stellar-stage{display:none}}
+@media(prefers-reduced-motion:no-preference) and (min-height:521px){
+  .stellar .stellar-stage.playing .stellar-film{width:1600%;height:100%;background:url(stellar-spin.webp) center/100% 100% no-repeat;animation:stellar-spin 1.6s steps(16,end) 8}
+  .stellar-stage.playing .stellar-sphere{background:none}
+  .stellar-stage.playing::before{animation:stellar-beam 6.4s steps(48,end) alternate 2;transform-origin:50% 38%}
+}
+@keyframes stellar-spin{to{transform:translateX(-100%)}}
+@keyframes stellar-beam{0%,100%{transform:translate(-50%,-38%) scale(1)}50%{transform:translate(-50%,-38%) scale(1.08) rotate(3deg)}}

@@ -1,8 +1,19 @@
 # Changelog
 
-## 1.6.0
+## 1.6.1
 
 <!-- release:start -->
+### Improvements
+
+**Stellar side panel (ab-connect 0.6.1).** In the side panel, open the top-right **…** menu and choose **Theme → Stellar · Still** or **Stellar · Motion**. System is the default. Turn off Stellar on the artwork itself to restore it. The choice is saved locally per Chrome profile. Motion runs for about 13 seconds when the panel becomes visible, then settles to a still. It stops when hidden and respects reduced motion.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.6.0
+
 ### Improvements
 
 **A redesigned side panel.** Search and pin conversations, filter active tasks, reference tabs with @ and choose compact or multiline input. Light and dark layouts adapt to narrow windows.
@@ -12,7 +23,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.319
 

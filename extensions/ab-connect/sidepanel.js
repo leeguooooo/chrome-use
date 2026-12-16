@@ -340,6 +340,36 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   const ui = Object.fromEntries(['oldQueueButton','oldQueue','queueBar','queueHelp','foldQueue','delivery','chatMenu','toolMenu','historySearch','tasksOnly','pinChat','compactMode','enterBreak','tabMentions','mention'].map(id=>[id,document.getElementById(id)]));
   let folded = false, tasksOnly = false, pinned = new Set(), mentionEpoch = 0, mentionIndex = 0, choices = [];
   let receipt = null, mutatingQueue = false;
+  // Independent of layout writes from other panels. A hidden panel never
+  // keeps the animation strip mounted. The static frame survives playback.
+  const themePicker = document.getElementById('panelTheme');
+  const stage = document.getElementById('stellarStage');
+  let theme = 'default';
+  function syncStage() {
+    if (!stage) return;
+    const visible = !closed && !document.hidden && document.visibilityState !== 'hidden' && !nodes.chatView.hidden;
+    stage.classList.toggle('playing', visible && theme === 'motion');
+  }
+  function setTheme(value) {
+    theme = ['still','motion'].includes(value) ? value : 'default';
+    if (themePicker) themePicker.value = theme;
+    if (stage) stage.hidden = theme === 'default';
+    nodes.chatView.classList.toggle('stellar', theme !== 'default');
+    syncStage();
+  }
+  function chooseTheme(value) {
+    setTheme(value);
+    void Promise.resolve(storage?.local?.set?.({ab_panel_theme:theme})).catch(error);
+  }
+  themePicker?.addEventListener('change', () => chooseTheme(themePicker.value));
+  document.getElementById('disableStellar')?.addEventListener('click', () => {
+    chooseTheme('default');
+    themePicker?.closest?.('details')?.querySelector('summary')?.focus();
+  });
+  stage?.addEventListener('animationend', event => {
+    if (event.animationName === 'stellar-spin') stage.classList.toggle('playing', false);
+  });
+  document.addEventListener?.('visibilitychange', syncStage);
   function preferences() {
     document.body?.classList?.toggle('compact', !!ui.compactMode?.checked);
     controls();
@@ -1795,7 +1825,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       await list();
     } finally { nodes.deleteConfirm.hidden = true; controls(); }
   }
-  function view(agents) { nodes.chatView.hidden = agents; nodes.agentsView.hidden = !agents; nodes.chatTab.classList.toggle('selected', !agents); nodes.agentsTab.classList.toggle('selected', agents); nodes.chatTab.setAttribute('aria-pressed', String(!agents)); nodes.agentsTab.setAttribute('aria-pressed', String(agents)); reportPresence(); }
+  function view(agents) { nodes.chatView.hidden = agents; syncStage(); nodes.agentsView.hidden = !agents; nodes.chatTab.classList.toggle('selected', !agents); nodes.agentsTab.classList.toggle('selected', agents); nodes.chatTab.setAttribute('aria-pressed', String(!agents)); nodes.agentsTab.setAttribute('aria-pressed', String(agents)); reportPresence(); }
   // The model menu is filled from the CLI's own catalog, read once per agent
   // and program; "Default model" leaves the choice to the CLI configuration.
   const modelCache = new Map();
@@ -2520,6 +2550,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   // Another tab took this tab's conversation, or a notification bound one here.
   storage?.onChanged?.addListener?.((changes, area) => {
     // Another view changed where a conversation works (a take-back in a panel tab).
+    if (!closed && area === 'local' && changes.ab_panel_theme && changes.ab_panel_theme.newValue !== theme) setTheme(changes.ab_panel_theme.newValue);
     if (changes.ab_panel_work_in && area !== 'session') { workInMap = changes.ab_panel_work_in.newValue || {}; renderGrant(); }
     if (changes[CHIME_KEY] && area === 'sync') chime.enabled = changes[CHIME_KEY].newValue !== false;
     if (!tabBound || area !== 'session') return;
@@ -2537,7 +2568,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       // Agents an administrator turned off (managed `disabledAgents`, #781).
       const disabled = (await Promise.resolve(storage?.managed?.get?.('disabledAgents')).catch(() => null))?.disabledAgents;
       if (Array.isArray(disabled)) for (const agent of disabled) chatAgents.delete(agent);
-      const saved = await storage?.local?.get(['ab_panel_layout','ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies', SPEED_KEY]);
+      const saved = await storage?.local?.get(['ab_panel_theme','ab_panel_layout','ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies', SPEED_KEY]);
+      setTheme(saved?.ab_panel_theme);
       const layout=saved?.ab_panel_layout;
       if (ui.compactMode) ui.compactMode.checked=!!layout?.compact;
       if (ui.enterBreak) ui.enterBreak.checked=!!layout?.multiline;
@@ -2574,7 +2606,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       await refresh();
       projectChoice.setAgent(nodes.agent.value); refreshProjects();
     } catch (failure) { error(failure); }
-  }, refresh, select, send, togglePick, timeline: () => timeline, close() { closed = true; onboarding.close(); removeApprovalKeys(); try { presencePort?.disconnect(); } catch {} cancel(replyTimer); clearTurnView(); modelEpoch++; discoverEpoch++; skillsEpoch++; schedulesEpoch++; cancel(timer); selectionEpoch++; configEpoch++; connectionEpoch++; } };
+  }, refresh, select, send, togglePick, timeline: () => timeline, close() { closed = true; syncStage(); document.removeEventListener?.('visibilitychange', syncStage); onboarding.close(); removeApprovalKeys(); try { presencePort?.disconnect(); } catch {} cancel(replyTimer); clearTurnView(); modelEpoch++; discoverEpoch++; skillsEpoch++; schedulesEpoch++; cancel(timer); selectionEpoch++; configEpoch++; connectionEpoch++; } };
 }
 
 // The English fallback loads first, so the first render has no raw keys.
