@@ -206,7 +206,7 @@ for line in sys.stdin:
         elif method == "thread/fork":
             assert os.environ.get("PANEL_FIXTURE_BUSY")
             assert message["params"]["threadId"] == session
-            original = session
+            original = "unrelated" if os.environ.get("PANEL_FIXTURE_BUSY") == "wrong-parent" else session
             session = "synthetic-fork"
             emit({"id":message["id"], "result":{"thread":{"id":session,"forkedFromId":original},"model":"synthetic-codex-model"}})
         elif method in ("thread/start", "thread/resume"):

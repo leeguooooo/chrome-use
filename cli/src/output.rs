@@ -7464,6 +7464,7 @@ Setup:
                              overrides and scheduled prompts. Schedules use host-local
                              times and isolated background sessions; active/unconfirmed
                              runs are never overlapped or replayed. See real-chrome docs.
+                             Side panel menu > Language follows Chrome or selects one of 12 languages.
                              Side panel menu > Theme: System, Stellar still or motion.
                              Ctrl/Cmd+K searches history. @ inserts a tab link.
                              Expand queue rows to move them or send one while idle.
@@ -7502,7 +7503,7 @@ Setup:
                              Missing initial addresses are reported, never guessed.
                              Delete conversation requires confirmation; stop first.
                              Deletion reports saved page address cleanup failures.
-                             Busy Codex threads can continue in a separate copy.
+                             Confirmed busy Codex threads continue in a verified copy before dispatch.
                              Failed messages are never replayed by the copy.
                              Agent panel chats, configuration writes, skills, images,
                              options and schedules support macOS/Linux/Windows.

@@ -2,13 +2,14 @@
 // Asks the service worker whether the native-messaging link to the local
 // chrome-use CLI is live, and renders a paired / not-paired indicator.
 
-import { t, applyI18n } from './i18n.js'
+import { t, i18nReady, applyI18n } from './i18n.js'
 import { missingHostHint } from './native-host-hint.js'
 import { versionNotices } from './version-notice.js'
 import { renderVersionNotices } from './version-banner.js'
 import { SITE_ACCESS, hasSiteAccess } from './site-access.js'
 import { HostSetupTracker, HOST_POLL_MS, hostSetupPlan, renderHostSetup, readArchitecture, currentPlatform } from './onboarding.js'
 
+await i18nReady;
 applyI18n(document)
 
 const dot = document.getElementById('dot')

@@ -23,6 +23,10 @@
           <button id="openInTab" class="icon" type="button" title="Open in a tab" aria-label="Open in a tab" data-i18n-title="sidepanel_open_in_tab" data-i18n-aria-label="sidepanel_open_in_tab" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span data-i18n="panel_ui_open"></span></button>
           <button id="refresh" class="icon" type="button" title="Refresh" aria-label="Refresh" data-i18n-title="sidepanel_refresh" data-i18n-aria-label="sidepanel_refresh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg><span data-i18n="panel_ui_refresh"></span></button>
           <button id="deleteChat" class="icon" type="button" title="Delete conversation" aria-label="Delete conversation" data-i18n-title="sidepanel_delete_conversation" data-i18n-aria-label="sidepanel_delete_conversation" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg><span data-i18n="panel_ui_delete"></span></button>
+          <label class="theme-picker"><span data-i18n="panel_language">Language</span>
+            <select id="panelLanguage"><option value="auto" data-i18n="panel_auto_locale">Follow Chrome</option></select>
+          </label>
+          <button type="button" id="applyLanguage" data-i18n="panel_language_save" hidden>Apply and reload</button>
           <label class="theme-picker"><span data-i18n="panel_theme">Theme</span>
             <select id="panelTheme">
               <option value="default" data-i18n="panel_theme_default">System</option>
@@ -74,9 +78,9 @@
         <h2 data-i18n="sidepanel_empty_title">What should the browser do?</h2>
         <p id="emptyDetail" data-i18n="sidepanel_empty_detail">Describe a page or a task. The agent works in this tab by default (take it back any time) and uses your local CLI login.</p>
         <div id="suggestions" class="suggestions" aria-label="Example tasks" data-i18n-aria-label="sidepanel_example_tasks">
-          <button type="button" data-prompt="Summarize this page in a few bullet points." data-i18n="sidepanel_suggest_summarize">Summarize this page</button>
-          <button type="button" data-prompt="Extract the main table or list on this page as a Markdown table." data-i18n="sidepanel_suggest_table">Extract a table from this page</button>
-          <button type="button" data-prompt="Find the important links on this page and explain where each one goes." data-i18n="sidepanel_suggest_links">Explain the links on this page</button>
+          <button type="button" data-prompt="Summarize this page in a few bullet points." data-i18n-prompt="panel_prompt_summary" data-i18n="sidepanel_suggest_summarize">Summarize this page</button>
+          <button type="button" data-prompt="Extract the main table or list on this page as a Markdown table." data-i18n-prompt="panel_prompt_table" data-i18n="sidepanel_suggest_table">Extract a table from this page</button>
+          <button type="button" data-prompt="Find the important links on this page and explain where each one goes." data-i18n-prompt="panel_prompt_links" data-i18n="sidepanel_suggest_links">Explain the links on this page</button>
         </div>
       </div>
       <div id="working" class="working" role="status" aria-label="The agent is working" data-i18n-aria-label="sidepanel_agent_working" hidden><span></span><span></span><span></span></div>

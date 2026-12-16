@@ -1,0 +1,4435 @@
+{
+  "panel_language": {
+    "message": "言語"
+  },
+  "panel_auto_locale": {
+    "message": "Chrome に合わせる"
+  },
+  "panel_language_save": {
+    "message": "適用してリロードする"
+  },
+  "panel_language_draft": {
+    "message": "言語を変更する前に、下書きと添付ファイルを送信またはクリアしてください。"
+  },
+  "panel_auto_copy": {
+    "message": "別のウィンドウが前のスレッドを使用しています。この会話は別のコピーで続きました。以前のメッセージは再送信されませんでした。"
+  },
+  "panel_error_backend": {
+    "message": "エージェントはリクエストを拒否しました。機種と接続を確認してください。"
+  },
+  "panel_error_fork": {
+    "message": "別途コピーは確認できませんでした。何も送信されませんでした。別のウィンドウで元のスレッドを閉じて、もう一度試してください。"
+  },
+  "panel_error_timeout": {
+    "message": "エージェントの応答に時間がかかりすぎました。再試行する前に配信を確認してください。"
+  },
+  "panel_error_offline": {
+    "message": "ローカル エージェントが切断されました。再試行する前に再接続してください。"
+  },
+  "panel_error_limit": {
+    "message": "モデルは定員に達しています。待つか、モデルを切り替えてください。"
+  },
+  "panel_error_signin": {
+    "message": "選択したエージェントにサインインして、再試行してください。"
+  },
+  "panel_error_permission": {
+    "message": "許可が拒否されました。選択したフォルダーとアクセス設定を確認してください。"
+  },
+  "panel_error_details": {
+    "message": "技術的な詳細"
+  },
+  "panel_prompt_summary": {
+    "message": "このページの要点を箇条書きでまとめてください。"
+  },
+  "panel_prompt_table": {
+    "message": "このページのメイン テーブルまたはリストを Markdown テーブルとして抽出します。"
+  },
+  "panel_prompt_links": {
+    "message": "このページで重要なリンクを見つけて、それぞれのリンク先を説明します。"
+  },
+  "panel_theme_off": {
+    "message": "Stellarをオフにする"
+  },
+  "panel_theme": {
+    "message": "テーマ"
+  },
+  "panel_theme_default": {
+    "message": "システム"
+  },
+  "panel_theme_still": {
+    "message": "Stellar・静止画"
+  },
+  "panel_theme_motion": {
+    "message": "Stellar・モーション"
+  },
+  "panel_ui_previous": {
+    "message": "元のキューを表示"
+  },
+  "panel_ui_previous_help": {
+    "message": "テキストのみをコピーします。添付ファイルとタブへのアクセスは残ります。オリジナルはキューに残ったままになります。二度送信は避けてください。"
+  },
+  "panel_ui_no_pending": {
+    "message": "元のキューは空です"
+  },
+  "panel_ui_draft": {
+    "message": "下書きに追加"
+  },
+  "panel_ui_copied": {
+    "message": "追加されました"
+  },
+  "panel_ui_hide": {
+    "message": "キューを閉じる"
+  },
+  "panel_ui_too_long": {
+    "message": "まず現在のドラフトを短縮します。"
+  },
+  "panel_ui_save_first": {
+    "message": "メッセージをロードし、移動する前に編集内容を保存します。"
+  },
+  "panel_ui_open": {
+    "message": "タブで開く"
+  },
+  "panel_ui_refresh": {
+    "message": "会話を更新する"
+  },
+  "panel_ui_delete": {
+    "message": "会話を削除する"
+  },
+  "panel_ui_more": {
+    "message": "会話メニュー"
+  },
+  "panel_ui_tools": {
+    "message": "ツールと送信オプション"
+  },
+  "panel_ui_compact": {
+    "message": "コンパクトなレイアウト"
+  },
+  "panel_ui_enter": {
+    "message": "Enterは改行を挿入します"
+  },
+  "panel_ui_search": {
+    "message": "チャット、サイト、モデルを検索する"
+  },
+  "panel_ui_tasks": {
+    "message": "アクティブかつキューに入れられています"
+  },
+  "panel_ui_pin": {
+    "message": "このチャットをピン留めする"
+  },
+  "panel_ui_unpin": {
+    "message": "このチャットの固定を解除する"
+  },
+  "panel_ui_pick": {
+    "message": "ページ要素を選択します"
+  },
+  "panel_ui_teach": {
+    "message": "ワークフローを記録する"
+  },
+  "panel_ui_mention": {
+    "message": "@ タブを参照する"
+  },
+  "panel_ui_no_match": {
+    "message": "一致しません"
+  },
+  "panel_ui_tab_notice": {
+    "message": "ページリンクのみを挿入します。タブへのアクセスは許可されません。"
+  },
+  "panel_ui_sending": {
+    "message": "送信中…"
+  },
+  "panel_ui_uploading": {
+    "message": "添付ファイルをアップロードしています…"
+  },
+  "panel_ui_confirming": {
+    "message": "配送を確認中…"
+  },
+  "panel_ui_busy": {
+    "message": "リクエストに取り組んでいます"
+  },
+  "panel_ui_stopping": {
+    "message": "停止確認待ち"
+  },
+  "panel_ui_held": {
+    "message": "以前の作業が予期せず実行されないように一時停止しました。再開する前に見直してください。"
+  },
+  "panel_ui_wait": {
+    "message": "この返信後に自動的に開始されます"
+  },
+  "panel_ui_priority": {
+    "message": "現在のタスクが停止するのを待っています"
+  },
+  "panel_ui_recovery": {
+    "message": "続行する前に、前の結果を確認してください。"
+  },
+  "panel_ui_run": {
+    "message": "今すぐ送信"
+  },
+  "panel_ui_first": {
+    "message": "次に実行"
+  },
+  "panel_ui_up": {
+    "message": "上に移動"
+  },
+  "panel_ui_down": {
+    "message": "下に移動"
+  },
+  "panel_ui_stale": {
+    "message": "行列が変わりました。更新してもう一度見直してください。"
+  },
+  "panel_ui_link": {
+    "message": "ページのコンテキスト"
+  },
+  "panel_ui_empty_image": {
+    "message": "添付画像の説明をします。"
+  },
+  "panel_ui_reconnect": {
+    "message": "再接続中… 保存されたメッセージが最初にチェックされます。"
+  },
+  "panel_ui_shortcuts": {
+    "message": "送信にはEnter・新規回線にはShift+Enter"
+  },
+  "panel_ui_caution": {
+    "message": "次のメッセージが最初に表示されます。古いタスクは一時停止されたままになります。"
+  },
+  "panel_ui_paused_busy": {
+    "message": "新しいメッセージも再開するまで待機します。"
+  },
+  "panel_ui_confirmed": {
+    "message": "受け取った。進行状況を確認中…"
+  },
+  "sidepanel_site_approvals": {
+    "message": "サイトの承認"
+  },
+  "panel_site_approval_notification_title": {
+    "message": "chrome-use には $HOST$ の承認が必要です",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_title": {
+    "message": "$HOST$ でエージェントを許可しますか?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_why": {
+    "message": "なぜ"
+  },
+  "panel_site_approval_action": {
+    "message": "コマンド"
+  },
+  "panel_site_approval_session": {
+    "message": "セッション"
+  },
+  "panel_site_allow_once": {
+    "message": "一度許可する"
+  },
+  "panel_site_allow_always": {
+    "message": "このサイトでは常に許可する"
+  },
+  "panel_site_decline": {
+    "message": "辞退"
+  },
+  "panel_site_decision_failed": {
+    "message": "選択を記録できませんでした。もう一度やり直してください。"
+  },
+  "panel_site_reason_sensitive_site": {
+    "message": "機密性の高いサイト (銀行、証券会社、暗号通貨または政府 ID)"
+  },
+  "panel_site_reason_download": {
+    "message": "ダウンロードの承認をオンにしました"
+  },
+  "panel_site_reason_payment_input": {
+    "message": "支払いカードフィールド"
+  },
+  "panel_site_reason_password_input": {
+    "message": "パスワードまたはワンタイムコードフィールド"
+  },
+  "panel_site_reason_purchase": {
+    "message": "購入したようです"
+  },
+  "panel_site_reason_first_visit": {
+    "message": "このサイトを初めて利用する"
+  },
+  "panel_site_reason_confirm_site": {
+    "message": "最初に質問するリストに"
+  },
+  "panel_site_reason_managed": {
+    "message": "組織に必要な"
+  },
+  "options_perm_heading": {
+    "message": "許可と安全性"
+  },
+  "options_perm_lead": {
+    "message": "エージェントがあなたに尋ねる前に、どのサイトで何を行うことができるか。 CLI は、すべてのアクションの前にこれらをチェックします。ページには何も追加されません。"
+  },
+  "options_perm_managed_notice": {
+    "message": "これらの設定の一部は組織によって管理されており、ここでは変更できません。"
+  },
+  "options_perm_sensitive_name": {
+    "message": "機密性の高いサイトでは最初に質問してください"
+  },
+  "options_perm_sensitive_hint": {
+    "message": "chrome-use が出荷するリストには、銀行、証券取引所、仮想通貨取引所、政府 ID サイトが含まれています。サイトを許可するまで、そこにあるすべてのアクションは待機します。"
+  },
+  "options_perm_locked": {
+    "message": "管理された"
+  },
+  "options_perm_ask_name": {
+    "message": "必ず事前に質問してください"
+  },
+  "options_perm_ask_hint": {
+    "message": "すべてのサイトで、常に許可しているサイトでも同様です。支払いフィールドと購入はデフォルトでオンになっています。エージェントが自分でサインインしてダウンロードするため、パスワード フィールドとダウンロードはオフになっています。"
+  },
+  "options_perm_first_name": {
+    "message": "新しいサイトで初めて質問する"
+  },
+  "options_perm_first_hint": {
+    "message": "デフォルトではオフです。まだ決定していないサイトに対してエージェントが実行できないこと。"
+  },
+  "options_perm_allowed_name": {
+    "message": "承認されたサイト"
+  },
+  "options_perm_allowed_hint": {
+    "message": "「このサイトでは常に許可」を選択したサイト。サイトはそのサブドメインをカバーします。"
+  },
+  "options_perm_add_allowed": {
+    "message": "承認されたサイトを追加する"
+  },
+  "options_perm_add": {
+    "message": "追加"
+  },
+  "options_perm_blocked_name": {
+    "message": "ブロックされたサイト"
+  },
+  "options_perm_blocked_hint": {
+    "message": "エージェントはこれらに対してまったく行動を起こさない場合があります。"
+  },
+  "options_perm_add_blocked": {
+    "message": "ブロックされたサイトを追加する"
+  },
+  "options_perm_managed_name": {
+    "message": "組織によって設定される"
+  },
+  "options_perm_history_name": {
+    "message": "許可履歴"
+  },
+  "options_perm_history_hint": {
+    "message": "回答とリストは、新しいものから順に変更されます (最後の 200 件)。"
+  },
+  "options_perm_history_clear": {
+    "message": "履歴をクリアする"
+  },
+  "options_perm_history_empty": {
+    "message": "まだ決定はありません。"
+  },
+  "options_perm_kind_download": {
+    "message": "ダウンロード (デフォルトではオフ)"
+  },
+  "options_perm_kind_payment_input": {
+    "message": "支払いカードフィールドへの入力"
+  },
+  "options_perm_kind_password_input": {
+    "message": "パスワードおよびワンタイムコードフィールドへの入力 (デフォルトではオフ)"
+  },
+  "options_perm_kind_purchase": {
+    "message": "購入品"
+  },
+  "options_perm_cat_navigation": {
+    "message": "オープニングページ"
+  },
+  "options_perm_cat_click": {
+    "message": "クリック数"
+  },
+  "options_perm_cat_typing": {
+    "message": "タイピング"
+  },
+  "options_perm_cat_upload": {
+    "message": "アップロード"
+  },
+  "options_perm_cat_download": {
+    "message": "ダウンロード"
+  },
+  "options_perm_decision_once": {
+    "message": "1回のみ許可"
+  },
+  "options_perm_decision_always": {
+    "message": "常に許可される"
+  },
+  "options_perm_decision_decline": {
+    "message": "拒否されました"
+  },
+  "options_perm_decision_withdrawn": {
+    "message": "代理人により撤回されました"
+  },
+  "options_perm_history_added_allow": {
+    "message": "承認サイトを追加しました"
+  },
+  "options_perm_history_added_block": {
+    "message": "ブロックされたサイトが追加されました"
+  },
+  "options_perm_history_removed_allow": {
+    "message": "承認されたサイトが削除されました"
+  },
+  "options_perm_history_removed_block": {
+    "message": "ブロックされたサイトが削除されました"
+  },
+  "options_perm_none": {
+    "message": "なし。"
+  },
+  "options_perm_also_kinds": {
+    "message": "問答無用で$KINDS$も",
+    "placeholders": {
+      "kinds": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_perm_remove": {
+    "message": "削除"
+  },
+  "options_perm_managed_allowed": {
+    "message": "これらのサイトのみ"
+  },
+  "options_perm_managed_blocked": {
+    "message": "ブロックされました"
+  },
+  "options_perm_managed_confirm": {
+    "message": "常に質問してください"
+  },
+  "options_perm_managed_agents": {
+    "message": "オフになったエージェント"
+  },
+  "options_perm_managed_actions": {
+    "message": "行動方針"
+  },
+  "options_perm_managed_close_restored": {
+    "message": "ブラウザ起動時に復元されたエージェントのタブを閉じる"
+  },
+  "bg_grant_action_title": {
+    "message": "chrome-use: エージェントはこのタブを使用できます (会話「$TITLE$」)。サイドパネルを開けて元に戻します。",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_grant_badge": {
+    "message": "AI"
+  },
+  "bg_grant_service_unavailable": {
+    "message": "ローカル エージェント サービスはタブを受け入れませんでした。 chrome-useを1.5.221以降にアップデートし、接続されていることを確認してください。"
+  },
+  "bg_grant_untitled": {
+    "message": "無題"
+  },
+  "bg_notify_connected_message": {
+    "message": "ローカルの CLI にブリッジされているので、タブを操作する準備ができています。"
+  },
+  "bg_notify_connected_title": {
+    "message": "chrome-useを接続しました"
+  },
+  "bg_notify_disconnected_message": {
+    "message": "ローカルの CLI へのブリッジが落ちました。"
+  },
+  "bg_notify_disconnected_title": {
+    "message": "chrome-useが切断されました"
+  },
+  "entry_error_popup_unavailable": {
+    "message": "接続ポップアップが利用できません: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid popup path"
+      }
+    }
+  },
+  "entry_error_side_panel_unconfirmed": {
+    "message": "Chromeはサイドパネルの入りが確認できませんでした。"
+  },
+  "entry_error_side_panel_unsupported": {
+    "message": "この Chrome バージョンでは、エージェントのサイド パネルを開くことができません。"
+  },
+  "ext_action_title": {
+    "message": "chrome-use"
+  },
+  "ext_command_toggle_panel": {
+    "message": "chrome-use のサイドパネルを開きます。もう一度押して入力し、もう一度押して閉じます"
+  },
+  "ext_command_inspect_element": {
+    "message": "検査と質問: 要素を選択し、コーディング エージェントに変更リクエストを送信します。"
+  },
+  "ext_description": {
+    "message": "ローカル chrome-use CLI およびローカル Codex、Claude Code、OpenCode、または Pi エージェントによるブラウザーの自動化。"
+  },
+  "inspect_add_element": {
+    "message": "+ 要素を追加"
+  },
+  "inspect_add_element_title": {
+    "message": "ページ上の別の要素を選択します"
+  },
+  "inspect_add_to_chat": {
+    "message": "チャットに追加"
+  },
+  "inspect_add_to_chat_hint": {
+    "message": "⏎ 追加 · ⇧⏎ 新しい行"
+  },
+  "inspect_add_to_chat_title": {
+    "message": "これらの要素をこのタブのサイドパネル チャットに追加します。そこに送信するまでは何も送信されません。"
+  },
+  "inspect_added_open_panel": {
+    "message": "追加した。ツールバーから chrome-use のサイド パネルを開いて確認してください。"
+  },
+  "inspect_agree_setup": {
+    "message": "同意します。エージェントに設定させます"
+  },
+  "inspect_attach_screenshot": {
+    "message": "スクリーンショットを添付する"
+  },
+  "inspect_bound_site": {
+    "message": "$scope$ からのリクエストは $target$ に送られるようになりました。",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_bound_tab": {
+    "message": "このタブは、リロードされるまで $target$ に送信されます。",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_cancel": {
+    "message": "キャンセル"
+  },
+  "inspect_cancelled_blur": {
+    "message": "パネルがフォーカスを失ったためキャンセルされました。もう一度やり直してください。"
+  },
+  "inspect_candidate_files_found": {
+    "message": "$count$ ソース ファイルが見つかりました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_moved": {
+    "message": "キャプチャ中にページが移動またはサイズ変更されました。"
+  },
+  "inspect_capture_navigated": {
+    "message": "キャプチャ中にページが移動されました。"
+  },
+  "inspect_capture_needs_visible_tab": {
+    "message": "スクリーンショットでは、ページが表示されるタブである必要があります。"
+  },
+  "inspect_capture_outside_view": {
+    "message": "一部の要素は表示領域外にありました。"
+  },
+  "inspect_capture_page_no_answer": {
+    "message": "ページは応答しませんでした。"
+  },
+  "inspect_capture_prepare_failed": {
+    "message": "ページではスクリーンショットを準備できませんでした。"
+  },
+  "inspect_capture_proportions": {
+    "message": "スクリーンショットの比率がページのビューポートと一致しません。"
+  },
+  "inspect_capture_size_unknown": {
+    "message": "スクリーンショットまたはビューポートのサイズは不明です。"
+  },
+  "inspect_capture_tab_changed": {
+    "message": "表示されているタブはキャプチャ中に変更されました。"
+  },
+  "inspect_capture_unavailable": {
+    "message": "スクリーンショットは利用できません: $error$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_zoom_changed": {
+    "message": "キャプチャ中にタブ、ウィンドウ、またはズームが変更されました。"
+  },
+  "inspect_change": {
+    "message": "変更"
+  },
+  "inspect_change_project": {
+    "message": "プロジェクトの変更"
+  },
+  "inspect_check_again": {
+    "message": "もう一度確認してください"
+  },
+  "inspect_check_status": {
+    "message": "ステータスを確認する"
+  },
+  "inspect_checking_binding": {
+    "message": "ocs とプロジェクトのバインドを確認しています…"
+  },
+  "inspect_checking_visible": {
+    "message": "パネルが表示されていることを確認しています..."
+  },
+  "inspect_checks_skipped": {
+    "message": "いくつかのチェックがスキップされました (時間予算): $checks$",
+    "placeholders": {
+      "checks": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_chip_this_tab": {
+    "message": "このタブのみ"
+  },
+  "inspect_choice_remembered": {
+    "message": "一度選択され、このサイトのために記憶されました。ページ データによってこの選択が変更されることはありません。"
+  },
+  "inspect_choose_destination": {
+    "message": "このページからのリクエストの送信先を選択します。"
+  },
+  "inspect_claim_accepted": {
+    "message": "クレームは受け入れられました。"
+  },
+  "inspect_claim_affects": {
+    "message": "置換移動は $scope$ から $targets$ のみです。他の場所に縛られた狭い道はターゲットを守ります。",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "targets": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_also_source": {
+    "message": "ソースとしてもカウント: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_current": {
+    "message": "このページは現在、$target$ に送信されています。",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_keep": {
+    "message": "最新の状態を維持する"
+  },
+  "inspect_claim_kept": {
+    "message": "現在の目標を維持します。"
+  },
+  "inspect_claim_no_target": {
+    "message": "ターゲットがありません"
+  },
+  "inspect_claim_replace": {
+    "message": "交換する"
+  },
+  "inspect_claim_target": {
+    "message": "要求されたターゲット: $root$ · セッションフォルダー $folder$",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      },
+      "folder": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_title": {
+    "message": "$session$ が $scope$ の引き継ぎを要求",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claude_command": {
+    "message": "Claude Codeコマンド"
+  },
+  "inspect_close_title": {
+    "message": "閉じる（Esc）"
+  },
+  "inspect_closed": {
+    "message": "閉店しました。"
+  },
+  "inspect_codex_command": {
+    "message": "Codexコマンド"
+  },
+  "inspect_config_ignored": {
+    "message": "プロジェクト構成は無視されます: $path$: $reason$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_connecting": {
+    "message": "接続中…"
+  },
+  "inspect_copied_markdown": {
+    "message": "Markdownとしてコピーされました。"
+  },
+  "inspect_copy": {
+    "message": "コピー"
+  },
+  "inspect_copy_command": {
+    "message": "コピーコマンド"
+  },
+  "inspect_copy_title": {
+    "message": "リクエストを Markdown としてコピーします"
+  },
+  "inspect_delivery_failed": {
+    "message": "配信に失敗しました。何も保存されていませんでした。"
+  },
+  "inspect_delivery_failed_error": {
+    "message": "配送に失敗しました: $error$。何も保存されていませんでした。",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_no_binding": {
+    "message": "まずこのサイトのプロジェクトを選択してください。"
+  },
+  "inspect_delivery_no_ocs": {
+    "message": "ocsがインストールされていません。上記コマンドでインストールし、再度送信してください。"
+  },
+  "inspect_delivery_no_session": {
+    "message": "このプロジェクトでは実行中のエージェント セッションがありません。 1 つ開始し、もう一度 [チェック] を押します。"
+  },
+  "inspect_delivery_page_changed": {
+    "message": "あなたがレビューしたため、ページは別のパスに移動しました。何も送信されませんでした。対象と選択した要素を確認し、再度送信してください。"
+  },
+  "inspect_delivery_sent": {
+    "message": "セッションに送信されました。それはエージェントのキュー内にあります。エージェントの答えを観察してください。"
+  },
+  "inspect_delivery_sent_wake": {
+    "message": "セッションに送信されます (ウェイク: $wake$)。それはエージェントのキュー内にあります。エージェントの答えを観察してください。",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_session_changed": {
+    "message": "バインドされたセッションが失われているか、別のフォルダーに移動されています。セッションを再度選択します。"
+  },
+  "inspect_delivery_stored": {
+    "message": "ocs に保存されましたが、セッションは起動されませんでした。再送信しないでください。エージェントは次に受信箱を読み取るときにそれを確認します。"
+  },
+  "inspect_delivery_stored_wake": {
+    "message": "ocs に保存されていますが、セッションはウェイクアップされませんでした (ウェイク: $wake$)。再送信しないでください。エージェントは次に受信箱を読み取るときにそれを確認します。",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_target_changed": {
+    "message": "パネルに表示されてからターゲットが変更されました (別のセッションが引き継がれたか、バインドが解除されたか、開発サーバーが移動しました)。何も送信されませんでした。対象を確認して再度送信してください。"
+  },
+  "inspect_delivery_unconfirmed": {
+    "message": "ネイティブホストからの確認はありません。再送信されません。 chrome-use が接続されたらステータスを確認します。"
+  },
+  "inspect_delivery_unconfirmed_error": {
+    "message": "ネイティブホスト ($error$) からの確認はありません。再送信されません。 chrome-use が接続されたらステータスを確認します。",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unknown": {
+    "message": "結果は不明: ocs に保存されている可能性があります。再送信されません。新しいバッチを開始する前にステータスを確認してください。"
+  },
+  "inspect_delivery_unknown_warning": {
+    "message": "結果は不明: ocs に保存されている可能性があります ($warning$)。再送信されません。新しいバッチを開始する前にステータスを確認してください。",
+    "placeholders": {
+      "warning": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unrecognized": {
+    "message": "認識されない配信結果。再送信されません。"
+  },
+  "inspect_delivery_upgrade_required": {
+    "message": "このサイトには、パス固有のターゲット、またはこの chrome-use バージョンが適用できない保留中の要求があります。何も送信されませんでした。 `chrome-use upgrade`にアップグレード。"
+  },
+  "inspect_delivery_with_note": {
+    "message": "$message$ 注：$warning$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      },
+      "warning": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_deployed_revision": {
+    "message": "デプロイされたリビジョン (ページメタ、未検証): $revision$",
+    "placeholders": {
+      "revision": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_destination_label": {
+    "message": "選択した要素の行き先"
+  },
+  "inspect_destination_panel": {
+    "message": "サイドパネルチャット"
+  },
+  "inspect_destination_terminal": {
+    "message": "ターミナルセッション (ocs)"
+  },
+  "inspect_draw_clear": {
+    "message": "クリア"
+  },
+  "inspect_draw_done": {
+    "message": "完了"
+  },
+  "inspect_draw_reset": {
+    "message": "リセット"
+  },
+  "inspect_enable_button": {
+    "message": "検査と質問を有効にする"
+  },
+  "inspect_enable_intro": {
+    "message": "Inspect & Ask を使用すると、ページ上の要素をクリックし、要素のソースの場所とスクリーンショットを含む変更リクエストを、そのプロジェクトで作業している AI コーディング セッションに送信できます。"
+  },
+  "inspect_enable_point_ocs": {
+    "message": "配信では ocs を使用して、選択したセッションに到達します。エージェントを起動したり、権限を変更したりすることはありません。"
+  },
+  "inspect_enable_point_shortcut": {
+    "message": "ショートカットまたはポップアップ ボタンを押した場合にのみ実行されます。"
+  },
+  "inspect_enable_point_untrusted": {
+    "message": "ページのコンテンツは、自分の言葉の横にある信頼できないデータとして送信されます。 [送信]を押すまでは何も送信されません。"
+  },
+  "inspect_env_local": {
+    "message": "ローカル開発者"
+  },
+  "inspect_env_test": {
+    "message": "テスト環境"
+  },
+  "inspect_error_already_sent": {
+    "message": "このバッチはすでに送信されているか、結果が未確認です。ステータスを確認するか、新しいバッチを開始します。"
+  },
+  "inspect_error_cannot_inspect": {
+    "message": "このページは閲覧できません。"
+  },
+  "inspect_error_cli_too_old": {
+    "message": "この chrome-use CLI はこの選択には古すぎます。 `chrome-use upgrade`にアップグレードしてください。"
+  },
+  "inspect_error_enable_needs_click": {
+    "message": "有効にするには、パネルをクリックする必要があります。"
+  },
+  "inspect_error_host_offline": {
+    "message": "chrome-use ネイティブ ホストが接続されていません。 `chrome-use doctor` を実行するか、chrome-use を再インストールして、ショートカットを再度押します。"
+  },
+  "inspect_error_http_only": {
+    "message": "Inspect & Ask は http ページでのみ機能します。"
+  },
+  "inspect_error_no_document": {
+    "message": "ページドキュメントを識別できませんでした。"
+  },
+  "inspect_error_nothing_selected": {
+    "message": "何も選択されていません"
+  },
+  "inspect_error_select_first": {
+    "message": "まず少なくとも 1 つの要素を選択します。"
+  },
+  "inspect_error_selection_changed_sending": {
+    "message": "送信中に選択が変更されました。内容を確認して再度送信してください。"
+  },
+  "inspect_error_write_first": {
+    "message": "まず何を変更する必要があるかを書きます。"
+  },
+  "inspect_evidence_config": {
+    "message": "プロジェクト構成"
+  },
+  "inspect_evidence_config_wildcard": {
+    "message": "プロジェクト構成 (ワイルドカード)"
+  },
+  "inspect_evidence_dev_server": {
+    "message": "開発サーバー"
+  },
+  "inspect_evidence_matched_many": {
+    "message": "$count$ ソース ファイルが一致しました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_matched_one": {
+    "message": "$count$ソースファイルが一致しました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_previous": {
+    "message": "以前に使用された"
+  },
+  "inspect_evidence_session_folder": {
+    "message": "エージェントセッションフォルダ"
+  },
+  "inspect_host_offline_copy": {
+    "message": "chrome-use ネイティブ ホストが接続されていません。コピーはまだ機能します。"
+  },
+  "inspect_install_ocs_body": {
+    "message": "ocs はリクエストを実行中の Claude Code、Codex、または Pi セッションに伝送します。これをターミナルで実行し、もう一度「Check」を押します。下書きは保存されます。"
+  },
+  "inspect_install_ocs_title": {
+    "message": "ocs をインストールしてエージェント セッションに配信します"
+  },
+  "inspect_instruction_placeholder": {
+    "message": "何を変えるべきでしょうか？"
+  },
+  "inspect_mapping_requested_plugin": {
+    "message": "ソース マッピングのセットアップが要求されました。エージェントが code-inspector-plugin を追加し、開発サーバーが再起動すると、要素には file:line が表示されます。"
+  },
+  "inspect_mapping_requested_test": {
+    "message": "テスト ビルド ソース マッピングが要求されました。これは、次回のテスト展開後に有効になります。"
+  },
+  "inspect_mapping_site_default": {
+    "message": "ソース マッピングのセットアップは、サイトのデフォルト ターゲットに移動します。サイトのデフォルト (「このタブのみ」ではない) を使用してリクエストしてください。"
+  },
+  "inspect_new_batch": {
+    "message": "新しいバッチ"
+  },
+  "inspect_no_batch_record": {
+    "message": "ネイティブ ホストにはこのバッチの記録がないため、結果を確認できません。新しいバッチを開始する前に、エージェント セッションを確認してください。"
+  },
+  "inspect_no_candidates": {
+    "message": "候補者が見つかりませんでした。プロジェクト フォルダーを入力します。"
+  },
+  "inspect_no_marks_body": {
+    "message": "「ソースの場所なし」というラベルが付いた要素は引き続き送信できます。 file:line の場合、エージェントはこのプロジェクトでソース マッピングを設定できます。"
+  },
+  "inspect_no_marks_title": {
+    "message": "このページには出典マークがありません"
+  },
+  "inspect_no_match_body": {
+    "message": "プロジェクト内の Claude Code、Codex、または Pi を起動し、もう一度 [Check] を押します。または、リクエストを受信するセッションで次を実行します。"
+  },
+  "inspect_no_match_title": {
+    "message": "このページに一致する実行中のエージェント セッションはありません"
+  },
+  "inspect_no_running_session_here": {
+    "message": "ここには実行中のセッションはありません"
+  },
+  "inspect_no_screenshot": {
+    "message": "スクリーンショットはありません"
+  },
+  "inspect_no_session": {
+    "message": "セッションがありません"
+  },
+  "inspect_no_sessions_in_root": {
+    "message": "$root$ では Claude Code、Codex、または Pi セッションが実行されていません。そこで 1 つを開始し、もう一度 [Check] を押します。",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_no_source_location": {
+    "message": "ソースの場所がありません"
+  },
+  "inspect_not_now": {
+    "message": "今ではありません"
+  },
+  "inspect_note_placeholder": {
+    "message": "この要素に関するメモ (オプション)"
+  },
+  "inspect_open": {
+    "message": "開く"
+  },
+  "inspect_option_also_source": {
+    "message": "こちらも出典：$roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_option_runs_in": {
+    "message": "$folder$で動作します",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_other_matches_count": {
+    "message": "その他の試合（$count$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_page_moved": {
+    "message": "ページが別のパスに移動しました。送信する前に対象と選択した要素を確認してください。"
+  },
+  "inspect_pair_title": {
+    "message": "$scope$から$session$にリクエストを送信",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "session": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_panel_unavailable": {
+    "message": "このChromeにはサイドパネルはありません。"
+  },
+  "inspect_pause_title": {
+    "message": "アニメーションを一時停止する(P)"
+  },
+  "inspect_pick_hint": {
+    "message": "ページ上の要素をクリックして開始します。 Shift+クリックまたはドラッグして複数選択します。"
+  },
+  "inspect_pick_hint_panel": {
+    "message": "ページ上の要素をクリックして、このタブのチャットに追加します。 Shift+クリックまたはドラッグして複数選択します。"
+  },
+  "inspect_picker_added": {
+    "message": "チャットに追加されました"
+  },
+  "inspect_picker_hint": {
+    "message": "要素をクリックします · Shift + クリックまたはドラッグして複数を選択します · ↑/↓ 親/child · P アニメーションを一時停止します · Esc 終了します"
+  },
+  "inspect_picker_hint_direct": {
+    "message": "要素をクリックしてチャットに追加します · Shift + 複数クリックします · Esc はキャンセルします"
+  },
+  "inspect_plugin_change_dependency": {
+    "message": "code-inspector-plugin を devDependency として追加します"
+  },
+  "inspect_plugin_change_dev_only": {
+    "message": "開発ビルドのみに登録します (pathType:相対、hotKeys:false)"
+  },
+  "inspect_plugin_change_no_commit": {
+    "message": "本番環境の変更、コミット、プッシュはありません。エージェントが差分を報告する"
+  },
+  "inspect_project_path_placeholder": {
+    "message": "またはプロジェクトフォルダーのパスを入力します"
+  },
+  "inspect_question_placeholder": {
+    "message": "これらの要素について質問します (オプション)…"
+  },
+  "inspect_reason_port_moved": {
+    "message": "このポート上の開発サーバーは別のフォルダーから実行されるようになりました。リクエストの送信先を選択します。"
+  },
+  "inspect_reason_root_missing": {
+    "message": "バインドされたプロジェクト フォルダーがなくなっているか、移動されています。リクエストの送信先を選択します。"
+  },
+  "inspect_reason_session_default": {
+    "message": "セッション"
+  },
+  "inspect_reason_session_ended": {
+    "message": "$session$はもう動作しません。リクエストの送信先を選択します。",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_reason_session_moved": {
+    "message": "$session$ は別のフォルダーで動作するようになりました。リクエストの送信先を選択します。",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_aria": {
+    "message": "エレメント $number$ を削除します",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_title": {
+    "message": "この要素を削除します"
+  },
+  "inspect_reply_from": {
+    "message": "$AGENT$からの返信",
+    "placeholders": {
+      "agent": {
+        "content": "$1",
+        "example": "chrome-use-91"
+      }
+    }
+  },
+  "inspect_reply_truncated": {
+    "message": "返答は短くなった。エージェント セッションには全文が含まれています。"
+  },
+  "inspect_reply_unlinked": {
+    "message": "送信されたバッチにリンクされていません"
+  },
+  "inspect_reply_waiting": {
+    "message": "エージェントの返信がここに表示されます。"
+  },
+  "inspect_retake_screenshots": {
+    "message": "スクリーンショットを撮り直す"
+  },
+  "inspect_revision_ahead_many": {
+    "message": "ローカルは、デプロイされたビルドよりも前の $count$ コミットです",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_ahead_one": {
+    "message": "ローカルはデプロイされたビルドより前の $count$ コミットです",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_many": {
+    "message": "ローカルはデプロイされたビルドの背後にある $count$ コミットです",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_one": {
+    "message": "ローカルはデプロイされたビルドの背後にある $count$ コミットです",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_diverged": {
+    "message": "ローカルおよびデプロイされたビルドの分岐 ($ahead$ が前、$behind$ が後ろ)",
+    "placeholders": {
+      "ahead": {
+        "content": "$1"
+      },
+      "behind": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_revision_same": {
+    "message": "デプロイされたビルドはローカルの HEAD です"
+  },
+  "inspect_revision_unknown": {
+    "message": "デプロイされたビルドがこのチェックアウトに見つかりません"
+  },
+  "inspect_roster_error": {
+    "message": "実行中のエージェント セッションを一覧表示できませんでした ($error$)。現在、ターゲットを確認できません。それができるまで何も送信されません。",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_alt": {
+    "message": "要素 $number$ のスクリーンショット",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_draw_title": {
+    "message": "クリックしてスクリーンショットに描画します"
+  },
+  "inspect_selection_changed_checking": {
+    "message": "確認中に選択が変更されました。内容を確認して再度送信してください。"
+  },
+  "inspect_send": {
+    "message": "送信"
+  },
+  "inspect_send_hint": {
+    "message": "⏎ 送信 · ⇧⏎ 新しい行"
+  },
+  "inspect_sending": {
+    "message": "送信中…"
+  },
+  "inspect_session_ended": {
+    "message": "この検査と質問セッションは終了しました。新しいショートカットを開始するには、ショートカットをもう一度押します。"
+  },
+  "inspect_session_fallback": {
+    "message": "セッション"
+  },
+  "inspect_session_revoked": {
+    "message": "この検査と質問セッションは終了しました ($reason$)。もう一度ショートカットを押します。",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_setup_myself": {
+    "message": "自分で設定してください"
+  },
+  "inspect_start_session_hint": {
+    "message": "実行中のセッションなしでプロジェクトを使用するには、そこで Claude Code または Codex を開始するか、リクエストを受信する必要があるセッションで $command$ を実行します。",
+    "placeholders": {
+      "command": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_target_changed_checking": {
+    "message": "確認しているうちにターゲットが変わってしまいました。内容を確認して再度送信してください。"
+  },
+  "inspect_target_not_chosen": {
+    "message": "ターゲット: まだ選ばれていません"
+  },
+  "inspect_test_change_flag": {
+    "message": "明示的なフラグを追加して、テスト ビルド (実稼働ではない) で相対パスを使用した code-inspector-plugin を有効にする"
+  },
+  "inspect_test_change_meta": {
+    "message": "git コミットを使用して <meta name=\"chrome-use-revision\"> をテスト ビルドに追加します。"
+  },
+  "inspect_test_change_verify": {
+    "message": "実稼働ビルドに data-insp-path がないことを確認します。コミットもプッシュもなし"
+  },
+  "inspect_test_exposure_warning": {
+    "message": "テスト環境を開くことができる人は誰でも、ページ内のソース ファイルのパスを確認できます。生産量は変わらず。これは、次回のテスト展開後に有効になります。"
+  },
+  "inspect_test_no_marks_title": {
+    "message": "このテスト ビルドにはソース マークがありません"
+  },
+  "inspect_this_tab_only": {
+    "message": "このタブのみ"
+  },
+  "inspect_this_tab_only_title": {
+    "message": "再ロードされるまでこのタブのみ"
+  },
+  "inspect_title": {
+    "message": "調べて尋ねる"
+  },
+  "inspect_use_for_site": {
+    "message": "このサイトに使用する"
+  },
+  "inspect_use_for_site_title": {
+    "message": "$host$ の各タブはここに送信します",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_use_project": {
+    "message": "このプロジェクトを使用する"
+  },
+  "inspect_use_session": {
+    "message": "このセッションを使用する"
+  },
+  "inspect_use_site_default": {
+    "message": "サイトのデフォルトを使用する"
+  },
+  "inspect_visibility_covered": {
+    "message": "パネルが覆われている、色褪せている、または移動している。スクロールするか、ショートカットをもう一度押します。"
+  },
+  "inspect_visibility_page_hidden": {
+    "message": "ページは非表示になっています。手前に持ってきて、もう一度試してください。"
+  },
+  "inspect_visibility_unconfirmed": {
+    "message": "パネルの表示は確認できませんでした。もう一度やり直してください。"
+  },
+  "inspect_visibility_unsupported": {
+    "message": "このブラウザではパネルの表示が確認できないため、送信をオフにしています。代わりにコピーを使用してください。"
+  },
+  "inspect_which_project": {
+    "message": "$origin$ とはどのプロジェクトですか?",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_which_session": {
+    "message": "どのエージェント セッションがリクエストを受信する必要がありますか?"
+  },
+  "notify_turn_done": {
+    "message": "完了"
+  },
+  "notify_turn_done_preview": {
+    "message": "完了: $PREVIEW$",
+    "placeholders": {
+      "preview": {
+        "content": "$1",
+        "example": "The order was placed."
+      }
+    }
+  },
+  "notify_turn_failed": {
+    "message": "失敗しました"
+  },
+  "notify_turn_failed_error": {
+    "message": "失敗: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Rate limit reached"
+      }
+    }
+  },
+  "notify_turn_outcome_unconfirmed": {
+    "message": "注意が必要です: 結果は未確認です"
+  },
+  "notify_turn_stopped": {
+    "message": "停止しました"
+  },
+  "notify_turn_waiting_approval": {
+    "message": "注意が必要です: あなたの承認を待っています"
+  },
+  "options_connection_heading": {
+    "message": "接続"
+  },
+  "options_connection_lead": {
+    "message": "ローカル chrome-use CLI へのブリッジのステータス。"
+  },
+  "options_connection_notify_hint": {
+    "message": "chrome-use が Chrome に接続したとき、または接続が切れたときに通知します。"
+  },
+  "options_connection_notify_name": {
+    "message": "接続通知"
+  },
+  "options_copied": {
+    "message": "コピーしました ✓"
+  },
+  "options_copy": {
+    "message": "コピー"
+  },
+  "options_cursor_heading": {
+    "message": "エージェントカーソル"
+  },
+  "options_cursor_hint": {
+    "message": "chrome-use がタブを駆動している間のソフト カーソルとクリックの波紋。ページ内に引き込まれるため、ステルス モードをオフにする必要があります。"
+  },
+  "options_cursor_lead": {
+    "message": "エージェントがクリックした場所でフレンドリーなカーソルが滑る様子を観察します。"
+  },
+  "options_cursor_name": {
+    "message": "エージェントカーソルを表示する"
+  },
+  "options_debugger_heading": {
+    "message": "「このブラウザのデバッグを開始しました」バー"
+  },
+  "options_debugger_lead": {
+    "message": "chrome-use は DevTools プロトコル経由で Chrome を駆動するため、エージェントがタブを駆動している間、Chrome にはそのバーが表示されます。デバッガーの自動リリースはデフォルトで無効になっています (0 秒)。タスク間でアイドル状態のタブを解放するには、「アイドル状態のタブを解放する時間」を正のタイムアウトに設定します。起動フラグを使用して 1 回再起動すると、完全に削除されます (タブとログインは自動的に復元されます)。"
+  },
+  "options_docs": {
+    "message": "ドキュメント ↗"
+  },
+  "options_idle_aria": {
+    "message": "アイドル状態のタブが解放されるまでの秒数"
+  },
+  "options_idle_hint": {
+    "message": "デバッガーがタブから切り離される (バーが消える) まで、エージェントのアクティビティがない状態が数秒続きます。次のコマンドは自動的に再接続します。 0 を指定すると、セッションが終了するまでタブが接続されたままになります。"
+  },
+  "options_idle_name": {
+    "message": "アイドル状態のタブを解放する"
+  },
+  "options_idle_unit": {
+    "message": "秒"
+  },
+  "options_inspect_binding_consented": {
+    "message": "了承しました：$KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1",
+        "example": "dev source mapping"
+      }
+    }
+  },
+  "options_inspect_binding_linked": {
+    "message": "セッションによってリンクされる"
+  },
+  "options_inspect_binding_project_only": {
+    "message": "プロジェクトのみ: エージェントセッションなし"
+  },
+  "options_inspect_bindings_empty": {
+    "message": "まだサイトがバインドされていません。サイトの最初の選択では、リクエストがどこに送信されるかを尋ねます。"
+  },
+  "options_inspect_bindings_heading": {
+    "message": "プロジェクトにバインドされたサイト"
+  },
+  "options_inspect_bindings_hint": {
+    "message": "サイト (オプションでパスに制限) は 1 つのエージェント セッションに送信します。バインドを解除して再度選択します。セッションは、`chrome-use inspect link <url>` を使用してサイトを要求することもできます。サイト上の新しいサイドパネルの会話は、そのプロジェクトから始まります。リポジトリのページは、そのリポジトリを別のプロジェクトにバインドしていない限り、最近チェックアウトしたときに開始されます。"
+  },
+  "options_inspect_bindings_loading": {
+    "message": "読み込み中…"
+  },
+  "options_inspect_bindings_preview": {
+    "message": "サイトがバインドされると、バインドがここに表示されます。"
+  },
+  "options_inspect_bindings_unavailable": {
+    "message": "バインディング不可：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Native host is not connected"
+      }
+    }
+  },
+  "options_inspect_change_shortcut": {
+    "message": "ショートカットを変更する"
+  },
+  "options_inspect_claim_keep": {
+    "message": "最新の状態を維持する"
+  },
+  "options_inspect_claim_pending": {
+    "message": "保留中: $SESSION$ が $SCOPE$ を要求します",
+    "placeholders": {
+      "session": {
+        "content": "$1",
+        "example": "frontend-1"
+      },
+      "scope": {
+        "content": "$2",
+        "example": "https://example.com/app"
+      }
+    }
+  },
+  "options_inspect_claim_replace": {
+    "message": "交換する"
+  },
+  "options_inspect_claim_replaces": {
+    "message": "$ROOT$ · $AFFECTED$ を置き換える",
+    "placeholders": {
+      "root": {
+        "content": "$1",
+        "example": "~/code/app"
+      },
+      "affected": {
+        "content": "$2",
+        "example": "frontend-1 (https://example.com)"
+      }
+    }
+  },
+  "options_inspect_consent_dev": {
+    "message": "開発ソースマッピング"
+  },
+  "options_inspect_consent_test": {
+    "message": "テストビルドソースマッピング"
+  },
+  "options_inspect_editor_aria": {
+    "message": "ソースリンクのエディター"
+  },
+  "options_inspect_editor_hint": {
+    "message": "ソース リンクは、このエディターの行でファイルを開きます。"
+  },
+  "options_inspect_editor_name": {
+    "message": "「エディタで開く」では、"
+  },
+  "options_inspect_editor_none": {
+    "message": "表示しない"
+  },
+  "options_inspect_enable_hint": {
+    "message": "デフォルトではオフです。サイドパネル チャットに要素を追加する場合、セットアップは必要ありません。このスイッチは、ocs 経由で端末セッションに送信するためのものです。ショートカット ($SHORTCUT$) またはポップアップ ボタンを押すまで、ページには何も挿入されません。",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "options_inspect_enable_name": {
+    "message": "端末セッション (ocs) への送信を許可する"
+  },
+  "options_inspect_heading": {
+    "message": "調べて尋ねる"
+  },
+  "options_inspect_lead": {
+    "message": "ショートカットを押して要素をクリックすると、このタブのサイドパネル チャットに移動するか、ターミナル セッションに設定されているサイトで、ソースの場所とスクリーンショットとともにそのプロジェクトで作業しているコーディング セッション (ocs 経由) に移動します。"
+  },
+  "options_inspect_revoke_dev": {
+    "message": "開発者の同意を取り消す"
+  },
+  "options_inspect_revoke_test": {
+    "message": "テストの同意を取り消す"
+  },
+  "options_inspect_shortcut_not_set": {
+    "message": "設定されていません"
+  },
+  "options_inspect_unbind": {
+    "message": "バインドを解除する"
+  },
+  "options_inspect_rescope": {
+    "message": "スコープの変更"
+  },
+  "options_inspect_rescope_hint": {
+    "message": "$ORIGIN$ 上のパスは、/owner/repo などのバインディング カバーです。 / はサイト全体です。",
+    "placeholders": {
+      "origin": {
+        "content": "$1",
+        "example": "https://github.com"
+      }
+    }
+  },
+  "options_inspect_rescope_save": {
+    "message": "保存"
+  },
+  "options_inspect_rescope_cancel": {
+    "message": "キャンセル"
+  },
+  "options_notifications_heading": {
+    "message": "通知"
+  },
+  "options_notifications_lead": {
+    "message": "ブリッジが接続またはドロップするとき、またはパネル タスクが終了するときの穏やかなヘッズアップ。"
+  },
+  "options_page_title": {
+    "message": "chrome-useの設定"
+  },
+  "options_privacy": {
+    "message": "ローカルで実行、追跡なし、クラウドなし"
+  },
+  "options_request_failed": {
+    "message": "リクエストが失敗しました"
+  },
+  "options_saved": {
+    "message": "保存済み ✓"
+  },
+  "options_status_checking": {
+    "message": "確認中…"
+  },
+  "options_status_checking_detail": {
+    "message": "地元のCLIに挨拶します"
+  },
+  "options_status_connected": {
+    "message": "接続済み"
+  },
+  "options_status_connected_detail": {
+    "message": "ローカルの CLI にブリッジ接続済み · 準備完了"
+  },
+  "options_status_not_paired": {
+    "message": "ペアリングされていません"
+  },
+  "options_status_not_paired_detail": {
+    "message": "`chrome-use extension install` を実行してから再度開きます"
+  },
+  "options_tabs_attached": {
+    "message": "$COUNT$タブ付属",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "options_tabs_attached_one": {
+    "message": "タブ1枚付属"
+  },
+  "options_tagline": {
+    "message": "ローカルブラウザ自動化ブリッジ"
+  },
+  "options_turn_notify_hint": {
+    "message": "サイドパネルのタスクが完了、失敗、停止、または承認を待機しているときに、ツールバー アイコンに通知とカウントが表示されます。フォーカスされたウィンドウでパネルがすでに開いている会話については何も表示されません。"
+  },
+  "options_turn_notify_name": {
+    "message": "タスクが完了したら通知する"
+  },
+  "options_turn_sound_hint": {
+    "message": "開いているサイド パネルに表示されている会話が終了するか、パネルが非表示になっているかそのウィンドウがバックグラウンドにあるときに承認を待つときに短いチャイムが鳴ります。"
+  },
+  "options_turn_sound_name": {
+    "message": "タスクが終了したら音を鳴らす"
+  },
+  "options_task_tabs_heading": {
+    "message": "タスクタブ"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "新しいタスクタブをミュートする"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "エージェントが作成した新しいタブとそのポップアップからの音声をミュートします。自分で開いたタブにはオーディオ設定が保持されます。"
+  },
+  "options_close_restored_name": {
+    "message": "エージェント タブを閉じる Chrome リストア"
+  },
+  "options_close_restored_hint": {
+    "message": "Chrome が最後のセッションを復元すると、開いていたエージェント タブ グループも一緒に戻ります。オフ: 彼らのタブはグループから離れ、あなたのために開いたままになります。オン: 最後のウィンドウが閉じられない限り、これらのグループのタブはブラウザの起動時に閉じられます。エージェント グループ外のタブは閉じられません。"
+  },
+  "options_close_restored_locked": {
+    "message": "これは組織のポリシーによって設定されます。"
+  },
+  "options_work_in_heading": {
+    "message": "サイドパネルエージェント"
+  },
+  "options_work_in_hint": {
+    "message": "このタブ: タブのサイド パネルの会話は、そのタブでログイン情報とともに機能します (AI バッジが表示され、それを取り戻すことができます)。独自のウィンドウ: エージェントは別のウィンドウで独自のタブを開きます。会話ごとにこれが変わる可能性があります。"
+  },
+  "options_work_in_name": {
+    "message": "エージェントの勤務先"
+  },
+  "options_work_in_tab": {
+    "message": "このタブ"
+  },
+  "options_work_in_window": {
+    "message": "独自のウィンドウ"
+  },
+  "panel_a_tool": {
+    "message": "ツール"
+  },
+  "panel_access_allow_tools": {
+    "message": "ツールを自動的に許可する"
+  },
+  "panel_access_ask_first": {
+    "message": "まず質問してください"
+  },
+  "panel_access_cli_permissions": {
+    "message": "CLI 権限"
+  },
+  "panel_access_follow_switch": {
+    "message": "フォロー許可スイッチ"
+  },
+  "panel_access_full": {
+    "message": "フルアクセス"
+  },
+  "panel_access_review_tools": {
+    "message": "レビューツールの承認"
+  },
+  "panel_access_title_ask": {
+    "message": "各ツール、コマンド、またはファイルを変更する前に質問します。フルアクセスするにはクリックしてください。"
+  },
+  "panel_access_title_full": {
+    "message": "この会話での許可リクエストを自動的に許可します。クリックしてこれをオフにします。"
+  },
+  "panel_access_title_opencode": {
+    "message": "OpenCode は独自の許可ルールを使用しており、許可なしにツールを許可する場合があります。送信したリクエストがここに表示されます。クリックすると、それらのリクエストが自動的に許可されます。"
+  },
+  "panel_access_title_pi_browser": {
+    "message": "Pi はツールの実行前に質問をしないため、ブラウザー ツールのみを取得します。シェルやファイルは変更されません。フルアクセスするにはクリックしてください。"
+  },
+  "panel_access_title_pi_full": {
+    "message": "Pi はブラウザ ツール、コマンド、ファイル変更を実行します。クリックするとブラウザツールのみが表示されます。"
+  },
+  "panel_account_login_unknown": {
+    "message": "ログイン不明"
+  },
+  "panel_account_reported": {
+    "message": "アカウントが報告されました"
+  },
+  "panel_account_signed_in": {
+    "message": "サインインしました"
+  },
+  "panel_account_signed_out": {
+    "message": "サインアウトしました"
+  },
+  "panel_acted_not_recorded": {
+    "message": "操作されたページ: 記録されません"
+  },
+  "panel_acted_on": {
+    "message": "実行対象: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_action_reported_late": {
+    "message": "リクエスト終了後に報告されました"
+  },
+  "panel_action_unreported": {
+    "message": "認めたが報道されなかった"
+  },
+  "panel_agent_chat_unsupported": {
+    "message": "インストール済みですが、チャットはパネルでまだサポートされていません"
+  },
+  "panel_agent_checking": {
+    "message": "インストール済み・確認中…"
+  },
+  "panel_agent_config_only": {
+    "message": "構成が見つかりました。プログラムがインストールされていません"
+  },
+  "panel_agent_configure": {
+    "message": "設定する"
+  },
+  "panel_agent_installed": {
+    "message": "インストール済み"
+  },
+  "panel_agent_not_installed": {
+    "message": "インストールされていません"
+  },
+  "panel_agent_status_failed": {
+    "message": "インストール済み · ステータスが利用不可"
+  },
+  "panel_agent_status_failed_reason": {
+    "message": "インストール済み・ステータスが利用不可: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_agent_status_title": {
+    "message": "CLIからの報告です。モデルへのアクセスは、会話の実行時に確認されます。"
+  },
+  "panel_allow_all": {
+    "message": "この会話ではすべてを許可します"
+  },
+  "panel_allow_once": {
+    "message": "一度許可する"
+  },
+  "panel_allow_turn": {
+    "message": "このターンを許可します"
+  },
+  "panel_answer_each": {
+    "message": "送信する前に各質問に答えてください。"
+  },
+  "panel_answer_label": {
+    "message": "答え：$QUESTION$",
+    "placeholders": {
+      "question": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_captured": {
+    "message": "キャプチャされたファイル: はい"
+  },
+  "panel_artifact_capturing": {
+    "message": "キャプチャ中…"
+  },
+  "panel_artifact_changed": {
+    "message": "表示されていません: ファイルは読み取り中に変更されました。"
+  },
+  "panel_artifact_delivered": {
+    "message": "パスに保存されました: はい"
+  },
+  "panel_artifact_download": {
+    "message": "ダウンロード"
+  },
+  "panel_artifact_empty": {
+    "message": "空ではありません: いいえ、ファイルは空です"
+  },
+  "panel_artifact_file": {
+    "message": "ファイル"
+  },
+  "panel_artifact_finalizing": {
+    "message": "録音を終了しています…"
+  },
+  "panel_artifact_gone": {
+    "message": "ファイルはもう利用できません。"
+  },
+  "panel_artifact_not_delivered": {
+    "message": "パスに保存されました: いいえ"
+  },
+  "panel_artifact_not_delivered_detail": {
+    "message": "パスに保存されました: いいえ ($DETAIL$)",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_not_empty": {
+    "message": "空ではありません: はい"
+  },
+  "panel_artifact_not_kept": {
+    "message": "ファイルを保存できませんでした"
+  },
+  "panel_artifact_read_failed": {
+    "message": "ファイルを読み取れませんでした: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_reading": {
+    "message": "ファイルを読んでいます…"
+  },
+  "panel_artifact_recording": {
+    "message": "録音"
+  },
+  "panel_artifact_recording_now": {
+    "message": "録音中…"
+  },
+  "panel_artifact_save": {
+    "message": "保存"
+  },
+  "panel_artifact_save_copy": {
+    "message": "コピーを保存する"
+  },
+  "panel_artifact_screenshot": {
+    "message": "スクリーンショット"
+  },
+  "panel_artifact_size": {
+    "message": "サイズ: $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_no": {
+    "message": "タイプ一致 .$EXT$: いいえ ($MIME$)",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      },
+      "mime": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_artifact_type_unchecked": {
+    "message": "タイプが .$EXT$ と一致する: チェックなし",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_yes": {
+    "message": "タイプが .$EXT$ に一致する: はい",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unavailable": {
+    "message": "在庫なし: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unknown_type": {
+    "message": "不明なタイプ"
+  },
+  "panel_artifact_waiting": {
+    "message": "ファイルを待っています…"
+  },
+  "panel_assessment_blocked": {
+    "message": "ブロック済み: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_disclaimer": {
+    "message": "これらはエージェントが選択した小切手です。リクエスト全体が完了したことを証明するものではありません。"
+  },
+  "panel_assessment_lowered": {
+    "message": "ローダウン：$REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_not_assessed": {
+    "message": "エージェントはこのリクエストを評価しませんでした。"
+  },
+  "panel_browser_tool": {
+    "message": "ブラウザツール"
+  },
+  "panel_cancel_request": {
+    "message": "リクエストのキャンセル"
+  },
+  "panel_change_default_model": {
+    "message": "デフォルトのモデルを変更する"
+  },
+  "panel_check_checked": {
+    "message": "チェック済み"
+  },
+  "panel_check_claimed": {
+    "message": "エージェントが主張した"
+  },
+  "panel_check_evidence": {
+    "message": "$VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_evidence_when": {
+    "message": "$VERB$ '$PREDICATE$' で $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "time": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where": {
+    "message": "$PLACE$上の$VERB$「$PREDICATE$」",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where_when": {
+    "message": "$VERB$「$PREDICATE$」、$PLACE$、$TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      },
+      "time": {
+        "content": "$4"
+      }
+    }
+  },
+  "panel_check_failed": {
+    "message": "チェックに失敗しました"
+  },
+  "panel_check_file": {
+    "message": "ファイル$NAME$は$PREDICATE$です",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_predicate": {
+    "message": "チェック：$PREDICATE$",
+    "placeholders": {
+      "predicate": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_check_stale": {
+    "message": "チェックは古いです: ページはその後処理されました"
+  },
+  "panel_check_unknown": {
+    "message": "不明"
+  },
+  "panel_check_unmet": {
+    "message": "満たされていない"
+  },
+  "panel_check_verb_expect": {
+    "message": "表示されたページ"
+  },
+  "panel_check_verb_other": {
+    "message": "チェックしてください:"
+  },
+  "panel_check_verb_read_back": {
+    "message": "フィールドチェック:"
+  },
+  "panel_check_verb_url": {
+    "message": "ブラウザが着陸した"
+  },
+  "panel_cli_account_metadata": {
+    "message": "CLI はアカウントのメタデータをレポートします"
+  },
+  "panel_cli_account_unverified": {
+    "message": "アカウントの状態が未確認"
+  },
+  "panel_cli_default": {
+    "message": "CLIのデフォルト"
+  },
+  "panel_cli_no_answer": {
+    "message": "CLIは応答しませんでした"
+  },
+  "panel_cli_signed_in": {
+    "message": "CLI がサインインを報告します"
+  },
+  "panel_cli_signed_out": {
+    "message": "CLI がサインアウトを報告します"
+  },
+  "panel_config_hidden_value": {
+    "message": "隠された構造化された値または機密性の高い値"
+  },
+  "panel_config_invalid_type": {
+    "message": "保存された値の型がサポートされていません。交換品を入力して修理してください。"
+  },
+  "panel_config_no_changes": {
+    "message": "プレビューする前にフィールドを変更します。"
+  },
+  "panel_config_restore_conflicts": {
+    "message": "変更されていないフィールドが復元されました。後の編集内容を $FIELDS$ に保存",
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_restored": {
+    "message": "元の構成が復元され、読み戻されました。"
+  },
+  "panel_config_saved": {
+    "message": "設定が保存され、読み戻されます。既存の会話は現在の設定を維持します。"
+  },
+  "panel_config_title": {
+    "message": "$NAME$の構成",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_unavailable": {
+    "message": "このホストでは構成変更を利用できません。"
+  },
+  "panel_connection_connected": {
+    "message": "ローカルブリッジが接続されました"
+  },
+  "panel_connection_read_only": {
+    "message": "接続されました。この Windows パネルは読み取り専用です。ブラウザ CLI オートメーションは引き続き利用可能です。"
+  },
+  "panel_connection_unavailable": {
+    "message": "ローカルブリッジが利用できません。 chrome-use 拡張機能のインストールを実行して、更新します。"
+  },
+  "panel_connection_update_cli": {
+    "message": "ブリッジが接続されました。 chrome-use CLI を更新し、更新してエージェント パネルを有効にします。"
+  },
+  "panel_connection_waiting": {
+    "message": "ローカルブリッジを待っています…"
+  },
+  "panel_control_agent": {
+    "message": "エージェントの作業"
+  },
+  "panel_control_resuming": {
+    "message": "再開中"
+  },
+  "panel_control_stop_requested": {
+    "message": "停止が要求されました。確認を待っています"
+  },
+  "panel_control_stopped": {
+    "message": "この会話のエージェントは停止しました"
+  },
+  "panel_control_unknown": {
+    "message": "エージェントの状態が不明"
+  },
+  "panel_conversation_untitled": {
+    "message": "会話"
+  },
+  "panel_copied": {
+    "message": "コピーしました ✓"
+  },
+  "panel_copy_command": {
+    "message": "コピーコマンド"
+  },
+  "panel_decline": {
+    "message": "辞退"
+  },
+  "panel_default_model": {
+    "message": "デフォルトモデル"
+  },
+  "panel_delete_done_with_problems": {
+    "message": "会話が削除されました。 $PROBLEMS$",
+    "placeholders": {
+      "problems": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_not_removed": {
+    "message": "削除できませんでした: $ITEMS$",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_session_files": {
+    "message": "エージェント セッション ファイルが削除されませんでした: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_tabs_unconfirmed": {
+    "message": "chrome-use は、ブラウザのタブがすべて閉じられたことを確認できませんでした。残ったタブが AI ウィンドウに残る場合があります。"
+  },
+  "panel_details": {
+    "message": "詳細"
+  },
+  "panel_disable": {
+    "message": "無効にする"
+  },
+  "panel_edit": {
+    "message": "編集"
+  },
+  "panel_empty_answer": {
+    "message": "エージェントは応答テキストを返しませんでした。"
+  },
+  "panel_empty_detail_window": {
+    "message": "エージェントは独自のブラウザ ウィンドウで動作します。このページは表示されたままになります。"
+  },
+  "panel_enable": {
+    "message": "有効にする"
+  },
+  "panel_error_cli_required": {
+    "message": "ローカル エージェントの会話には、サポートされている最新の CLI が必要です。"
+  },
+  "panel_error_direct_waiting": {
+    "message": "ダイレクトメッセージはすでに停止の確認を待っています。"
+  },
+  "panel_error_host_unconfirmed": {
+    "message": "ローカル ホストはこの操作を確認していません。"
+  },
+  "panel_error_open_from_extension": {
+    "message": "chrome-use 拡張機能からこのページを開きます。"
+  },
+  "panel_error_pending_storage": {
+    "message": "メッセージ ID ストレージは使用できません。メッセージは送信されませんでした。"
+  },
+  "panel_field_effort": {
+    "message": "推論の努力"
+  },
+  "panel_field_haiku_model": {
+    "message": "俳句モデル"
+  },
+  "panel_field_model": {
+    "message": "モデル"
+  },
+  "panel_field_opus_model": {
+    "message": "オーパスモデル"
+  },
+  "panel_field_provider": {
+    "message": "プロバイダー"
+  },
+  "panel_field_service_tier": {
+    "message": "サービス層"
+  },
+  "panel_field_small_model": {
+    "message": "小型モデル"
+  },
+  "panel_field_sonnet_model": {
+    "message": "ソネットモデル"
+  },
+  "panel_fork_context": {
+    "message": "この会話は、最後のリクエストが不明な結果で終了した会話の続きです。そこにリストされているアクションはすでに有効になっている可能性があります。"
+  },
+  "panel_grant_active": {
+    "message": "エージェントはあなたのタブを使用できます: $TITLE$ · $ORIGIN$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_grant_not_adopted": {
+    "message": "エージェントはあなたのタブについて通知されましたが、そのブラウザ セッションはまだ受け付けていません: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_grant_page_unusable": {
+    "message": "タブには、エージェントが使用できないページが表示されます。付与は、取り戻すかタブを閉じるまで保持されます。"
+  },
+  "panel_grant_refused_agent_tab": {
+    "message": "このタブはすでにエージェント独自のタブの 1 つです。"
+  },
+  "panel_grant_refused_closed": {
+    "message": "タブが閉じられました。"
+  },
+  "panel_grant_refused_not_web": {
+    "message": "エージェントに提供できるのは Web ページのみです。 Chrome 自身のページではできません。"
+  },
+  "panel_grant_refused_other": {
+    "message": "別の会話がこのタブを使用しています。まずそこに戻してください。"
+  },
+  "panel_grant_refused_web_store": {
+    "message": "Chrome では、拡張機能が Chrome Web Store を使用できないため、エージェントはこのタブを使用できません。"
+  },
+  "panel_grant_switch": {
+    "message": "エージェントが代わりにこのタブを使用できるようにします"
+  },
+  "panel_grant_use": {
+    "message": "エージェントにこのタブを使用させます"
+  },
+  "panel_grant_use_title": {
+    "message": "エージェントは、タブを戻すまで、この会話のログインを使用して $URL$ で動作します。ツールバーのバッジには、貸出中 AI が表示されます。",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_image_attached": {
+    "message": "添付画像"
+  },
+  "panel_image_limit": {
+    "message": "メッセージごとに最大 5 枚の画像を添付します。"
+  },
+  "panel_image_remove": {
+    "message": "画像を削除"
+  },
+  "panel_image_unavailable": {
+    "message": "保存された画像は利用できません"
+  },
+  "panel_inspect_added_live": {
+    "message": "メッセージに追加: $NAMES$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_inside": {
+    "message": "内部"
+  },
+  "panel_inspect_card_no_shot": {
+    "message": "スクリーンショットなし"
+  },
+  "panel_inspect_card_page": {
+    "message": "ページ"
+  },
+  "panel_inspect_card_selector": {
+    "message": "セレクター"
+  },
+  "panel_inspect_card_shot_alt": {
+    "message": "$NAME$のスクリーンショット",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_shot_pending": {
+    "message": "スクリーンショットを撮っています…"
+  },
+  "panel_inspect_card_source": {
+    "message": "ソース"
+  },
+  "panel_inspect_card_source_pending": {
+    "message": "探しています…"
+  },
+  "panel_inspect_card_text": {
+    "message": "テキスト"
+  },
+  "panel_inspect_chip_aria": {
+    "message": "エレメント$NAME$を選択。削除すると削除されます。",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_aria_stale": {
+    "message": "要素 $NAME$ を選択し、ページが変更されました。削除すると削除されます。",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_foreign_frame": {
+    "message": "他サイトフレーム"
+  },
+  "panel_inspect_chip_in_frame": {
+    "message": "フレームの中に"
+  },
+  "panel_inspect_chip_in_shadow": {
+    "message": "シャドウ DOM 内"
+  },
+  "panel_inspect_chip_pending": {
+    "message": "スクリーンショットとソースはまだ公開中です"
+  },
+  "panel_inspect_chip_remove": {
+    "message": "この要素を削除します"
+  },
+  "panel_inspect_chip_remove_named": {
+    "message": "$NAME$を外す",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_stale": {
+    "message": "ページが変更されました"
+  },
+  "panel_inspect_chip_stale_title": {
+    "message": "これが選択された後、ページが変更されました。エージェントはもういないかもしれないと言われます。"
+  },
+  "panel_inspect_context_summary": {
+    "message": "$COUNT$ が選択した要素",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_removed_live": {
+    "message": "削除された$NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_keep_going": {
+    "message": "続けてください"
+  },
+  "panel_memory_summarized": {
+    "message": "思い出をまとめた"
+  },
+  "panel_memory_summarized_note": {
+    "message": "このリクエスト中にエージェントの記憶が要約されました。表示される履歴は完了です。"
+  },
+  "panel_model_inspection_unavailable": {
+    "message": "このホストでは、CLI モデル検査を利用できません。"
+  },
+  "panel_model_metadata_failed": {
+    "message": "モデル メタデータが利用できません: $REASON$。代替リストは置換されませんでした。カスタム モデル ID を入力することもできます。",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_model_not_checked": {
+    "message": "CLIモデルはアクセス未確認です。"
+  },
+  "panel_model_reading": {
+    "message": "CLI モデルのメタデータを読み取り中…"
+  },
+  "panel_model_status": {
+    "message": "CLI版は未確認です。 $COUNT$モデル。 $ACCOUNT$。モデルの実行アクセスは未検証です。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_partial": {
+    "message": "CLI版は未確認です。 $COUNT$モデル（一部カタログ）。 $ACCOUNT$。モデルの実行アクセスは未検証です。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_version": {
+    "message": "CLI $VERSION$。 $COUNT$モデル。 $ACCOUNT$。モデルの実行アクセスは未検証です。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_model_status_version_partial": {
+    "message": "CLI $VERSION$。 $COUNT$モデル（一部カタログ）。 $ACCOUNT$。モデルの実行アクセスは未検証です。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_models_count": {
+    "message": "$COUNT$モデル",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_new_conversation": {
+    "message": "新しい会話"
+  },
+  "panel_new_conversation_item": {
+    "message": "＋ 新しい会話"
+  },
+  "panel_no_answer": {
+    "message": "答えはありません"
+  },
+  "panel_no_conversations": {
+    "message": "まだ会話はありません。"
+  },
+  "panel_no_conversations_on": {
+    "message": "$DOMAIN$ に関する会話はまだありません。",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_old_build_busy": {
+    "message": "このプロファイルでは古い chrome-use ビルドがまだ実行されているため、アップデートはまだ引き継ぐことができません。以下の会話に応答するか停止してから、もう一度送信してください。"
+  },
+  "panel_old_build_force_hint": {
+    "message": "または、ターミナルでこれを実行して、古いビルドでのすべての会話を停止し、更新を引き継ぎます。"
+  },
+  "panel_old_build_open": {
+    "message": "開く"
+  },
+  "panel_old_build_stop": {
+    "message": "やめてください"
+  },
+  "panel_open_earlier_conversation": {
+    "message": "先ほどの会話を開きます"
+  },
+  "panel_open_new_conversation": {
+    "message": "新しい会話を開く"
+  },
+  "panel_page_chip_title": {
+    "message": "メッセージと一緒に送信: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_fallback": {
+    "message": "ページ"
+  },
+  "panel_page_tab_last_active": {
+    "message": "このウィンドウで最後に使用したタブ: $URL$。リストから別のものを選択します。",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_tab_picked": {
+    "message": "選択したタブ: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_you_sent": {
+    "message": "あなたが送ったページ"
+  },
+  "panel_pending_text_missing": {
+    "message": "原文は入手できません。警告をクリアするか、会話履歴を調べてください。"
+  },
+  "panel_phase_read_only": {
+    "message": "読み取り専用の検出"
+  },
+  "panel_phase_ready": {
+    "message": "準備完了"
+  },
+  "panel_phase_unknown": {
+    "message": "不明な応答状態"
+  },
+  "panel_pick_cancel_title": {
+    "message": "ピッキングをやめる (Esc)"
+  },
+  "panel_pick_failed": {
+    "message": "このページでは選択を開始できませんでした。"
+  },
+  "panel_pick_permission_denied": {
+    "message": "ピッキングにはこのサイトへのアクセスが必要です。 Chrome が要求したときに許可するか、ページ上で Alt+Shift+C を押します。サイトごとに質問されないようにするには、オプションで「すべてのサイトで要素の選択を許可する」をオンにします。"
+  },
+  "panel_pick_title": {
+    "message": "要素の選択: ページ上の 1 つをクリックすると、ここに表示されます (いくつかの場合は Shift)"
+  },
+  "panel_pick_unavailable": {
+    "message": "このページでは要素を選択できません"
+  },
+  "panel_pointed_at": {
+    "message": "対象ブラウザツール: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_choose_prompt": {
+    "message": "この会話のプロジェクト フォルダーを選択してください"
+  },
+  "panel_project_header": {
+    "message": "プロジェクト: $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_label": {
+    "message": "プロジェクトフォルダー"
+  },
+  "panel_project_manual": {
+    "message": "フォルダーパス"
+  },
+  "panel_project_manual_hint": {
+    "message": "このコンピュータにはフォルダ ピッカーがありません。フォルダーのフルパスを入力します。"
+  },
+  "panel_project_none_hint": {
+    "message": "エージェントは、この会話のプライベート フォルダーで作業します。プロジェクトを読み取って編集できるようにするプロジェクト フォルダーを選択します。"
+  },
+  "panel_project_other": {
+    "message": "フォルダーを選択してください…"
+  },
+  "panel_project_pi": {
+    "message": "Piはプライベートフォルダーで動作します。"
+  },
+  "panel_project_private": {
+    "message": "プロジェクトフォルダーがありません"
+  },
+  "panel_project_remember": {
+    "message": "今後このプロジェクトを $SITE$ に使用しますか?",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_remember_no": {
+    "message": "今ではありません"
+  },
+  "panel_project_remember_yes": {
+    "message": "覚えておいてください"
+  },
+  "panel_project_remembered": {
+    "message": "$SITE$ はこのプロジェクトを使用するようになりました。",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_site_hint": {
+    "message": "$SITE$の思い出",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_repo_hint": {
+    "message": "リポジトリ $REPO$ で一致",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_key_hint": {
+    "message": "プロジェクト$PROJECT$に適合",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_label": {
+    "message": "どこで思い出すか"
+  },
+  "panel_project_scope_repository": {
+    "message": "このリポジトリ・$SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_scope_app": {
+    "message": "このアプリ・$SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_project": {
+    "message": "このプロジェクト・$SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_site": {
+    "message": "サイト全体・$SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com"
+      }
+    }
+  },
+  "panel_project_scope_path": {
+    "message": "このパス・$SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "example.com/docs"
+      }
+    }
+  },
+  "panel_project_named": {
+    "message": "$NAME$ ($SCOPE$)",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_project_use": {
+    "message": "使用する"
+  },
+  "panel_question": {
+    "message": "質問"
+  },
+  "panel_queue_count": {
+    "message": "$COUNT$が待機中",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_count_paused": {
+    "message": "$COUNT$ キューに入れられ、一時停止されました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_unconfirmed": {
+    "message": "未確認で送信します。保存されたメッセージを確認する"
+  },
+  "panel_queued": {
+    "message": "$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_direct": {
+    "message": "停止後送信：$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_edit_label": {
+    "message": "キューに入れられたメッセージを編集する"
+  },
+  "panel_queued_empty": {
+    "message": "Enter メッセージを送信するか、キューから削除します。"
+  },
+  "panel_queued_load_first": {
+    "message": "変更する前に、キューに入れられたメッセージ全体をロードしてください。"
+  },
+  "panel_queued_load_full": {
+    "message": "全文をロードする"
+  },
+  "panel_queued_loaded": {
+    "message": "キューに入れられたメッセージがすべて読み込まれました。"
+  },
+  "panel_queued_remove": {
+    "message": "削除"
+  },
+  "panel_queued_save": {
+    "message": "編集を保存"
+  },
+  "panel_queued_saved": {
+    "message": "変更が保存されました。キューを読んでいます。"
+  },
+  "panel_queued_unconfirmed": {
+    "message": "変更は未確認です。再度編集する前にキューを更新してください。"
+  },
+  "panel_recovery_action": {
+    "message": "$TOOL$・影響が出ている可能性があります",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_action_on": {
+    "message": "$HOST$ 上の $TOOL$ · 有効になっている可能性があります",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_recovery_alive": {
+    "message": "古いエージェント プロセスはまだ実行中です。"
+  },
+  "panel_writer_busy": {
+    "message": "別の Codex ウィンドウがこの会話を使用しています。メッセージは送信されませんでした。そこで会話を解放してここで再送信するか、別のコピーに保存された履歴から続行します。"
+  },
+  "panel_writer_legacy": {
+    "message": "Codex はこの会話を再開できませんでした。別のウィンドウが使用している可能性があります。元の履歴を閉じずに、保存した履歴から続行できます。"
+  },
+  "panel_writer_copy": {
+    "message": "コピーで続ける"
+  },
+  "panel_writer_context": {
+    "message": "最初のメッセージは、保存された履歴から独立した Codex スレッドを開始します。失敗したメッセージは再生されません。"
+  },
+  "panel_recovery_continue": {
+    "message": "新しい会話を続ける"
+  },
+  "panel_recovery_end": {
+    "message": "古いエージェントプロセスを終了する"
+  },
+  "panel_recovery_end_unconfirmed": {
+    "message": "旧エージェントプロセスの終了は確認できませんでした。"
+  },
+  "panel_recovery_ended": {
+    "message": "古いエージェント プロセスが終了しました。"
+  },
+  "panel_recovery_exited": {
+    "message": "古いエージェント プロセスが終了しました。"
+  },
+  "panel_recovery_forked": {
+    "message": "このリクエストは新しい会話で継続されました。"
+  },
+  "panel_recovery_no_options": {
+    "message": "状態が証明できないため、会話を終了したり、新しい会話を続行したりすることはできません。通常、新しい会話が開始されても、古いエージェントは停止しません。"
+  },
+  "panel_recovery_review": {
+    "message": "何が起こったのかを確認する"
+  },
+  "panel_recovery_review_failed": {
+    "message": "レビューに失敗しました: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_state_unknown": {
+    "message": "chrome-use は、古いエージェント プロセスがまだ実行されているかどうかを判断できません。"
+  },
+  "panel_recovery_unknown": {
+    "message": "この要求の結果は不明です。ブラウザのアクションはすでに有効になっている可能性があります。"
+  },
+  "panel_redirect": {
+    "message": "$ASKED$ を求められ、$LANDED$ にたどり着きました",
+    "placeholders": {
+      "asked": {
+        "content": "$1"
+      },
+      "landed": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_request_changed": {
+    "message": "このリクエストは変更されました。答える前にもう一度見直してください。"
+  },
+  "panel_request_decision": {
+    "message": "このアクションには決断が必要です。"
+  },
+  "panel_request_form_unsafe": {
+    "message": "このフォームはここでは安全に入力できません。このリクエストを拒否またはキャンセルしてください。"
+  },
+  "panel_request_mcp": {
+    "message": "MCP サーバーには決定が必要です。"
+  },
+  "panel_request_needs_input": {
+    "message": "エージェントはあなたの意見を必要としています"
+  },
+  "panel_request_opencode": {
+    "message": "OpenCodeツールリクエスト"
+  },
+  "panel_request_permissions": {
+    "message": "このターンに要求されたアクセスを確認します。"
+  },
+  "panel_request_review": {
+    "message": "エージェントのリクエストを確認する"
+  },
+  "panel_request_sent": {
+    "message": "選択が送信されました。エージェントが続行するのを待っています。"
+  },
+  "panel_request_stop_requested": {
+    "message": "停止が要求されました。許可は無効になっています。まだ断ることもできます。"
+  },
+  "panel_request_tool": {
+    "message": "ツールのリクエスト"
+  },
+  "panel_request_truncated": {
+    "message": "リクエストのプレビューは不完全です。何かを承認する前にこの応答を停止してください。"
+  },
+  "panel_request_unconfirmed": {
+    "message": "応答は未確認です。現在のエージェントの状態を待機しています。"
+  },
+  "panel_request_unsupported": {
+    "message": "このリクエストには、このビューが提供できない応答形式が必要です。応答を停止し、CLI リクエストを検査します。"
+  },
+  "panel_requirement": {
+    "message": "要件"
+  },
+  "panel_respond_unconfirmed": {
+    "message": "応答は未確認です。再試行する前に現在の状態を読み取ります。"
+  },
+  "panel_resume_agent": {
+    "message": "エージェント"
+  },
+  "panel_resume_cancel": {
+    "message": "キャンセル"
+  },
+  "panel_resume_close": {
+    "message": "閉じる"
+  },
+  "panel_resume_command_hint": {
+    "message": "ターミナルで開始されたセッションを継続する"
+  },
+  "panel_resume_confirm": {
+    "message": "とにかくここで続けてください"
+  },
+  "panel_resume_continued": {
+    "message": "$AGENT$セッションの続き。",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_continued_in": {
+    "message": "$DIR$での$AGENT$セッションの続きです。",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      },
+      "dir": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_resume_delete_keeps": {
+    "message": "このコンピュータからパネル履歴とブラウザ タブを削除します。継続された CLI セッションは残り、端末で引き続き使用できます。"
+  },
+  "panel_resume_earlier": {
+    "message": "このセッションの前半 · $COUNT$ メッセージ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_earlier_one": {
+    "message": "このセッションの前半 · 1 件のメッセージ"
+  },
+  "panel_resume_empty": {
+    "message": "セッションが見つかりませんでした。"
+  },
+  "panel_resume_empty_query": {
+    "message": "「$QUERY$」に一致するセッションはありません。",
+    "placeholders": {
+      "query": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_loading": {
+    "message": "セッションを探しています…"
+  },
+  "panel_resume_menu_item": {
+    "message": "セッションを再開します…"
+  },
+  "panel_resume_not_recorded": {
+    "message": "それ以前の履歴は記録されていません。"
+  },
+  "panel_resume_omitted": {
+    "message": "$COUNT$ 以前のメッセージはインポートされませんでした。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_omitted_one": {
+    "message": "1 つ前のメッセージはインポートされませんでした。"
+  },
+  "panel_resume_open": {
+    "message": "パネルで開く"
+  },
+  "panel_resume_other": {
+    "message": "その他"
+  },
+  "panel_resume_ownership": {
+    "message": "ここでセッションを継続した後は、同時にターミナルでセッションを使用し続けないでください。"
+  },
+  "panel_resume_project_refused": {
+    "message": "セッションのフォルダー $FOLDER$ はシステム フォルダーまたはホーム フォルダーであるため、この会話は代わりにプライベート フォルダーで機能します。",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_project_toggle": {
+    "message": "$FOLDER$ でセッションを表示または非表示にする",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_resuming": {
+    "message": "オープニング…"
+  },
+  "panel_resume_running": {
+    "message": "他所でも活動中"
+  },
+  "panel_resume_search": {
+    "message": "セッションの検索"
+  },
+  "panel_resume_show_less": {
+    "message": "表示を少なくする"
+  },
+  "panel_resume_show_more": {
+    "message": "$COUNT$をもっと見る",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_site_project": {
+    "message": "このサイト"
+  },
+  "panel_resume_title": {
+    "message": "セッションを再開する"
+  },
+  "panel_resume_tools": {
+    "message": "ツール"
+  },
+  "panel_resume_unsafe": {
+    "message": "このセッションは別の端末でまだアクティブです。ここを続けるとその歴史が壊れる可能性があります。"
+  },
+  "panel_resume_unsafe_hint": {
+    "message": "まずそこで閉じるか、とにかく続行してください。"
+  },
+  "panel_resume_unsupported": {
+    "message": "ここでは $AGENT$ セッションを続行できません。",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_untitled": {
+    "message": "無題のセッション"
+  },
+  "panel_resume_update_cli": {
+    "message": "セッションを再開するには、chrome-use CLI をアップデートしてください。"
+  },
+  "panel_retry_default_model": {
+    "message": "デフォルトのモデルで再試行してください"
+  },
+  "panel_role_answer": {
+    "message": "答え"
+  },
+  "panel_role_progress": {
+    "message": "進捗メモ"
+  },
+  "panel_role_response": {
+    "message": "応答"
+  },
+  "panel_schedule_acknowledge": {
+    "message": "未知の結果を認める"
+  },
+  "panel_schedule_daily_at": {
+    "message": "毎日$TIME$で",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_delete": {
+    "message": "スケジュールの削除"
+  },
+  "panel_schedule_disabled": {
+    "message": "障害者"
+  },
+  "panel_schedule_editing": {
+    "message": "「$NAME$」を編集",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_enabled": {
+    "message": "有効"
+  },
+  "panel_schedule_every": {
+    "message": "$MINUTES$ 分ごと",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_last": {
+    "message": "最後：$RESULT$",
+    "placeholders": {
+      "result": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_next": {
+    "message": "次へ：$TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_not_run": {
+    "message": "まだ実行されていません"
+  },
+  "panel_schedule_open_run": {
+    "message": "オープンラン"
+  },
+  "panel_schedule_run_now": {
+    "message": "今すぐ実行"
+  },
+  "panel_schedule_weekdays_at": {
+    "message": "$TIME$の平日",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedules_empty": {
+    "message": "まだスケジュールはありません。タイマーでプロンプトを実行するには、1 つ追加します。"
+  },
+  "panel_scope_site": {
+    "message": "このサイト"
+  },
+  "panel_scope_site_domain": {
+    "message": "このサイト・$DOMAIN$",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_send": {
+    "message": "送信"
+  },
+  "panel_send_answers": {
+    "message": "回答を送信する"
+  },
+  "panel_send_label": {
+    "message": "メッセージを送信"
+  },
+  "panel_send_now": {
+    "message": "今すぐ送信"
+  },
+  "panel_send_queue_label": {
+    "message": "キューメッセージ"
+  },
+  "panel_send_queue_title": {
+    "message": "キュー — 現在の応答の後に送信します"
+  },
+  "panel_send_stop_and_send": {
+    "message": "停止して送信"
+  },
+  "panel_sent_with": {
+    "message": "付属品: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_skill_ambiguous": {
+    "message": "ピッカーから使用するスキルソースを選択します。"
+  },
+  "panel_skill_disabled": {
+    "message": "無効化された"
+  },
+  "panel_skill_none": {
+    "message": "スキルなし"
+  },
+  "panel_skill_unknown": {
+    "message": "不明または無効なスキル。スキルを更新するか、ピッカーからエントリを選択します。"
+  },
+  "panel_skill_use": {
+    "message": "使用する"
+  },
+  "panel_skills_empty": {
+    "message": "このエージェントのスキルは見つかりませんでした。"
+  },
+  "panel_speaker_assistant": {
+    "message": "アシスタント"
+  },
+  "panel_speaker_status": {
+    "message": "対応状況"
+  },
+  "panel_speaker_you": {
+    "message": "あなた"
+  },
+  "panel_stall_banner": {
+    "message": "$TEXT$ 何も自動停止しませんでした。",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_no_activity": {
+    "message": "エージェントはしばらく活動を示していません。"
+  },
+  "panel_stall_no_progress": {
+    "message": "最後のステップの後、ページは変更されませんでした。"
+  },
+  "panel_stall_repeated_failure": {
+    "message": "同じステップが失敗しました。"
+  },
+  "panel_stall_repeated_failure_times": {
+    "message": "同じステップで $COUNT$ 回失敗しました。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_repeated_result": {
+    "message": "エージェントは同じ手順を繰り返しましたが、同じ結果が得られました。"
+  },
+  "panel_stall_repeated_result_times": {
+    "message": "エージェントは同じステップを $COUNT$ 回繰り返し、同じ結果が得られました。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_step_no_record": {
+    "message": "走った記録は無い"
+  },
+  "panel_step_reported_late": {
+    "message": "リクエスト終了後に報告されました"
+  },
+  "panel_step_unfinished": {
+    "message": "終わらなかった。走ったかもしれない"
+  },
+  "panel_steps_failed": {
+    "message": "$COUNT$は失敗しました",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_failed_named": {
+    "message": "$COUNT$ が失敗しました: $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_steps_many": {
+    "message": "$COUNT$のステップ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_one": {
+    "message": "$COUNT$ステップ",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stop": {
+    "message": "停止"
+  },
+  "panel_stray_no_record": {
+    "message": "$TOOL$: 動作した記録はありません",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stray_unfinished": {
+    "message": "$TOOL$: 終了しませんでした。走ったかもしれない",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_days_ago": {
+    "message": "$COUNT$日前",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_hours_ago": {
+    "message": "$COUNT$時間前",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_just_now": {
+    "message": "たった今"
+  },
+  "panel_time_minutes_ago": {
+    "message": "$COUNT$分前",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_tool_failed": {
+    "message": "失敗しました"
+  },
+  "panel_tool_running": {
+    "message": "ランニング"
+  },
+  "panel_tools_browser_only": {
+    "message": "ブラウザのみ"
+  },
+  "panel_tools_read_files": {
+    "message": "ブラウザとファイルの読み取り"
+  },
+  "panel_tools_read_files_codex": {
+    "message": "ブラウザとファイルの読み取り (Codex シェルは残ります)"
+  },
+  "panel_tools_run_commands": {
+    "message": "ブラウザ、ファイル、コマンド"
+  },
+  "panel_tools_write_files": {
+    "message": "ブラウザ、ファイルの読み取りと書き込み"
+  },
+  "panel_unavailable_cancelled": {
+    "message": "ダウンロードがキャンセルされました"
+  },
+  "panel_unavailable_changed": {
+    "message": "コピー中にファイルが変更されました"
+  },
+  "panel_unavailable_encoder_failed": {
+    "message": "ffmpeg は録音をエンコードできませんでした"
+  },
+  "panel_unavailable_encoder_missing": {
+    "message": "ffmpegがインストールされていません"
+  },
+  "panel_unavailable_failed": {
+    "message": "キャプチャに失敗しました"
+  },
+  "panel_unavailable_interrupted": {
+    "message": "キャプチャが中断されました"
+  },
+  "panel_unavailable_linked": {
+    "message": "ファイルはリンクでした"
+  },
+  "panel_unavailable_missing": {
+    "message": "ファイルがありません"
+  },
+  "panel_unavailable_not_owned": {
+    "message": "ファイルは別のユーザーに属しています"
+  },
+  "panel_unavailable_not_regular": {
+    "message": "通常のファイルではありません"
+  },
+  "panel_unavailable_path_mismatch": {
+    "message": "ファイルはchrome-useが置いた場所にありませんでした"
+  },
+  "panel_unavailable_quota": {
+    "message": "この会話にはファイル容量がありません"
+  },
+  "panel_unavailable_timeout": {
+    "message": "キャプチャがタイムアウトしました"
+  },
+  "panel_unavailable_too_large": {
+    "message": "サイズが大きすぎてコピーを保存できない"
+  },
+  "panel_unlinked_many": {
+    "message": "$COUNT$ ブラウザのレコードがステップに一致しない",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_unlinked_one": {
+    "message": "$COUNT$ ブラウザ レコードがステップに一致しませんでした",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_failed": {
+    "message": "エージェントはこのタブを取得できなかったため、独自のウィンドウで動作します: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_page": {
+    "message": "エージェントはこのページ (Chrome ページまたは Web ページではない) を使用できないため、独自のウィンドウで動作します。"
+  },
+  "panel_work_in_window_taken_back": {
+    "message": "あなたはタブを取り戻しました。エージェントは独自のウィンドウで動作するようになりました。"
+  },
+  "panel_work_in_window_web_store": {
+    "message": "Chrome では拡張機能が Chrome Web Store を使用できないため、エージェントは独自のウィンドウで動作します。"
+  },
+  "panel_working": {
+    "message": "働く"
+  },
+  "panel_working_folder": {
+    "message": "作業フォルダー: $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_your_answer": {
+    "message": "あなたの答え"
+  },
+  "popup_desc_after_name": {
+    "message": "CLI は、ユーザーが要求した場合にのみ、このマシン上でログインしているユーザー自身の Chrome タブを駆動します。"
+  },
+  "popup_desc_before_name": {
+    "message": "あなたの地元の"
+  },
+  "popup_docs": {
+    "message": "ドキュメント"
+  },
+  "popup_hint_check": {
+    "message": "ローカルの CLI 接続を確認します。"
+  },
+  "popup_hint_check_and_reopen": {
+    "message": "ローカルの CLI を確認し、このポップアップを再度開いて再接続します。"
+  },
+  "popup_hint_install_host": {
+    "message": "ローカルの chrome-use CLI は、この Chrome のネイティブ ホストを登録していません。 --user-data-dir とは別に (スクリプトなどで) 開始された場合は、以下のコマンドを実行します。また、実行中の Chrome インスタンスが macOS/Linux. のカスタム データ ディレクトリに登録されます。その後、サイド パネルを再度開きます。"
+  },
+  "popup_inspect": {
+    "message": "要素を検査する"
+  },
+  "popup_inspect_failed": {
+    "message": "このページで検査と質問を開始できませんでした。"
+  },
+  "popup_inspect_title": {
+    "message": "このページで要素を選択し、コーディング エージェントに変更リクエストを送信します (Alt+Shift+C)"
+  },
+  "popup_privacy": {
+    "message": "ローカルで実行されますが、追跡はありません"
+  },
+  "popup_settings": {
+    "message": "設定"
+  },
+  "popup_standalone": {
+    "message": "chrome-use 拡張機能からこのポップアップを開きます"
+  },
+  "popup_status_checking": {
+    "message": "確認中…"
+  },
+  "popup_status_checking_detail": {
+    "message": "地元のCLIに挨拶します"
+  },
+  "popup_status_connected": {
+    "message": "接続済み"
+  },
+  "popup_status_connected_detail": {
+    "message": "ローカルCLI接続確認済み"
+  },
+  "popup_status_connecting": {
+    "message": "接続中…"
+  },
+  "popup_status_connecting_detail": {
+    "message": "ローカルの CLI が応答するのを待っています"
+  },
+  "popup_status_not_paired": {
+    "message": "ペアリングされていません"
+  },
+  "popup_status_not_paired_detail": {
+    "message": "ローカルの chrome-use CLI はリンクされていません"
+  },
+  "popup_tab_count": {
+    "message": "$COUNT$のタブ",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "popup_tab_count_one": {
+    "message": "1タブ"
+  },
+  "popup_tagline": {
+    "message": "ローカルブラウザ自動化ブリッジ"
+  },
+  "sidepanel_access_browser_only_claude_pi": {
+    "message": "ブラウザのみ（ClaudeまたはPi）"
+  },
+  "sidepanel_access_read_files": {
+    "message": "ブラウザとファイルの読み取り"
+  },
+  "sidepanel_access_run_commands": {
+    "message": "ブラウザ、ファイル、コマンド"
+  },
+  "sidepanel_access_write_files": {
+    "message": "ブラウザ、ファイルの読み取りと書き込み"
+  },
+  "sidepanel_agent": {
+    "message": "エージェント"
+  },
+  "sidepanel_agent_configuration": {
+    "message": "エージェントの構成"
+  },
+  "sidepanel_agent_requests": {
+    "message": "エージェントのリクエスト"
+  },
+  "sidepanel_agent_settings": {
+    "message": "エージェント設定"
+  },
+  "sidepanel_agent_working": {
+    "message": "エージェントが働いています"
+  },
+  "sidepanel_agents_and_models_label": {
+    "message": "エージェントとモデル"
+  },
+  "sidepanel_agents_and_models_title": {
+    "message": "エージェントとモデル"
+  },
+  "sidepanel_allowed_tools": {
+    "message": "許可されたツール"
+  },
+  "sidepanel_apply_config_hint": {
+    "message": "マシン上のこのエージェントの設定を更新します。実行中の会話では、現在の構成が維持されます。"
+  },
+  "sidepanel_apply_configuration": {
+    "message": "構成を適用する"
+  },
+  "sidepanel_attach_images": {
+    "message": "画像を添付する"
+  },
+  "sidepanel_back_title": {
+    "message": "会話に戻る"
+  },
+  "sidepanel_changes_to_apply": {
+    "message": "適用する変更"
+  },
+  "sidepanel_checking_connection": {
+    "message": "ローカル接続を確認しています…"
+  },
+  "sidepanel_clear_send_warning": {
+    "message": "送信警告をクリアする"
+  },
+  "sidepanel_cli_default": {
+    "message": "CLIのデフォルト"
+  },
+  "sidepanel_close": {
+    "message": "閉じる"
+  },
+  "sidepanel_conversation_label": {
+    "message": "会話"
+  },
+  "sidepanel_conversation_options": {
+    "message": "会話オプション"
+  },
+  "sidepanel_conversation_scope": {
+    "message": "どの会話"
+  },
+  "sidepanel_conversations": {
+    "message": "会話"
+  },
+  "sidepanel_custom_model": {
+    "message": "カスタムモデルID"
+  },
+  "sidepanel_custom_model_placeholder": {
+    "message": "モデルメニューをオーバーライドします"
+  },
+  "sidepanel_custom_program": {
+    "message": "カスタムプログラム"
+  },
+  "sidepanel_custom_program_placeholder": {
+    "message": "発見されたプログラムを使用する"
+  },
+  "sidepanel_default_model": {
+    "message": "デフォルトモデル"
+  },
+  "sidepanel_delete": {
+    "message": "削除"
+  },
+  "sidepanel_delete_confirm_detail": {
+    "message": "パネル履歴、エージェント CLI 自体のセッション ファイル、ブラウザ タブをこのコンピュータから削除します。これを元に戻すことはできません。"
+  },
+  "sidepanel_delete_confirm_title": {
+    "message": "この会話を削除しますか?"
+  },
+  "sidepanel_delete_conversation": {
+    "message": "会話を削除する"
+  },
+  "sidepanel_discard_preview": {
+    "message": "プレビューを破棄"
+  },
+  "sidepanel_empty_detail": {
+    "message": "エージェントはデフォルトでこのタブで動作します。別のウィンドウを選択することもできます。"
+  },
+  "sidepanel_empty_title": {
+    "message": "何をお手伝いできますか?"
+  },
+  "sidepanel_enabled": {
+    "message": "有効"
+  },
+  "sidepanel_example_tasks": {
+    "message": "タスクの例"
+  },
+  "sidepanel_extension_settings": {
+    "message": "拡張機能の設定"
+  },
+  "sidepanel_find_again": {
+    "message": "もう一度探す"
+  },
+  "sidepanel_follow_permission_switch": {
+    "message": "フォロー許可スイッチ"
+  },
+  "sidepanel_full_access": {
+    "message": "フルアクセス"
+  },
+  "sidepanel_grant_take_back": {
+    "message": "タブを取り戻します"
+  },
+  "sidepanel_import_archive": {
+    "message": "ローカルの ZIP または .skill アーカイブ"
+  },
+  "sidepanel_import_folder": {
+    "message": "ローカルフォルダー"
+  },
+  "sidepanel_import_git": {
+    "message": "GitHTTPS URL"
+  },
+  "sidepanel_import_skills": {
+    "message": "スキルのインポート"
+  },
+  "sidepanel_import_source": {
+    "message": "輸入元"
+  },
+  "sidepanel_import_source_placeholder": {
+    "message": "絶対パスまたはリポジトリ URL"
+  },
+  "sidepanel_inspect_chips": {
+    "message": "選択された要素"
+  },
+  "sidepanel_inspect_replies": {
+    "message": "エージェントからの返信"
+  },
+  "sidepanel_jump_latest": {
+    "message": "↓ 最新"
+  },
+  "sidepanel_keep": {
+    "message": "キープする"
+  },
+  "sidepanel_library_skill_name": {
+    "message": "ライブラリスキル名"
+  },
+  "sidepanel_local_agents": {
+    "message": "現地エージェント"
+  },
+  "sidepanel_local_agents_hint": {
+    "message": "このコンピュータ上でエージェント CLI が見つかりました。 Configure は、CLI 独自の設定を編集します。"
+  },
+  "sidepanel_message_keys": {
+    "message": "送信するには Enter · 停止して送信するには Ctrl/⌘+Enter · 新しい行には Shift+Enter"
+  },
+  "sidepanel_message_label": {
+    "message": "メッセージ"
+  },
+  "sidepanel_message_placeholder": {
+    "message": "スキルについては @ タブまたは / で何でも質問してください"
+  },
+  "sidepanel_model": {
+    "message": "モデル"
+  },
+  "sidepanel_model_status_unchecked": {
+    "message": "CLIモデルはアクセス未確認です。"
+  },
+  "sidepanel_more_options": {
+    "message": "その他のオプション"
+  },
+  "sidepanel_new_conversation": {
+    "message": "新しい会話"
+  },
+  "sidepanel_new_conversation_options": {
+    "message": "新しい会話オプション"
+  },
+  "sidepanel_new_schedule": {
+    "message": "新しいスケジュール"
+  },
+  "sidepanel_no_skill": {
+    "message": "スキルなし"
+  },
+  "sidepanel_open_in_tab": {
+    "message": "タブで開く"
+  },
+  "sidepanel_page_detach": {
+    "message": "このページを送信しないでください"
+  },
+  "sidepanel_page_from_window": {
+    "message": "ページ:"
+  },
+  "sidepanel_page_picker": {
+    "message": "このウィンドウのどのタブ"
+  },
+  "sidepanel_page_title": {
+    "message": "chrome-useアシスタント"
+  },
+  "sidepanel_phase_ready": {
+    "message": "準備完了"
+  },
+  "sidepanel_pick_cancel": {
+    "message": "キャンセル"
+  },
+  "sidepanel_pick_element": {
+    "message": "要素を選択します"
+  },
+  "sidepanel_pick_hint": {
+    "message": "ページ上の要素をクリック · Shift+複数クリック · Esc キャンセル"
+  },
+  "sidepanel_preview_changes": {
+    "message": "変更のプレビュー"
+  },
+  "sidepanel_privacy_hint": {
+    "message": "CLI は、設定されたモデル サービスにタスクとページの観察を送信する場合があります。会話履歴はこのコンピュータに残ります。"
+  },
+  "sidepanel_prompt": {
+    "message": "プロンプト"
+  },
+  "sidepanel_queued_messages": {
+    "message": "キューに入れられたメッセージ"
+  },
+  "sidepanel_reasoning_effort": {
+    "message": "推論の努力"
+  },
+  "sidepanel_record_task": {
+    "message": "このタスクを記録する"
+  },
+  "sidepanel_record_task_hint": {
+    "message": "このメッセージのみのエージェントのブラウザ タブを記録します。記録はこのコンピュータに残ります。"
+  },
+  "sidepanel_recovery_hint": {
+    "message": "配送は未確認です。再試行では同じメッセージ ID が使用されます。この警告をクリアしても、エージェントに到達した可能性のあるタスクはキャンセルされません。"
+  },
+  "sidepanel_refresh": {
+    "message": "リフレッシュ"
+  },
+  "sidepanel_refresh_schedules": {
+    "message": "スケジュールを更新する"
+  },
+  "sidepanel_refresh_skills": {
+    "message": "スキルをリフレッシュ"
+  },
+  "sidepanel_reload_models": {
+    "message": "CLI からモデルをリロード"
+  },
+  "sidepanel_restore_change": {
+    "message": "この変更を元に戻す"
+  },
+  "sidepanel_resume_queue": {
+    "message": "順番に再開"
+  },
+  "sidepanel_retry_same_message": {
+    "message": "同じメッセージを再試行します"
+  },
+  "sidepanel_save_conversation_options": {
+    "message": "会話オプションを保存する"
+  },
+  "sidepanel_save_library_skill": {
+    "message": "ライブラリスキルを保存する"
+  },
+  "sidepanel_save_schedule": {
+    "message": "スケジュールの保存"
+  },
+  "sidepanel_schedule_advanced": {
+    "message": "モデルとツール"
+  },
+  "sidepanel_schedule_automatic": {
+    "message": "許可されたツールを自動的に許可する"
+  },
+  "sidepanel_schedule_cron": {
+    "message": "5 フィールド cron"
+  },
+  "sidepanel_schedule_daily": {
+    "message": "毎日 HH:MM"
+  },
+  "sidepanel_schedule_effort_placeholder": {
+    "message": "CLIのデフォルト。 CodexまたはClaudeのみ"
+  },
+  "sidepanel_schedule_interval": {
+    "message": "N分ごと"
+  },
+  "sidepanel_schedule_name": {
+    "message": "名前"
+  },
+  "sidepanel_schedule_timing_placeholder": {
+    "message": "60、09:00 または 0 9 * * 1-5"
+  },
+  "sidepanel_schedule_weekdays": {
+    "message": "平日 HH:MM"
+  },
+  "sidepanel_schedule_when": {
+    "message": "いつ"
+  },
+  "sidepanel_scheduled_prompts": {
+    "message": "スケジュールされたプロンプト"
+  },
+  "sidepanel_schedules_hint": {
+    "message": "ローカル エージェント サービスの実行中に実行されます。時間には、このホストのローカル タイム ゾーンが使用されます。生理が遅れた場合は 1 回実行されます。結果が不明な実行については、別の実行を開始する前にレビューする必要があります。"
+  },
+  "sidepanel_scope_all": {
+    "message": "すべて"
+  },
+  "sidepanel_scope_this_site": {
+    "message": "このサイト"
+  },
+  "sidepanel_send_message": {
+    "message": "メッセージを送信"
+  },
+  "sidepanel_service_tier": {
+    "message": "サービス層"
+  },
+  "sidepanel_skill": {
+    "message": "スキル"
+  },
+  "sidepanel_skill_editor": {
+    "message": "ライブラリスキルを書く"
+  },
+  "sidepanel_skill_library": {
+    "message": "スキルライブラリ"
+  },
+  "sidepanel_skill_library_hint": {
+    "message": "ライブラリ エントリは、この Chrome プロファイル内のエージェントによって共有されます。ここでは、既存のスキルは読み取り専用です。"
+  },
+  "sidepanel_skill_name_placeholder": {
+    "message": "小文字の名前"
+  },
+  "sidepanel_skills": {
+    "message": "スキル"
+  },
+  "sidepanel_stop": {
+    "message": "停止"
+  },
+  "sidepanel_stop_and_send": {
+    "message": "停止して送信"
+  },
+  "sidepanel_suggest_links": {
+    "message": "このページのリンクについて説明する"
+  },
+  "sidepanel_suggest_summarize": {
+    "message": "このページを要約する"
+  },
+  "sidepanel_suggest_table": {
+    "message": "このページから表を抽出します"
+  },
+  "sidepanel_tab_agents": {
+    "message": "エージェント"
+  },
+  "sidepanel_tab_schedules": {
+    "message": "スケジュール"
+  },
+  "sidepanel_tier_priority": {
+    "message": "優先順位"
+  },
+  "sidepanel_tier_priority_codex": {
+    "message": "優先（Codex）"
+  },
+  "sidepanel_tier_standard": {
+    "message": "標準"
+  },
+  "sidepanel_tier_standard_codex": {
+    "message": "標準（Codex）"
+  },
+  "sidepanel_transcript": {
+    "message": "会話の記録"
+  },
+  "sidepanel_turn_options_hint": {
+    "message": "この会話に当てはまります。 CLI の設定を編集しなくても、変更は次の応答から有効になります。"
+  },
+  "sidepanel_work_in": {
+    "message": "エージェントの勤務先"
+  },
+  "sidepanel_work_in_tab": {
+    "message": "このタブ"
+  },
+  "sidepanel_work_in_window": {
+    "message": "独自のウィンドウ"
+  },
+  "timeline_assessment_blocked": {
+    "message": "ブロックされました"
+  },
+  "timeline_assessment_checks_passed": {
+    "message": "エージェントのブラウザチェックに合格しました"
+  },
+  "timeline_assessment_not_checked": {
+    "message": "未チェック"
+  },
+  "timeline_assessment_read_only": {
+    "message": "読み取り専用、チェックするものはありません"
+  },
+  "timeline_assessment_not_recorded": {
+    "message": "小切手が記録されていない"
+  },
+  "timeline_assessment_pending": {
+    "message": "評価保留中"
+  },
+  "timeline_assessment_some_checks_passed": {
+    "message": "いくつかのチェックに合格しました"
+  },
+  "timeline_error_chunks_out_of_order": {
+    "message": "完了した応答チャンクが順序どおりに到着しませんでした。"
+  },
+  "timeline_error_cursor_mismatch": {
+    "message": "会話カーソルが受信したイベントと一致しませんでした。"
+  },
+  "timeline_error_history_gap": {
+    "message": "会話履歴に空白があります。このビューに依存する前にリフレッシュしてください。"
+  },
+  "timeline_note_failed_queue_paused": {
+    "message": "応答に失敗しました。キューに入れられたメッセージは一時停止されます。"
+  },
+  "timeline_note_interrupted_queue_paused": {
+    "message": "応答が中断されました。キューに入れられたメッセージは一時停止されます。"
+  },
+  "timeline_outcome_completed": {
+    "message": "完了"
+  },
+  "timeline_outcome_failed": {
+    "message": "失敗しました"
+  },
+  "timeline_outcome_interrupted": {
+    "message": "中断されました"
+  },
+  "timeline_outcome_unknown": {
+    "message": "結果は不明"
+  },
+  "timeline_phase_failed": {
+    "message": "応答に失敗しました"
+  },
+  "timeline_phase_idle": {
+    "message": "準備完了"
+  },
+  "timeline_phase_interrupted": {
+    "message": "応答が中断されました"
+  },
+  "timeline_phase_recovery_required": {
+    "message": "前回の結果は未確認"
+  },
+  "timeline_phase_running": {
+    "message": "応答中"
+  },
+  "timeline_phase_starting": {
+    "message": "開始エージェント"
+  },
+  "timeline_phase_stopping": {
+    "message": "停止確認待ち"
+  },
+  "timeline_phase_waiting_input": {
+    "message": "ご入力をお待ちしています"
+  },
+  "timeline_queue_edited": {
+    "message": "送信前に編集しました"
+  },
+  "timeline_queue_removed": {
+    "message": "キューから削除されました"
+  },
+  "timeline_tool_browser": {
+    "message": "ブラウザ・$TOOL$",
+    "placeholders": {
+      "tool": {
+        "content": "$1",
+        "example": "open"
+      }
+    }
+  },
+  "timeline_tool_changed_files": {
+    "message": "変更されたファイル"
+  },
+  "timeline_tool_generic": {
+    "message": "ツール"
+  },
+  "timeline_tool_preview_shortened": {
+    "message": "【ツールプレビューを短縮しました】"
+  },
+  "timeline_tool_ran_command": {
+    "message": "コマンドを実行しました"
+  },
+  "timeline_tool_result": {
+    "message": "ツールの結果"
+  },
+  "timeline_tool_searched_web": {
+    "message": "ウェブで検索した"
+  },
+  "timeline_verdict_confirmed": {
+    "message": "確認済み"
+  },
+  "timeline_verdict_failed": {
+    "message": "失敗しました"
+  },
+  "timeline_verdict_no_browser_record": {
+    "message": "ブラウザ記録がありません"
+  },
+  "timeline_verdict_not_checked": {
+    "message": "未チェック"
+  },
+  "timeline_verdict_page_not_recorded": {
+    "message": "ページが記録されていません"
+  },
+  "options_pick_all_name": {
+    "message": "すべてのサイトで chrome-use を許可する"
+  },
+  "options_pick_all_hint": {
+    "message": "パスワード マネージャーのメニュー (Bitwarden、1Password など) が chrome-use が開いたタブ上のフィールドを覆うと、chrome-use はフィールドからフォーカスを外してそのフィールドを閉じます。これを行わないと、Esc キーが押されるまで待機します。また、各サイトでプロンプトを表示せずに要素を選択することもできます。 Chromeは一度尋ねます。拡張機能は、chrome-use が開いたタブ上でのみ、またはそこで要素を選択したときにのみページに触れます。"
+  },
+  "options_site_access_heading": {
+    "message": "サイトアクセス"
+  },
+  "popup_site_access_text": {
+    "message": "サイトへのアクセスがオフになっています。パスワード マネージャーのメニューが chrome-use のタブのフィールドをカバーしている場合、エージェントは Esc キーが押されるのを待ちます。"
+  },
+  "popup_site_access_button": {
+    "message": "すべてのサイトで許可する"
+  },
+  "bg_site_access_title": {
+    "message": "パスワード マネージャーのメニューが chrome-use をブロックしています"
+  },
+  "bg_site_access_message": {
+    "message": "クリックすると、すべてのサイトで chrome-use が許可され、次回メニュー自体を閉じることができるようになります。"
+  },
+  "ext_version_cli_outdated": {
+    "message": "chrome-use CLI $LATEST$ が利用可能です ($CURRENT$ をお持ちです)。",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      },
+      "current": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_too_old": {
+    "message": "お使いの chrome-use CLI $CURRENT$ はこの拡張機能を使用するには古すぎます。 $LATEST$にアップデートしてください。",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "latest": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_switch": {
+    "message": "chrome-use CLI $VERSION$が搭載されています。エージェントがアイドル状態になると、エージェントが引き継ぎます。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_cli_upgrading": {
+    "message": "chrome-use CLI をアップデート中…"
+  },
+  "ext_version_cli_failed": {
+    "message": "CLIのアップデートが終わらない。ターミナルでこれを実行します。"
+  },
+  "ext_version_cli_auto_failed": {
+    "message": "chrome-use CLI $LATEST$ は自動インストールできませんでした。ターミナルでこれを実行します。",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_pending": {
+    "message": "拡張機能 $VERSION$ は、エージェントがアイドル状態になるとダウンロードされ、インストールされます。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_updated": {
+    "message": "エクステンションが$VERSION$にアップデートされました。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_hold_busy": {
+    "message": "待機中: コマンドが実行中です。"
+  },
+  "ext_version_hold_recent": {
+    "message": "待機中: エージェントは直前にブラウザを使用しました。"
+  },
+  "ext_version_hold_applying": {
+    "message": "インストール中…"
+  },
+  "ext_version_action_upgrade_cli": {
+    "message": "CLIをアップデート"
+  },
+  "ext_version_action_apply_update": {
+    "message": "今すぐアップデートしてください"
+  },
+  "bg_cli_upgrade_timeout": {
+    "message": "CLIのアップデートは5分以上かかり断念しました。"
+  },
+  "bg_cli_upgrade_no_host": {
+    "message": "chrome-use CLI は接続されていないため、自動的にアップデートできません。"
+  },
+  "bg_update_not_now": {
+    "message": "現在、アップデートをインストールできません。エージェントがアイドル状態になるとインストールされます。"
+  },
+  "popup_update_failed": {
+    "message": "アップデートを開始できませんでした。"
+  },
+  "ext_version_cli_legacy": {
+    "message": "あなたの chrome-use CLI は古すぎるため、ここからアップデートすることはできません。ターミナルに再インストールします。"
+  },
+  "sidepanel_copy_elements": {
+    "message": "要素をコピーする"
+  },
+  "sidepanel_copy_input": {
+    "message": "メッセージをコピーする"
+  },
+  "sidepanel_copy_input_title": {
+    "message": "あなたの言葉と選択されたすべての要素をテキストとして"
+  },
+  "panel_copy_failed": {
+    "message": "クリップボードにコピーできませんでした"
+  },
+  "options_stealth_heading": {
+    "message": "ステルスモード"
+  },
+  "options_stealth_lead": {
+    "message": "エージェントがサイトに表示できるページには何も残さないでください。"
+  },
+  "options_stealth_name": {
+    "message": "ステルスモード"
+  },
+  "options_stealth_hint": {
+    "message": "デフォルトではオンです。 chrome-use は、オーバーレイ、ページ グローバル、実際の入力イベントなど、独自のものをページに何も追加しません。エージェント カーソルなど、ページ内に描画する機能を使用するには、これをオフにします。 Inspect & Ask は自分で開始するため、どちらの方法でも機能します。"
+  },
+  "options_cursor_locked": {
+    "message": "上記のステルスモードをオフにして使用してください。"
+  },
+  "options_cursor_cleanup_pending": {
+    "message": "カーソルのクリーンアップはすべてのタブでまだ確認されていません。ステルスに頼る前に、影響を受けるページをリロードしてください。エージェントが次回接続するときにクリーンアップが再試行されます。"
+  },
+  "panel_window_unconfirmed": {
+    "message": "ブラウザウィンドウが確認できませんでした。更新して再試行してください。"
+  },
+  "panel_window_no_page": {
+    "message": "この会話には保存された Web ページがありません。会話を開いて、最初にページを選択します。"
+  },
+  "panel_window_focus_failed": {
+    "message": "要求されたブラウザ ウィンドウが前面にあることを確認できませんでした。"
+  },
+  "panel_delete_page_failed": {
+    "message": "保存されたページ アドレスのクリーンアップに失敗しました: $1"
+  },
+  "panel_open_initial_page": {
+    "message": "最初のページ"
+  },
+  "panel_open_final_page": {
+    "message": "最終ページ"
+  },
+  "panel_window_no_initial_page": {
+    "message": "この会話の最初の Web ページは記録されませんでした。"
+  },
+  "panel_taint_title": {
+    "message": "このコマンドには Web ページのテキストが含まれています"
+  },
+  "panel_taint_remote_exec": {
+    "message": "このコマンドは、Web ページが指定するコードをダウンロードして実行します。"
+  },
+  "panel_taint_body": {
+    "message": "エージェントは、メッセージではなくページ上のこれらの文字列を読み取ります。ページにはエージェントへの指示を植え付けることができます。これを実行するつもりだった場合にのみ許可してください。自動的には承認されませんでした。"
+  },
+  "panel_onboard_title": {
+    "message": "このコンピュータに chrome-use をセットアップする"
+  },
+  "panel_onboard_intro": {
+    "message": "このパネルは、このコンピューター上でコーディング エージェント (Codex、Claude Code、OpenCode、または Pi) を実行する小さなローカル プログラムを通じて機能します。まだインストールされていません。"
+  },
+  "panel_onboard_mac_step_download": {
+    "message": "以下のインストーラーをダウンロードしてください。"
+  },
+  "panel_onboard_mac_step_open": {
+    "message": "ダウンロード バーから開き、[ChromeUse] をダブルクリックして、[開く] を選択します。パスワードも端末もありません。"
+  },
+  "panel_onboard_step_back": {
+    "message": "ここに戻ってきてください。パネルは数秒以内に自動的に接続されます。"
+  },
+  "panel_onboard_win_step_open": {
+    "message": "PowerShell を開きます ([スタート] メニューで「PowerShell」と入力します)。"
+  },
+  "panel_onboard_win_step_paste": {
+    "message": "以下のコマンドを貼り付けてEnterを押します。"
+  },
+  "panel_onboard_linux_step_open": {
+    "message": "ターミナルを開きます。"
+  },
+  "panel_onboard_linux_step_paste": {
+    "message": "以下のコマンドを貼り付けてEnterを押します。"
+  },
+  "panel_onboard_download_mac": {
+    "message": "Mac 用ダウンロード"
+  },
+  "panel_onboard_download_mac_arm": {
+    "message": "Mac 用ダウンロード (Apple シリコン)"
+  },
+  "panel_onboard_download_mac_intel": {
+    "message": "Mac 用ダウンロード (インテル)"
+  },
+  "panel_onboard_terminal_instead": {
+    "message": "ターミナルの方がいいですか？"
+  },
+  "panel_onboard_terminal_command": {
+    "message": "インストールコマンド"
+  },
+  "panel_onboard_waiting": {
+    "message": "chrome-use の応答を待っています…"
+  },
+  "panel_onboard_help": {
+    "message": "インストールヘルプ"
+  },
+  "panel_onboard_downloading": {
+    "message": "ダウンロード中…"
+  },
+  "panel_onboard_downloaded": {
+    "message": "ダウンロードされました。それを開いてインストールします。"
+  },
+  "panel_onboard_download_failed": {
+    "message": "ダウンロードが完了しませんでした。代わりに、以下のインストール コマンドを使用してください。"
+  },
+  "panel_onboard_show_download": {
+    "message": "フォルダ内に表示"
+  },
+  "panel_onboard_connected": {
+    "message": "接続済み"
+  },
+  "panel_onboard_popup_next": {
+    "message": "chrome-use のサイド パネルを開いてエージェントを選択し、最初の質問をします。"
+  },
+  "panel_onboard_agents_title": {
+    "message": "コーディングエージェント"
+  },
+  "panel_onboard_agents_ready": {
+    "message": "以下にリクエストを入力して開始してください。"
+  },
+  "panel_onboard_agents_sign_in": {
+    "message": "1 つのエージェントにサインインしてから、戻ってきます。戻ったときにパネルが再度チェックされます。"
+  },
+  "panel_onboard_agents_none": {
+    "message": "パネルには、このコンピュータ上に 1 つのコーディング エージェントが必要です。インストールしてサインインし、もう一度 [チェック] を押します。"
+  },
+  "panel_onboard_agent_ready": {
+    "message": "準備完了"
+  },
+  "panel_onboard_agent_sign_in": {
+    "message": "サインアウトしました"
+  },
+  "panel_onboard_agent_unverified": {
+    "message": "インストール済み"
+  },
+  "panel_onboard_agent_install": {
+    "message": "インストールされていません"
+  },
+  "panel_onboard_agent_sign_in_how": {
+    "message": "ターミナルに一度サインインします。"
+  },
+  "panel_onboard_agent_unverified_how": {
+    "message": "サインインはまだチェックされていません。 [サインインの確認] を押すか、ターミナルで一度サインインします。"
+  },
+  "panel_onboard_agent_install_link": {
+    "message": "$NAME$の取り付け方法",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_onboard_recheck": {
+    "message": "サインインを確認する"
+  },
+  "panel_onboard_hide": {
+    "message": "隠す"
+  },
+  "panel_onboard_status_missing": {
+    "message": "chrome-use はこのコンピュータにまだインストールされていません"
+  },
+  "panel_onboard_status_missing_detail": {
+    "message": "以下の手順に従ってください。これは自動的に更新されます。"
+  },
+  "panel_onboard_already_installed": {
+    "message": "すでにCLIをインストールしていますか？この Chrome に登録します。"
+  },
+  "panel_onboard_agent_check_failed": {
+    "message": "サインイン状態を読み取ることができませんでした。最初のメッセージが失敗した場合は、ターミナルで一度サインインします。"
+  },
+  "panel_teach_start": {
+    "message": "再生するフローを記録します (モデルは必要ありません)"
+  },
+  "panel_teach_stop": {
+    "message": "記録を停止して手順を確認してください"
+  },
+  "panel_teach_failed": {
+    "message": "このページでは記録を開始できませんでした。"
+  },
+  "panel_teach_permission_denied": {
+    "message": "録画するにはこのサイトへのアクセスが必要です。 Chrome が要求した場合は許可します。"
+  },
+  "panel_teach_host_failed": {
+    "message": "chrome-use CLIは応答しませんでした。更新して（chrome-useアップグレード）、再試行してください。"
+  },
+  "panel_teach_review_title": {
+    "message": "記録されたフロー: 保存する前に確認する"
+  },
+  "panel_teach_name": {
+    "message": "フローの名前"
+  },
+  "panel_teach_param_secret": {
+    "message": "`$NAME$` は、入力したシークレットです (決して保存されません)。スクリプトを実行するときにこれを渡します: --arg-env $NAME$=YOUR_ENV_VAR",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_param_file": {
+    "message": "`$NAME$` はアップロードしたファイルです。スクリプトを実行するときにこれを渡します: --arg $NAME$=path/to/file",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_edit": {
+    "message": "スクリプトを編集する"
+  },
+  "panel_teach_source": {
+    "message": "スクリプト (JSON オペリスト)"
+  },
+  "panel_teach_save": {
+    "message": "スクリプトの保存"
+  },
+  "panel_teach_discard": {
+    "message": "廃棄する"
+  },
+  "panel_teach_close": {
+    "message": "閉じる"
+  },
+  "panel_teach_saved": {
+    "message": "$PATH$に保存しました。次のように実行します。",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_context": {
+    "message": "コンテキストを表示する"
+  },
+  "panel_operator_live": {
+    "message": "$VALUE$で運用",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_ended": {
+    "message": "$VALUE$ によりオープン (セッション終了)",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_unknown_agent": {
+    "message": "エージェント"
+  },
+  "panel_operator_last": {
+    "message": "最後：$VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_loading": {
+    "message": "読み込み中…"
+  },
+  "panel_operator_no_context": {
+    "message": "この会話には判読可能なコンテキストがありません。"
+  },
+  "panel_handoff_title": {
+    "message": "あなたに手渡されました"
+  },
+  "panel_handoff_until_url": {
+    "message": "アドレスが $VALUE$ と一致すると続行されます。",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_text": {
+    "message": "ページに「$VALUE$」と表示されると続きます。",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_gone": {
+    "message": "$VALUE$がページから消えても続きます",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_change": {
+    "message": "ページが変わると再び表示されます"
+  },
+  "panel_handoff_done": {
+    "message": "完了しました、手を戻してください"
+  },
+  "panel_handoff_sent": {
+    "message": "完了マークを付けました"
+  },
+  "panel_speed_fast": {
+    "message": "速い"
+  },
+  "panel_speed_thorough": {
+    "message": "徹底的に"
+  },
+  "panel_speed_fast_title": {
+    "message": "高速: 推論の労力が少なく、モデルを選択しない限り、Claude Code の Sonnet です。答えはすぐに始まります。ブラウザのほとんどのタスクには問題ありません。新しい会話に適用されます。徹底するにはクリックしてください。"
+  },
+  "panel_speed_thorough_title": {
+    "message": "徹底: CLI のデフォルトの推論の取り組みとモデル。起動が遅くなります。長いタスクや難しいタスクに。新しい会話に適用されます。クリックすると高速になります。"
+  },
+  "panel_plan_title": {
+    "message": "承認する予定"
+  },
+  "panel_plan_detail": {
+    "message": "エージェントはこの計画を実行したいと考えています。承認してタスクを続行するか、拒否してタスクを停止します。"
+  },
+  "panel_plan_reason": {
+    "message": "なぜだめですか？ (オプション、拒否とともに送信)"
+  },
+  "panel_plan_approve": {
+    "message": "計画の承認"
+  },
+  "panel_plan_reject": {
+    "message": "拒否する"
+  },
+  "panel_plan_sites": {
+    "message": "サイト: $SITES$",
+    "placeholders": {
+      "sites": {
+        "content": "$1"
+      }
+    }
+  }
+}

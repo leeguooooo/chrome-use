@@ -1,0 +1,4435 @@
+{
+  "panel_language": {
+    "message": "Bahasa"
+  },
+  "panel_auto_locale": {
+    "message": "Bahasa Chrome"
+  },
+  "panel_language_save": {
+    "message": "Terapkan dan muat ulang"
+  },
+  "panel_language_draft": {
+    "message": "Kirim atau hapus draf dan lampiran sebelum mengubah bahasa."
+  },
+  "panel_auto_copy": {
+    "message": "Jendela lain menggunakan thread sebelumnya. Percakapan ini berlanjut dalam salinan terpisah. Pesan sebelumnya tidak dikirim ulang."
+  },
+  "panel_error_backend": {
+    "message": "Agen menolak permintaan tersebut. Periksa model dan koneksinya."
+  },
+  "panel_error_fork": {
+    "message": "Tidak dapat mengonfirmasi salinan terpisah. Tidak ada yang dikirim. Tutup thread asli di jendela lain dan coba lagi."
+  },
+  "panel_error_timeout": {
+    "message": "Agen membutuhkan waktu terlalu lama untuk merespons. Periksa pengiriman sebelum mencoba lagi."
+  },
+  "panel_error_offline": {
+    "message": "Agen lokal terputus. Hubungkan kembali sebelum mencoba lagi."
+  },
+  "panel_error_limit": {
+    "message": "Model sudah mencapai kapasitasnya. Tunggu atau ganti model."
+  },
+  "panel_error_signin": {
+    "message": "Masuk ke agen yang dipilih dan coba lagi."
+  },
+  "panel_error_permission": {
+    "message": "Izin ditolak. Periksa folder yang dipilih dan pengaturan akses."
+  },
+  "panel_error_details": {
+    "message": "Detail teknis"
+  },
+  "panel_prompt_summary": {
+    "message": "Ringkas halaman ini dalam beberapa poin."
+  },
+  "panel_prompt_table": {
+    "message": "Ekstrak tabel atau daftar utama di halaman ini sebagai tabel Markdown."
+  },
+  "panel_prompt_links": {
+    "message": "Temukan tautan penting di halaman ini dan jelaskan kemana perginya masing-masing tautan."
+  },
+  "panel_theme_off": {
+    "message": "Nonaktifkan Stellar"
+  },
+  "panel_theme": {
+    "message": "Tema"
+  },
+  "panel_theme_default": {
+    "message": "Sistem"
+  },
+  "panel_theme_still": {
+    "message": "Stellar · Statis"
+  },
+  "panel_theme_motion": {
+    "message": "Stellar · Animasi"
+  },
+  "panel_ui_previous": {
+    "message": "Lihat antrian asli"
+  },
+  "panel_ui_previous_help": {
+    "message": "Salin teks saja. Lampiran dan akses tab tetap tertinggal. Yang asli masih dalam antrian. Hindari mengirim dua kali."
+  },
+  "panel_ui_no_pending": {
+    "message": "Antrian asli kosong"
+  },
+  "panel_ui_draft": {
+    "message": "Tambahkan ke draf"
+  },
+  "panel_ui_copied": {
+    "message": "Ditambahkan"
+  },
+  "panel_ui_hide": {
+    "message": "Tutup antrian"
+  },
+  "panel_ui_too_long": {
+    "message": "Persingkat draf saat ini terlebih dahulu."
+  },
+  "panel_ui_save_first": {
+    "message": "Muat pesan dan simpan hasil edit Anda sebelum memindahkannya."
+  },
+  "panel_ui_open": {
+    "message": "Buka di tab"
+  },
+  "panel_ui_refresh": {
+    "message": "Segarkan percakapan"
+  },
+  "panel_ui_delete": {
+    "message": "Hapus percakapan"
+  },
+  "panel_ui_more": {
+    "message": "Menu percakapan"
+  },
+  "panel_ui_tools": {
+    "message": "Alat dan opsi pengiriman"
+  },
+  "panel_ui_compact": {
+    "message": "Tata letak yang ringkas"
+  },
+  "panel_ui_enter": {
+    "message": "Enter menyisipkan jeda baris"
+  },
+  "panel_ui_search": {
+    "message": "Cari obrolan, situs, atau model"
+  },
+  "panel_ui_tasks": {
+    "message": "Aktif & antri"
+  },
+  "panel_ui_pin": {
+    "message": "Sematkan obrolan ini"
+  },
+  "panel_ui_unpin": {
+    "message": "Lepas sematan obrolan ini"
+  },
+  "panel_ui_pick": {
+    "message": "Pilih elemen halaman"
+  },
+  "panel_ui_teach": {
+    "message": "Rekam alur kerja"
+  },
+  "panel_ui_mention": {
+    "message": "@ Referensi tab"
+  },
+  "panel_ui_no_match": {
+    "message": "Tidak ada kecocokan"
+  },
+  "panel_ui_tab_notice": {
+    "message": "Sisipkan tautan halaman saja. Tidak ada akses tab yang diberikan."
+  },
+  "panel_ui_sending": {
+    "message": "Mengirim…"
+  },
+  "panel_ui_uploading": {
+    "message": "Mengunggah lampiran…"
+  },
+  "panel_ui_confirming": {
+    "message": "Memeriksa pengiriman…"
+  },
+  "panel_ui_busy": {
+    "message": "Mengerjakan permintaan Anda"
+  },
+  "panel_ui_stopping": {
+    "message": "Menunggu konfirmasi berhenti"
+  },
+  "panel_ui_held": {
+    "message": "Dijeda agar pekerjaan sebelumnya tidak berjalan secara tidak terduga. Tinjau sebelum melanjutkan."
+  },
+  "panel_ui_wait": {
+    "message": "Dimulai secara otomatis setelah balasan ini"
+  },
+  "panel_ui_priority": {
+    "message": "Menunggu tugas saat ini berhenti"
+  },
+  "panel_ui_recovery": {
+    "message": "Tinjau hasil sebelumnya sebelum melanjutkan."
+  },
+  "panel_ui_run": {
+    "message": "Kirim sekarang"
+  },
+  "panel_ui_first": {
+    "message": "Jalankan selanjutnya"
+  },
+  "panel_ui_up": {
+    "message": "Naik"
+  },
+  "panel_ui_down": {
+    "message": "Pindah ke bawah"
+  },
+  "panel_ui_stale": {
+    "message": "Antriannya berubah. Segarkan dan tinjau lagi."
+  },
+  "panel_ui_link": {
+    "message": "Konteks halaman"
+  },
+  "panel_ui_empty_image": {
+    "message": "Jelaskan gambar terlampir."
+  },
+  "panel_ui_reconnect": {
+    "message": "Menyambungkan kembali… Pesan yang disimpan akan diperiksa terlebih dahulu."
+  },
+  "panel_ui_shortcuts": {
+    "message": "Enter untuk dikirim · Shift+Enter untuk saluran baru"
+  },
+  "panel_ui_caution": {
+    "message": "Pesan berikutnya didahulukan. Tugas lama tetap dijeda."
+  },
+  "panel_ui_paused_busy": {
+    "message": "Pesan baru juga akan menunggu hingga Anda melanjutkan."
+  },
+  "panel_ui_confirmed": {
+    "message": "Diterima. Memeriksa kemajuan…"
+  },
+  "sidepanel_site_approvals": {
+    "message": "Persetujuan situs"
+  },
+  "panel_site_approval_notification_title": {
+    "message": "chrome-use memerlukan persetujuan Anda di $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_title": {
+    "message": "Izinkan agen di $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_why": {
+    "message": "Mengapa"
+  },
+  "panel_site_approval_action": {
+    "message": "Perintah"
+  },
+  "panel_site_approval_session": {
+    "message": "Sesi"
+  },
+  "panel_site_allow_once": {
+    "message": "Izinkan sekali"
+  },
+  "panel_site_allow_always": {
+    "message": "Selalu izinkan di situs ini"
+  },
+  "panel_site_decline": {
+    "message": "Tolak"
+  },
+  "panel_site_decision_failed": {
+    "message": "Tidak dapat mencatat pilihan Anda. Coba lagi."
+  },
+  "panel_site_reason_sensitive_site": {
+    "message": "Situs sensitif (perbankan, pialang, kripto, atau ID pemerintah)"
+  },
+  "panel_site_reason_download": {
+    "message": "Anda mengaktifkan persetujuan untuk download"
+  },
+  "panel_site_reason_payment_input": {
+    "message": "Bidang kartu pembayaran"
+  },
+  "panel_site_reason_password_input": {
+    "message": "Bidang kata sandi atau kode satu kali"
+  },
+  "panel_site_reason_purchase": {
+    "message": "Sepertinya pembelian"
+  },
+  "panel_site_reason_first_visit": {
+    "message": "Pertama kali di situs ini"
+  },
+  "panel_site_reason_confirm_site": {
+    "message": "Di daftar pertanyaan pertama Anda"
+  },
+  "panel_site_reason_managed": {
+    "message": "Diperlukan oleh organisasi Anda"
+  },
+  "options_perm_heading": {
+    "message": "Izin & keamanan"
+  },
+  "options_perm_lead": {
+    "message": "Apa yang mungkin dilakukan agen di situs mana sebelum bertanya kepada Anda. CLI memeriksanya sebelum melakukan setiap tindakan; tidak ada yang ditambahkan ke halaman."
+  },
+  "options_perm_managed_notice": {
+    "message": "Beberapa setelan ini dikelola oleh organisasi Anda dan tidak dapat diubah di sini."
+  },
+  "options_perm_sensitive_name": {
+    "message": "Tanyakan terlebih dahulu di situs sensitif"
+  },
+  "options_perm_sensitive_hint": {
+    "message": "Situs perbankan, pialang, pertukaran kripto, dan ID pemerintah dari daftar kapal chrome-use. Setiap tindakan di sana menunggu Anda sampai Anda mengizinkan situs tersebut."
+  },
+  "options_perm_locked": {
+    "message": "Dikelola"
+  },
+  "options_perm_ask_name": {
+    "message": "Selalu bertanya sebelumnya"
+  },
+  "options_perm_ask_hint": {
+    "message": "Di setiap situs, bahkan situs yang selalu Anda izinkan. Bidang pembayaran dan pembelian diaktifkan secara default; bidang kata sandi dan unduhan tidak aktif, karena agen masuk dan mengunduh sendiri."
+  },
+  "options_perm_first_name": {
+    "message": "Tanyakan pertama kali di situs baru"
+  },
+  "options_perm_first_hint": {
+    "message": "Mati secara default. Apa yang mungkin tidak dilakukan agen di situs yang belum Anda putuskan."
+  },
+  "options_perm_allowed_name": {
+    "message": "Situs yang disetujui"
+  },
+  "options_perm_allowed_hint": {
+    "message": "Situs yang Anda pilih \"Selalu izinkan di situs ini\". Sebuah situs mencakup subdomainnya."
+  },
+  "options_perm_add_allowed": {
+    "message": "Tambahkan situs yang disetujui"
+  },
+  "options_perm_add": {
+    "message": "Tambahkan"
+  },
+  "options_perm_blocked_name": {
+    "message": "Situs yang diblokir"
+  },
+  "options_perm_blocked_hint": {
+    "message": "Agen tidak boleh mengambil tindakan sama sekali."
+  },
+  "options_perm_add_blocked": {
+    "message": "Tambahkan situs yang diblokir"
+  },
+  "options_perm_managed_name": {
+    "message": "Ditetapkan oleh organisasi Anda"
+  },
+  "options_perm_history_name": {
+    "message": "Riwayat izin"
+  },
+  "options_perm_history_hint": {
+    "message": "Jawaban dan daftar Anda berubah, yang terbaru terlebih dahulu (200 terakhir)."
+  },
+  "options_perm_history_clear": {
+    "message": "Hapus riwayat"
+  },
+  "options_perm_history_empty": {
+    "message": "Belum ada keputusan."
+  },
+  "options_perm_kind_download": {
+    "message": "Unduhan (dinonaktifkan secara default)"
+  },
+  "options_perm_kind_payment_input": {
+    "message": "Mengetik di bidang kartu pembayaran"
+  },
+  "options_perm_kind_password_input": {
+    "message": "Mengetik kata sandi dan kolom kode satu kali (dinonaktifkan secara default)"
+  },
+  "options_perm_kind_purchase": {
+    "message": "Pembelian"
+  },
+  "options_perm_cat_navigation": {
+    "message": "Halaman pembuka"
+  },
+  "options_perm_cat_click": {
+    "message": "Klik"
+  },
+  "options_perm_cat_typing": {
+    "message": "Mengetik"
+  },
+  "options_perm_cat_upload": {
+    "message": "Unggahan"
+  },
+  "options_perm_cat_download": {
+    "message": "Unduhan"
+  },
+  "options_perm_decision_once": {
+    "message": "Diizinkan sekali"
+  },
+  "options_perm_decision_always": {
+    "message": "Selalu diperbolehkan"
+  },
+  "options_perm_decision_decline": {
+    "message": "Ditolak"
+  },
+  "options_perm_decision_withdrawn": {
+    "message": "Ditarik oleh agen"
+  },
+  "options_perm_history_added_allow": {
+    "message": "Situs yang disetujui ditambahkan"
+  },
+  "options_perm_history_added_block": {
+    "message": "Situs yang diblokir ditambahkan"
+  },
+  "options_perm_history_removed_allow": {
+    "message": "Situs yang disetujui dihapus"
+  },
+  "options_perm_history_removed_block": {
+    "message": "Situs yang diblokir dihapus"
+  },
+  "options_perm_none": {
+    "message": "Tidak ada."
+  },
+  "options_perm_also_kinds": {
+    "message": "juga $KINDS$ tanpa bertanya",
+    "placeholders": {
+      "kinds": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_perm_remove": {
+    "message": "Hapus"
+  },
+  "options_perm_managed_allowed": {
+    "message": "Hanya situs-situs ini"
+  },
+  "options_perm_managed_blocked": {
+    "message": "Diblokir"
+  },
+  "options_perm_managed_confirm": {
+    "message": "Selalu bertanya"
+  },
+  "options_perm_managed_agents": {
+    "message": "Agen yang dimatikan"
+  },
+  "options_perm_managed_actions": {
+    "message": "Kebijakan tindakan"
+  },
+  "options_perm_managed_close_restored": {
+    "message": "Tutup tab agen yang dipulihkan saat browser dimulai"
+  },
+  "bg_grant_action_title": {
+    "message": "chrome-use: agen dapat menggunakan tab ini (percakapan \"$TITLE$\"). Buka panel samping untuk mengambilnya kembali.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_grant_badge": {
+    "message": "AI"
+  },
+  "bg_grant_service_unavailable": {
+    "message": "Layanan agen lokal tidak menerima tab tersebut. Perbarui chrome-use ke 1.5.221 atau lebih baru dan periksa apakah sudah terhubung."
+  },
+  "bg_grant_untitled": {
+    "message": "Tanpa judul"
+  },
+  "bg_notify_connected_message": {
+    "message": "Dihubungkan ke CLI lokal Anda — siap mengarahkan tab Anda."
+  },
+  "bg_notify_connected_title": {
+    "message": "chrome-use terhubung"
+  },
+  "bg_notify_disconnected_message": {
+    "message": "Jembatan ke CLI lokal Anda terputus."
+  },
+  "bg_notify_disconnected_title": {
+    "message": "chrome-use terputus"
+  },
+  "entry_error_popup_unavailable": {
+    "message": "Popup koneksi tidak tersedia: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid popup path"
+      }
+    }
+  },
+  "entry_error_side_panel_unconfirmed": {
+    "message": "Chrome tidak mengonfirmasi entri panel samping."
+  },
+  "entry_error_side_panel_unsupported": {
+    "message": "Versi Chrome ini tidak dapat membuka panel samping agen."
+  },
+  "ext_action_title": {
+    "message": "chrome-use"
+  },
+  "ext_command_toggle_panel": {
+    "message": "Buka panel samping chrome-use; tekan lagi untuk mengetiknya, dan tekan lagi untuk menutupnya"
+  },
+  "ext_command_inspect_element": {
+    "message": "Periksa & Tanya: pilih elemen dan kirim permintaan perubahan ke agen pengkodean Anda"
+  },
+  "ext_description": {
+    "message": "Otomatisasi browser dengan chrome-use CLI lokal dan agen Codex, Claude Code, OpenCode, atau Pi lokal Anda."
+  },
+  "inspect_add_element": {
+    "message": "+ Tambahkan elemen"
+  },
+  "inspect_add_element_title": {
+    "message": "Pilih elemen lain di halaman"
+  },
+  "inspect_add_to_chat": {
+    "message": "Tambahkan ke obrolan"
+  },
+  "inspect_add_to_chat_hint": {
+    "message": "⏎ tambahkan · ⇧⏎ baris baru"
+  },
+  "inspect_add_to_chat_title": {
+    "message": "Masukkan elemen-elemen ini ke dalam obrolan panel samping tab ini. Tidak ada yang dikirim sampai Anda mengirimkannya ke sana."
+  },
+  "inspect_added_open_panel": {
+    "message": "Ditambahkan. Buka panel samping chrome-use dari toolbar untuk melihatnya."
+  },
+  "inspect_agree_setup": {
+    "message": "Setuju, biarkan agen saya yang mengaturnya"
+  },
+  "inspect_attach_screenshot": {
+    "message": "Lampirkan tangkapan layar"
+  },
+  "inspect_bound_site": {
+    "message": "Permintaan dari $scope$ sekarang masuk ke $target$.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_bound_tab": {
+    "message": "Tab ini dikirim ke $target$ hingga dimuat ulang.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_cancel": {
+    "message": "Batalkan"
+  },
+  "inspect_cancelled_blur": {
+    "message": "Dibatalkan karena panel kehilangan fokus. Coba lagi."
+  },
+  "inspect_candidate_files_found": {
+    "message": "File sumber $count$ ditemukan",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_moved": {
+    "message": "Halaman dipindahkan atau diubah ukurannya selama pengambilan."
+  },
+  "inspect_capture_navigated": {
+    "message": "Halaman dinavigasi selama pengambilan."
+  },
+  "inspect_capture_needs_visible_tab": {
+    "message": "Tangkapan layar memerlukan halaman tersebut untuk menjadi tab yang terlihat."
+  },
+  "inspect_capture_outside_view": {
+    "message": "Beberapa elemen berada di luar area yang terlihat."
+  },
+  "inspect_capture_page_no_answer": {
+    "message": "Halaman itu tidak menjawab."
+  },
+  "inspect_capture_prepare_failed": {
+    "message": "Halaman tidak dapat menyiapkan tangkapan layar."
+  },
+  "inspect_capture_proportions": {
+    "message": "Proporsi tangkapan layar tidak sesuai dengan area pandang halaman."
+  },
+  "inspect_capture_size_unknown": {
+    "message": "Tangkapan layar atau ukuran area pandang tidak diketahui."
+  },
+  "inspect_capture_tab_changed": {
+    "message": "Tab yang terlihat berubah selama pengambilan."
+  },
+  "inspect_capture_unavailable": {
+    "message": "Tangkapan layar tidak tersedia: $error$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_zoom_changed": {
+    "message": "Tab, jendela, atau zoom berubah selama pengambilan."
+  },
+  "inspect_change": {
+    "message": "Perubahan"
+  },
+  "inspect_change_project": {
+    "message": "Ubah proyek"
+  },
+  "inspect_check_again": {
+    "message": "Periksa lagi"
+  },
+  "inspect_check_status": {
+    "message": "Periksa statusnya"
+  },
+  "inspect_checking_binding": {
+    "message": "Memeriksa ocs dan pengikatan proyek…"
+  },
+  "inspect_checking_visible": {
+    "message": "Memeriksa apakah panel terlihat…"
+  },
+  "inspect_checks_skipped": {
+    "message": "Beberapa pemeriksaan dilewati (anggaran waktu): $checks$",
+    "placeholders": {
+      "checks": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_chip_this_tab": {
+    "message": "tab ini saja"
+  },
+  "inspect_choice_remembered": {
+    "message": "Dipilih sekali dan diingat untuk situs ini. Data halaman tidak pernah mengubah pilihan ini."
+  },
+  "inspect_choose_destination": {
+    "message": "Pilih ke mana perginya permintaan dari halaman ini:"
+  },
+  "inspect_claim_accepted": {
+    "message": "Klaim diterima."
+  },
+  "inspect_claim_affects": {
+    "message": "Ganti gerakan hanya $scope$ dari: $targets$. Jalur yang lebih sempit menuju tempat lain mempertahankan targetnya.",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "targets": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_also_source": {
+    "message": "Juga dihitung sebagai sumber: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_current": {
+    "message": "Halaman ini saat ini dikirim ke: $target$.",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_keep": {
+    "message": "Tetap terkini"
+  },
+  "inspect_claim_kept": {
+    "message": "Pertahankan target saat ini."
+  },
+  "inspect_claim_no_target": {
+    "message": "tidak ada sasaran"
+  },
+  "inspect_claim_replace": {
+    "message": "Ganti"
+  },
+  "inspect_claim_target": {
+    "message": "Target yang diklaim: $root$ · folder sesi $folder$",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      },
+      "folder": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_title": {
+    "message": "$session$ meminta untuk mengambil alih $scope$",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claude_command": {
+    "message": "perintah Claude Code"
+  },
+  "inspect_close_title": {
+    "message": "Tutup (Esc)"
+  },
+  "inspect_closed": {
+    "message": "Tertutup."
+  },
+  "inspect_codex_command": {
+    "message": "perintah Codex"
+  },
+  "inspect_config_ignored": {
+    "message": "Konfigurasi proyek diabaikan: $path$: $reason$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_connecting": {
+    "message": "Menghubungkan…"
+  },
+  "inspect_copied_markdown": {
+    "message": "Disalin sebagai Markdown."
+  },
+  "inspect_copy": {
+    "message": "Salin"
+  },
+  "inspect_copy_command": {
+    "message": "Salin perintah"
+  },
+  "inspect_copy_title": {
+    "message": "Salin permintaan sebagai Markdown"
+  },
+  "inspect_delivery_failed": {
+    "message": "Pengiriman gagal. Tidak ada yang disimpan."
+  },
+  "inspect_delivery_failed_error": {
+    "message": "Pengiriman gagal: $error$. Tidak ada yang disimpan.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_no_binding": {
+    "message": "Pilih proyek untuk situs ini terlebih dahulu."
+  },
+  "inspect_delivery_no_ocs": {
+    "message": "ocs tidak diinstal. Instal dengan perintah di atas, lalu kirim lagi."
+  },
+  "inspect_delivery_no_session": {
+    "message": "Tidak ada sesi agen yang berjalan untuk proyek ini. Mulai satu, lalu tekan Periksa lagi."
+  },
+  "inspect_delivery_page_changed": {
+    "message": "Halaman berpindah ke jalur lain sejak Anda meninjaunya. Tidak ada yang dikirim. Periksa target dan elemen yang dipilih, lalu kirim lagi."
+  },
+  "inspect_delivery_sent": {
+    "message": "Dikirim ke sesi. Itu ada dalam antrian agen; perhatikan agen untuk jawabannya."
+  },
+  "inspect_delivery_sent_wake": {
+    "message": "Dikirim ke sesi (bangun: $wake$). Itu ada dalam antrian agen; perhatikan agen untuk jawabannya.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_session_changed": {
+    "message": "Sesi terikat hilang atau dipindahkan ke folder lain. Pilih sesi lagi."
+  },
+  "inspect_delivery_stored": {
+    "message": "Disimpan di ocs, tetapi sesinya tidak dibangunkan. Jangan mengirim ulang; agen melihatnya saat berikutnya membaca kotak masuknya."
+  },
+  "inspect_delivery_stored_wake": {
+    "message": "Disimpan di ocs, tetapi sesinya tidak dibangunkan (bangun: $wake$). Jangan mengirim ulang; agen melihatnya saat berikutnya membaca kotak masuknya.",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_target_changed": {
+    "message": "Target berubah sejak panel menunjukkannya (sesi lain mengambil alih, tidak terikat, atau server pengembang dipindahkan). Tidak ada yang dikirim. Periksa targetnya, lalu kirim lagi."
+  },
+  "inspect_delivery_unconfirmed": {
+    "message": "Tidak ada konfirmasi dari tuan rumah asli. Tidak membenci. Periksa status setelah chrome-use terhubung."
+  },
+  "inspect_delivery_unconfirmed_error": {
+    "message": "Tidak ada konfirmasi dari host asli ($error$). Tidak membenci. Periksa status setelah chrome-use terhubung.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unknown": {
+    "message": "Hasil tidak diketahui: ocs mungkin telah menyimpannya. Tidak membenci. Periksa status sebelum memulai batch baru."
+  },
+  "inspect_delivery_unknown_warning": {
+    "message": "Hasil tidak diketahui: ocs mungkin telah menyimpannya ($warning$). Tidak membenci. Periksa status sebelum memulai batch baru.",
+    "placeholders": {
+      "warning": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unrecognized": {
+    "message": "Hasil pengiriman tidak dikenali. Tidak membenci."
+  },
+  "inspect_delivery_upgrade_required": {
+    "message": "Situs ini memiliki target jalur spesifik atau klaim tertunda yang tidak dapat diterapkan oleh versi chrome-use ini. Tidak ada yang dikirim. Tingkatkan dengan `chrome-use upgrade`."
+  },
+  "inspect_delivery_with_note": {
+    "message": "$message$ Catatan: $warning$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      },
+      "warning": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_deployed_revision": {
+    "message": "Revisi yang diterapkan (meta halaman, belum diverifikasi): $revision$",
+    "placeholders": {
+      "revision": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_destination_label": {
+    "message": "Kemana perginya elemen yang dipilih"
+  },
+  "inspect_destination_panel": {
+    "message": "Obrolan panel samping"
+  },
+  "inspect_destination_terminal": {
+    "message": "Sesi terminal (ocs)"
+  },
+  "inspect_draw_clear": {
+    "message": "Jelas"
+  },
+  "inspect_draw_done": {
+    "message": "Selesai"
+  },
+  "inspect_draw_reset": {
+    "message": "Setel ulang"
+  },
+  "inspect_enable_button": {
+    "message": "Aktifkan Periksa & Tanya"
+  },
+  "inspect_enable_intro": {
+    "message": "Inspect & Ask memungkinkan Anda mengklik elemen pada halaman dan mengirim permintaan perubahan, dengan lokasi sumber elemen dan tangkapan layar, ke sesi pengkodean AI yang mengerjakan proyek tersebut."
+  },
+  "inspect_enable_point_ocs": {
+    "message": "Pengiriman menggunakan ocs untuk mencapai sesi yang Anda pilih; itu tidak pernah memulai agen atau mengubah izin mereka."
+  },
+  "inspect_enable_point_shortcut": {
+    "message": "Hanya berjalan ketika Anda menekan pintasan atau tombol popup."
+  },
+  "inspect_enable_point_untrusted": {
+    "message": "Konten halaman dikirim sebagai data tidak tepercaya di samping kata-kata Anda sendiri; tidak ada yang dikirim sampai Anda menekan Kirim."
+  },
+  "inspect_env_local": {
+    "message": "pengembang lokal"
+  },
+  "inspect_env_test": {
+    "message": "tes lingkungan"
+  },
+  "inspect_error_already_sent": {
+    "message": "Batch ini telah dikirim atau hasilnya belum dikonfirmasi. Periksa statusnya atau mulai batch baru."
+  },
+  "inspect_error_cannot_inspect": {
+    "message": "Halaman ini tidak dapat diperiksa."
+  },
+  "inspect_error_cli_too_old": {
+    "message": "chrome-use CLI ini terlalu tua untuk pilihan ini; tingkatkan dengan `chrome-use upgrade`."
+  },
+  "inspect_error_enable_needs_click": {
+    "message": "Mengaktifkannya memerlukan satu klik di panel."
+  },
+  "inspect_error_host_offline": {
+    "message": "Host asli chrome-use tidak terhubung. Jalankan `chrome-use doctor` atau instal ulang chrome-use, lalu tekan kembali shortcut tersebut."
+  },
+  "inspect_error_http_only": {
+    "message": "Inspeksi & Tanya hanya berfungsi pada halaman http(s)."
+  },
+  "inspect_error_no_document": {
+    "message": "Tidak dapat mengidentifikasi dokumen halaman."
+  },
+  "inspect_error_nothing_selected": {
+    "message": "Tidak ada yang dipilih"
+  },
+  "inspect_error_select_first": {
+    "message": "Pilih setidaknya satu elemen terlebih dahulu."
+  },
+  "inspect_error_selection_changed_sending": {
+    "message": "Pilihan berubah saat pengiriman. Tinjau dan kirim lagi."
+  },
+  "inspect_error_write_first": {
+    "message": "Tulis apa yang harus diubah terlebih dahulu."
+  },
+  "inspect_evidence_config": {
+    "message": "konfigurasi proyek"
+  },
+  "inspect_evidence_config_wildcard": {
+    "message": "konfigurasi proyek (karakter pengganti)"
+  },
+  "inspect_evidence_dev_server": {
+    "message": "server pengembang"
+  },
+  "inspect_evidence_matched_many": {
+    "message": "File sumber $count$ cocok",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_matched_one": {
+    "message": "File sumber $count$ cocok",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_previous": {
+    "message": "digunakan sebelumnya"
+  },
+  "inspect_evidence_session_folder": {
+    "message": "folder sesi agen"
+  },
+  "inspect_host_offline_copy": {
+    "message": "Host asli chrome-use tidak terhubung. Salinan masih berfungsi."
+  },
+  "inspect_install_ocs_body": {
+    "message": "ocs membawa permintaan Anda ke sesi Claude Code, Codex, atau Pi yang sedang berjalan. Jalankan ini di terminal, lalu tekan Periksa lagi. Draf Anda disimpan."
+  },
+  "inspect_install_ocs_title": {
+    "message": "Instal ocs untuk dikirimkan ke sesi agen Anda"
+  },
+  "inspect_instruction_placeholder": {
+    "message": "Apa yang harus diubah?"
+  },
+  "inspect_mapping_requested_plugin": {
+    "message": "Penyiapan pemetaan sumber telah diminta. Setelah agen menambahkan plugin kode-inspektur dan server dev dimulai ulang, elemen menampilkan file:line di sini."
+  },
+  "inspect_mapping_requested_test": {
+    "message": "Pemetaan sumber uji-bangun telah diminta. Ini berlaku setelah penerapan pengujian berikutnya."
+  },
+  "inspect_mapping_site_default": {
+    "message": "Penyiapan pemetaan sumber menuju ke target default situs. Gunakan default situs (bukan \"hanya tab ini\") untuk memintanya."
+  },
+  "inspect_new_batch": {
+    "message": "Gelombang baru"
+  },
+  "inspect_no_batch_record": {
+    "message": "Tuan rumah asli tidak memiliki catatan mengenai kumpulan ini, jadi hasilnya tidak dapat dikonfirmasi. Periksa sesi agen sebelum memulai batch baru."
+  },
+  "inspect_no_candidates": {
+    "message": "Tidak ada kandidat yang ditemukan. Ketik folder proyek."
+  },
+  "inspect_no_marks_body": {
+    "message": "Elemen masih dapat dikirim, diberi label \"tidak ada lokasi sumber\". Untuk file:line, agen Anda dapat menyiapkan pemetaan sumber dalam proyek ini:"
+  },
+  "inspect_no_marks_title": {
+    "message": "Tidak ada tanda sumber di halaman ini"
+  },
+  "inspect_no_match_body": {
+    "message": "Mulai Claude Code, Codex atau Pi di proyek, lalu tekan Periksa lagi. Atau, di sesi yang seharusnya menerima permintaan, jalankan:"
+  },
+  "inspect_no_match_title": {
+    "message": "Tidak ada sesi agen yang berjalan yang cocok dengan halaman ini"
+  },
+  "inspect_no_running_session_here": {
+    "message": "tidak ada sesi lari di sini"
+  },
+  "inspect_no_screenshot": {
+    "message": "tidak ada tangkapan layar"
+  },
+  "inspect_no_session": {
+    "message": "tidak ada sesi"
+  },
+  "inspect_no_sessions_in_root": {
+    "message": "Tidak ada sesi Claude Code, Codex atau Pi yang berjalan di $root$. Mulai satu di sana, lalu tekan Periksa lagi:",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_no_source_location": {
+    "message": "tidak ada lokasi sumber"
+  },
+  "inspect_not_now": {
+    "message": "Tidak sekarang"
+  },
+  "inspect_note_placeholder": {
+    "message": "Catatan untuk elemen ini (opsional)"
+  },
+  "inspect_open": {
+    "message": "Buka"
+  },
+  "inspect_option_also_source": {
+    "message": "juga sumber: $roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_option_runs_in": {
+    "message": "berjalan di $folder$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_other_matches_count": {
+    "message": "Pertandingan lainnya ($count$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_page_moved": {
+    "message": "Halaman berpindah ke jalur lain. Periksa target dan elemen yang dipilih sebelum mengirim."
+  },
+  "inspect_pair_title": {
+    "message": "Kirim permintaan dari $scope$ ke $session$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "session": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_panel_unavailable": {
+    "message": "Panel samping tidak tersedia di Chrome ini."
+  },
+  "inspect_pause_title": {
+    "message": "Jeda animasi (P)"
+  },
+  "inspect_pick_hint": {
+    "message": "Klik elemen di halaman untuk memulai. Shift+klik atau seret untuk memilih beberapa."
+  },
+  "inspect_pick_hint_panel": {
+    "message": "Klik elemen pada halaman untuk menambahkannya ke obrolan tab ini. Shift+klik atau seret untuk memilih beberapa."
+  },
+  "inspect_picker_added": {
+    "message": "Ditambahkan ke obrolan"
+  },
+  "inspect_picker_hint": {
+    "message": "Klik sebuah elemen · Shift+klik atau seret untuk memilih beberapa · ↑/↓ parent/child · P jeda animasi · Esc keluar"
+  },
+  "inspect_picker_hint_direct": {
+    "message": "Klik salah satu elemen untuk menambahkannya ke obrolan · Shift+klik untuk beberapa kali · Esc dibatalkan"
+  },
+  "inspect_plugin_change_dependency": {
+    "message": "Tambahkan kode-inspektur-plugin sebagai ketergantungan dev"
+  },
+  "inspect_plugin_change_dev_only": {
+    "message": "Daftarkan hanya di build dev (pathType: relative, hotKeys: false)"
+  },
+  "inspect_plugin_change_no_commit": {
+    "message": "Tidak ada perubahan produksi, tidak ada komitmen, tidak ada dorongan; agen melaporkan perbedaannya"
+  },
+  "inspect_project_path_placeholder": {
+    "message": "Atau ketik jalur folder proyek"
+  },
+  "inspect_question_placeholder": {
+    "message": "Tanyakan tentang elemen ini (opsional)…"
+  },
+  "inspect_reason_port_moved": {
+    "message": "Server dev pada port ini sekarang berjalan dari folder lain. Pilih ke mana permintaan pergi sekarang."
+  },
+  "inspect_reason_root_missing": {
+    "message": "Folder proyek terikat hilang atau dipindahkan. Pilih ke mana permintaan pergi sekarang."
+  },
+  "inspect_reason_session_default": {
+    "message": "Sesi"
+  },
+  "inspect_reason_session_ended": {
+    "message": "$session$ tidak lagi berjalan. Pilih ke mana permintaan pergi sekarang.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_reason_session_moved": {
+    "message": "$session$ sekarang berfungsi di folder lain. Pilih ke mana permintaan pergi sekarang.",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_aria": {
+    "message": "Hapus elemen $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_title": {
+    "message": "Hapus elemen ini"
+  },
+  "inspect_reply_from": {
+    "message": "Balasan dari $AGENT$",
+    "placeholders": {
+      "agent": {
+        "content": "$1",
+        "example": "chrome-use-91"
+      }
+    }
+  },
+  "inspect_reply_truncated": {
+    "message": "Jawabannya dipersingkat; sesi agen memiliki teks lengkap."
+  },
+  "inspect_reply_unlinked": {
+    "message": "Tidak ditautkan ke kumpulan terkirim"
+  },
+  "inspect_reply_waiting": {
+    "message": "Balasan agen akan muncul di sini."
+  },
+  "inspect_retake_screenshots": {
+    "message": "Ambil ulang tangkapan layar"
+  },
+  "inspect_revision_ahead_many": {
+    "message": "lokal adalah komitmen $count$ sebelum build yang diterapkan",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_ahead_one": {
+    "message": "lokal adalah komitmen $count$ sebelum build yang diterapkan",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_many": {
+    "message": "lokal adalah $count$ yang dilakukan di belakang build yang diterapkan",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_one": {
+    "message": "lokal adalah komitmen $count$ di belakang build yang diterapkan",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_diverged": {
+    "message": "build lokal dan yang diterapkan berbeda ($ahead$ di depan, $behind$ di belakang)",
+    "placeholders": {
+      "ahead": {
+        "content": "$1"
+      },
+      "behind": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_revision_same": {
+    "message": "build yang dikerahkan adalah HEAD lokal Anda"
+  },
+  "inspect_revision_unknown": {
+    "message": "build yang diterapkan tidak ditemukan di checkout ini"
+  },
+  "inspect_roster_error": {
+    "message": "Tidak dapat mencantumkan sesi agen yang berjalan ($error$). Targetnya tidak dapat diperiksa saat ini; tidak ada yang akan dikirim sampai bisa.",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_alt": {
+    "message": "Tangkapan layar elemen $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_draw_title": {
+    "message": "Klik untuk menggambar di tangkapan layar"
+  },
+  "inspect_selection_changed_checking": {
+    "message": "Pilihannya berubah saat memeriksa. Tinjau dan kirim lagi."
+  },
+  "inspect_send": {
+    "message": "Kirim"
+  },
+  "inspect_send_hint": {
+    "message": "⏎ kirim · ⇧⏎ baris baru"
+  },
+  "inspect_sending": {
+    "message": "Mengirim…"
+  },
+  "inspect_session_ended": {
+    "message": "Sesi Inspeksi & Tanya ini berakhir. Tekan pintasan itu lagi untuk memulai yang baru."
+  },
+  "inspect_session_fallback": {
+    "message": "sesi"
+  },
+  "inspect_session_revoked": {
+    "message": "Sesi Inspeksi & Tanya ini berakhir ($reason$). Tekan pintasan itu lagi.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_setup_myself": {
+    "message": "Atur sendiri"
+  },
+  "inspect_start_session_hint": {
+    "message": "Untuk menggunakan proyek tanpa sesi yang sedang berjalan, mulai Claude Code atau Codex di sana, atau jalankan $command$ di sesi yang seharusnya menerima permintaan.",
+    "placeholders": {
+      "command": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_target_changed_checking": {
+    "message": "Targetnya berubah saat memeriksa. Tinjau dan kirim lagi."
+  },
+  "inspect_target_not_chosen": {
+    "message": "Target: belum dipilih"
+  },
+  "inspect_test_change_flag": {
+    "message": "Tambahkan tanda eksplisit sehingga pengujian build (tidak pernah produksi) mengaktifkan plugin pemeriksa kode dengan jalur relatif"
+  },
+  "inspect_test_change_meta": {
+    "message": "Tambahkan <meta name=\"chrome-use-revision\"> dengan git commit untuk menguji build"
+  },
+  "inspect_test_change_verify": {
+    "message": "Verifikasi bahwa build produksi tidak memiliki jalur data-insp; tidak ada komit atau dorongan"
+  },
+  "inspect_test_exposure_warning": {
+    "message": "Siapa pun yang dapat membuka lingkungan pengujian akan dapat melihat jalur file sumber di halaman tersebut. Produksi tetap tidak berubah. Ini berlaku setelah penerapan pengujian berikutnya."
+  },
+  "inspect_test_no_marks_title": {
+    "message": "Versi pengujian ini tidak memiliki tanda sumber"
+  },
+  "inspect_this_tab_only": {
+    "message": "Hanya tab ini"
+  },
+  "inspect_this_tab_only_title": {
+    "message": "Hanya tab ini, sampai dimuat ulang"
+  },
+  "inspect_title": {
+    "message": "Periksa & Tanyakan"
+  },
+  "inspect_use_for_site": {
+    "message": "Gunakan untuk situs ini"
+  },
+  "inspect_use_for_site_title": {
+    "message": "Setiap tab $host$ dikirim ke sini",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_use_project": {
+    "message": "Gunakan proyek ini"
+  },
+  "inspect_use_session": {
+    "message": "Gunakan sesi ini"
+  },
+  "inspect_use_site_default": {
+    "message": "Gunakan default situs"
+  },
+  "inspect_visibility_covered": {
+    "message": "Panel tertutup, pudar atau tergeser. Gulir, atau tekan kembali pintasan tersebut."
+  },
+  "inspect_visibility_page_hidden": {
+    "message": "Halamannya disembunyikan. Bawa ke depan dan coba lagi."
+  },
+  "inspect_visibility_unconfirmed": {
+    "message": "Tidak dapat mengonfirmasi bahwa panel terlihat. Coba lagi."
+  },
+  "inspect_visibility_unsupported": {
+    "message": "Browser ini tidak dapat mengonfirmasi bahwa panel terlihat, sehingga pengiriman tidak aktif. Gunakan Salin sebagai gantinya."
+  },
+  "inspect_which_project": {
+    "message": "Proyek manakah $origin$?",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_which_session": {
+    "message": "Sesi agen mana yang harus menerima permintaan?"
+  },
+  "notify_turn_done": {
+    "message": "Selesai"
+  },
+  "notify_turn_done_preview": {
+    "message": "Selesai: $PREVIEW$",
+    "placeholders": {
+      "preview": {
+        "content": "$1",
+        "example": "The order was placed."
+      }
+    }
+  },
+  "notify_turn_failed": {
+    "message": "Gagal"
+  },
+  "notify_turn_failed_error": {
+    "message": "Gagal: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Rate limit reached"
+      }
+    }
+  },
+  "notify_turn_outcome_unconfirmed": {
+    "message": "Perlu perhatian Anda: hasilnya belum dikonfirmasi"
+  },
+  "notify_turn_stopped": {
+    "message": "Berhenti"
+  },
+  "notify_turn_waiting_approval": {
+    "message": "Membutuhkan perhatian Anda: menunggu persetujuan Anda"
+  },
+  "options_connection_heading": {
+    "message": "Koneksi"
+  },
+  "options_connection_lead": {
+    "message": "Status jembatan ke chrome-use CLI lokal Anda."
+  },
+  "options_connection_notify_hint": {
+    "message": "Beritahu saya ketika chrome-use tertaut atau terputus dari Chrome."
+  },
+  "options_connection_notify_name": {
+    "message": "Pemberitahuan koneksi"
+  },
+  "options_copied": {
+    "message": "Disalin ✓"
+  },
+  "options_copy": {
+    "message": "Salin"
+  },
+  "options_cursor_heading": {
+    "message": "Kursor agen"
+  },
+  "options_cursor_hint": {
+    "message": "Kursor lembut dan riak klik saat chrome-use menggerakkan tab. Itu ditarik ke dalam halaman, jadi perlu menonaktifkan mode siluman."
+  },
+  "options_cursor_lead": {
+    "message": "Saksikan kursor ramah meluncur di tempat agen mengklik."
+  },
+  "options_cursor_name": {
+    "message": "Tampilkan kursor agen"
+  },
+  "options_debugger_heading": {
+    "message": "Bilah \"mulai men-debug browser ini\"."
+  },
+  "options_debugger_lead": {
+    "message": "chrome-use menggerakkan Chrome melalui protokol DevTools, sehingga Chrome menampilkan bilah tersebut saat agen mengemudikan tab. Rilis debugger otomatis dinonaktifkan secara default (0 detik). Setel “Lepaskan tab yang menganggur setelah” ke batas waktu positif untuk melepaskan tab yang menganggur di antara tugas. Restart satu kali dengan tanda startup akan menghapusnya sepenuhnya (tab & login Anda dipulihkan secara otomatis)."
+  },
+  "options_docs": {
+    "message": "Dokumen ↗"
+  },
+  "options_idle_aria": {
+    "message": "Beberapa detik sebelum tab menganggur dilepaskan"
+  },
+  "options_idle_hint": {
+    "message": "Beberapa detik tanpa aktivitas agen sebelum debugger terlepas dari tab (bilah hilang). Perintah selanjutnya melampirkan kembali secara otomatis. 0 tetap memasang tab hingga sesi berakhir."
+  },
+  "options_idle_name": {
+    "message": "Lepaskan tab yang menganggur setelahnya"
+  },
+  "options_idle_unit": {
+    "message": "detik"
+  },
+  "options_inspect_binding_consented": {
+    "message": "disetujui: $KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1",
+        "example": "dev source mapping"
+      }
+    }
+  },
+  "options_inspect_binding_linked": {
+    "message": "dihubungkan oleh sesi tersebut"
+  },
+  "options_inspect_binding_project_only": {
+    "message": "hanya proyek: tidak ada sesi agen"
+  },
+  "options_inspect_bindings_empty": {
+    "message": "Belum ada situs yang terikat. Pilihan pertama di sebuah situs menanyakan ke mana perginya permintaannya."
+  },
+  "options_inspect_bindings_heading": {
+    "message": "Situs terikat pada proyek"
+  },
+  "options_inspect_bindings_hint": {
+    "message": "Sebuah situs (opsional terbatas pada satu jalur) mengirimkan ke satu sesi agen. Lepaskan ikatan untuk memilih lagi; sesi juga dapat mengklaim situs dengan `chrome-use inspect link <url>`. Percakapan panel samping baru di situs dimulai pada proyeknya. Halaman repositori dimulai saat checkout baru-baru ini kecuali Anda mengikat repositori tersebut ke proyek lain."
+  },
+  "options_inspect_bindings_loading": {
+    "message": "Memuat…"
+  },
+  "options_inspect_bindings_preview": {
+    "message": "Binding muncul di sini setelah situs dijilid."
+  },
+  "options_inspect_bindings_unavailable": {
+    "message": "Binding tidak tersedia: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Native host is not connected"
+      }
+    }
+  },
+  "options_inspect_change_shortcut": {
+    "message": "Ubah pintasannya"
+  },
+  "options_inspect_claim_keep": {
+    "message": "Tetap terkini"
+  },
+  "options_inspect_claim_pending": {
+    "message": "Tertunda: $SESSION$ meminta $SCOPE$",
+    "placeholders": {
+      "session": {
+        "content": "$1",
+        "example": "frontend-1"
+      },
+      "scope": {
+        "content": "$2",
+        "example": "https://example.com/app"
+      }
+    }
+  },
+  "options_inspect_claim_replace": {
+    "message": "Ganti"
+  },
+  "options_inspect_claim_replaces": {
+    "message": "$ROOT$ · menggantikan $AFFECTED$",
+    "placeholders": {
+      "root": {
+        "content": "$1",
+        "example": "~/code/app"
+      },
+      "affected": {
+        "content": "$2",
+        "example": "frontend-1 (https://example.com)"
+      }
+    }
+  },
+  "options_inspect_consent_dev": {
+    "message": "pemetaan sumber dev"
+  },
+  "options_inspect_consent_test": {
+    "message": "pemetaan sumber uji-bangun"
+  },
+  "options_inspect_editor_aria": {
+    "message": "Editor untuk tautan sumber"
+  },
+  "options_inspect_editor_hint": {
+    "message": "Tautan sumber membuka file pada baris di editor ini."
+  },
+  "options_inspect_editor_name": {
+    "message": "\"Buka di editor\" digunakan"
+  },
+  "options_inspect_editor_none": {
+    "message": "Jangan tampilkan"
+  },
+  "options_inspect_enable_hint": {
+    "message": "Mati secara default. Menambahkan elemen ke obrolan panel samping tidak memerlukan pengaturan; saklar ini untuk mengirim mereka ke sesi terminal melalui ocs. Tidak ada yang dimasukkan ke dalam halaman sampai Anda menekan pintasan ($SHORTCUT$) atau tombol popup.",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "options_inspect_enable_name": {
+    "message": "Izinkan pengiriman ke sesi terminal (ocs)"
+  },
+  "options_inspect_heading": {
+    "message": "Periksa & Tanyakan"
+  },
+  "options_inspect_lead": {
+    "message": "Tekan pintasan dan klik elemen: mereka masuk ke obrolan panel samping tab ini, atau, di situs yang disetel ke sesi Terminal, ke sesi pengkodean yang mengerjakan proyek itu (melalui ocs) dengan lokasi sumbernya dan tangkapan layar."
+  },
+  "options_inspect_revoke_dev": {
+    "message": "Cabut persetujuan pengembang"
+  },
+  "options_inspect_revoke_test": {
+    "message": "Cabut persetujuan tes"
+  },
+  "options_inspect_shortcut_not_set": {
+    "message": "tidak disetel"
+  },
+  "options_inspect_unbind": {
+    "message": "Lepaskan ikatannya"
+  },
+  "options_inspect_rescope": {
+    "message": "Ubah cakupan"
+  },
+  "options_inspect_rescope_hint": {
+    "message": "Jalur pada $ORIGIN$ penutup pengikatan, seperti /owner/repo; / adalah keseluruhan situs.",
+    "placeholders": {
+      "origin": {
+        "content": "$1",
+        "example": "https://github.com"
+      }
+    }
+  },
+  "options_inspect_rescope_save": {
+    "message": "Simpan"
+  },
+  "options_inspect_rescope_cancel": {
+    "message": "Batalkan"
+  },
+  "options_notifications_heading": {
+    "message": "Pemberitahuan"
+  },
+  "options_notifications_lead": {
+    "message": "Peringatan lembut saat jembatan tersambung atau terputus, atau tugas panel selesai."
+  },
+  "options_page_title": {
+    "message": "Pengaturan chrome-use"
+  },
+  "options_privacy": {
+    "message": "Berjalan secara lokal · tidak ada pelacakan · tidak ada cloud"
+  },
+  "options_request_failed": {
+    "message": "Permintaan gagal"
+  },
+  "options_saved": {
+    "message": "Disimpan ✓"
+  },
+  "options_status_checking": {
+    "message": "Memeriksa…"
+  },
+  "options_status_checking_detail": {
+    "message": "menyapa CLI lokal Anda"
+  },
+  "options_status_connected": {
+    "message": "Terhubung"
+  },
+  "options_status_connected_detail": {
+    "message": "dijembatani ke CLI lokal Anda · siap"
+  },
+  "options_status_not_paired": {
+    "message": "Tidak berpasangan"
+  },
+  "options_status_not_paired_detail": {
+    "message": "jalankan `chrome-use extension install`, lalu buka kembali"
+  },
+  "options_tabs_attached": {
+    "message": "Tab $COUNT$ terpasang",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "options_tabs_attached_one": {
+    "message": "1 tab terpasang"
+  },
+  "options_tagline": {
+    "message": "Jembatan otomatisasi browser lokal"
+  },
+  "options_turn_notify_hint": {
+    "message": "Saat tugas panel samping selesai, gagal, berhenti, atau menunggu persetujuan Anda, tampilkan pemberitahuan dan hitungan pada ikon toolbar. Tidak ada yang ditampilkan untuk percakapan yang panelnya sudah terbuka di jendela fokus."
+  },
+  "options_turn_notify_name": {
+    "message": "Beri tahu saat tugas selesai"
+  },
+  "options_turn_sound_hint": {
+    "message": "Lonceng singkat saat percakapan yang ditampilkan panel samping terbuka selesai atau menunggu persetujuan Anda saat panel disembunyikan atau jendelanya berada di latar belakang."
+  },
+  "options_turn_sound_name": {
+    "message": "Memutar suara saat tugas selesai"
+  },
+  "options_task_tabs_heading": {
+    "message": "Tab tugas"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "Bisukan tab tugas baru"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "Bisukan audio dari tab baru yang dibuat agen dan pop-upnya. Tab yang Anda buka sendiri menyimpan pengaturan audionya."
+  },
+  "options_close_restored_name": {
+    "message": "Tutup tab agen yang dipulihkan Chrome"
+  },
+  "options_close_restored_hint": {
+    "message": "Ketika Chrome memulihkan sesi terakhir Anda, grup tab agen yang terbuka akan kembali bersamanya. Mati: tab mereka keluar dari grup dan tetap terbuka untuk Anda. Aktif: tab di grup tersebut ditutup saat browser dimulai, kecuali jika tindakan tersebut akan menutup jendela terakhir. Tab di luar grup agen tidak ditutup."
+  },
+  "options_close_restored_locked": {
+    "message": "Kebijakan organisasi Anda menetapkan hal ini."
+  },
+  "options_work_in_heading": {
+    "message": "Agen panel samping"
+  },
+  "options_work_in_hint": {
+    "message": "Tab ini: percakapan di panel samping tab berfungsi di tab itu dengan login Anda (ini menunjukkan lencana AI, dan Anda dapat mengambilnya kembali). Jendelanya sendiri: agen membuka tabnya sendiri di jendela terpisah. Setiap percakapan dapat mengubah hal ini."
+  },
+  "options_work_in_name": {
+    "message": "Agen bekerja di"
+  },
+  "options_work_in_tab": {
+    "message": "tab ini"
+  },
+  "options_work_in_window": {
+    "message": "Jendelanya sendiri"
+  },
+  "panel_a_tool": {
+    "message": "Sebuah alat"
+  },
+  "panel_access_allow_tools": {
+    "message": "Izinkan alat secara otomatis"
+  },
+  "panel_access_ask_first": {
+    "message": "Tanyakan dulu"
+  },
+  "panel_access_cli_permissions": {
+    "message": "Izin CLI"
+  },
+  "panel_access_follow_switch": {
+    "message": "Ikuti peralihan izin"
+  },
+  "panel_access_full": {
+    "message": "Akses penuh"
+  },
+  "panel_access_review_tools": {
+    "message": "Tinjau persetujuan alat"
+  },
+  "panel_access_title_ask": {
+    "message": "Bertanya sebelum setiap alat, perintah, atau perubahan file. Klik untuk akses penuh."
+  },
+  "panel_access_title_full": {
+    "message": "Secara otomatis mengizinkan permintaan izin dalam percakapan ini. Klik untuk mematikannya."
+  },
+  "panel_access_title_opencode": {
+    "message": "OpenCode menggunakan aturan izinnya sendiri dan dapat mengizinkan alat tanpa diminta. Permintaan yang dikirimkannya muncul di sini. Klik untuk mengizinkan permintaan tersebut secara otomatis."
+  },
+  "panel_access_title_pi_browser": {
+    "message": "Pi tidak pernah bertanya sebelum suatu alat dijalankan, jadi ia hanya mendapatkan alat browser: tidak ada perubahan pada shell atau file. Klik untuk akses penuh."
+  },
+  "panel_access_title_pi_full": {
+    "message": "Pi menjalankan alat browser, perintah dan perubahan file. Klik untuk alat browser saja."
+  },
+  "panel_account_login_unknown": {
+    "message": "Masuk tidak diketahui"
+  },
+  "panel_account_reported": {
+    "message": "Akun dilaporkan"
+  },
+  "panel_account_signed_in": {
+    "message": "Masuk"
+  },
+  "panel_account_signed_out": {
+    "message": "Keluar"
+  },
+  "panel_acted_not_recorded": {
+    "message": "Halaman yang ditindaklanjuti: tidak direkam"
+  },
+  "panel_acted_on": {
+    "message": "Bertindak pada: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_action_reported_late": {
+    "message": "dilaporkan setelah permintaan berakhir"
+  },
+  "panel_action_unreported": {
+    "message": "mengaku, tidak pernah melaporkan"
+  },
+  "panel_agent_chat_unsupported": {
+    "message": "Terpasang · obrolan belum didukung di panel"
+  },
+  "panel_agent_checking": {
+    "message": "Dipasang · memeriksa…"
+  },
+  "panel_agent_config_only": {
+    "message": "Konfigurasi ditemukan; program tidak diinstal"
+  },
+  "panel_agent_configure": {
+    "message": "Konfigurasikan"
+  },
+  "panel_agent_installed": {
+    "message": "Dipasang"
+  },
+  "panel_agent_not_installed": {
+    "message": "Tidak dipasang"
+  },
+  "panel_agent_status_failed": {
+    "message": "Terpasang · status tidak tersedia"
+  },
+  "panel_agent_status_failed_reason": {
+    "message": "Terpasang · status tidak tersedia: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_agent_status_title": {
+    "message": "Dilaporkan oleh CLI. Akses model dikonfirmasi saat percakapan berjalan."
+  },
+  "panel_allow_all": {
+    "message": "Izinkan semua dalam percakapan ini"
+  },
+  "panel_allow_once": {
+    "message": "Izinkan sekali"
+  },
+  "panel_allow_turn": {
+    "message": "Izinkan giliran ini"
+  },
+  "panel_answer_each": {
+    "message": "Jawab setiap pertanyaan sebelum mengirim."
+  },
+  "panel_answer_label": {
+    "message": "Jawaban: $QUESTION$",
+    "placeholders": {
+      "question": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_captured": {
+    "message": "File diambil: ya"
+  },
+  "panel_artifact_capturing": {
+    "message": "Menangkap…"
+  },
+  "panel_artifact_changed": {
+    "message": "Tidak ditampilkan: file berubah saat dibaca."
+  },
+  "panel_artifact_delivered": {
+    "message": "Disimpan ke jalur Anda: ya"
+  },
+  "panel_artifact_download": {
+    "message": "Unduh"
+  },
+  "panel_artifact_empty": {
+    "message": "Tidak kosong: tidak, file tersebut kosong"
+  },
+  "panel_artifact_file": {
+    "message": "Mengajukan"
+  },
+  "panel_artifact_finalizing": {
+    "message": "Menyelesaikan rekaman…"
+  },
+  "panel_artifact_gone": {
+    "message": "File tersebut tidak lagi tersedia."
+  },
+  "panel_artifact_not_delivered": {
+    "message": "Disimpan ke jalur Anda: tidak"
+  },
+  "panel_artifact_not_delivered_detail": {
+    "message": "Disimpan ke jalur Anda: tidak ($DETAIL$)",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_not_empty": {
+    "message": "Tidak kosong: ya"
+  },
+  "panel_artifact_not_kept": {
+    "message": "file tersebut tidak dapat disimpan"
+  },
+  "panel_artifact_read_failed": {
+    "message": "File tidak dapat dibaca: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_reading": {
+    "message": "Membaca file…"
+  },
+  "panel_artifact_recording": {
+    "message": "Rekaman"
+  },
+  "panel_artifact_recording_now": {
+    "message": "Merekam…"
+  },
+  "panel_artifact_save": {
+    "message": "Simpan"
+  },
+  "panel_artifact_save_copy": {
+    "message": "Simpan salinannya"
+  },
+  "panel_artifact_screenshot": {
+    "message": "Tangkapan layar"
+  },
+  "panel_artifact_size": {
+    "message": "Ukuran: $SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_no": {
+    "message": "Jenis cocok .$EXT$: tidak ($MIME$)",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      },
+      "mime": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_artifact_type_unchecked": {
+    "message": "Jenis cocok .$EXT$: tidak dicentang",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_yes": {
+    "message": "Tipe cocok .$EXT$: ya",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unavailable": {
+    "message": "Tidak tersedia: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unknown_type": {
+    "message": "tipe yang tidak diketahui"
+  },
+  "panel_artifact_waiting": {
+    "message": "Menunggu filenya…"
+  },
+  "panel_assessment_blocked": {
+    "message": "Diblokir: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_disclaimer": {
+    "message": "Ini adalah cek yang dipilih agen; mereka tidak membuktikan seluruh permintaan telah dilakukan."
+  },
+  "panel_assessment_lowered": {
+    "message": "Diturunkan: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_not_assessed": {
+    "message": "Agen tidak menilai permintaan ini."
+  },
+  "panel_browser_tool": {
+    "message": "alat peramban"
+  },
+  "panel_cancel_request": {
+    "message": "Batalkan permintaan"
+  },
+  "panel_change_default_model": {
+    "message": "Ubah model bawaan"
+  },
+  "panel_check_checked": {
+    "message": "Diperiksa"
+  },
+  "panel_check_claimed": {
+    "message": "Agen mengklaim"
+  },
+  "panel_check_evidence": {
+    "message": "$VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_evidence_when": {
+    "message": "$VERB$ '$PREDICATE$' dan $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "time": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where": {
+    "message": "$VERB$ '$PREDICATE$' di $PLACE$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where_when": {
+    "message": "$VERB$ '$PREDICATE$' di $PLACE$ dan $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      },
+      "time": {
+        "content": "$4"
+      }
+    }
+  },
+  "panel_check_failed": {
+    "message": "Pemeriksaan gagal"
+  },
+  "panel_check_file": {
+    "message": "Berkas $NAME$ adalah $PREDICATE$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_predicate": {
+    "message": "Periksa: $PREDICATE$",
+    "placeholders": {
+      "predicate": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_check_stale": {
+    "message": "Cek sudah basi: halaman tersebut ditindaklanjuti setelahnya"
+  },
+  "panel_check_unknown": {
+    "message": "Tidak diketahui"
+  },
+  "panel_check_unmet": {
+    "message": "Tidak bertemu"
+  },
+  "panel_check_verb_expect": {
+    "message": "halaman ditampilkan"
+  },
+  "panel_check_verb_other": {
+    "message": "periksa:"
+  },
+  "panel_check_verb_read_back": {
+    "message": "pemeriksaan lapangan:"
+  },
+  "panel_check_verb_url": {
+    "message": "browser mendarat"
+  },
+  "panel_cli_account_metadata": {
+    "message": "CLI melaporkan metadata akun"
+  },
+  "panel_cli_account_unverified": {
+    "message": "Status akun belum diverifikasi"
+  },
+  "panel_cli_default": {
+    "message": "CLI bawaan"
+  },
+  "panel_cli_no_answer": {
+    "message": "CLI tidak menjawab"
+  },
+  "panel_cli_signed_in": {
+    "message": "Laporan CLI masuk"
+  },
+  "panel_cli_signed_out": {
+    "message": "Laporan CLI keluar"
+  },
+  "panel_config_hidden_value": {
+    "message": "Nilai terstruktur atau sensitif yang tersembunyi"
+  },
+  "panel_config_invalid_type": {
+    "message": "Nilai yang disimpan memiliki tipe yang tidak didukung; masukkan pengganti untuk memperbaikinya."
+  },
+  "panel_config_no_changes": {
+    "message": "Ubah bidang sebelum melihat pratinjau."
+  },
+  "panel_config_restore_conflicts": {
+    "message": "Bidang yang tidak diubah telah dipulihkan. Pengeditan selanjutnya disimpan ke: $FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_restored": {
+    "message": "Konfigurasi asli dipulihkan dan dibaca kembali."
+  },
+  "panel_config_saved": {
+    "message": "Konfigurasi disimpan dan dibaca kembali. Percakapan yang ada mempertahankan pengaturannya saat ini."
+  },
+  "panel_config_title": {
+    "message": "Konfigurasi $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_unavailable": {
+    "message": "Perubahan konfigurasi tidak tersedia untuk host ini."
+  },
+  "panel_connection_connected": {
+    "message": "Jembatan lokal terhubung"
+  },
+  "panel_connection_read_only": {
+    "message": "Terhubung. Panel Windows ini hanya dapat dibaca; otomatisasi browser CLI tetap tersedia."
+  },
+  "panel_connection_unavailable": {
+    "message": "Jembatan lokal tidak tersedia. Jalankan pemasangan ekstensi chrome-use, lalu segarkan."
+  },
+  "panel_connection_update_cli": {
+    "message": "Jembatan terhubung. Perbarui chrome-use CLI, lalu segarkan untuk mengaktifkan panel agen."
+  },
+  "panel_connection_waiting": {
+    "message": "Menunggu jembatan lokal…"
+  },
+  "panel_control_agent": {
+    "message": "Agen bekerja"
+  },
+  "panel_control_resuming": {
+    "message": "Melanjutkan"
+  },
+  "panel_control_stop_requested": {
+    "message": "Berhenti diminta, menunggu konfirmasi"
+  },
+  "panel_control_stopped": {
+    "message": "Agen percakapan ini telah berhenti"
+  },
+  "panel_control_unknown": {
+    "message": "Status agen tidak diketahui"
+  },
+  "panel_conversation_untitled": {
+    "message": "Percakapan"
+  },
+  "panel_copied": {
+    "message": "Disalin ✓"
+  },
+  "panel_copy_command": {
+    "message": "Salin perintah"
+  },
+  "panel_decline": {
+    "message": "Tolak"
+  },
+  "panel_default_model": {
+    "message": "Model bawaan"
+  },
+  "panel_delete_done_with_problems": {
+    "message": "Percakapan dihapus. $PROBLEMS$",
+    "placeholders": {
+      "problems": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_not_removed": {
+    "message": "Tidak dapat menghapus: $ITEMS$",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_session_files": {
+    "message": "File sesi agen tidak dihapus: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_tabs_unconfirmed": {
+    "message": "chrome-use tidak dapat memastikan bahwa semua tab browsernya ditutup; tab sisa mungkin tertinggal di jendela AI."
+  },
+  "panel_details": {
+    "message": "Detail"
+  },
+  "panel_disable": {
+    "message": "Nonaktifkan"
+  },
+  "panel_edit": {
+    "message": "Sunting"
+  },
+  "panel_empty_answer": {
+    "message": "Agen tidak mengembalikan teks jawaban."
+  },
+  "panel_empty_detail_window": {
+    "message": "Agen bekerja di jendela browsernya sendiri. Halaman ini tetap terlihat."
+  },
+  "panel_enable": {
+    "message": "Aktifkan"
+  },
+  "panel_error_cli_required": {
+    "message": "Percakapan agen lokal memerlukan CLI saat ini yang didukung."
+  },
+  "panel_error_direct_waiting": {
+    "message": "Pesan langsung sudah menunggu konfirmasi berhenti."
+  },
+  "panel_error_host_unconfirmed": {
+    "message": "Tuan rumah lokal tidak mengkonfirmasi operasi ini."
+  },
+  "panel_error_open_from_extension": {
+    "message": "Buka halaman ini dari ekstensi chrome-use."
+  },
+  "panel_error_pending_storage": {
+    "message": "Penyimpanan identitas pesan tidak tersedia; pesannya tidak terkirim."
+  },
+  "panel_field_effort": {
+    "message": "Upaya penalaran"
+  },
+  "panel_field_haiku_model": {
+    "message": "Model Haiku"
+  },
+  "panel_field_model": {
+    "message": "Model"
+  },
+  "panel_field_opus_model": {
+    "message": "model karya"
+  },
+  "panel_field_provider": {
+    "message": "Penyedia"
+  },
+  "panel_field_service_tier": {
+    "message": "Tingkat layanan"
+  },
+  "panel_field_small_model": {
+    "message": "Modelnya kecil"
+  },
+  "panel_field_sonnet_model": {
+    "message": "Model soneta"
+  },
+  "panel_fork_context": {
+    "message": "Percakapan ini berlanjut dengan permintaan terakhir yang berakhir dengan hasil yang tidak diketahui. Tindakan yang tercantum di sana mungkin sudah diterapkan."
+  },
+  "panel_grant_active": {
+    "message": "Agen dapat menggunakan tab Anda: $TITLE$ · $ORIGIN$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_grant_not_adopted": {
+    "message": "Agen diberitahu tentang tab Anda, tetapi sesi browsernya belum menerimanya: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_grant_page_unusable": {
+    "message": "Tab sekarang memperlihatkan halaman yang tidak dapat digunakan agen. Hibah tetap ada sampai Anda mengambilnya kembali atau menutup tab."
+  },
+  "panel_grant_refused_agent_tab": {
+    "message": "Tab ini sudah menjadi salah satu tab milik agen."
+  },
+  "panel_grant_refused_closed": {
+    "message": "Tabnya ditutup."
+  },
+  "panel_grant_refused_not_web": {
+    "message": "Hanya halaman web yang dapat diberikan kepada agen. Halaman Chrome sendiri tidak bisa."
+  },
+  "panel_grant_refused_other": {
+    "message": "Percakapan lain menggunakan tab ini. Bawa kembali ke sana dulu."
+  },
+  "panel_grant_refused_web_store": {
+    "message": "Chrome tidak mengizinkan ekstensi menggunakan Chrome Web Store, sehingga agen tidak dapat menggunakan tab ini."
+  },
+  "panel_grant_switch": {
+    "message": "Biarkan agen menggunakan tab ini"
+  },
+  "panel_grant_use": {
+    "message": "Biarkan agen menggunakan tab ini"
+  },
+  "panel_grant_use_title": {
+    "message": "Agen bekerja di $URL$ dengan login Anda untuk percakapan ini, hingga Anda mengambil kembali tab tersebut. Lencana toolbarnya menunjukkan AI saat dipinjamkan.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_image_attached": {
+    "message": "Gambar terlampir"
+  },
+  "panel_image_limit": {
+    "message": "Lampirkan hingga lima gambar per pesan."
+  },
+  "panel_image_remove": {
+    "message": "Hapus gambar"
+  },
+  "panel_image_unavailable": {
+    "message": "Gambar yang disimpan tidak tersedia"
+  },
+  "panel_inspect_added_live": {
+    "message": "Ditambahkan ke pesan: $NAMES$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_inside": {
+    "message": "Di dalam"
+  },
+  "panel_inspect_card_no_shot": {
+    "message": "Tidak ada tangkapan layar"
+  },
+  "panel_inspect_card_page": {
+    "message": "Halaman"
+  },
+  "panel_inspect_card_selector": {
+    "message": "Pemilih"
+  },
+  "panel_inspect_card_shot_alt": {
+    "message": "Tangkapan layar $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_shot_pending": {
+    "message": "Mengambil tangkapan layar…"
+  },
+  "panel_inspect_card_source": {
+    "message": "Sumber"
+  },
+  "panel_inspect_card_source_pending": {
+    "message": "Mencari…"
+  },
+  "panel_inspect_card_text": {
+    "message": "Teks"
+  },
+  "panel_inspect_chip_aria": {
+    "message": "Elemen yang dipilih $NAME$. Hapus menghapusnya.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_aria_stale": {
+    "message": "Elemen yang dipilih $NAME$, halaman telah diubah sejak itu. Hapus menghapusnya.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_foreign_frame": {
+    "message": "bingkai situs lain"
+  },
+  "panel_inspect_chip_in_frame": {
+    "message": "dalam sebuah bingkai"
+  },
+  "panel_inspect_chip_in_shadow": {
+    "message": "dalam bayangan DOM"
+  },
+  "panel_inspect_chip_pending": {
+    "message": "Tangkapan layar dan sumber masih datang"
+  },
+  "panel_inspect_chip_remove": {
+    "message": "Hapus elemen ini"
+  },
+  "panel_inspect_chip_remove_named": {
+    "message": "Hapus $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_stale": {
+    "message": "halaman berubah"
+  },
+  "panel_inspect_chip_stale_title": {
+    "message": "Halaman berubah setelah ini dipilih; agen diberitahu bahwa itu mungkin sudah tidak ada lagi."
+  },
+  "panel_inspect_context_summary": {
+    "message": "$COUNT$ memilih elemen",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_removed_live": {
+    "message": "Menghapus $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_keep_going": {
+    "message": "Lanjutkan"
+  },
+  "panel_memory_summarized": {
+    "message": "memori diringkas"
+  },
+  "panel_memory_summarized_note": {
+    "message": "Ingatan agen dirangkum selama permintaan ini; riwayat yang ditampilkan sudah lengkap."
+  },
+  "panel_model_inspection_unavailable": {
+    "message": "Inspeksi model CLI tidak tersedia untuk host ini."
+  },
+  "panel_model_metadata_failed": {
+    "message": "Metadata model tidak tersedia: $REASON$. Tidak ada daftar cadangan yang diganti; Anda masih dapat memasukkan ID model khusus.",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_model_not_checked": {
+    "message": "Akses model CLI belum diperiksa."
+  },
+  "panel_model_reading": {
+    "message": "Membaca metadata model CLI…"
+  },
+  "panel_model_status": {
+    "message": "Versi CLI belum diverifikasi. Model $COUNT$. $ACCOUNT$. Akses eksekusi model tidak diverifikasi.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_partial": {
+    "message": "Versi CLI belum diverifikasi. Model $COUNT$ (katalog sebagian). $ACCOUNT$. Akses eksekusi model tidak diverifikasi.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_version": {
+    "message": "CLI $VERSION$. Model $COUNT$. $ACCOUNT$. Akses eksekusi model tidak diverifikasi.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_model_status_version_partial": {
+    "message": "CLI $VERSION$. Model $COUNT$ (katalog sebagian). $ACCOUNT$. Akses eksekusi model tidak diverifikasi.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_models_count": {
+    "message": "Model $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_new_conversation": {
+    "message": "Percakapan baru"
+  },
+  "panel_new_conversation_item": {
+    "message": "＋ Percakapan baru"
+  },
+  "panel_no_answer": {
+    "message": "tidak ada jawaban"
+  },
+  "panel_no_conversations": {
+    "message": "Belum ada percakapan."
+  },
+  "panel_no_conversations_on": {
+    "message": "Belum ada percakapan di $DOMAIN$.",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_old_build_busy": {
+    "message": "Versi chrome-use yang lebih lama masih berjalan untuk profil ini, jadi pembaruan belum dapat mengambil alih. Jawab atau hentikan percakapan di bawah, lalu kirim lagi."
+  },
+  "panel_old_build_force_hint": {
+    "message": "Atau jalankan ini di terminal untuk menghentikan setiap percakapan di versi lama dan biarkan pembaruan mengambil alih:"
+  },
+  "panel_old_build_open": {
+    "message": "Buka"
+  },
+  "panel_old_build_stop": {
+    "message": "Hentikan"
+  },
+  "panel_open_earlier_conversation": {
+    "message": "Buka percakapan sebelumnya"
+  },
+  "panel_open_new_conversation": {
+    "message": "Buka percakapan baru"
+  },
+  "panel_page_chip_title": {
+    "message": "Dikirim dengan pesan Anda: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_fallback": {
+    "message": "sebuah halaman"
+  },
+  "panel_page_tab_last_active": {
+    "message": "Tab terakhir yang Anda gunakan di jendela ini: $URL$. Pilih yang lain dalam daftar.",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_tab_picked": {
+    "message": "Tab yang Anda pilih: $URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_you_sent": {
+    "message": "halaman yang Anda kirim"
+  },
+  "panel_pending_text_missing": {
+    "message": "Teks asli tidak tersedia; hapus peringatan atau periksa riwayat percakapan."
+  },
+  "panel_phase_read_only": {
+    "message": "Penemuan hanya-baca"
+  },
+  "panel_phase_ready": {
+    "message": "Siap"
+  },
+  "panel_phase_unknown": {
+    "message": "Status respons tidak diketahui"
+  },
+  "panel_pick_cancel_title": {
+    "message": "Berhenti memetik (Esc)"
+  },
+  "panel_pick_failed": {
+    "message": "Tidak dapat mulai memilih di halaman ini."
+  },
+  "panel_pick_permission_denied": {
+    "message": "Memilih memerlukan akses ke situs ini. Izinkan saat Chrome bertanya, atau tekan Alt+Shift+C di halaman. Untuk berhenti ditanyai per situs, aktifkan \"Izinkan pemilihan elemen di semua situs\" di Opsi."
+  },
+  "panel_pick_title": {
+    "message": "Pilih elemen: klik satu di halaman dan elemen itu mendarat di sini (Shift untuk beberapa)"
+  },
+  "panel_pick_unavailable": {
+    "message": "Elemen tidak dapat dipilih di halaman ini"
+  },
+  "panel_pointed_at": {
+    "message": "Alat browser diarahkan ke: $PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_choose_prompt": {
+    "message": "Pilih folder proyek untuk percakapan ini"
+  },
+  "panel_project_header": {
+    "message": "Proyek: $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_label": {
+    "message": "Folder proyek"
+  },
+  "panel_project_manual": {
+    "message": "Jalur folder"
+  },
+  "panel_project_manual_hint": {
+    "message": "Komputer ini tidak memiliki pemilih folder. Ketikkan path lengkap folder tersebut."
+  },
+  "panel_project_none_hint": {
+    "message": "Agen bekerja di folder pribadi untuk percakapan ini. Pilih folder proyek agar dapat membaca dan mengedit proyek Anda."
+  },
+  "panel_project_other": {
+    "message": "Pilih folder…"
+  },
+  "panel_project_pi": {
+    "message": "Pi berfungsi di folder pribadinya."
+  },
+  "panel_project_private": {
+    "message": "Tidak ada folder proyek"
+  },
+  "panel_project_remember": {
+    "message": "Gunakan proyek ini untuk $SITE$ mulai sekarang?",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_remember_no": {
+    "message": "Tidak sekarang"
+  },
+  "panel_project_remember_yes": {
+    "message": "Ingat"
+  },
+  "panel_project_remembered": {
+    "message": "$SITE$ sekarang menggunakan proyek ini.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_site_hint": {
+    "message": "Teringat untuk $SITE$",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_repo_hint": {
+    "message": "Cocok dengan repositori $REPO$",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_key_hint": {
+    "message": "Cocok dengan proyek $PROJECT$",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_label": {
+    "message": "Dimana untuk mengingatnya"
+  },
+  "panel_project_scope_repository": {
+    "message": "Repositori ini · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_scope_app": {
+    "message": "Aplikasi ini · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_project": {
+    "message": "Proyek ini · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_site": {
+    "message": "Seluruh situs · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com"
+      }
+    }
+  },
+  "panel_project_scope_path": {
+    "message": "Jalur ini · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "example.com/docs"
+      }
+    }
+  },
+  "panel_project_named": {
+    "message": "$NAME$ ($SCOPE$)",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_project_use": {
+    "message": "Gunakan"
+  },
+  "panel_question": {
+    "message": "Pertanyaan"
+  },
+  "panel_queue_count": {
+    "message": "$COUNT$ mengantri",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_count_paused": {
+    "message": "$COUNT$ mengantri, dijeda",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_unconfirmed": {
+    "message": "Kirim belum dikonfirmasi; memeriksa pesan yang disimpan"
+  },
+  "panel_queued": {
+    "message": "$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_direct": {
+    "message": "Kirim setelah berhenti: $TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_edit_label": {
+    "message": "Edit pesan antrean"
+  },
+  "panel_queued_empty": {
+    "message": "Enter pesan, atau hapus dari antrian."
+  },
+  "panel_queued_load_first": {
+    "message": "Muat pesan antrian lengkap sebelum mengubahnya."
+  },
+  "panel_queued_load_full": {
+    "message": "Muat teks lengkap"
+  },
+  "panel_queued_loaded": {
+    "message": "Pesan antrean penuh dimuat."
+  },
+  "panel_queued_remove": {
+    "message": "Hapus"
+  },
+  "panel_queued_save": {
+    "message": "Simpan hasil edit"
+  },
+  "panel_queued_saved": {
+    "message": "Perubahan disimpan; membaca antrian."
+  },
+  "panel_queued_unconfirmed": {
+    "message": "Perubahan belum dikonfirmasi. Segarkan antrean sebelum mengedit lagi."
+  },
+  "panel_recovery_action": {
+    "message": "$TOOL$ · mungkin telah berlaku",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_action_on": {
+    "message": "$TOOL$ di $HOST$ · mungkin telah berlaku",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_recovery_alive": {
+    "message": "Proses agen lama masih berjalan."
+  },
+  "panel_writer_busy": {
+    "message": "Jendela Codex lainnya menggunakan percakapan ini. Tidak ada pesan yang terkirim. Lepaskan percakapan di sana dan kirim ulang ke sini, atau lanjutkan dari riwayat tersimpan dalam salinan terpisah."
+  },
+  "panel_writer_legacy": {
+    "message": "Codex tidak dapat melanjutkan percakapan ini. Jendela lain mungkin menggunakannya. Anda dapat melanjutkan dari riwayat yang disimpan tanpa menutup riwayat asli."
+  },
+  "panel_writer_copy": {
+    "message": "Lanjutkan di salinan"
+  },
+  "panel_writer_context": {
+    "message": "Pesan pertama akan memulai thread Codex independen dari riwayat yang disimpan. Pesan yang gagal tidak diputar ulang."
+  },
+  "panel_recovery_continue": {
+    "message": "Lanjutkan dalam percakapan baru"
+  },
+  "panel_recovery_end": {
+    "message": "Akhiri proses agen lama"
+  },
+  "panel_recovery_end_unconfirmed": {
+    "message": "Mengakhiri proses agen lama belum dikonfirmasi."
+  },
+  "panel_recovery_ended": {
+    "message": "Proses agen lama telah berakhir."
+  },
+  "panel_recovery_exited": {
+    "message": "Proses agen lama telah keluar."
+  },
+  "panel_recovery_forked": {
+    "message": "Permintaan ini dilanjutkan dalam percakapan baru."
+  },
+  "panel_recovery_no_options": {
+    "message": "Tidak ditawarkan untuk mengakhiri atau melanjutkan pembicaraan baru, karena keadaannya tidak dapat dibuktikan. Percakapan baru yang dimulai secara normal tidak menghentikan agen lama."
+  },
+  "panel_recovery_review": {
+    "message": "Tinjau apa yang mungkin terjadi"
+  },
+  "panel_recovery_review_failed": {
+    "message": "Peninjauan gagal: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_state_unknown": {
+    "message": "chrome-use tidak dapat memastikan apakah proses agen lama masih berjalan."
+  },
+  "panel_recovery_unknown": {
+    "message": "Hasil dari permintaan ini tidak diketahui. Tindakan browser mungkin sudah diterapkan."
+  },
+  "panel_redirect": {
+    "message": "Meminta $ASKED$, mendarat di $LANDED$",
+    "placeholders": {
+      "asked": {
+        "content": "$1"
+      },
+      "landed": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_request_changed": {
+    "message": "Permintaan ini berubah. Tinjau lagi sebelum menjawab."
+  },
+  "panel_request_decision": {
+    "message": "Tindakan ini memerlukan keputusan."
+  },
+  "panel_request_form_unsafe": {
+    "message": "Formulir ini tidak dapat diisi dengan aman di sini. Tolak atau batalkan permintaan ini."
+  },
+  "panel_request_mcp": {
+    "message": "Server MCP memerlukan keputusan."
+  },
+  "panel_request_needs_input": {
+    "message": "Agen membutuhkan masukan Anda"
+  },
+  "panel_request_opencode": {
+    "message": "Permintaan alat OpenCode"
+  },
+  "panel_request_permissions": {
+    "message": "Tinjau akses yang diminta untuk giliran ini."
+  },
+  "panel_request_review": {
+    "message": "Tinjau permintaan agen"
+  },
+  "panel_request_sent": {
+    "message": "Pilihan terkirim; menunggu agen untuk melanjutkan."
+  },
+  "panel_request_stop_requested": {
+    "message": "Berhenti diminta; mengizinkan dinonaktifkan. Anda masih bisa menolak."
+  },
+  "panel_request_tool": {
+    "message": "Permintaan alat"
+  },
+  "panel_request_truncated": {
+    "message": "Pratinjau permintaan tidak lengkap. Hentikan respons ini sebelum menyetujui apa pun."
+  },
+  "panel_request_unconfirmed": {
+    "message": "Tanggapan belum dikonfirmasi. Menunggu status agen saat ini."
+  },
+  "panel_request_unsupported": {
+    "message": "Permintaan ini memerlukan format respons yang tidak dapat ditampilkan oleh tampilan ini. Hentikan respons dan periksa permintaan CLI."
+  },
+  "panel_requirement": {
+    "message": "Persyaratan"
+  },
+  "panel_respond_unconfirmed": {
+    "message": "Tanggapan belum dikonfirmasi. Baca status saat ini sebelum mencoba lagi."
+  },
+  "panel_resume_agent": {
+    "message": "Agen"
+  },
+  "panel_resume_cancel": {
+    "message": "Batalkan"
+  },
+  "panel_resume_close": {
+    "message": "Tutup"
+  },
+  "panel_resume_command_hint": {
+    "message": "Lanjutkan sesi yang dimulai di terminal"
+  },
+  "panel_resume_confirm": {
+    "message": "Tetap lanjutkan di sini"
+  },
+  "panel_resume_continued": {
+    "message": "Lanjutan dari sesi $AGENT$.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_continued_in": {
+    "message": "Lanjutan dari sesi $AGENT$ di $DIR$.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      },
+      "dir": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_resume_delete_keeps": {
+    "message": "Menghapus riwayat panel dan tab browsernya dari komputer ini. Sesi CLI tetap ada, dan masih dapat digunakan di terminal."
+  },
+  "panel_resume_earlier": {
+    "message": "Sebelumnya di sesi ini · Pesan $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_earlier_one": {
+    "message": "Sebelumnya di sesi ini · 1 pesan"
+  },
+  "panel_resume_empty": {
+    "message": "Tidak ada sesi yang ditemukan."
+  },
+  "panel_resume_empty_query": {
+    "message": "Tidak ada sesi yang cocok dengan “$QUERY$”.",
+    "placeholders": {
+      "query": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_loading": {
+    "message": "Mencari sesi…"
+  },
+  "panel_resume_menu_item": {
+    "message": "Lanjutkan sesi…"
+  },
+  "panel_resume_not_recorded": {
+    "message": "Sejarah sebelumnya tidak tercatat."
+  },
+  "panel_resume_omitted": {
+    "message": "Pesan $COUNT$ sebelumnya tidak diimpor.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_omitted_one": {
+    "message": "1 pesan sebelumnya tidak diimpor."
+  },
+  "panel_resume_open": {
+    "message": "Buka di panel"
+  },
+  "panel_resume_other": {
+    "message": "Lainnya"
+  },
+  "panel_resume_ownership": {
+    "message": "Setelah Anda melanjutkan sesi di sini, jangan terus menggunakannya di terminal pada saat yang bersamaan."
+  },
+  "panel_resume_project_refused": {
+    "message": "Folder sesi $FOLDER$ adalah folder sistem atau home, jadi percakapan ini berfungsi di folder pribadinya.",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_project_toggle": {
+    "message": "Tampilkan atau sembunyikan sesi di $FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_resuming": {
+    "message": "Pembukaan…"
+  },
+  "panel_resume_running": {
+    "message": "Aktif di tempat lain"
+  },
+  "panel_resume_search": {
+    "message": "Sesi pencarian"
+  },
+  "panel_resume_show_less": {
+    "message": "Tampilkan lebih sedikit"
+  },
+  "panel_resume_show_more": {
+    "message": "Tampilkan $COUNT$ lebih lanjut",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_site_project": {
+    "message": "Situs ini"
+  },
+  "panel_resume_title": {
+    "message": "Lanjutkan sesi"
+  },
+  "panel_resume_tools": {
+    "message": "Alat"
+  },
+  "panel_resume_unsafe": {
+    "message": "Sesi ini masih aktif di terminal lain; melanjutkan di sini dapat merusak sejarahnya."
+  },
+  "panel_resume_unsafe_hint": {
+    "message": "Tutup dulu di sana, atau tetap lanjutkan."
+  },
+  "panel_resume_unsupported": {
+    "message": "Sesi $AGENT$ tidak dapat dilanjutkan di sini.",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_untitled": {
+    "message": "Sesi tanpa judul"
+  },
+  "panel_resume_update_cli": {
+    "message": "Perbarui chrome-use CLI untuk melanjutkan sesi."
+  },
+  "panel_retry_default_model": {
+    "message": "Coba lagi dengan model default"
+  },
+  "panel_role_answer": {
+    "message": "Jawaban"
+  },
+  "panel_role_progress": {
+    "message": "Catatan kemajuan"
+  },
+  "panel_role_response": {
+    "message": "Respon"
+  },
+  "panel_schedule_acknowledge": {
+    "message": "Akui hasil yang tidak diketahui"
+  },
+  "panel_schedule_daily_at": {
+    "message": "Setiap hari di $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_delete": {
+    "message": "Hapus jadwal"
+  },
+  "panel_schedule_disabled": {
+    "message": "Dengan disabilitas"
+  },
+  "panel_schedule_editing": {
+    "message": "Sunting “$NAME$”",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_enabled": {
+    "message": "Diaktifkan"
+  },
+  "panel_schedule_every": {
+    "message": "Setiap $MINUTES$ mnt",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_last": {
+    "message": "Terakhir: $RESULT$",
+    "placeholders": {
+      "result": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_next": {
+    "message": "Berikutnya: $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_not_run": {
+    "message": "Belum dijalankan"
+  },
+  "panel_schedule_open_run": {
+    "message": "Jalankan terbuka"
+  },
+  "panel_schedule_run_now": {
+    "message": "Jalankan sekarang"
+  },
+  "panel_schedule_weekdays_at": {
+    "message": "Hari kerja di $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedules_empty": {
+    "message": "Belum ada jadwal. Tambahkan satu untuk menjalankan perintah pada pengatur waktu."
+  },
+  "panel_scope_site": {
+    "message": "Situs ini"
+  },
+  "panel_scope_site_domain": {
+    "message": "Situs ini · $DOMAIN$",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_send": {
+    "message": "Kirim"
+  },
+  "panel_send_answers": {
+    "message": "Kirim jawaban"
+  },
+  "panel_send_label": {
+    "message": "Kirim pesan"
+  },
+  "panel_send_now": {
+    "message": "Kirim sekarang"
+  },
+  "panel_send_queue_label": {
+    "message": "Pesan antrian"
+  },
+  "panel_send_queue_title": {
+    "message": "Antrian — dikirim setelah respons saat ini"
+  },
+  "panel_send_stop_and_send": {
+    "message": "Berhenti & kirim"
+  },
+  "panel_sent_with": {
+    "message": "Dikirim dengan: $PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_skill_ambiguous": {
+    "message": "Pilih sumber keterampilan mana yang akan digunakan dari pemilih."
+  },
+  "panel_skill_disabled": {
+    "message": "dengan disabilitas"
+  },
+  "panel_skill_none": {
+    "message": "Tidak ada keahlian"
+  },
+  "panel_skill_unknown": {
+    "message": "Keterampilan tidak diketahui atau dinonaktifkan. Segarkan keterampilan atau pilih entri dari pemilih."
+  },
+  "panel_skill_use": {
+    "message": "Gunakan"
+  },
+  "panel_skills_empty": {
+    "message": "Tidak ada keahlian yang ditemukan untuk agen ini."
+  },
+  "panel_speaker_assistant": {
+    "message": "Asisten"
+  },
+  "panel_speaker_status": {
+    "message": "Status respons"
+  },
+  "panel_speaker_you": {
+    "message": "kamu"
+  },
+  "panel_stall_banner": {
+    "message": "$TEXT$ Tidak ada yang dihentikan secara otomatis.",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_no_activity": {
+    "message": "Agen tidak menunjukkan aktivitas untuk sementara waktu."
+  },
+  "panel_stall_no_progress": {
+    "message": "Halaman tidak berubah setelah langkah terakhir."
+  },
+  "panel_stall_repeated_failure": {
+    "message": "Langkah yang sama gagal."
+  },
+  "panel_stall_repeated_failure_times": {
+    "message": "Langkah yang sama gagal kali $COUNT$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_repeated_result": {
+    "message": "Agen mengulangi langkah yang sama dengan hasil yang sama."
+  },
+  "panel_stall_repeated_result_times": {
+    "message": "Agen mengulangi langkah yang sama dengan hasil yang sama $COUNT$ kali.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_step_no_record": {
+    "message": "Tidak ada catatan bahwa itu berjalan"
+  },
+  "panel_step_reported_late": {
+    "message": "Dilaporkan setelah permintaan berakhir"
+  },
+  "panel_step_unfinished": {
+    "message": "Tidak selesai; mungkin telah berjalan"
+  },
+  "panel_steps_failed": {
+    "message": "$COUNT$ gagal",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_failed_named": {
+    "message": "$COUNT$ gagal: $NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_steps_many": {
+    "message": "Langkah $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_one": {
+    "message": "Langkah $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stop": {
+    "message": "Berhenti"
+  },
+  "panel_stray_no_record": {
+    "message": "$TOOL$: tidak ada catatan yang dijalankan",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stray_unfinished": {
+    "message": "$TOOL$: tidak selesai; mungkin telah berjalan",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_days_ago": {
+    "message": "$COUNT$ hari lalu",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_hours_ago": {
+    "message": "$COUNT$ jam lalu",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_just_now": {
+    "message": "sekarang"
+  },
+  "panel_time_minutes_ago": {
+    "message": "$COUNT$ menit lalu",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_tool_failed": {
+    "message": "Gagal"
+  },
+  "panel_tool_running": {
+    "message": "Berlari"
+  },
+  "panel_tools_browser_only": {
+    "message": "Hanya peramban"
+  },
+  "panel_tools_read_files": {
+    "message": "Browser dan file dibaca"
+  },
+  "panel_tools_read_files_codex": {
+    "message": "Browser dan file dibaca (Codex shell tetap ada)"
+  },
+  "panel_tools_run_commands": {
+    "message": "Browser, file dan perintah"
+  },
+  "panel_tools_write_files": {
+    "message": "Browser, membaca dan menulis file"
+  },
+  "panel_unavailable_cancelled": {
+    "message": "Pengunduhan dibatalkan"
+  },
+  "panel_unavailable_changed": {
+    "message": "File berubah saat disalin"
+  },
+  "panel_unavailable_encoder_failed": {
+    "message": "ffmpeg tidak dapat menyandikan rekaman"
+  },
+  "panel_unavailable_encoder_missing": {
+    "message": "ffmpeg tidak diinstal"
+  },
+  "panel_unavailable_failed": {
+    "message": "Pengambilan gagal"
+  },
+  "panel_unavailable_interrupted": {
+    "message": "Penangkapan terhenti"
+  },
+  "panel_unavailable_linked": {
+    "message": "File itu adalah tautan"
+  },
+  "panel_unavailable_missing": {
+    "message": "Filenya hilang"
+  },
+  "panel_unavailable_not_owned": {
+    "message": "File tersebut milik pengguna lain"
+  },
+  "panel_unavailable_not_regular": {
+    "message": "Bukan file biasa"
+  },
+  "panel_unavailable_path_mismatch": {
+    "message": "File tersebut tidak berada di tempat chrome-use meletakkannya"
+  },
+  "panel_unavailable_quota": {
+    "message": "Percakapan ini kehabisan ruang file"
+  },
+  "panel_unavailable_timeout": {
+    "message": "Waktu pengambilan habis"
+  },
+  "panel_unavailable_too_large": {
+    "message": "Terlalu besar untuk menyimpan salinannya"
+  },
+  "panel_unlinked_many": {
+    "message": "Catatan browser $COUNT$ tidak cocok dengan suatu langkah",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_unlinked_one": {
+    "message": "Catatan browser $COUNT$ tidak cocok dengan suatu langkah",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_failed": {
+    "message": "Agen tidak bisa mendapatkan tab ini, jadi tab ini berfungsi di jendelanya sendiri: $ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_page": {
+    "message": "Agen tidak dapat menggunakan halaman ini (halaman Chrome atau bukan halaman web), sehingga berfungsi di jendelanya sendiri."
+  },
+  "panel_work_in_window_taken_back": {
+    "message": "Anda mengambil kembali tabnya. Agen sekarang bekerja di jendelanya sendiri."
+  },
+  "panel_work_in_window_web_store": {
+    "message": "Chrome tidak mengizinkan ekstensi menggunakan Chrome Web Store, sehingga agen bekerja di jendelanya sendiri."
+  },
+  "panel_working": {
+    "message": "Bekerja"
+  },
+  "panel_working_folder": {
+    "message": "Folder kerja: $PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_your_answer": {
+    "message": "Jawabanmu"
+  },
+  "popup_desc_after_name": {
+    "message": "CLI menggerakkan tab Chrome Anda sendiri yang masuk, di mesin ini, hanya jika Anda memintanya."
+  },
+  "popup_desc_before_name": {
+    "message": "Lokal Anda"
+  },
+  "popup_docs": {
+    "message": "dokumen"
+  },
+  "popup_hint_check": {
+    "message": "Periksa koneksi CLI lokal:"
+  },
+  "popup_hint_check_and_reopen": {
+    "message": "Periksa CLI lokal, lalu buka kembali popup ini untuk menyambung kembali:"
+  },
+  "popup_hint_install_host": {
+    "message": "chrome-use CLI lokal belum mendaftarkan host asli untuk Chrome ini. Jika dimulai secara terpisah dengan --user-data-dir (misalnya dengan skrip), jalankan perintah di bawah ini: ia juga mendaftarkan instans Chrome yang berjalan dengan direktori data khusus di macOS/Linux. Kemudian buka kembali panel samping."
+  },
+  "popup_inspect": {
+    "message": "Periksa elemen"
+  },
+  "popup_inspect_failed": {
+    "message": "Tidak dapat memulai Inspeksi & Tanya di halaman ini."
+  },
+  "popup_inspect_title": {
+    "message": "Pilih elemen di halaman ini dan kirimkan permintaan perubahan ke agen pengkodean Anda (Alt+Shift+C)"
+  },
+  "popup_privacy": {
+    "message": "Berjalan secara lokal · tidak ada pelacakan"
+  },
+  "popup_settings": {
+    "message": "Pengaturan"
+  },
+  "popup_standalone": {
+    "message": "Buka popup ini dari ekstensi chrome-use"
+  },
+  "popup_status_checking": {
+    "message": "Memeriksa…"
+  },
+  "popup_status_checking_detail": {
+    "message": "menyapa CLI lokal Anda"
+  },
+  "popup_status_connected": {
+    "message": "Terhubung"
+  },
+  "popup_status_connected_detail": {
+    "message": "koneksi CLI lokal dikonfirmasi"
+  },
+  "popup_status_connecting": {
+    "message": "Menghubungkan…"
+  },
+  "popup_status_connecting_detail": {
+    "message": "menunggu CLI lokal merespons"
+  },
+  "popup_status_not_paired": {
+    "message": "Tidak berpasangan"
+  },
+  "popup_status_not_paired_detail": {
+    "message": "tidak ada chrome-use CLI lokal yang ditautkan"
+  },
+  "popup_tab_count": {
+    "message": "tab $COUNT$",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "popup_tab_count_one": {
+    "message": "1 tab"
+  },
+  "popup_tagline": {
+    "message": "Jembatan otomatisasi browser lokal"
+  },
+  "sidepanel_access_browser_only_claude_pi": {
+    "message": "Khusus browser (Claude atau Pi)"
+  },
+  "sidepanel_access_read_files": {
+    "message": "Browser dan file dibaca"
+  },
+  "sidepanel_access_run_commands": {
+    "message": "Browser, file dan perintah"
+  },
+  "sidepanel_access_write_files": {
+    "message": "Browser, membaca dan menulis file"
+  },
+  "sidepanel_agent": {
+    "message": "Agen"
+  },
+  "sidepanel_agent_configuration": {
+    "message": "Konfigurasi agen"
+  },
+  "sidepanel_agent_requests": {
+    "message": "Permintaan agen"
+  },
+  "sidepanel_agent_settings": {
+    "message": "Pengaturan agen"
+  },
+  "sidepanel_agent_working": {
+    "message": "Agen sedang bekerja"
+  },
+  "sidepanel_agents_and_models_label": {
+    "message": "Agen dan model"
+  },
+  "sidepanel_agents_and_models_title": {
+    "message": "Agen & model"
+  },
+  "sidepanel_allowed_tools": {
+    "message": "Alat yang diperbolehkan"
+  },
+  "sidepanel_apply_config_hint": {
+    "message": "Memperbarui pengaturan agen ini pada mesin. Percakapan yang berjalan mempertahankan konfigurasinya saat ini."
+  },
+  "sidepanel_apply_configuration": {
+    "message": "Terapkan konfigurasi"
+  },
+  "sidepanel_attach_images": {
+    "message": "Lampirkan gambar"
+  },
+  "sidepanel_back_title": {
+    "message": "Kembali ke percakapan"
+  },
+  "sidepanel_changes_to_apply": {
+    "message": "Perubahan untuk diterapkan"
+  },
+  "sidepanel_checking_connection": {
+    "message": "Memeriksa koneksi lokal…"
+  },
+  "sidepanel_clear_send_warning": {
+    "message": "Hapus peringatan pengiriman"
+  },
+  "sidepanel_cli_default": {
+    "message": "CLI bawaan"
+  },
+  "sidepanel_close": {
+    "message": "Tutup"
+  },
+  "sidepanel_conversation_label": {
+    "message": "Percakapan"
+  },
+  "sidepanel_conversation_options": {
+    "message": "Opsi percakapan"
+  },
+  "sidepanel_conversation_scope": {
+    "message": "Percakapan yang mana"
+  },
+  "sidepanel_conversations": {
+    "message": "Percakapan"
+  },
+  "sidepanel_custom_model": {
+    "message": "ID model khusus"
+  },
+  "sidepanel_custom_model_placeholder": {
+    "message": "Mengganti menu model"
+  },
+  "sidepanel_custom_program": {
+    "message": "Program khusus"
+  },
+  "sidepanel_custom_program_placeholder": {
+    "message": "Gunakan program yang ditemukan"
+  },
+  "sidepanel_default_model": {
+    "message": "Model bawaan"
+  },
+  "sidepanel_delete": {
+    "message": "Hapus"
+  },
+  "sidepanel_delete_confirm_detail": {
+    "message": "Menghapus riwayat panelnya, file sesi milik agen CLI, dan tab browsernya dari komputer ini. Hal ini tidak dapat dibatalkan."
+  },
+  "sidepanel_delete_confirm_title": {
+    "message": "Hapus percakapan ini?"
+  },
+  "sidepanel_delete_conversation": {
+    "message": "Hapus percakapan"
+  },
+  "sidepanel_discard_preview": {
+    "message": "Buang pratinjau"
+  },
+  "sidepanel_empty_detail": {
+    "message": "Agen bekerja di tab ini secara default. Anda dapat memilih jendela terpisah."
+  },
+  "sidepanel_empty_title": {
+    "message": "Apa yang bisa saya bantu?"
+  },
+  "sidepanel_enabled": {
+    "message": "Diaktifkan"
+  },
+  "sidepanel_example_tasks": {
+    "message": "Contoh tugas"
+  },
+  "sidepanel_extension_settings": {
+    "message": "Pengaturan ekstensi"
+  },
+  "sidepanel_find_again": {
+    "message": "Temukan lagi"
+  },
+  "sidepanel_follow_permission_switch": {
+    "message": "Ikuti peralihan izin"
+  },
+  "sidepanel_full_access": {
+    "message": "Akses penuh"
+  },
+  "sidepanel_grant_take_back": {
+    "message": "Ambil kembali tabnya"
+  },
+  "sidepanel_import_archive": {
+    "message": "Arsip ZIP atau .skill lokal"
+  },
+  "sidepanel_import_folder": {
+    "message": "Folder lokal"
+  },
+  "sidepanel_import_git": {
+    "message": "Git HTTPS URL"
+  },
+  "sidepanel_import_skills": {
+    "message": "Impor keterampilan"
+  },
+  "sidepanel_import_source": {
+    "message": "Impor sumber"
+  },
+  "sidepanel_import_source_placeholder": {
+    "message": "Jalur absolut atau repositori URL"
+  },
+  "sidepanel_inspect_chips": {
+    "message": "Elemen yang dipilih"
+  },
+  "sidepanel_inspect_replies": {
+    "message": "Balasan dari agen"
+  },
+  "sidepanel_jump_latest": {
+    "message": "↓ Terbaru"
+  },
+  "sidepanel_keep": {
+    "message": "Simpan"
+  },
+  "sidepanel_library_skill_name": {
+    "message": "Nama keterampilan perpustakaan"
+  },
+  "sidepanel_local_agents": {
+    "message": "Agen lokal"
+  },
+  "sidepanel_local_agents_hint": {
+    "message": "Agen CLI ditemukan di komputer ini. Konfigurasikan pengeditan pengaturan CLI sendiri."
+  },
+  "sidepanel_message_keys": {
+    "message": "Enter untuk mengirim · Ctrl/⌘+Enter untuk berhenti dan mengirim · Shift+Enter untuk saluran baru"
+  },
+  "sidepanel_message_label": {
+    "message": "Pesan"
+  },
+  "sidepanel_message_placeholder": {
+    "message": "Tanyakan apa saja, @ tab atau / untuk keterampilan"
+  },
+  "sidepanel_model": {
+    "message": "Model"
+  },
+  "sidepanel_model_status_unchecked": {
+    "message": "Akses model CLI belum diperiksa."
+  },
+  "sidepanel_more_options": {
+    "message": "Opsi lainnya"
+  },
+  "sidepanel_new_conversation": {
+    "message": "Percakapan baru"
+  },
+  "sidepanel_new_conversation_options": {
+    "message": "Opsi percakapan baru"
+  },
+  "sidepanel_new_schedule": {
+    "message": "Jadwal baru"
+  },
+  "sidepanel_no_skill": {
+    "message": "Tidak ada keahlian"
+  },
+  "sidepanel_open_in_tab": {
+    "message": "Buka di tab"
+  },
+  "sidepanel_page_detach": {
+    "message": "Jangan kirim halaman ini"
+  },
+  "sidepanel_page_from_window": {
+    "message": "Halaman:"
+  },
+  "sidepanel_page_picker": {
+    "message": "Tab mana dari jendela ini"
+  },
+  "sidepanel_page_title": {
+    "message": "Asisten chrome-use"
+  },
+  "sidepanel_phase_ready": {
+    "message": "Siap"
+  },
+  "sidepanel_pick_cancel": {
+    "message": "Batalkan"
+  },
+  "sidepanel_pick_element": {
+    "message": "Pilih elemen"
+  },
+  "sidepanel_pick_hint": {
+    "message": "Klik elemen pada halaman · Shift+klik untuk beberapa kali · Esc dibatalkan"
+  },
+  "sidepanel_preview_changes": {
+    "message": "Pratinjau perubahan"
+  },
+  "sidepanel_privacy_hint": {
+    "message": "CLI Anda dapat mengirimkan tugas dan observasi halaman ke layanan model yang dikonfigurasi. Riwayat percakapan tetap ada di komputer ini."
+  },
+  "sidepanel_prompt": {
+    "message": "Cepat"
+  },
+  "sidepanel_queued_messages": {
+    "message": "Pesan dalam antrian"
+  },
+  "sidepanel_reasoning_effort": {
+    "message": "Upaya penalaran"
+  },
+  "sidepanel_record_task": {
+    "message": "Catat tugas ini"
+  },
+  "sidepanel_record_task_hint": {
+    "message": "Rekam tab browser agen hanya untuk pesan ini. Rekamannya tetap ada di komputer ini."
+  },
+  "sidepanel_recovery_hint": {
+    "message": "Pengiriman belum dikonfirmasi. Coba lagi menggunakan ID pesan yang sama. Menghapus peringatan ini tidak membatalkan tugas yang mungkin telah sampai ke agen."
+  },
+  "sidepanel_refresh": {
+    "message": "Segarkan"
+  },
+  "sidepanel_refresh_schedules": {
+    "message": "Segarkan jadwal"
+  },
+  "sidepanel_refresh_skills": {
+    "message": "Segarkan keterampilan"
+  },
+  "sidepanel_reload_models": {
+    "message": "Muat ulang model dari CLI"
+  },
+  "sidepanel_restore_change": {
+    "message": "Pulihkan perubahan ini"
+  },
+  "sidepanel_resume_queue": {
+    "message": "Lanjutkan secara berurutan"
+  },
+  "sidepanel_retry_same_message": {
+    "message": "Coba lagi pesan yang sama"
+  },
+  "sidepanel_save_conversation_options": {
+    "message": "Simpan opsi percakapan"
+  },
+  "sidepanel_save_library_skill": {
+    "message": "Simpan keterampilan perpustakaan"
+  },
+  "sidepanel_save_schedule": {
+    "message": "Simpan jadwal"
+  },
+  "sidepanel_schedule_advanced": {
+    "message": "Model dan alat"
+  },
+  "sidepanel_schedule_automatic": {
+    "message": "Izinkan alat yang diizinkan secara otomatis"
+  },
+  "sidepanel_schedule_cron": {
+    "message": "Cron lima bidang"
+  },
+  "sidepanel_schedule_daily": {
+    "message": "Setiap hari di HH:MM"
+  },
+  "sidepanel_schedule_effort_placeholder": {
+    "message": "CLI bawaan; Codex atau Claude saja"
+  },
+  "sidepanel_schedule_interval": {
+    "message": "Setiap N menit"
+  },
+  "sidepanel_schedule_name": {
+    "message": "Nama"
+  },
+  "sidepanel_schedule_timing_placeholder": {
+    "message": "60, 09:00 atau 0 9* *1-5"
+  },
+  "sidepanel_schedule_weekdays": {
+    "message": "Hari kerja di HH:MM"
+  },
+  "sidepanel_schedule_when": {
+    "message": "Kapan"
+  },
+  "sidepanel_scheduled_prompts": {
+    "message": "Perintah terjadwal"
+  },
+  "sidepanel_schedules_hint": {
+    "message": "Berjalan saat layanan agen lokal berjalan. Waktu menggunakan zona waktu lokal host ini. Periode yang terlewat dijalankan satu kali. Sebuah proses dengan hasil yang tidak diketahui memerlukan peninjauan Anda sebelum proses lainnya dapat dimulai."
+  },
+  "sidepanel_scope_all": {
+    "message": "Semua"
+  },
+  "sidepanel_scope_this_site": {
+    "message": "Situs ini"
+  },
+  "sidepanel_send_message": {
+    "message": "Kirim pesan"
+  },
+  "sidepanel_service_tier": {
+    "message": "Tingkat layanan"
+  },
+  "sidepanel_skill": {
+    "message": "Keterampilan"
+  },
+  "sidepanel_skill_editor": {
+    "message": "Tulis keterampilan perpustakaan"
+  },
+  "sidepanel_skill_library": {
+    "message": "Perpustakaan keterampilan"
+  },
+  "sidepanel_skill_library_hint": {
+    "message": "Entri perpustakaan dibagikan oleh agen di profil Chrome ini. Keterampilan Anda saat ini hanya dapat dibaca di sini."
+  },
+  "sidepanel_skill_name_placeholder": {
+    "message": "nama huruf kecil"
+  },
+  "sidepanel_skills": {
+    "message": "Keterampilan"
+  },
+  "sidepanel_stop": {
+    "message": "Berhenti"
+  },
+  "sidepanel_stop_and_send": {
+    "message": "Berhenti & kirim"
+  },
+  "sidepanel_suggest_links": {
+    "message": "Jelaskan tautan di halaman ini"
+  },
+  "sidepanel_suggest_summarize": {
+    "message": "Ringkaslah halaman ini"
+  },
+  "sidepanel_suggest_table": {
+    "message": "Ekstrak tabel dari halaman ini"
+  },
+  "sidepanel_tab_agents": {
+    "message": "Agen"
+  },
+  "sidepanel_tab_schedules": {
+    "message": "Jadwal"
+  },
+  "sidepanel_tier_priority": {
+    "message": "Prioritas"
+  },
+  "sidepanel_tier_priority_codex": {
+    "message": "Prioritas (Codex)"
+  },
+  "sidepanel_tier_standard": {
+    "message": "Standar"
+  },
+  "sidepanel_tier_standard_codex": {
+    "message": "Standar (Codex)"
+  },
+  "sidepanel_transcript": {
+    "message": "Transkrip percakapan"
+  },
+  "sidepanel_turn_options_hint": {
+    "message": "Berlaku untuk percakapan ini. Perubahan berlaku pada respons berikutnya tanpa mengedit pengaturan CLI."
+  },
+  "sidepanel_work_in": {
+    "message": "Agen bekerja di"
+  },
+  "sidepanel_work_in_tab": {
+    "message": "tab ini"
+  },
+  "sidepanel_work_in_window": {
+    "message": "Jendelanya sendiri"
+  },
+  "timeline_assessment_blocked": {
+    "message": "Diblokir"
+  },
+  "timeline_assessment_checks_passed": {
+    "message": "Pemeriksaan browser agen berhasil"
+  },
+  "timeline_assessment_not_checked": {
+    "message": "Tidak diperiksa"
+  },
+  "timeline_assessment_read_only": {
+    "message": "Hanya baca, tidak ada yang perlu diperiksa"
+  },
+  "timeline_assessment_not_recorded": {
+    "message": "Cek tidak dicatat"
+  },
+  "timeline_assessment_pending": {
+    "message": "Penilaian tertunda"
+  },
+  "timeline_assessment_some_checks_passed": {
+    "message": "Beberapa pemeriksaan berhasil"
+  },
+  "timeline_error_chunks_out_of_order": {
+    "message": "Potongan respons yang telah selesai tiba dalam keadaan rusak."
+  },
+  "timeline_error_cursor_mismatch": {
+    "message": "Kursor percakapan tidak cocok dengan acara yang diterima."
+  },
+  "timeline_error_history_gap": {
+    "message": "Riwayat percakapan memiliki celah. Segarkan sebelum mengandalkan tampilan ini."
+  },
+  "timeline_note_failed_queue_paused": {
+    "message": "Respons gagal. Pesan dalam antrean dijeda."
+  },
+  "timeline_note_interrupted_queue_paused": {
+    "message": "Respon terputus. Pesan dalam antrean dijeda."
+  },
+  "timeline_outcome_completed": {
+    "message": "Selesai"
+  },
+  "timeline_outcome_failed": {
+    "message": "Gagal"
+  },
+  "timeline_outcome_interrupted": {
+    "message": "Terganggu"
+  },
+  "timeline_outcome_unknown": {
+    "message": "Hasil tidak diketahui"
+  },
+  "timeline_phase_failed": {
+    "message": "Respons gagal"
+  },
+  "timeline_phase_idle": {
+    "message": "Siap"
+  },
+  "timeline_phase_interrupted": {
+    "message": "Respon terputus"
+  },
+  "timeline_phase_recovery_required": {
+    "message": "Hasil sebelumnya belum dikonfirmasi"
+  },
+  "timeline_phase_running": {
+    "message": "Menanggapi"
+  },
+  "timeline_phase_starting": {
+    "message": "Agen awal"
+  },
+  "timeline_phase_stopping": {
+    "message": "Menunggu konfirmasi berhenti"
+  },
+  "timeline_phase_waiting_input": {
+    "message": "Menunggu masukan Anda"
+  },
+  "timeline_queue_edited": {
+    "message": "Diedit sebelum dikirim"
+  },
+  "timeline_queue_removed": {
+    "message": "Dihapus dari antrean"
+  },
+  "timeline_tool_browser": {
+    "message": "Peramban · $TOOL$",
+    "placeholders": {
+      "tool": {
+        "content": "$1",
+        "example": "open"
+      }
+    }
+  },
+  "timeline_tool_changed_files": {
+    "message": "File yang diubah"
+  },
+  "timeline_tool_generic": {
+    "message": "Alat"
+  },
+  "timeline_tool_preview_shortened": {
+    "message": "[Pratinjau alat dipersingkat]"
+  },
+  "timeline_tool_ran_command": {
+    "message": "Jalankan perintah"
+  },
+  "timeline_tool_result": {
+    "message": "Hasil alat"
+  },
+  "timeline_tool_searched_web": {
+    "message": "Mencari di web"
+  },
+  "timeline_verdict_confirmed": {
+    "message": "Dikonfirmasi"
+  },
+  "timeline_verdict_failed": {
+    "message": "Gagal"
+  },
+  "timeline_verdict_no_browser_record": {
+    "message": "Tidak ada catatan browser"
+  },
+  "timeline_verdict_not_checked": {
+    "message": "Tidak diperiksa"
+  },
+  "timeline_verdict_page_not_recorded": {
+    "message": "Halaman tidak direkam"
+  },
+  "options_pick_all_name": {
+    "message": "Izinkan chrome-use di semua situs"
+  },
+  "options_pick_all_hint": {
+    "message": "Ketika menu pengelola kata sandi (Bitwarden, 1Password…) menutupi bidang pada tab chrome-use yang dibuka, chrome-use menutupnya dengan mengalihkan fokus ke luar bidang; tanpa ini ia menunggu Anda untuk menekan Escape. Ini juga memungkinkan Anda memilih elemen tanpa perintah di setiap situs. Chrome bertanya sekali. Ekstensi menyentuh halaman hanya pada tab chrome-use yang dibuka, atau saat Anda memilih elemen di sana."
+  },
+  "options_site_access_heading": {
+    "message": "Akses situs"
+  },
+  "popup_site_access_text": {
+    "message": "Akses situs tidak aktif. Ketika menu pengelola kata sandi mencakup bidang pada tab chrome-use, agen menunggu Anda menekan Escape."
+  },
+  "popup_site_access_button": {
+    "message": "Izinkan di semua situs"
+  },
+  "bg_site_access_title": {
+    "message": "Menu pengelola kata sandi memblokir chrome-use"
+  },
+  "bg_site_access_message": {
+    "message": "Klik untuk mengizinkan chrome-use di semua situs, sehingga dapat menutup menunya sendiri di lain waktu."
+  },
+  "ext_version_cli_outdated": {
+    "message": "chrome-use CLI $LATEST$ tersedia (Anda memiliki $CURRENT$).",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      },
+      "current": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_too_old": {
+    "message": "chrome-use CLI $CURRENT$ Anda terlalu tua untuk ekstensi ini. Perbarui ke $LATEST$.",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "latest": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_switch": {
+    "message": "chrome-use CLI $VERSION$ diinstal. Ini mengambil alih setelah agen menganggur.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_cli_upgrading": {
+    "message": "Memperbarui chrome-use CLI…"
+  },
+  "ext_version_cli_failed": {
+    "message": "Pembaruan CLI tidak selesai. Jalankan ini di terminal:"
+  },
+  "ext_version_cli_auto_failed": {
+    "message": "chrome-use CLI $LATEST$ tidak dapat diinstal secara otomatis. Jalankan ini di terminal:",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_pending": {
+    "message": "Ekstensi $VERSION$ diunduh dan dipasang setelah agen menganggur.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_updated": {
+    "message": "Ekstensi diperbarui ke $VERSION$.",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_hold_busy": {
+    "message": "Menunggu: sebuah perintah sedang berjalan."
+  },
+  "ext_version_hold_recent": {
+    "message": "Menunggu: agen menggunakan browser pada menit terakhir."
+  },
+  "ext_version_hold_applying": {
+    "message": "Memasang…"
+  },
+  "ext_version_action_upgrade_cli": {
+    "message": "Perbarui CLI"
+  },
+  "ext_version_action_apply_update": {
+    "message": "Perbarui sekarang"
+  },
+  "bg_cli_upgrade_timeout": {
+    "message": "Pembaruan CLI memakan waktu lebih dari lima menit dan dihentikan."
+  },
+  "bg_cli_upgrade_no_host": {
+    "message": "chrome-use CLI tidak terkoneksi sehingga tidak bisa update sendiri."
+  },
+  "bg_update_not_now": {
+    "message": "Pembaruan tidak dapat diinstal saat ini; itu diinstal setelah agen menganggur."
+  },
+  "popup_update_failed": {
+    "message": "Tidak dapat memulai pembaruan."
+  },
+  "ext_version_cli_legacy": {
+    "message": "chrome-use CLI Anda terlalu tua untuk memperbarui dirinya sendiri dari sini. Instal ulang di terminal:"
+  },
+  "sidepanel_copy_elements": {
+    "message": "Salin elemen"
+  },
+  "sidepanel_copy_input": {
+    "message": "Salin pesan"
+  },
+  "sidepanel_copy_input_title": {
+    "message": "Kata-kata Anda dan setiap elemen yang dipilih, sebagai teks"
+  },
+  "panel_copy_failed": {
+    "message": "Tidak dapat menyalin ke papan klip"
+  },
+  "options_stealth_heading": {
+    "message": "Modus sembunyi-sembunyi"
+  },
+  "options_stealth_lead": {
+    "message": "Jangan tinggalkan apa pun di halaman yang dikendarai agen agar situs dapat melihatnya."
+  },
+  "options_stealth_name": {
+    "message": "Modus sembunyi-sembunyi"
+  },
+  "options_stealth_hint": {
+    "message": "Aktif secara default. chrome-use kemudian tidak menambahkan apa pun ke halaman: tanpa overlay, tanpa halaman global, kejadian input nyata. Nonaktifkan untuk menggunakan fitur yang menarik ke dalam halaman, misalnya kursor agen. Inspeksi & Tanya tetap berfungsi, karena Anda memulainya sendiri."
+  },
+  "options_cursor_locked": {
+    "message": "Matikan mode stealth di atas untuk menggunakannya."
+  },
+  "options_cursor_cleanup_pending": {
+    "message": "Pembersihan kursor belum dikonfirmasi untuk semua tab. Muat ulang halaman yang terpengaruh sebelum mengandalkan mode sembunyi-sembunyi. Percobaan ulang pembersihan saat agen menempel berikutnya."
+  },
+  "panel_window_unconfirmed": {
+    "message": "Tidak dapat mengonfirmasi jendela browser. Segarkan dan coba lagi."
+  },
+  "panel_window_no_page": {
+    "message": "Tidak ada halaman web tersimpan untuk percakapan ini. Buka percakapan dan pilih halaman terlebih dahulu."
+  },
+  "panel_window_focus_failed": {
+    "message": "Tidak dapat mengonfirmasi bahwa jendela browser yang diminta ada di depan."
+  },
+  "panel_delete_page_failed": {
+    "message": "Pembersihan alamat halaman tersimpan gagal: $1"
+  },
+  "panel_open_initial_page": {
+    "message": "Halaman awal"
+  },
+  "panel_open_final_page": {
+    "message": "Halaman terakhir"
+  },
+  "panel_window_no_initial_page": {
+    "message": "Tidak ada halaman web awal yang direkam untuk percakapan ini."
+  },
+  "panel_taint_title": {
+    "message": "Perintah ini berisi teks dari halaman web"
+  },
+  "panel_taint_remote_exec": {
+    "message": "Perintah ini mengunduh dan menjalankan kode yang ditunjuk oleh halaman web"
+  },
+  "panel_taint_body": {
+    "message": "Agen membaca string ini di halaman, bukan di pesan Anda. Halaman dapat mencantumkan instruksi untuk agen. Izinkan hanya jika Anda bermaksud menjalankannya; itu tidak disetujui secara otomatis."
+  },
+  "panel_onboard_title": {
+    "message": "Siapkan chrome-use di komputer ini"
+  },
+  "panel_onboard_intro": {
+    "message": "Panel bekerja melalui program lokal kecil yang menjalankan agen pengkodean Anda (Codex, Claude Code, OpenCode atau Pi) di komputer ini. Itu belum diinstal."
+  },
+  "panel_onboard_mac_step_download": {
+    "message": "Unduh penginstal di bawah ini."
+  },
+  "panel_onboard_mac_step_open": {
+    "message": "Buka dari bilah unduhan, lalu klik dua kali ChromeUse dan pilih Buka. Tanpa kata sandi, tanpa terminal."
+  },
+  "panel_onboard_step_back": {
+    "message": "Kembalilah ke sini. Panel terhubung dengan sendirinya dalam beberapa detik."
+  },
+  "panel_onboard_win_step_open": {
+    "message": "Buka PowerShell (menu Mulai, ketik PowerShell)."
+  },
+  "panel_onboard_win_step_paste": {
+    "message": "Rekatkan perintah di bawah ini dan tekan Enter."
+  },
+  "panel_onboard_linux_step_open": {
+    "message": "Buka terminal."
+  },
+  "panel_onboard_linux_step_paste": {
+    "message": "Rekatkan perintah di bawah ini dan tekan Enter."
+  },
+  "panel_onboard_download_mac": {
+    "message": "Unduh untuk Mac"
+  },
+  "panel_onboard_download_mac_arm": {
+    "message": "Unduh untuk Mac (Apple silikon)"
+  },
+  "panel_onboard_download_mac_intel": {
+    "message": "Unduh untuk Mac (Intel)"
+  },
+  "panel_onboard_terminal_instead": {
+    "message": "Lebih suka terminal?"
+  },
+  "panel_onboard_terminal_command": {
+    "message": "Instal perintah"
+  },
+  "panel_onboard_waiting": {
+    "message": "Menunggu chrome-use menjawab…"
+  },
+  "panel_onboard_help": {
+    "message": "Instal bantuan"
+  },
+  "panel_onboard_downloading": {
+    "message": "Mengunduh…"
+  },
+  "panel_onboard_downloaded": {
+    "message": "Diunduh. Buka untuk menginstal."
+  },
+  "panel_onboard_download_failed": {
+    "message": "Pengunduhan tidak selesai. Gunakan perintah install di bawah ini sebagai gantinya."
+  },
+  "panel_onboard_show_download": {
+    "message": "Tampilkan di folder"
+  },
+  "panel_onboard_connected": {
+    "message": "Terhubung"
+  },
+  "panel_onboard_popup_next": {
+    "message": "Buka panel samping chrome-use untuk memilih agen dan ajukan pertanyaan pertama Anda."
+  },
+  "panel_onboard_agents_title": {
+    "message": "Agen pengkodean Anda"
+  },
+  "panel_onboard_agents_ready": {
+    "message": "Anda dapat memulai: ketik permintaan di bawah ini."
+  },
+  "panel_onboard_agents_sign_in": {
+    "message": "Masuk ke salah satu agen, lalu kembali lagi. Panel memeriksa lagi ketika Anda kembali."
+  },
+  "panel_onboard_agents_none": {
+    "message": "Panel memerlukan satu agen pengkodean di komputer ini. Instal satu, masuk, lalu tekan Periksa lagi."
+  },
+  "panel_onboard_agent_ready": {
+    "message": "Siap"
+  },
+  "panel_onboard_agent_sign_in": {
+    "message": "Keluar"
+  },
+  "panel_onboard_agent_unverified": {
+    "message": "Dipasang"
+  },
+  "panel_onboard_agent_install": {
+    "message": "Tidak dipasang"
+  },
+  "panel_onboard_agent_sign_in_how": {
+    "message": "Masuk sekali di terminal:"
+  },
+  "panel_onboard_agent_unverified_how": {
+    "message": "Masuk belum diperiksa. Tekan Periksa masuk, atau masuk sekali di terminal:"
+  },
+  "panel_onboard_agent_install_link": {
+    "message": "Bagaimana cara menginstal $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_onboard_recheck": {
+    "message": "Periksa masuk"
+  },
+  "panel_onboard_hide": {
+    "message": "Sembunyikan"
+  },
+  "panel_onboard_status_missing": {
+    "message": "chrome-use belum diinstal pada komputer ini"
+  },
+  "panel_onboard_status_missing_detail": {
+    "message": "Ikuti langkah-langkah di bawah ini; ini diperbarui dengan sendirinya."
+  },
+  "panel_onboard_already_installed": {
+    "message": "Sudah menginstal CLI? Daftarkan untuk Chrome ini:"
+  },
+  "panel_onboard_agent_check_failed": {
+    "message": "Tidak dapat membaca status masuk. Jika pesan pertama Anda gagal, masuk sekali di terminal:"
+  },
+  "panel_teach_start": {
+    "message": "Rekam alur untuk diputar ulang (tidak diperlukan model)"
+  },
+  "panel_teach_stop": {
+    "message": "Berhenti merekam dan tinjau langkah-langkahnya"
+  },
+  "panel_teach_failed": {
+    "message": "Perekaman tidak dapat dimulai di halaman ini."
+  },
+  "panel_teach_permission_denied": {
+    "message": "Perekaman memerlukan akses ke situs ini. Izinkan ketika Chrome bertanya."
+  },
+  "panel_teach_host_failed": {
+    "message": "chrome-use CLI tidak menjawab. Perbarui (peningkatan chrome-use) dan coba lagi."
+  },
+  "panel_teach_review_title": {
+    "message": "Alur yang direkam: tinjau sebelum disimpan"
+  },
+  "panel_teach_name": {
+    "message": "Nama aliran"
+  },
+  "panel_teach_param_secret": {
+    "message": "`$NAME$` adalah rahasia yang Anda ketik (tidak pernah disimpan). Berikan saat Anda menjalankan skrip: --arg-env $NAME$=YOUR_ENV_VAR",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_param_file": {
+    "message": "`$NAME$` adalah file yang Anda unggah. Berikan saat Anda menjalankan skrip: --arg $NAME$=path/to/file",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_edit": {
+    "message": "Sunting skripnya"
+  },
+  "panel_teach_source": {
+    "message": "Skrip (daftar op JSON)"
+  },
+  "panel_teach_save": {
+    "message": "Simpan skrip"
+  },
+  "panel_teach_discard": {
+    "message": "Buang"
+  },
+  "panel_teach_close": {
+    "message": "Tutup"
+  },
+  "panel_teach_saved": {
+    "message": "Disimpan ke $PATH$. Jalankan dengan:",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_context": {
+    "message": "Lihat konteks"
+  },
+  "panel_operator_live": {
+    "message": "Dioperasikan oleh $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_ended": {
+    "message": "Dibuka oleh $VALUE$ (sesi berakhir)",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_unknown_agent": {
+    "message": "seorang agen"
+  },
+  "panel_operator_last": {
+    "message": "terakhir: $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_loading": {
+    "message": "Memuat…"
+  },
+  "panel_operator_no_context": {
+    "message": "Tidak ada konteks yang dapat dibaca untuk percakapan ini."
+  },
+  "panel_handoff_title": {
+    "message": "Diserahkan padamu"
+  },
+  "panel_handoff_until_url": {
+    "message": "Ini berlanjut setelah alamatnya cocok dengan $VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_text": {
+    "message": "Ini berlanjut setelah halaman menampilkan “$VALUE$”",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_gone": {
+    "message": "Ini berlanjut setelah $VALUE$ hilang dari halaman",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_change": {
+    "message": "Ini terlihat lagi ketika halaman diubah"
+  },
+  "panel_handoff_done": {
+    "message": "Selesai, kembalikan"
+  },
+  "panel_handoff_sent": {
+    "message": "Ditandai selesai"
+  },
+  "panel_speed_fast": {
+    "message": "Cepat"
+  },
+  "panel_speed_thorough": {
+    "message": "Teliti"
+  },
+  "panel_speed_fast_title": {
+    "message": "Cepat: upaya penalaran rendah, dan Soneta untuk Claude Code kecuali Anda memilih model. Jawaban dimulai lebih cepat; baik untuk sebagian besar tugas browser. Berlaku untuk percakapan baru; klik untuk Menyeluruh."
+  },
+  "panel_speed_thorough_title": {
+    "message": "Menyeluruh: upaya dan model penalaran default CLI. Lebih lambat untuk memulai; untuk tugas yang panjang atau rumit. Berlaku untuk percakapan baru; klik untuk Cepat."
+  },
+  "panel_plan_title": {
+    "message": "Berencana untuk menyetujui"
+  },
+  "panel_plan_detail": {
+    "message": "Agen ingin mengerjakan rencana ini. Menyetujui untuk membiarkannya berjalan, atau menolak untuk menghentikan tugas."
+  },
+  "panel_plan_reason": {
+    "message": "Mengapa tidak? (opsional, dikirim dengan Tolak)"
+  },
+  "panel_plan_approve": {
+    "message": "Setujui rencana"
+  },
+  "panel_plan_reject": {
+    "message": "Tolak"
+  },
+  "panel_plan_sites": {
+    "message": "Situs: $SITES$",
+    "placeholders": {
+      "sites": {
+        "content": "$1"
+      }
+    }
+  }
+}

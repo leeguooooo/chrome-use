@@ -68,6 +68,8 @@ the picker dismisses old confirmations and ignores earlier resume responses.
 An already-issued host request may still finish; fresh results remain selectable
 while it is pending.
 
+Open the side panel’s … menu and choose Language. Follow Chrome or select English, Simplified or Traditional Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German, French, Russian, Italian or Indonesian. Apply reloads this panel. Finish drafts first. Quick tasks insert localized prompts. Existing messages and agent replies are unchanged.
+
 In the side panel, open the top-right **…** menu and choose **Theme → Stellar · Still** or **Stellar · Motion**. System is the default. Turn off Stellar on the artwork itself to restore it. The choice is saved locally per Chrome profile. Motion runs for about 13 seconds when the panel becomes visible, then settles to a still. It stops when hidden and respects reduced motion.
 
 Use **Ctrl/Cmd+K** to search conversation titles, sites and models. Pin a conversation or filter to active tasks and queued messages. Use **@** to insert a tab title and link from this window. The reference omits query strings and fragments and grants no control. Use **+** for page selection, recording and priority sending. The top menu includes compact layout and Enter preferences.
@@ -95,4 +97,4 @@ process jobs and protected private-file ACLs; administrator access is unnecessar
 
 ## Codex writer conflicts
 
-If another Codex window is writing to the conversation, the panel retries only the resume handshake twice. Release the original there and resend, or choose **Continue in a separate copy**. Your next message forks saved Codex history into a new thread. No failed message is replayed, and the original stays open.
+When another window holds the Codex thread, the panel retries the resume request twice. If Codex still explicitly refuses it before dispatch, the panel continues in a verified copy of saved history and sends only the current message once. The original stays open. Earlier failures are never replayed. If delivery is uncertain, review the conversation before retrying.

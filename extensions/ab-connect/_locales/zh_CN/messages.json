@@ -1,4 +1,52 @@
 {
+  "panel_language": {
+    "message": "界面语言"
+  },
+  "panel_auto_locale": {
+    "message": "跟随 Chrome"
+  },
+  "panel_language_save": {
+    "message": "应用并刷新"
+  },
+  "panel_language_draft": {
+    "message": "请在切换语言前发送或清空草稿和附件。"
+  },
+  "panel_auto_copy": {
+    "message": "原线程正在其他窗口使用，已在当前会话中通过独立副本继续。之前的消息没有重发。"
+  },
+  "panel_error_backend": {
+    "message": "助手拒绝了请求，请检查模型和连接。"
+  },
+  "panel_error_fork": {
+    "message": "无法确认独立副本，消息未发送。请在其他窗口释放原会话后再试。"
+  },
+  "panel_error_timeout": {
+    "message": "助手响应超时，请先核对消息是否送达再重试。"
+  },
+  "panel_error_offline": {
+    "message": "本地助手已断开，请重新连接后再试。"
+  },
+  "panel_error_limit": {
+    "message": "模型繁忙，请稍后重试或更换模型。"
+  },
+  "panel_error_signin": {
+    "message": "请登录所选助手后重试。"
+  },
+  "panel_error_permission": {
+    "message": "权限不足，请检查所选目录和访问设置。"
+  },
+  "panel_error_details": {
+    "message": "技术详情"
+  },
+  "panel_prompt_summary": {
+    "message": "请用几个要点总结当前页面。"
+  },
+  "panel_prompt_table": {
+    "message": "请把本页的主要表格或列表整理成 Markdown 表格。"
+  },
+  "panel_prompt_links": {
+    "message": "请找出本页的重要链接，并逐个说明其指向的内容。"
+  },
   "panel_theme_off": {
     "message": "关闭星幕"
   },

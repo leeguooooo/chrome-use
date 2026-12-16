@@ -1,0 +1,4435 @@
+{
+  "panel_language": {
+    "message": "介面語言"
+  },
+  "panel_auto_locale": {
+    "message": "跟隨 Chrome"
+  },
+  "panel_language_save": {
+    "message": "應用並重新整理"
+  },
+  "panel_language_draft": {
+    "message": "請在切換語言前傳送或清空草稿和附件。"
+  },
+  "panel_auto_copy": {
+    "message": "原執行緒正在其他視窗使用，已在當前會話中透過獨立副本繼續。之前的訊息沒有重發。"
+  },
+  "panel_error_backend": {
+    "message": "助手拒絕了請求，請檢查模型和連線。"
+  },
+  "panel_error_fork": {
+    "message": "無法確認獨立副本，訊息未傳送。請在其他視窗釋放原會話後再試。"
+  },
+  "panel_error_timeout": {
+    "message": "助手響應超時，請先核對訊息是否送達再重試。"
+  },
+  "panel_error_offline": {
+    "message": "本地助手已斷開，請重新連線後再試。"
+  },
+  "panel_error_limit": {
+    "message": "模型繁忙，請稍後重試或更換模型。"
+  },
+  "panel_error_signin": {
+    "message": "請登入所選助手後重試。"
+  },
+  "panel_error_permission": {
+    "message": "許可權不足，請檢查所選目錄和訪問設定。"
+  },
+  "panel_error_details": {
+    "message": "技術詳情"
+  },
+  "panel_prompt_summary": {
+    "message": "請用幾個要點總結當前頁面。"
+  },
+  "panel_prompt_table": {
+    "message": "請把本頁的主要表格或列表整理成 Markdown 表格。"
+  },
+  "panel_prompt_links": {
+    "message": "請找出本頁的重要連結，並逐個說明其指向的內容。"
+  },
+  "panel_theme_off": {
+    "message": "關閉星幕"
+  },
+  "panel_theme": {
+    "message": "側欄主題"
+  },
+  "panel_theme_default": {
+    "message": "預設 · 跟隨系統"
+  },
+  "panel_theme_still": {
+    "message": "星幕 · 靜態"
+  },
+  "panel_theme_motion": {
+    "message": "星幕 · 動態"
+  },
+  "panel_ui_previous": {
+    "message": "檢視原會話佇列"
+  },
+  "panel_ui_previous_help": {
+    "message": "只複製文字到草稿。附件和頁面授權不轉移，原訊息仍保留，請勿重複執行。"
+  },
+  "panel_ui_no_pending": {
+    "message": "原會話沒有待發訊息"
+  },
+  "panel_ui_draft": {
+    "message": "加入草稿"
+  },
+  "panel_ui_copied": {
+    "message": "已加入"
+  },
+  "panel_ui_hide": {
+    "message": "關閉佇列"
+  },
+  "panel_ui_too_long": {
+    "message": "草稿太長，請先縮短內容。"
+  },
+  "panel_ui_save_first": {
+    "message": "請先載入全文並儲存修改，再調整順序。"
+  },
+  "panel_ui_open": {
+    "message": "在標籤頁中開啟"
+  },
+  "panel_ui_refresh": {
+    "message": "重新整理會話"
+  },
+  "panel_ui_delete": {
+    "message": "刪除會話"
+  },
+  "panel_ui_more": {
+    "message": "會話選單"
+  },
+  "panel_ui_tools": {
+    "message": "工具與傳送選項"
+  },
+  "panel_ui_compact": {
+    "message": "緊湊佈局"
+  },
+  "panel_ui_enter": {
+    "message": "回車換行，⌘ / Ctrl + 回車傳送"
+  },
+  "panel_ui_search": {
+    "message": "搜尋會話、網站或模型"
+  },
+  "panel_ui_tasks": {
+    "message": "進行中與待傳送"
+  },
+  "panel_ui_pin": {
+    "message": "置頂當前會話"
+  },
+  "panel_ui_unpin": {
+    "message": "取消置頂"
+  },
+  "panel_ui_pick": {
+    "message": "選取頁面元素"
+  },
+  "panel_ui_teach": {
+    "message": "錄製操作流程"
+  },
+  "panel_ui_mention": {
+    "message": "@  引用標籤頁"
+  },
+  "panel_ui_no_match": {
+    "message": "沒有匹配項"
+  },
+  "panel_ui_tab_notice": {
+    "message": "僅插入頁面連結，不授予操作許可權。"
+  },
+  "panel_ui_sending": {
+    "message": "正在傳送…"
+  },
+  "panel_ui_uploading": {
+    "message": "正在上傳附件…"
+  },
+  "panel_ui_confirming": {
+    "message": "正在確認送達…"
+  },
+  "panel_ui_busy": {
+    "message": "正在處理你的請求"
+  },
+  "panel_ui_stopping": {
+    "message": "正在等待停止確認"
+  },
+  "panel_ui_held": {
+    "message": "佇列已暫停，舊任務不會自動執行。請核對後繼續。"
+  },
+  "panel_ui_wait": {
+    "message": "當前回覆完成後按順序傳送"
+  },
+  "panel_ui_priority": {
+    "message": "停止確認後優先傳送"
+  },
+  "panel_ui_recovery": {
+    "message": "上次執行結果不確定，請先檢查執行記錄。"
+  },
+  "panel_ui_run": {
+    "message": "立即傳送"
+  },
+  "panel_ui_first": {
+    "message": "下一個執行"
+  },
+  "panel_ui_up": {
+    "message": "上移"
+  },
+  "panel_ui_down": {
+    "message": "下移"
+  },
+  "panel_ui_stale": {
+    "message": "佇列已變化，請重新整理後重新確認。"
+  },
+  "panel_ui_link": {
+    "message": "頁面上下文"
+  },
+  "panel_ui_empty_image": {
+    "message": "請描述這張圖片。"
+  },
+  "panel_ui_reconnect": {
+    "message": "正在重新連線，恢復後先核對訊息狀態。"
+  },
+  "panel_ui_shortcuts": {
+    "message": "回車傳送 · Shift + 回車換行"
+  },
+  "panel_ui_caution": {
+    "message": "新訊息優先傳送，舊任務保持暫停。"
+  },
+  "panel_ui_paused_busy": {
+    "message": "新訊息也會排隊，恢復後才會繼續。"
+  },
+  "panel_ui_confirmed": {
+    "message": "訊息已接收，正在同步進度…"
+  },
+  "sidepanel_site_approvals": {
+    "message": "站點授權"
+  },
+  "panel_site_approval_notification_title": {
+    "message": "chrome-use 需要你在 $HOST$ 上授權",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_title": {
+    "message": "允許 agent 在 $HOST$ 上操作嗎？",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_site_approval_why": {
+    "message": "原因"
+  },
+  "panel_site_approval_action": {
+    "message": "命令"
+  },
+  "panel_site_approval_session": {
+    "message": "會話"
+  },
+  "panel_site_allow_once": {
+    "message": "僅允許這一次"
+  },
+  "panel_site_allow_always": {
+    "message": "始終允許此站點"
+  },
+  "panel_site_decline": {
+    "message": "拒絕"
+  },
+  "panel_site_decision_failed": {
+    "message": "沒能記下你的選擇，請再試一次。"
+  },
+  "panel_site_reason_sensitive_site": {
+    "message": "敏感站點（銀行、券商、加密貨幣交易所或政府證件）"
+  },
+  "panel_site_reason_download": {
+    "message": "你設定了下載前先確認"
+  },
+  "panel_site_reason_payment_input": {
+    "message": "支付卡欄位"
+  },
+  "panel_site_reason_password_input": {
+    "message": "密碼或一次性驗證碼欄位"
+  },
+  "panel_site_reason_purchase": {
+    "message": "看起來是購買操作"
+  },
+  "panel_site_reason_first_visit": {
+    "message": "第一次在這個站點操作"
+  },
+  "panel_site_reason_confirm_site": {
+    "message": "在你的先問列表裡"
+  },
+  "panel_site_reason_managed": {
+    "message": "你所在組織的要求"
+  },
+  "options_perm_heading": {
+    "message": "許可權與安全"
+  },
+  "options_perm_lead": {
+    "message": "agent 在哪些站點上做什麼之前要先問你。CLI 在每個操作前檢查這些設定，不會往頁面里加任何東西。"
+  },
+  "options_perm_managed_notice": {
+    "message": "部分設定由你所在的組織管理，這裡不能修改。"
+  },
+  "options_perm_sensitive_name": {
+    "message": "敏感站點先問我"
+  },
+  "options_perm_sensitive_hint": {
+    "message": "chrome-use 自帶列表裡的銀行、券商、加密貨幣交易所和政府證件站點。在你允許該站點之前，那裡的每個操作都會等你確認。"
+  },
+  "options_perm_locked": {
+    "message": "已託管"
+  },
+  "options_perm_ask_name": {
+    "message": "以下操作每次都問我"
+  },
+  "options_perm_ask_hint": {
+    "message": "對所有站點生效，包括你始終允許的站點。支付欄位和購買預設開啟；密碼欄位和下載預設關閉，因為 agent 經常自己登入和下載。"
+  },
+  "options_perm_first_name": {
+    "message": "第一次在新站點上操作時問我"
+  },
+  "options_perm_first_hint": {
+    "message": "預設關閉。在你還沒決定的站點上，agent 不經確認不能做的事。"
+  },
+  "options_perm_allowed_name": {
+    "message": "已允許的站點"
+  },
+  "options_perm_allowed_hint": {
+    "message": "你選過“始終允許此站點”的站點。一個站點包含它的子域名。"
+  },
+  "options_perm_add_allowed": {
+    "message": "新增允許的站點"
+  },
+  "options_perm_add": {
+    "message": "新增"
+  },
+  "options_perm_blocked_name": {
+    "message": "已遮蔽的站點"
+  },
+  "options_perm_blocked_hint": {
+    "message": "agent 完全不能在這些站點上操作。"
+  },
+  "options_perm_add_blocked": {
+    "message": "新增遮蔽的站點"
+  },
+  "options_perm_managed_name": {
+    "message": "由你所在組織設定"
+  },
+  "options_perm_history_name": {
+    "message": "許可權記錄"
+  },
+  "options_perm_history_hint": {
+    "message": "你的選擇和列表改動，最新的在前（保留最近 200 條）。"
+  },
+  "options_perm_history_clear": {
+    "message": "清空記錄"
+  },
+  "options_perm_history_empty": {
+    "message": "還沒有記錄。"
+  },
+  "options_perm_kind_download": {
+    "message": "下載（預設關閉）"
+  },
+  "options_perm_kind_payment_input": {
+    "message": "在支付卡欄位裡輸入"
+  },
+  "options_perm_kind_password_input": {
+    "message": "在密碼和一次性驗證碼欄位裡輸入（預設關閉）"
+  },
+  "options_perm_kind_purchase": {
+    "message": "購買"
+  },
+  "options_perm_cat_navigation": {
+    "message": "開啟頁面"
+  },
+  "options_perm_cat_click": {
+    "message": "點選"
+  },
+  "options_perm_cat_typing": {
+    "message": "輸入"
+  },
+  "options_perm_cat_upload": {
+    "message": "上傳"
+  },
+  "options_perm_cat_download": {
+    "message": "下載"
+  },
+  "options_perm_decision_once": {
+    "message": "允許了一次"
+  },
+  "options_perm_decision_always": {
+    "message": "始終允許"
+  },
+  "options_perm_decision_decline": {
+    "message": "已拒絕"
+  },
+  "options_perm_decision_withdrawn": {
+    "message": "agent 撤回了請求"
+  },
+  "options_perm_history_added_allow": {
+    "message": "新增了允許的站點"
+  },
+  "options_perm_history_added_block": {
+    "message": "新增了遮蔽的站點"
+  },
+  "options_perm_history_removed_allow": {
+    "message": "移除了允許的站點"
+  },
+  "options_perm_history_removed_block": {
+    "message": "移除了遮蔽的站點"
+  },
+  "options_perm_none": {
+    "message": "無。"
+  },
+  "options_perm_also_kinds": {
+    "message": "也不再詢問：$KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1"
+      }
+    }
+  },
+  "options_perm_remove": {
+    "message": "移除"
+  },
+  "options_perm_managed_allowed": {
+    "message": "只允許這些站點"
+  },
+  "options_perm_managed_blocked": {
+    "message": "已遮蔽"
+  },
+  "options_perm_managed_confirm": {
+    "message": "始終先問"
+  },
+  "options_perm_managed_agents": {
+    "message": "已關閉的 agent"
+  },
+  "options_perm_managed_actions": {
+    "message": "操作策略"
+  },
+  "options_perm_managed_close_restored": {
+    "message": "瀏覽器啟動時關閉恢復的 agent 標籤頁"
+  },
+  "bg_grant_action_title": {
+    "message": "chrome-use：agent 可以使用這個標籤頁（對話“$TITLE$”）。開啟側欄可收回。",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "bg_grant_badge": {
+    "message": "AI"
+  },
+  "bg_grant_service_unavailable": {
+    "message": "本機 agent 服務沒有接受這個標籤頁。請把 chrome-use 更新到 1.5.221 或更高版本，並確認已連線。"
+  },
+  "bg_grant_untitled": {
+    "message": "未命名"
+  },
+  "bg_notify_connected_message": {
+    "message": "已連上本機 CLI，可以操作你的標籤頁了。"
+  },
+  "bg_notify_connected_title": {
+    "message": "chrome-use 已連線"
+  },
+  "bg_notify_disconnected_message": {
+    "message": "與本機 CLI 的連線已斷開。"
+  },
+  "bg_notify_disconnected_title": {
+    "message": "chrome-use 已斷開"
+  },
+  "entry_error_popup_unavailable": {
+    "message": "連線彈窗不可用：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid popup path"
+      }
+    }
+  },
+  "entry_error_side_panel_unconfirmed": {
+    "message": "Chrome 沒有確認側欄入口。"
+  },
+  "entry_error_side_panel_unsupported": {
+    "message": "這個版本的 Chrome 無法開啟 agent 側欄。"
+  },
+  "ext_action_title": {
+    "message": "chrome-use"
+  },
+  "ext_command_toggle_panel": {
+    "message": "開啟 chrome-use 側邊欄；再按一次把游標移到輸入框，再按一次關閉"
+  },
+  "ext_command_inspect_element": {
+    "message": "點選改程式碼：選中一個元素，把修改請求發給你的程式設計 agent"
+  },
+  "ext_description": {
+    "message": "用本機的 chrome-use CLI 和你本機的 Codex、Claude Code、OpenCode 或 Pi agent 自動操作瀏覽器。"
+  },
+  "inspect_add_element": {
+    "message": "+ 新增元素"
+  },
+  "inspect_add_element_title": {
+    "message": "在頁面上再選一個元素"
+  },
+  "inspect_add_to_chat": {
+    "message": "加入對話"
+  },
+  "inspect_add_to_chat_hint": {
+    "message": "⏎ 加入 · ⇧⏎ 換行"
+  },
+  "inspect_add_to_chat_title": {
+    "message": "把這些元素放進這個標籤頁的側邊欄對話。在那邊點傳送之前，什麼都不會發出去。"
+  },
+  "inspect_added_open_panel": {
+    "message": "已加入。從工具欄開啟 chrome-use 側邊欄就能看到。"
+  },
+  "inspect_agree_setup": {
+    "message": "同意，讓我的 agent 來配置"
+  },
+  "inspect_attach_screenshot": {
+    "message": "附上截圖"
+  },
+  "inspect_bound_site": {
+    "message": "$scope$ 的請求現在發給 $target$。",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "target": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_bound_tab": {
+    "message": "重新整理之前，這個標籤頁發給 $target$。",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_cancel": {
+    "message": "取消"
+  },
+  "inspect_cancelled_blur": {
+    "message": "面板失去焦點，已取消。請重試。"
+  },
+  "inspect_candidate_files_found": {
+    "message": "找到 $count$ 個原始碼檔案",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_moved": {
+    "message": "截圖期間頁面滾動或尺寸變了。"
+  },
+  "inspect_capture_navigated": {
+    "message": "截圖期間頁面跳轉了。"
+  },
+  "inspect_capture_needs_visible_tab": {
+    "message": "截圖需要頁面是當前可見的標籤頁。"
+  },
+  "inspect_capture_outside_view": {
+    "message": "部分元素在可見區域之外。"
+  },
+  "inspect_capture_page_no_answer": {
+    "message": "頁面沒有響應。"
+  },
+  "inspect_capture_prepare_failed": {
+    "message": "頁面無法準備截圖。"
+  },
+  "inspect_capture_proportions": {
+    "message": "截圖比例和頁面視口不一致。"
+  },
+  "inspect_capture_size_unknown": {
+    "message": "截圖或視口尺寸未知。"
+  },
+  "inspect_capture_tab_changed": {
+    "message": "截圖期間可見標籤頁變了。"
+  },
+  "inspect_capture_unavailable": {
+    "message": "截圖不可用：$error$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_capture_zoom_changed": {
+    "message": "截圖期間標籤頁、視窗或縮放變了。"
+  },
+  "inspect_change": {
+    "message": "更改"
+  },
+  "inspect_change_project": {
+    "message": "更換專案"
+  },
+  "inspect_check_again": {
+    "message": "重新檢查"
+  },
+  "inspect_check_status": {
+    "message": "檢視狀態"
+  },
+  "inspect_checking_binding": {
+    "message": "正在檢查 ocs 和專案繫結…"
+  },
+  "inspect_checking_visible": {
+    "message": "正在確認面板可見…"
+  },
+  "inspect_checks_skipped": {
+    "message": "部分檢查因超時被跳過：$checks$",
+    "placeholders": {
+      "checks": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_chip_this_tab": {
+    "message": "僅這個標籤頁"
+  },
+  "inspect_choice_remembered": {
+    "message": "每個站點只選一次，之後記住。頁面資料不會改變這個選擇。"
+  },
+  "inspect_choose_destination": {
+    "message": "選擇這個頁面的請求發到哪裡："
+  },
+  "inspect_claim_accepted": {
+    "message": "已接受認領。"
+  },
+  "inspect_claim_affects": {
+    "message": "替換隻會把 $scope$ 從這些目標移走：$targets$。繫結到別處的更細路徑保持原目標。",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "targets": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_also_source": {
+    "message": "同時算作原始碼：$roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_current": {
+    "message": "這個頁面目前發給：$target$。",
+    "placeholders": {
+      "target": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_claim_keep": {
+    "message": "保留當前"
+  },
+  "inspect_claim_kept": {
+    "message": "已保留當前目標。"
+  },
+  "inspect_claim_no_target": {
+    "message": "無目標"
+  },
+  "inspect_claim_replace": {
+    "message": "替換"
+  },
+  "inspect_claim_target": {
+    "message": "認領的目標：$root$ · 會話目錄 $folder$",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      },
+      "folder": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claim_title": {
+    "message": "$session$ 請求接管 $scope$",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_claude_command": {
+    "message": "Claude Code 命令"
+  },
+  "inspect_close_title": {
+    "message": "關閉 (Esc)"
+  },
+  "inspect_closed": {
+    "message": "已關閉。"
+  },
+  "inspect_codex_command": {
+    "message": "Codex 命令"
+  },
+  "inspect_config_ignored": {
+    "message": "已忽略專案配置：$path$：$reason$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_connecting": {
+    "message": "正在連線…"
+  },
+  "inspect_copied_markdown": {
+    "message": "已複製為 Markdown。"
+  },
+  "inspect_copy": {
+    "message": "複製"
+  },
+  "inspect_copy_command": {
+    "message": "複製命令"
+  },
+  "inspect_copy_title": {
+    "message": "把請求複製為 Markdown"
+  },
+  "inspect_delivery_failed": {
+    "message": "投遞失敗，沒有存下任何內容。"
+  },
+  "inspect_delivery_failed_error": {
+    "message": "投遞失敗：$error$。沒有存下任何內容。",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_no_binding": {
+    "message": "請先為這個站點選擇專案。"
+  },
+  "inspect_delivery_no_ocs": {
+    "message": "沒有安裝 ocs。用上面的命令安裝後再傳送。"
+  },
+  "inspect_delivery_no_session": {
+    "message": "這個專案沒有執行中的 agent 會話。啟動一個，然後點「重新檢查」。"
+  },
+  "inspect_delivery_page_changed": {
+    "message": "你核對之後頁面跳到了另一個路徑。沒有傳送。請檢查目標和已選元素，再重新傳送。"
+  },
+  "inspect_delivery_sent": {
+    "message": "已發給會話，正在 agent 的佇列裡；回覆請看 agent。"
+  },
+  "inspect_delivery_sent_wake": {
+    "message": "已發給會話（喚醒：$wake$），正在 agent 的佇列裡；回覆請看 agent。",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_session_changed": {
+    "message": "繫結的會話已退出或換了目錄。請重新選擇會話。"
+  },
+  "inspect_delivery_stored": {
+    "message": "已存入 ocs，但沒有喚醒會話。不要重發；agent 下次讀收件箱時會看到。"
+  },
+  "inspect_delivery_stored_wake": {
+    "message": "已存入 ocs，但沒有喚醒會話（喚醒：$wake$）。不要重發；agent 下次讀收件箱時會看到。",
+    "placeholders": {
+      "wake": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_target_changed": {
+    "message": "面板顯示之後目標變了（別的會話接管、已解除繫結，或 dev server 換了位置）。沒有傳送。請檢查目標後重新傳送。"
+  },
+  "inspect_delivery_unconfirmed": {
+    "message": "本地宿主沒有確認。沒有重發。chrome-use 連上後請檢視狀態。"
+  },
+  "inspect_delivery_unconfirmed_error": {
+    "message": "本地宿主沒有確認（$error$）。沒有重發。chrome-use 連上後請檢視狀態。",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unknown": {
+    "message": "結果未知：ocs 可能已經存下。沒有重發。開始新的一批之前請先檢視狀態。"
+  },
+  "inspect_delivery_unknown_warning": {
+    "message": "結果未知：ocs 可能已經存下（$warning$）。沒有重發。開始新的一批之前請先檢視狀態。",
+    "placeholders": {
+      "warning": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_delivery_unrecognized": {
+    "message": "無法識別的投遞結果。沒有重發。"
+  },
+  "inspect_delivery_upgrade_required": {
+    "message": "這個站點有按路徑設定的目標或待確認的認領，當前 chrome-use 版本無法處理。沒有傳送。請執行 `chrome-use upgrade` 升級。"
+  },
+  "inspect_delivery_with_note": {
+    "message": "$message$注意：$warning$",
+    "placeholders": {
+      "message": {
+        "content": "$1"
+      },
+      "warning": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_deployed_revision": {
+    "message": "部署的版本（來自頁面 meta，未核實）：$revision$",
+    "placeholders": {
+      "revision": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_destination_label": {
+    "message": "點選的元素髮到哪裡"
+  },
+  "inspect_destination_panel": {
+    "message": "側邊欄對話"
+  },
+  "inspect_destination_terminal": {
+    "message": "終端會話（ocs）"
+  },
+  "inspect_draw_clear": {
+    "message": "清除"
+  },
+  "inspect_draw_done": {
+    "message": "完成"
+  },
+  "inspect_draw_reset": {
+    "message": "還原"
+  },
+  "inspect_enable_button": {
+    "message": "啟用點選改程式碼"
+  },
+  "inspect_enable_intro": {
+    "message": "點選改程式碼：在頁面上點選元素，把修改請求連同元素的原始碼位置和截圖，發給正在做這個專案的 AI 程式設計會話。"
+  },
+  "inspect_enable_point_ocs": {
+    "message": "透過 ocs 投遞到你選定的會話；不會啟動 agent，也不會改動它的許可權。"
+  },
+  "inspect_enable_point_shortcut": {
+    "message": "只在你按快捷鍵或點彈窗裡的按鈕時執行。"
+  },
+  "inspect_enable_point_untrusted": {
+    "message": "頁面內容作為不可信資料，和你寫的話一起傳送；不點傳送就什麼都不會發出。"
+  },
+  "inspect_env_local": {
+    "message": "本地開發"
+  },
+  "inspect_env_test": {
+    "message": "測試環境"
+  },
+  "inspect_error_already_sent": {
+    "message": "這一批已經傳送過，或結果還沒確認。請檢視狀態，或開始新的一批。"
+  },
+  "inspect_error_cannot_inspect": {
+    "message": "這個頁面不能點選。"
+  },
+  "inspect_error_cli_too_old": {
+    "message": "當前 chrome-use CLI 版本太舊，不支援這個選擇；請執行 `chrome-use upgrade` 升級。"
+  },
+  "inspect_error_enable_needs_click": {
+    "message": "需要在面板裡點選才能啟用。"
+  },
+  "inspect_error_host_offline": {
+    "message": "chrome-use 本地宿主未連線。執行 `chrome-use doctor` 或重新安裝 chrome-use，然後再按一次快捷鍵。"
+  },
+  "inspect_error_http_only": {
+    "message": "點選改程式碼只能用在 http(s) 頁面上。"
+  },
+  "inspect_error_no_document": {
+    "message": "無法識別頁面文件。"
+  },
+  "inspect_error_nothing_selected": {
+    "message": "沒有選中任何元素"
+  },
+  "inspect_error_select_first": {
+    "message": "請先至少選一個元素。"
+  },
+  "inspect_error_selection_changed_sending": {
+    "message": "傳送期間選區變了。請核對後重新傳送。"
+  },
+  "inspect_error_write_first": {
+    "message": "請先寫下要改什麼。"
+  },
+  "inspect_evidence_config": {
+    "message": "專案配置"
+  },
+  "inspect_evidence_config_wildcard": {
+    "message": "專案配置（通配）"
+  },
+  "inspect_evidence_dev_server": {
+    "message": "dev server"
+  },
+  "inspect_evidence_matched_many": {
+    "message": "命中 $count$ 個原始碼檔案",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_matched_one": {
+    "message": "命中 $count$ 個原始碼檔案",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_evidence_previous": {
+    "message": "之前用過"
+  },
+  "inspect_evidence_session_folder": {
+    "message": "agent 會話目錄"
+  },
+  "inspect_host_offline_copy": {
+    "message": "chrome-use 本地宿主未連線。複製仍然可用。"
+  },
+  "inspect_install_ocs_body": {
+    "message": "ocs 負責把請求送到執行中的 Claude Code、Codex 或 Pi 會話。在終端裡執行下面的命令，然後點「重新檢查」。草稿會保留。"
+  },
+  "inspect_install_ocs_title": {
+    "message": "安裝 ocs 才能投遞到你的 agent 會話"
+  },
+  "inspect_instruction_placeholder": {
+    "message": "要改什麼？"
+  },
+  "inspect_mapping_requested_plugin": {
+    "message": "已請求配置原始碼定位。agent 加上 code-inspector-plugin、dev server 重啟後，這裡的元素會顯示 檔案:行號。"
+  },
+  "inspect_mapping_requested_test": {
+    "message": "已請求為測試構建配置原始碼定位，下次部署測試環境後生效。"
+  },
+  "inspect_mapping_site_default": {
+    "message": "原始碼定位配置只發給站點預設目標。請切回站點預設（而不是“僅這個標籤頁”）再請求。"
+  },
+  "inspect_new_batch": {
+    "message": "新的一批"
+  },
+  "inspect_no_batch_record": {
+    "message": "本地宿主沒有這一批的記錄，無法確認結果。開始新的一批之前，請先看看 agent 會話。"
+  },
+  "inspect_no_candidates": {
+    "message": "沒有找到候選專案，請輸入專案目錄。"
+  },
+  "inspect_no_marks_body": {
+    "message": "元素仍然可以傳送，會標為“沒有原始碼位置”。要顯示 檔案:行號，可以讓你的 agent 在這個專案裡配置原始碼定位："
+  },
+  "inspect_no_marks_title": {
+    "message": "這個頁面沒有原始碼標記"
+  },
+  "inspect_no_match_body": {
+    "message": "在專案裡啟動 Claude Code、Codex 或 Pi，然後點「重新檢查」。或者在要接收請求的會話裡執行："
+  },
+  "inspect_no_match_title": {
+    "message": "沒有執行中的 agent 會話對應這個頁面"
+  },
+  "inspect_no_running_session_here": {
+    "message": "這裡沒有執行中的會話"
+  },
+  "inspect_no_screenshot": {
+    "message": "無截圖"
+  },
+  "inspect_no_session": {
+    "message": "無會話"
+  },
+  "inspect_no_sessions_in_root": {
+    "message": "$root$ 裡沒有執行中的 Claude Code、Codex 或 Pi 會話。在那裡啟動一個，然後點「重新檢查」：",
+    "placeholders": {
+      "root": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_no_source_location": {
+    "message": "沒有原始碼位置"
+  },
+  "inspect_not_now": {
+    "message": "暫不"
+  },
+  "inspect_note_placeholder": {
+    "message": "這個元素的備註（可選）"
+  },
+  "inspect_open": {
+    "message": "開啟"
+  },
+  "inspect_option_also_source": {
+    "message": "也算原始碼：$roots$",
+    "placeholders": {
+      "roots": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_option_runs_in": {
+    "message": "執行於 $folder$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_other_matches_count": {
+    "message": "其他匹配（$count$）",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_page_moved": {
+    "message": "頁面已跳到另一個路徑。傳送前請檢查目標和已選元素。"
+  },
+  "inspect_pair_title": {
+    "message": "把 $scope$ 的請求發給 $session$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      },
+      "session": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_panel_unavailable": {
+    "message": "這個 Chrome 用不了側邊欄。"
+  },
+  "inspect_pause_title": {
+    "message": "暫停動畫 (P)"
+  },
+  "inspect_pick_hint": {
+    "message": "點頁面上的元素開始。Shift+點選或拖選可以選多個。"
+  },
+  "inspect_pick_hint_panel": {
+    "message": "點頁面上的元素，把它加入這個標籤頁的對話。Shift+點選或拖選可以選多個。"
+  },
+  "inspect_picker_added": {
+    "message": "已加入對話"
+  },
+  "inspect_picker_hint": {
+    "message": "點選元素 · Shift+點選或拖選多個 · ↑/↓ 父/子元素 · P 暫停動畫 · Esc 退出"
+  },
+  "inspect_picker_hint_direct": {
+    "message": "點一個元素加入對話 · Shift+點選可連選 · Esc 取消"
+  },
+  "inspect_plugin_change_dependency": {
+    "message": "把 code-inspector-plugin 加為 devDependency"
+  },
+  "inspect_plugin_change_dev_only": {
+    "message": "只在開發構建裡註冊（pathType: relative, hotKeys: false）"
+  },
+  "inspect_plugin_change_no_commit": {
+    "message": "不改生產構建，不提交，不推送；agent 會彙報改動"
+  },
+  "inspect_project_path_placeholder": {
+    "message": "或者輸入專案目錄路徑"
+  },
+  "inspect_question_placeholder": {
+    "message": "想問這些元素什麼（可選）…"
+  },
+  "inspect_reason_port_moved": {
+    "message": "這個埠上的 dev server 現在從另一個目錄執行。請重新選擇請求發到哪裡。"
+  },
+  "inspect_reason_root_missing": {
+    "message": "繫結的專案目錄已不存在或被移動。請重新選擇請求發到哪裡。"
+  },
+  "inspect_reason_session_default": {
+    "message": "該會話"
+  },
+  "inspect_reason_session_ended": {
+    "message": "$session$ 已不在執行。請重新選擇請求發到哪裡。",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_reason_session_moved": {
+    "message": "$session$ 換到了另一個目錄。請重新選擇請求發到哪裡。",
+    "placeholders": {
+      "session": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_aria": {
+    "message": "移除元素 $number$",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_remove_title": {
+    "message": "移除這個元素"
+  },
+  "inspect_reply_from": {
+    "message": "$AGENT$ 的回覆",
+    "placeholders": {
+      "agent": {
+        "content": "$1",
+        "example": "chrome-use-91"
+      }
+    }
+  },
+  "inspect_reply_truncated": {
+    "message": "回覆太長，這裡只顯示了前面一部分；完整內容在 agent 會話裡。"
+  },
+  "inspect_reply_unlinked": {
+    "message": "沒有對應到某一批傳送"
+  },
+  "inspect_reply_waiting": {
+    "message": "agent 的回覆會顯示在這裡。"
+  },
+  "inspect_retake_screenshots": {
+    "message": "重新截圖"
+  },
+  "inspect_revision_ahead_many": {
+    "message": "本地比部署的構建領先 $count$ 個提交",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_ahead_one": {
+    "message": "本地比部署的構建領先 $count$ 個提交",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_many": {
+    "message": "本地比部署的構建落後 $count$ 個提交",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_behind_one": {
+    "message": "本地比部署的構建落後 $count$ 個提交",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_revision_diverged": {
+    "message": "本地和部署的構建已分叉（領先 $ahead$，落後 $behind$）",
+    "placeholders": {
+      "ahead": {
+        "content": "$1"
+      },
+      "behind": {
+        "content": "$2"
+      }
+    }
+  },
+  "inspect_revision_same": {
+    "message": "部署的構建就是你本地的 HEAD"
+  },
+  "inspect_revision_unknown": {
+    "message": "在這個檢出裡找不到部署的構建"
+  },
+  "inspect_roster_error": {
+    "message": "無法列出執行中的 agent 會話（$error$）。目前無法核對目標，核對之前不會傳送任何內容。",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_alt": {
+    "message": "元素 $number$ 的截圖",
+    "placeholders": {
+      "number": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_screenshot_draw_title": {
+    "message": "點選在截圖上標註"
+  },
+  "inspect_selection_changed_checking": {
+    "message": "檢查期間選區變了。請核對後重新傳送。"
+  },
+  "inspect_send": {
+    "message": "傳送"
+  },
+  "inspect_send_hint": {
+    "message": "⏎ 傳送 · ⇧⏎ 換行"
+  },
+  "inspect_sending": {
+    "message": "正在傳送…"
+  },
+  "inspect_session_ended": {
+    "message": "這次點選改程式碼已結束。再按一次快捷鍵開始新的一次。"
+  },
+  "inspect_session_fallback": {
+    "message": "會話"
+  },
+  "inspect_session_revoked": {
+    "message": "這次點選改程式碼已結束（$reason$）。請再按一次快捷鍵。",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_setup_myself": {
+    "message": "我自己配置"
+  },
+  "inspect_start_session_hint": {
+    "message": "要用沒有執行中會話的專案，請在那裡啟動 Claude Code 或 Codex，或者在要接收請求的會話裡執行 $command$。",
+    "placeholders": {
+      "command": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_target_changed_checking": {
+    "message": "檢查期間目標變了。請核對後重新傳送。"
+  },
+  "inspect_target_not_chosen": {
+    "message": "目標：尚未選擇"
+  },
+  "inspect_test_change_flag": {
+    "message": "加一個顯式開關，讓測試構建（絕不包括生產）以相對路徑啟用 code-inspector-plugin"
+  },
+  "inspect_test_change_meta": {
+    "message": "在測試構建里加上帶 git 提交號的 <meta name=\"chrome-use-revision\">"
+  },
+  "inspect_test_change_verify": {
+    "message": "確認生產構建裡沒有 data-insp-path；不提交，不推送"
+  },
+  "inspect_test_exposure_warning": {
+    "message": "能開啟測試環境的人都能在頁面裡看到原始碼檔案路徑。生產環境不變。下次部署測試環境後生效。"
+  },
+  "inspect_test_no_marks_title": {
+    "message": "這個測試構建沒有原始碼標記"
+  },
+  "inspect_this_tab_only": {
+    "message": "僅這個標籤頁"
+  },
+  "inspect_this_tab_only_title": {
+    "message": "只有這個標籤頁，重新整理之前有效"
+  },
+  "inspect_title": {
+    "message": "點選改程式碼"
+  },
+  "inspect_use_for_site": {
+    "message": "用於這個網站"
+  },
+  "inspect_use_for_site_title": {
+    "message": "$host$ 的所有標籤頁都發到這裡",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_use_project": {
+    "message": "使用這個專案"
+  },
+  "inspect_use_session": {
+    "message": "使用這個會話"
+  },
+  "inspect_use_site_default": {
+    "message": "改用站點預設"
+  },
+  "inspect_visibility_covered": {
+    "message": "面板被遮擋、變淡或移位了。請滾動頁面，或再按一次快捷鍵。"
+  },
+  "inspect_visibility_page_hidden": {
+    "message": "頁面在後臺。請切到前臺後重試。"
+  },
+  "inspect_visibility_unconfirmed": {
+    "message": "無法確認面板可見。請重試。"
+  },
+  "inspect_visibility_unsupported": {
+    "message": "這個瀏覽器無法確認面板可見，所以不能傳送。請改用「複製」。"
+  },
+  "inspect_which_project": {
+    "message": "$origin$ 對應哪個專案？",
+    "placeholders": {
+      "origin": {
+        "content": "$1"
+      }
+    }
+  },
+  "inspect_which_session": {
+    "message": "由哪個 agent 會話接收請求？"
+  },
+  "notify_turn_done": {
+    "message": "已完成"
+  },
+  "notify_turn_done_preview": {
+    "message": "已完成：$PREVIEW$",
+    "placeholders": {
+      "preview": {
+        "content": "$1",
+        "example": "The order was placed."
+      }
+    }
+  },
+  "notify_turn_failed": {
+    "message": "失敗"
+  },
+  "notify_turn_failed_error": {
+    "message": "失敗：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Rate limit reached"
+      }
+    }
+  },
+  "notify_turn_outcome_unconfirmed": {
+    "message": "需要你處理：結果未確認"
+  },
+  "notify_turn_stopped": {
+    "message": "已停止"
+  },
+  "notify_turn_waiting_approval": {
+    "message": "需要你處理：等待你審批"
+  },
+  "options_connection_heading": {
+    "message": "連線"
+  },
+  "options_connection_lead": {
+    "message": "與本機 chrome-use CLI 之間橋接的狀態。"
+  },
+  "options_connection_notify_hint": {
+    "message": "chrome-use 與 Chrome 連上或斷開時通知我。"
+  },
+  "options_connection_notify_name": {
+    "message": "連線通知"
+  },
+  "options_copied": {
+    "message": "已複製 ✓"
+  },
+  "options_copy": {
+    "message": "複製"
+  },
+  "options_cursor_heading": {
+    "message": "Agent 游標"
+  },
+  "options_cursor_hint": {
+    "message": "chrome-use 操作標籤頁時顯示一個柔和的游標和點選波紋。它畫在網頁裡，所以要先關閉隱身模式。"
+  },
+  "options_cursor_lead": {
+    "message": "看著一個游標滑到 agent 點選的位置。"
+  },
+  "options_cursor_name": {
+    "message": "顯示 agent 游標"
+  },
+  "options_debugger_heading": {
+    "message": "“正在除錯此瀏覽器”提示欄"
+  },
+  "options_debugger_lead": {
+    "message": "chrome-use 透過 DevTools 協議操作 Chrome，所以 agent 操作標籤頁時 Chrome 會顯示這個提示欄。預設不自動釋放偵錯程式（0 秒）。把“空閒多久後釋放標籤頁”設成正數，就會在任務間隙釋放空閒標籤頁。用啟動引數重啟一次 Chrome 可以徹底去掉它（標籤頁和登入狀態會自動恢復）。"
+  },
+  "options_docs": {
+    "message": "文件 ↗"
+  },
+  "options_idle_aria": {
+    "message": "釋放空閒標籤頁前等待的秒數"
+  },
+  "options_idle_hint": {
+    "message": "agent 無活動多少秒後，偵錯程式從標籤頁上斷開（提示欄隨之消失）。下一條命令會自動重新連線。設為 0 則一直保持連線，直到會話結束。"
+  },
+  "options_idle_name": {
+    "message": "空閒多久後釋放標籤頁"
+  },
+  "options_idle_unit": {
+    "message": "秒"
+  },
+  "options_inspect_binding_consented": {
+    "message": "已同意：$KINDS$",
+    "placeholders": {
+      "kinds": {
+        "content": "$1",
+        "example": "dev source mapping"
+      }
+    }
+  },
+  "options_inspect_binding_linked": {
+    "message": "由會話關聯"
+  },
+  "options_inspect_binding_project_only": {
+    "message": "僅專案：沒有繫結 agent 會話"
+  },
+  "options_inspect_bindings_empty": {
+    "message": "還沒有繫結任何網站。在某個網站上第一次點選時，會詢問請求發到哪裡。"
+  },
+  "options_inspect_bindings_heading": {
+    "message": "已繫結到專案的網站"
+  },
+  "options_inspect_bindings_hint": {
+    "message": "一個網站（可限定到某個路徑）只發給一個 agent 會話。解除繫結後可以重新選擇；會話也可以用 `chrome-use inspect link <url>` 認領網站。在該網站上新開的側欄會話也會預設使用它的專案。倉庫頁面預設使用最近用過的該倉庫本地副本，除非你把這個倉庫繫結到了別的專案。"
+  },
+  "options_inspect_bindings_loading": {
+    "message": "正在載入…"
+  },
+  "options_inspect_bindings_preview": {
+    "message": "網站繫結後會顯示在這裡。"
+  },
+  "options_inspect_bindings_unavailable": {
+    "message": "無法讀取繫結：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Native host is not connected"
+      }
+    }
+  },
+  "options_inspect_change_shortcut": {
+    "message": "修改快捷鍵"
+  },
+  "options_inspect_claim_keep": {
+    "message": "保留當前"
+  },
+  "options_inspect_claim_pending": {
+    "message": "待確認：$SESSION$ 請求繫結 $SCOPE$",
+    "placeholders": {
+      "session": {
+        "content": "$1",
+        "example": "frontend-1"
+      },
+      "scope": {
+        "content": "$2",
+        "example": "https://example.com/app"
+      }
+    }
+  },
+  "options_inspect_claim_replace": {
+    "message": "替換"
+  },
+  "options_inspect_claim_replaces": {
+    "message": "$ROOT$ · 將替換 $AFFECTED$",
+    "placeholders": {
+      "root": {
+        "content": "$1",
+        "example": "~/code/app"
+      },
+      "affected": {
+        "content": "$2",
+        "example": "frontend-1 (https://example.com)"
+      }
+    }
+  },
+  "options_inspect_consent_dev": {
+    "message": "開發版原始碼對映"
+  },
+  "options_inspect_consent_test": {
+    "message": "測試版原始碼對映"
+  },
+  "options_inspect_editor_aria": {
+    "message": "原始碼連結使用的編輯器"
+  },
+  "options_inspect_editor_hint": {
+    "message": "原始碼連結會在這個編輯器裡開啟檔案並跳到對應行。"
+  },
+  "options_inspect_editor_name": {
+    "message": "“在編輯器中開啟”使用"
+  },
+  "options_inspect_editor_none": {
+    "message": "不顯示"
+  },
+  "options_inspect_enable_hint": {
+    "message": "預設關閉。把元素加入側邊欄對話不需要設定；這個開關只管透過 ocs 發到終端會話。在你按下快捷鍵（$SHORTCUT$）或彈窗裡的按鈕之前，不會向頁面注入任何東西。",
+    "placeholders": {
+      "shortcut": {
+        "content": "$1",
+        "example": "Alt+Shift+C"
+      }
+    }
+  },
+  "options_inspect_enable_name": {
+    "message": "允許發到終端會話（ocs）"
+  },
+  "options_inspect_heading": {
+    "message": "點選改程式碼"
+  },
+  "options_inspect_lead": {
+    "message": "按快捷鍵點選元素：元素會放進這個標籤頁的側邊欄對話；在設成「終端會話」的網站上，則連同原始碼位置和截圖發給正在做這個專案的程式設計會話（透過 ocs）。"
+  },
+  "options_inspect_revoke_dev": {
+    "message": "撤銷開發版授權"
+  },
+  "options_inspect_revoke_test": {
+    "message": "撤銷測試版授權"
+  },
+  "options_inspect_shortcut_not_set": {
+    "message": "未設定"
+  },
+  "options_inspect_unbind": {
+    "message": "解除繫結"
+  },
+  "options_inspect_rescope": {
+    "message": "修改範圍"
+  },
+  "options_inspect_rescope_hint": {
+    "message": "繫結覆蓋的 $ORIGIN$ 路徑，例如 /owner/repo；/ 表示整個網站。",
+    "placeholders": {
+      "origin": {
+        "content": "$1",
+        "example": "https://github.com"
+      }
+    }
+  },
+  "options_inspect_rescope_save": {
+    "message": "儲存"
+  },
+  "options_inspect_rescope_cancel": {
+    "message": "取消"
+  },
+  "options_notifications_heading": {
+    "message": "通知"
+  },
+  "options_notifications_lead": {
+    "message": "橋接連上或斷開、側欄任務結束時，輕輕提醒你一下。"
+  },
+  "options_page_title": {
+    "message": "chrome-use 設定"
+  },
+  "options_privacy": {
+    "message": "本地執行 · 不做跟蹤 · 不上雲"
+  },
+  "options_request_failed": {
+    "message": "請求失敗"
+  },
+  "options_saved": {
+    "message": "已儲存 ✓"
+  },
+  "options_status_checking": {
+    "message": "正在檢查…"
+  },
+  "options_status_checking_detail": {
+    "message": "正在聯絡本機 CLI"
+  },
+  "options_status_connected": {
+    "message": "已連線"
+  },
+  "options_status_connected_detail": {
+    "message": "已連上本機 CLI · 就緒"
+  },
+  "options_status_not_paired": {
+    "message": "未配對"
+  },
+  "options_status_not_paired_detail": {
+    "message": "執行 `chrome-use extension install`，然後重新開啟"
+  },
+  "options_tabs_attached": {
+    "message": "已接管 $COUNT$ 個標籤頁",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "options_tabs_attached_one": {
+    "message": "已接管 1 個標籤頁"
+  },
+  "options_tagline": {
+    "message": "本地瀏覽器自動化橋接"
+  },
+  "options_turn_notify_hint": {
+    "message": "側欄任務完成、失敗、停止或等待你審批時，彈出通知，並在工具欄圖示上顯示計數。當前視窗側欄里正開啟的會話不會提醒。"
+  },
+  "options_turn_notify_name": {
+    "message": "任務結束時通知"
+  },
+  "options_turn_sound_hint": {
+    "message": "側欄開啟的會話完成或等待你審批時，如果側欄被擋住或視窗在後臺，播放一聲短提示音。"
+  },
+  "options_turn_sound_name": {
+    "message": "任務結束時播放提示音"
+  },
+  "options_task_tabs_heading": {
+    "message": "任務標籤頁"
+  },
+  "options_mute_task_tabs_name": {
+    "message": "將新任務標籤頁靜音"
+  },
+  "options_mute_task_tabs_hint": {
+    "message": "將代理新建的標籤頁及其彈窗靜音。你自行開啟的標籤頁保留原有音訊設定。"
+  },
+  "options_close_restored_name": {
+    "message": "關閉 Chrome 恢復的 agent 標籤頁"
+  },
+  "options_close_restored_hint": {
+    "message": "Chrome 恢復上次會話時，當時開啟的 agent 標籤組會一起回來。關閉：這些標籤頁移出分組，保留給你。開啟：瀏覽器啟動時關閉這些分組裡的標籤頁，除非這會關閉最後一個視窗。不在 agent 標籤組裡的標籤頁不會被關閉。"
+  },
+  "options_close_restored_locked": {
+    "message": "此項由你所在組織的策略設定。"
+  },
+  "options_work_in_heading": {
+    "message": "側欄 agent"
+  },
+  "options_work_in_hint": {
+    "message": "這個標籤頁：標籤頁側欄裡的對話會用你的登入狀態在該標籤頁中操作（顯示 AI 徽標，可隨時收回）。它自己的視窗：agent 在單獨的視窗裡開啟自己的標籤頁。每個對話都可以單獨修改。"
+  },
+  "options_work_in_name": {
+    "message": "agent 工作位置"
+  },
+  "options_work_in_tab": {
+    "message": "這個標籤頁"
+  },
+  "options_work_in_window": {
+    "message": "獨立視窗"
+  },
+  "panel_a_tool": {
+    "message": "某個工具"
+  },
+  "panel_access_allow_tools": {
+    "message": "自動允許工具"
+  },
+  "panel_access_ask_first": {
+    "message": "先詢問"
+  },
+  "panel_access_cli_permissions": {
+    "message": "CLI 許可權"
+  },
+  "panel_access_follow_switch": {
+    "message": "跟隨許可權開關"
+  },
+  "panel_access_full": {
+    "message": "完全訪問"
+  },
+  "panel_access_review_tools": {
+    "message": "審批工具請求"
+  },
+  "panel_access_title_ask": {
+    "message": "每次執行工具、命令或修改檔案前都會詢問。點選開啟完全訪問。"
+  },
+  "panel_access_title_full": {
+    "message": "在這個會話中自動允許許可權請求。點選關閉。"
+  },
+  "panel_access_title_opencode": {
+    "message": "OpenCode 使用自己的許可權規則，可能不經詢問就允許工具執行。它發來的請求會顯示在這裡。點選自動允許這些請求。"
+  },
+  "panel_access_title_pi_browser": {
+    "message": "Pi 執行工具前從不詢問，所以只給它瀏覽器工具：不能用 shell，也不能修改檔案。點選開啟完全訪問。"
+  },
+  "panel_access_title_pi_full": {
+    "message": "Pi 會執行瀏覽器工具和命令，也會修改檔案。點選改為僅瀏覽器工具。"
+  },
+  "panel_account_login_unknown": {
+    "message": "登入狀態未知"
+  },
+  "panel_account_reported": {
+    "message": "已報告賬戶"
+  },
+  "panel_account_signed_in": {
+    "message": "已登入"
+  },
+  "panel_account_signed_out": {
+    "message": "未登入"
+  },
+  "panel_acted_not_recorded": {
+    "message": "操作過的頁面：未記錄"
+  },
+  "panel_acted_on": {
+    "message": "操作過：$PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_action_reported_late": {
+    "message": "請求結束後才上報"
+  },
+  "panel_action_unreported": {
+    "message": "已受理，但從未上報"
+  },
+  "panel_agent_chat_unsupported": {
+    "message": "已安裝 · 側欄暫不支援與它對話"
+  },
+  "panel_agent_checking": {
+    "message": "已安裝 · 正在檢查…"
+  },
+  "panel_agent_config_only": {
+    "message": "找到配置，但程式未安裝"
+  },
+  "panel_agent_configure": {
+    "message": "配置"
+  },
+  "panel_agent_installed": {
+    "message": "已安裝"
+  },
+  "panel_agent_not_installed": {
+    "message": "未安裝"
+  },
+  "panel_agent_status_failed": {
+    "message": "已安裝 · 無法獲取狀態"
+  },
+  "panel_agent_status_failed_reason": {
+    "message": "已安裝 · 無法獲取狀態：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_agent_status_title": {
+    "message": "由 CLI 報告。模型能否使用要在會話執行時才能確認。"
+  },
+  "panel_allow_all": {
+    "message": "在這個會話中全部允許"
+  },
+  "panel_allow_once": {
+    "message": "允許一次"
+  },
+  "panel_allow_turn": {
+    "message": "本輪允許"
+  },
+  "panel_answer_each": {
+    "message": "請先回答每個問題再傳送。"
+  },
+  "panel_answer_label": {
+    "message": "回答：$QUESTION$",
+    "placeholders": {
+      "question": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_captured": {
+    "message": "已捕獲檔案：是"
+  },
+  "panel_artifact_capturing": {
+    "message": "正在捕獲…"
+  },
+  "panel_artifact_changed": {
+    "message": "未顯示：讀取過程中檔案發生了變化。"
+  },
+  "panel_artifact_delivered": {
+    "message": "已儲存到你指定的路徑：是"
+  },
+  "panel_artifact_download": {
+    "message": "下載"
+  },
+  "panel_artifact_empty": {
+    "message": "非空：否，檔案是空的"
+  },
+  "panel_artifact_file": {
+    "message": "檔案"
+  },
+  "panel_artifact_finalizing": {
+    "message": "正在完成錄屏…"
+  },
+  "panel_artifact_gone": {
+    "message": "檔案已經不可用。"
+  },
+  "panel_artifact_not_delivered": {
+    "message": "已儲存到你指定的路徑：否"
+  },
+  "panel_artifact_not_delivered_detail": {
+    "message": "已儲存到你指定的路徑：否（$DETAIL$）",
+    "placeholders": {
+      "detail": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_not_empty": {
+    "message": "非空：是"
+  },
+  "panel_artifact_not_kept": {
+    "message": "檔案無法保留"
+  },
+  "panel_artifact_read_failed": {
+    "message": "無法讀取檔案：$REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_reading": {
+    "message": "正在讀取檔案…"
+  },
+  "panel_artifact_recording": {
+    "message": "錄屏"
+  },
+  "panel_artifact_recording_now": {
+    "message": "正在錄屏…"
+  },
+  "panel_artifact_save": {
+    "message": "儲存"
+  },
+  "panel_artifact_save_copy": {
+    "message": "儲存副本"
+  },
+  "panel_artifact_screenshot": {
+    "message": "截圖"
+  },
+  "panel_artifact_size": {
+    "message": "大小：$SIZE$",
+    "placeholders": {
+      "size": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_no": {
+    "message": "型別與 .$EXT$ 相符：否（$MIME$）",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      },
+      "mime": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_artifact_type_unchecked": {
+    "message": "型別與 .$EXT$ 相符：未檢查",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_type_yes": {
+    "message": "型別與 .$EXT$ 相符：是",
+    "placeholders": {
+      "ext": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unavailable": {
+    "message": "不可用：$REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_artifact_unknown_type": {
+    "message": "未知型別"
+  },
+  "panel_artifact_waiting": {
+    "message": "正在等待檔案…"
+  },
+  "panel_assessment_blocked": {
+    "message": "受阻：$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_disclaimer": {
+    "message": "這些是 agent 自己選的檢查項，不能證明整個請求都已完成。"
+  },
+  "panel_assessment_lowered": {
+    "message": "已降級：$REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_assessment_not_assessed": {
+    "message": "agent 沒有評估這個請求。"
+  },
+  "panel_browser_tool": {
+    "message": "瀏覽器工具"
+  },
+  "panel_cancel_request": {
+    "message": "取消請求"
+  },
+  "panel_change_default_model": {
+    "message": "更改預設模型"
+  },
+  "panel_check_checked": {
+    "message": "已檢查"
+  },
+  "panel_check_claimed": {
+    "message": "agent 自述"
+  },
+  "panel_check_evidence": {
+    "message": "$VERB$ '$PREDICATE$'",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_evidence_when": {
+    "message": "$VERB$ '$PREDICATE$'，時間 $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "time": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where": {
+    "message": "$VERB$ '$PREDICATE$'，位置 $PLACE$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_check_evidence_where_when": {
+    "message": "$VERB$ '$PREDICATE$'，位置 $PLACE$，時間 $TIME$",
+    "placeholders": {
+      "verb": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      },
+      "place": {
+        "content": "$3"
+      },
+      "time": {
+        "content": "$4"
+      }
+    }
+  },
+  "panel_check_failed": {
+    "message": "檢查未透過"
+  },
+  "panel_check_file": {
+    "message": "檔案 $NAME$ $PREDICATE$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "predicate": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_check_predicate": {
+    "message": "檢查：$PREDICATE$",
+    "placeholders": {
+      "predicate": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_check_stale": {
+    "message": "檢查已過時：之後頁面又被操作過"
+  },
+  "panel_check_unknown": {
+    "message": "未知"
+  },
+  "panel_check_unmet": {
+    "message": "未滿足"
+  },
+  "panel_check_verb_expect": {
+    "message": "頁面顯示"
+  },
+  "panel_check_verb_other": {
+    "message": "檢查："
+  },
+  "panel_check_verb_read_back": {
+    "message": "欄位檢查："
+  },
+  "panel_check_verb_url": {
+    "message": "瀏覽器到達"
+  },
+  "panel_cli_account_metadata": {
+    "message": "CLI 報告了賬戶資訊"
+  },
+  "panel_cli_account_unverified": {
+    "message": "賬戶狀態未驗證"
+  },
+  "panel_cli_default": {
+    "message": "CLI 預設"
+  },
+  "panel_cli_no_answer": {
+    "message": "CLI 沒有響應"
+  },
+  "panel_cli_signed_in": {
+    "message": "CLI 報告已登入"
+  },
+  "panel_cli_signed_out": {
+    "message": "CLI 報告未登入"
+  },
+  "panel_config_hidden_value": {
+    "message": "已隱藏的結構化或敏感值"
+  },
+  "panel_config_invalid_type": {
+    "message": "已儲存的值型別不受支援；輸入新值即可修復。"
+  },
+  "panel_config_no_changes": {
+    "message": "請先修改欄位再預覽。"
+  },
+  "panel_config_restore_conflicts": {
+    "message": "已恢復沒有被改動的欄位。保留了之後對這些欄位的修改：$FIELDS$",
+    "placeholders": {
+      "fields": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_restored": {
+    "message": "原配置已恢復並回讀確認。"
+  },
+  "panel_config_saved": {
+    "message": "配置已儲存並回讀確認。已有會話保留原來的設定。"
+  },
+  "panel_config_title": {
+    "message": "$NAME$ 配置",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_config_unavailable": {
+    "message": "當前主機不支援修改配置。"
+  },
+  "panel_connection_connected": {
+    "message": "本地橋接已連線"
+  },
+  "panel_connection_read_only": {
+    "message": "已連線。Windows 上的側欄是隻讀的；瀏覽器 CLI 自動化仍然可用。"
+  },
+  "panel_connection_unavailable": {
+    "message": "本地橋接不可用。請執行 chrome-use extension install，然後重新整理。"
+  },
+  "panel_connection_update_cli": {
+    "message": "橋接已連線。請更新 chrome-use CLI，然後重新整理以啟用 agent 側欄。"
+  },
+  "panel_connection_waiting": {
+    "message": "正在等待本地橋接…"
+  },
+  "panel_control_agent": {
+    "message": "agent 正在工作"
+  },
+  "panel_control_resuming": {
+    "message": "正在恢復"
+  },
+  "panel_control_stop_requested": {
+    "message": "已請求停止，等待確認"
+  },
+  "panel_control_stopped": {
+    "message": "這個會話的 agent 已停止"
+  },
+  "panel_control_unknown": {
+    "message": "agent 狀態未知"
+  },
+  "panel_conversation_untitled": {
+    "message": "會話"
+  },
+  "panel_copied": {
+    "message": "已複製 ✓"
+  },
+  "panel_copy_command": {
+    "message": "複製命令"
+  },
+  "panel_decline": {
+    "message": "拒絕"
+  },
+  "panel_default_model": {
+    "message": "預設模型"
+  },
+  "panel_delete_done_with_problems": {
+    "message": "會話已刪除。$PROBLEMS$",
+    "placeholders": {
+      "problems": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_not_removed": {
+    "message": "無法刪除：$ITEMS$",
+    "placeholders": {
+      "items": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_session_files": {
+    "message": "agent 會話檔案未刪除：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_delete_tabs_unconfirmed": {
+    "message": "chrome-use 無法確認它的瀏覽器標籤頁已全部關閉；AI 視窗裡可能還留有標籤頁。"
+  },
+  "panel_details": {
+    "message": "詳情"
+  },
+  "panel_disable": {
+    "message": "停用"
+  },
+  "panel_edit": {
+    "message": "編輯"
+  },
+  "panel_empty_answer": {
+    "message": "agent 沒有返回回答文字。"
+  },
+  "panel_empty_detail_window": {
+    "message": "在獨立視窗執行，保留當前頁面。"
+  },
+  "panel_enable": {
+    "message": "啟用"
+  },
+  "panel_error_cli_required": {
+    "message": "本地 agent 會話需要受支援的新版 CLI。"
+  },
+  "panel_error_direct_waiting": {
+    "message": "已有一條直接傳送的訊息在等待停止確認。"
+  },
+  "panel_error_host_unconfirmed": {
+    "message": "本地主機沒有確認這個操作。"
+  },
+  "panel_error_open_from_extension": {
+    "message": "請從 chrome-use 擴充套件中開啟這個頁面。"
+  },
+  "panel_error_pending_storage": {
+    "message": "無法儲存訊息標識，訊息沒有傳送。"
+  },
+  "panel_field_effort": {
+    "message": "推理強度"
+  },
+  "panel_field_haiku_model": {
+    "message": "Haiku 模型"
+  },
+  "panel_field_model": {
+    "message": "模型"
+  },
+  "panel_field_opus_model": {
+    "message": "Opus 模型"
+  },
+  "panel_field_provider": {
+    "message": "提供方"
+  },
+  "panel_field_service_tier": {
+    "message": "服務檔位"
+  },
+  "panel_field_small_model": {
+    "message": "小模型"
+  },
+  "panel_field_sonnet_model": {
+    "message": "Sonnet 模型"
+  },
+  "panel_fork_context": {
+    "message": "這個會話接續自另一個會話，那個會話的最後一個請求結果未知。其中列出的操作可能已經生效。"
+  },
+  "panel_grant_active": {
+    "message": "agent 可以使用你的標籤頁：$TITLE$ · $ORIGIN$",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "origin": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_grant_not_adopted": {
+    "message": "已告訴 agent 可以用你的標籤頁，但它的瀏覽器會話還沒接管：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_grant_page_unusable": {
+    "message": "這個標籤頁現在顯示的頁面 agent 用不了。授權會保留，直到你收回或關閉標籤頁。"
+  },
+  "panel_grant_refused_agent_tab": {
+    "message": "這個標籤頁本來就是 agent 自己的。"
+  },
+  "panel_grant_refused_closed": {
+    "message": "這個標籤頁已關閉。"
+  },
+  "panel_grant_refused_not_web": {
+    "message": "只能把網頁交給 agent，Chrome 自身的頁面不行。"
+  },
+  "panel_grant_refused_other": {
+    "message": "另一個對話正在使用這個標籤頁，請先在那邊收回。"
+  },
+  "panel_grant_refused_web_store": {
+    "message": "Chrome 不允許擴充套件操作 Chrome 應用商店，agent 不能使用這個標籤頁。"
+  },
+  "panel_grant_switch": {
+    "message": "改為讓 agent 使用這個標籤頁"
+  },
+  "panel_grant_use": {
+    "message": "授權操作此頁"
+  },
+  "panel_grant_use_title": {
+    "message": "在這個對話裡，agent 會用你的登入狀態在 $URL$ 中操作，直到你收回標籤頁。借出期間該標籤頁的工具欄圖示顯示 AI。",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_image_attached": {
+    "message": "附加的圖片"
+  },
+  "panel_image_limit": {
+    "message": "每條訊息最多附加五張圖片。"
+  },
+  "panel_image_remove": {
+    "message": "移除圖片"
+  },
+  "panel_image_unavailable": {
+    "message": "已儲存的圖片不可用"
+  },
+  "panel_inspect_added_live": {
+    "message": "已加入訊息：$NAMES$",
+    "placeholders": {
+      "names": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_inside": {
+    "message": "位於"
+  },
+  "panel_inspect_card_no_shot": {
+    "message": "沒有截圖"
+  },
+  "panel_inspect_card_page": {
+    "message": "頁面"
+  },
+  "panel_inspect_card_selector": {
+    "message": "選擇器"
+  },
+  "panel_inspect_card_shot_alt": {
+    "message": "$NAME$ 的截圖",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_card_shot_pending": {
+    "message": "正在截圖…"
+  },
+  "panel_inspect_card_source": {
+    "message": "原始碼"
+  },
+  "panel_inspect_card_source_pending": {
+    "message": "查詢中…"
+  },
+  "panel_inspect_card_text": {
+    "message": "文字"
+  },
+  "panel_inspect_chip_aria": {
+    "message": "已選元素 $NAME$。按 Delete 移除。",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_aria_stale": {
+    "message": "已選元素 $NAME$，頁面之後變了。按 Delete 移除。",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_foreign_frame": {
+    "message": "跨站 iframe"
+  },
+  "panel_inspect_chip_in_frame": {
+    "message": "在 iframe 裡"
+  },
+  "panel_inspect_chip_in_shadow": {
+    "message": "在 Shadow DOM 裡"
+  },
+  "panel_inspect_chip_pending": {
+    "message": "截圖和原始碼位置還在獲取"
+  },
+  "panel_inspect_chip_remove": {
+    "message": "移除這個元素"
+  },
+  "panel_inspect_chip_remove_named": {
+    "message": "移除 $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_chip_stale": {
+    "message": "頁面已變"
+  },
+  "panel_inspect_chip_stale_title": {
+    "message": "點選之後頁面變了；會告訴 agent 它可能已經不在了。"
+  },
+  "panel_inspect_context_summary": {
+    "message": "$COUNT$ 個點選的元素",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_inspect_removed_live": {
+    "message": "已移除 $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_keep_going": {
+    "message": "繼續"
+  },
+  "panel_memory_summarized": {
+    "message": "記憶已壓縮"
+  },
+  "panel_memory_summarized_note": {
+    "message": "這次請求中 agent 的記憶被壓縮過；這裡顯示的歷史是完整的。"
+  },
+  "panel_model_inspection_unavailable": {
+    "message": "當前主機不支援檢查 CLI 模型。"
+  },
+  "panel_model_metadata_failed": {
+    "message": "無法獲取模型資訊：$REASON$。沒有用備用列表代替；你仍然可以輸入自定義模型 ID。",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_model_not_checked": {
+    "message": "還沒有檢查 CLI 的模型訪問許可權。"
+  },
+  "panel_model_reading": {
+    "message": "正在讀取 CLI 模型資訊…"
+  },
+  "panel_model_status": {
+    "message": "CLI 版本未驗證。$COUNT$ 個模型。$ACCOUNT$。模型能否實際使用尚未驗證。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_partial": {
+    "message": "CLI 版本未驗證。$COUNT$ 個模型（目錄不完整）。$ACCOUNT$。模型能否實際使用尚未驗證。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "account": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_model_status_version": {
+    "message": "CLI $VERSION$。$COUNT$ 個模型。$ACCOUNT$。模型能否實際使用尚未驗證。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_model_status_version_partial": {
+    "message": "CLI $VERSION$。$COUNT$ 個模型（目錄不完整）。$ACCOUNT$。模型能否實際使用尚未驗證。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      },
+      "account": {
+        "content": "$3"
+      }
+    }
+  },
+  "panel_models_count": {
+    "message": "$COUNT$ 個模型",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_new_conversation": {
+    "message": "新會話"
+  },
+  "panel_new_conversation_item": {
+    "message": "＋ 新會話"
+  },
+  "panel_no_answer": {
+    "message": "沒有響應"
+  },
+  "panel_no_conversations": {
+    "message": "還沒有會話。"
+  },
+  "panel_no_conversations_on": {
+    "message": "$DOMAIN$ 上還沒有會話。",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_old_build_busy": {
+    "message": "這個 profile 上還有舊版 chrome-use 在執行，新版暫時接管不了。請先回應或停止下面的對話，然後重新傳送。"
+  },
+  "panel_old_build_force_hint": {
+    "message": "也可以在終端執行下面的命令，停止舊版的所有對話，讓新版直接接管："
+  },
+  "panel_old_build_open": {
+    "message": "開啟"
+  },
+  "panel_old_build_stop": {
+    "message": "停止它"
+  },
+  "panel_open_earlier_conversation": {
+    "message": "開啟之前的會話"
+  },
+  "panel_open_new_conversation": {
+    "message": "開啟新會話"
+  },
+  "panel_page_chip_title": {
+    "message": "隨你的訊息一起傳送：$URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_fallback": {
+    "message": "某個頁面"
+  },
+  "panel_page_tab_last_active": {
+    "message": "你在這個視窗裡最後使用的標籤頁：$URL$。可以在列表裡換一個。",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_tab_picked": {
+    "message": "你選的標籤頁：$URL$",
+    "placeholders": {
+      "url": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_page_you_sent": {
+    "message": "你傳送的頁面"
+  },
+  "panel_pending_text_missing": {
+    "message": "原始文字已不可用；請清除警告，或檢視會話歷史。"
+  },
+  "panel_phase_read_only": {
+    "message": "只讀發現"
+  },
+  "panel_phase_ready": {
+    "message": "就緒"
+  },
+  "panel_phase_unknown": {
+    "message": "響應狀態未知"
+  },
+  "panel_pick_cancel_title": {
+    "message": "停止選擇（Esc）"
+  },
+  "panel_pick_failed": {
+    "message": "沒能在這個頁面上開始選擇。"
+  },
+  "panel_pick_permission_denied": {
+    "message": "選擇元素需要訪問這個網站的許可權。Chrome 詢問時請允許，或者在頁面上按 Alt+Shift+C。不想每個網站都問，可以在設定裡開啟「允許在所有網站選擇元素」。"
+  },
+  "panel_pick_title": {
+    "message": "選擇元素：在頁面上點一個，直接放進這裡（按住 Shift 連選）"
+  },
+  "panel_pick_unavailable": {
+    "message": "這個頁面不能選擇元素"
+  },
+  "panel_pointed_at": {
+    "message": "瀏覽器工具指向：$PAGES$",
+    "placeholders": {
+      "pages": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_choose_prompt": {
+    "message": "為這個會話選擇專案資料夾"
+  },
+  "panel_project_header": {
+    "message": "專案：$FOLDER$",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_label": {
+    "message": "專案資料夾"
+  },
+  "panel_project_manual": {
+    "message": "資料夾路徑"
+  },
+  "panel_project_manual_hint": {
+    "message": "這臺電腦沒有資料夾選擇器，請輸入資料夾的完整路徑。"
+  },
+  "panel_project_none_hint": {
+    "message": "agent 在這個會話的私有資料夾裡工作。選一個專案資料夾，它就能在你的專案裡讀寫檔案。"
+  },
+  "panel_project_other": {
+    "message": "選擇資料夾…"
+  },
+  "panel_project_pi": {
+    "message": "Pi 只能在私有資料夾中工作。"
+  },
+  "panel_project_private": {
+    "message": "不選工作目錄"
+  },
+  "panel_project_remember": {
+    "message": "以後在 $SITE$ 上都用這個專案嗎？",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_remember_no": {
+    "message": "暫不"
+  },
+  "panel_project_remember_yes": {
+    "message": "記住"
+  },
+  "panel_project_remembered": {
+    "message": "$SITE$ 以後會用這個專案。",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_site_hint": {
+    "message": "$SITE$ 記住的專案",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_repo_hint": {
+    "message": "按倉庫匹配：$REPO$",
+    "placeholders": {
+      "repo": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_key_hint": {
+    "message": "按專案匹配：$PROJECT$",
+    "placeholders": {
+      "project": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_label": {
+    "message": "記住的範圍"
+  },
+  "panel_project_scope_repository": {
+    "message": "這個倉庫 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com/owner/repo"
+      }
+    }
+  },
+  "panel_project_scope_app": {
+    "message": "這個應用 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_project": {
+    "message": "這個專案 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_project_scope_site": {
+    "message": "整個網站 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "github.com"
+      }
+    }
+  },
+  "panel_project_scope_path": {
+    "message": "這個路徑 · $SCOPE$",
+    "placeholders": {
+      "scope": {
+        "content": "$1",
+        "example": "example.com/docs"
+      }
+    }
+  },
+  "panel_project_named": {
+    "message": "$NAME$（$SCOPE$）",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      },
+      "scope": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_project_use": {
+    "message": "使用"
+  },
+  "panel_question": {
+    "message": "問題"
+  },
+  "panel_queue_count": {
+    "message": "$COUNT$ 條排隊中",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_count_paused": {
+    "message": "$COUNT$ 條排隊中，已暫停",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queue_unconfirmed": {
+    "message": "傳送未確認；正在檢查已儲存的訊息"
+  },
+  "panel_queued": {
+    "message": "$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_direct": {
+    "message": "停止後傳送：$TEXT$",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_queued_edit_label": {
+    "message": "編輯排隊中的訊息"
+  },
+  "panel_queued_empty": {
+    "message": "請輸入訊息，或把它移出佇列。"
+  },
+  "panel_queued_load_first": {
+    "message": "請先載入完整的排隊訊息再修改。"
+  },
+  "panel_queued_load_full": {
+    "message": "載入全文"
+  },
+  "panel_queued_loaded": {
+    "message": "已載入完整的排隊訊息。"
+  },
+  "panel_queued_remove": {
+    "message": "移除"
+  },
+  "panel_queued_save": {
+    "message": "儲存修改"
+  },
+  "panel_queued_saved": {
+    "message": "修改已儲存，正在讀取佇列。"
+  },
+  "panel_queued_unconfirmed": {
+    "message": "修改未確認。請重新整理佇列後再編輯。"
+  },
+  "panel_recovery_action": {
+    "message": "$TOOL$ · 可能已生效",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_action_on": {
+    "message": "$TOOL$（$HOST$）· 可能已生效",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_recovery_alive": {
+    "message": "舊的 agent 程序仍在執行。"
+  },
+  "panel_writer_busy": {
+    "message": "另一個 Codex 視窗正在使用此會話，本次訊息未傳送。請在原視窗釋放會話後重新傳送，也可以從已有歷史建立獨立副本。"
+  },
+  "panel_writer_legacy": {
+    "message": "Codex 未能恢復會話，可能有其他視窗正在使用。可以從已有歷史建立副本，原會話會保留。"
+  },
+  "panel_writer_copy": {
+    "message": "從歷史建立獨立副本"
+  },
+  "panel_writer_context": {
+    "message": "傳送第一條訊息時會從已儲存的歷史建立獨立的 Codex 會話。之前失敗的訊息不會自動重發。"
+  },
+  "panel_recovery_continue": {
+    "message": "在新會話中繼續"
+  },
+  "panel_recovery_end": {
+    "message": "結束舊的 agent 程序"
+  },
+  "panel_recovery_end_unconfirmed": {
+    "message": "未能確認舊的 agent 程序已結束。"
+  },
+  "panel_recovery_ended": {
+    "message": "舊的 agent 程序已結束。"
+  },
+  "panel_recovery_exited": {
+    "message": "舊的 agent 程序已退出。"
+  },
+  "panel_recovery_forked": {
+    "message": "這個請求已在新會話中繼續。"
+  },
+  "panel_recovery_no_options": {
+    "message": "它的狀態無法確認，所以不提供結束程序或在新會話中繼續的選項。正常新建的會話不會停止舊的 agent。"
+  },
+  "panel_recovery_review": {
+    "message": "檢視可能發生了什麼"
+  },
+  "panel_recovery_review_failed": {
+    "message": "檢視失敗：$REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_recovery_state_unknown": {
+    "message": "chrome-use 無法判斷舊的 agent 程序是否仍在執行。"
+  },
+  "panel_recovery_unknown": {
+    "message": "這個請求的結果未知。瀏覽器操作可能已經生效。"
+  },
+  "panel_redirect": {
+    "message": "請求開啟 $ASKED$，實際到達 $LANDED$",
+    "placeholders": {
+      "asked": {
+        "content": "$1"
+      },
+      "landed": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_request_changed": {
+    "message": "這個請求已經變了。請重新檢視後再回答。"
+  },
+  "panel_request_decision": {
+    "message": "這個操作需要你做決定。"
+  },
+  "panel_request_form_unsafe": {
+    "message": "這個表單無法在這裡安全填寫。請拒絕或取消這個請求。"
+  },
+  "panel_request_mcp": {
+    "message": "MCP 伺服器需要你做決定。"
+  },
+  "panel_request_needs_input": {
+    "message": "agent 需要你的輸入"
+  },
+  "panel_request_opencode": {
+    "message": "OpenCode 工具請求"
+  },
+  "panel_request_permissions": {
+    "message": "請審批這一輪請求的訪問許可權。"
+  },
+  "panel_request_review": {
+    "message": "審批 agent 的請求"
+  },
+  "panel_request_sent": {
+    "message": "選擇已傳送，等待 agent 繼續。"
+  },
+  "panel_request_stop_requested": {
+    "message": "已請求停止，不能再允許。你仍然可以拒絕。"
+  },
+  "panel_request_tool": {
+    "message": "工具請求"
+  },
+  "panel_request_truncated": {
+    "message": "請求預覽不完整。批准任何操作之前，請先停止這次回覆。"
+  },
+  "panel_request_unconfirmed": {
+    "message": "回應未確認。正在等待 agent 的當前狀態。"
+  },
+  "panel_request_unsupported": {
+    "message": "這個請求需要的回應格式無法在這裡顯示。請停止這次回覆，到 CLI 中檢視請求。"
+  },
+  "panel_requirement": {
+    "message": "要求"
+  },
+  "panel_respond_unconfirmed": {
+    "message": "回應未確認。請先讀取當前狀態再重試。"
+  },
+  "panel_resume_agent": {
+    "message": "Agent"
+  },
+  "panel_resume_cancel": {
+    "message": "取消"
+  },
+  "panel_resume_close": {
+    "message": "關閉"
+  },
+  "panel_resume_command_hint": {
+    "message": "繼續在終端裡開始的會話"
+  },
+  "panel_resume_confirm": {
+    "message": "仍在這裡繼續"
+  },
+  "panel_resume_continued": {
+    "message": "繼續自 $AGENT$ 會話。",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_continued_in": {
+    "message": "繼續自 $DIR$ 中的 $AGENT$ 會話。",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      },
+      "dir": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_resume_delete_keeps": {
+    "message": "從這臺電腦上刪除它在面板裡的記錄和瀏覽器標籤頁。它所繼續的 CLI 會話會保留，仍可在終端裡使用。"
+  },
+  "panel_resume_earlier": {
+    "message": "此前的會話內容 · $COUNT$ 條訊息",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_earlier_one": {
+    "message": "此前的會話內容 · 1 條訊息"
+  },
+  "panel_resume_empty": {
+    "message": "沒有找到會話。"
+  },
+  "panel_resume_empty_query": {
+    "message": "沒有與“$QUERY$”匹配的會話。",
+    "placeholders": {
+      "query": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_loading": {
+    "message": "正在查詢會話…"
+  },
+  "panel_resume_menu_item": {
+    "message": "繼續已有會話…"
+  },
+  "panel_resume_not_recorded": {
+    "message": "更早的歷史沒有記錄。"
+  },
+  "panel_resume_omitted": {
+    "message": "有 $COUNT$ 條更早的訊息沒有匯入。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_omitted_one": {
+    "message": "有 1 條更早的訊息沒有匯入。"
+  },
+  "panel_resume_open": {
+    "message": "已在面板中"
+  },
+  "panel_resume_other": {
+    "message": "其他"
+  },
+  "panel_resume_ownership": {
+    "message": "在這裡繼續會話後，請不要同時在終端裡繼續使用它。"
+  },
+  "panel_resume_project_refused": {
+    "message": "該會話的資料夾 $FOLDER$ 是系統資料夾或主目錄，所以這個會話改在私有資料夾中工作。",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_project_toggle": {
+    "message": "顯示或隱藏 $FOLDER$ 裡的會話",
+    "placeholders": {
+      "folder": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_resuming": {
+    "message": "正在開啟…"
+  },
+  "panel_resume_running": {
+    "message": "在別處執行中"
+  },
+  "panel_resume_search": {
+    "message": "搜尋會話"
+  },
+  "panel_resume_show_less": {
+    "message": "收起"
+  },
+  "panel_resume_show_more": {
+    "message": "展開顯示另外 $COUNT$ 個",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_site_project": {
+    "message": "本站"
+  },
+  "panel_resume_title": {
+    "message": "繼續已有會話"
+  },
+  "panel_resume_tools": {
+    "message": "工具"
+  },
+  "panel_resume_unsafe": {
+    "message": "這個會話仍在另一個終端裡執行；在這裡繼續可能會損壞它的歷史記錄。"
+  },
+  "panel_resume_unsafe_hint": {
+    "message": "請先在那邊關閉它，或者仍然繼續。"
+  },
+  "panel_resume_unsupported": {
+    "message": "這裡無法繼續 $AGENT$ 的會話。",
+    "placeholders": {
+      "agent": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_resume_untitled": {
+    "message": "未命名會話"
+  },
+  "panel_resume_update_cli": {
+    "message": "請更新 chrome-use CLI 後再繼續已有會話。"
+  },
+  "panel_retry_default_model": {
+    "message": "用預設模型重試"
+  },
+  "panel_role_answer": {
+    "message": "回答"
+  },
+  "panel_role_progress": {
+    "message": "進度說明"
+  },
+  "panel_role_response": {
+    "message": "回覆"
+  },
+  "panel_schedule_acknowledge": {
+    "message": "知道了，結果未知"
+  },
+  "panel_schedule_daily_at": {
+    "message": "每天 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_delete": {
+    "message": "刪除定時任務"
+  },
+  "panel_schedule_disabled": {
+    "message": "已停用"
+  },
+  "panel_schedule_editing": {
+    "message": "編輯「$NAME$」",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_enabled": {
+    "message": "已啟用"
+  },
+  "panel_schedule_every": {
+    "message": "每 $MINUTES$ 分鐘",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_last": {
+    "message": "上次：$RESULT$",
+    "placeholders": {
+      "result": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_next": {
+    "message": "下次：$TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedule_not_run": {
+    "message": "尚未執行"
+  },
+  "panel_schedule_open_run": {
+    "message": "開啟這次執行"
+  },
+  "panel_schedule_run_now": {
+    "message": "立即執行"
+  },
+  "panel_schedule_weekdays_at": {
+    "message": "工作日 $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_schedules_empty": {
+    "message": "還沒有定時任務。新建一個，讓提示按時自動執行。"
+  },
+  "panel_scope_site": {
+    "message": "本站"
+  },
+  "panel_scope_site_domain": {
+    "message": "本站 · $DOMAIN$",
+    "placeholders": {
+      "domain": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_send": {
+    "message": "傳送"
+  },
+  "panel_send_answers": {
+    "message": "傳送回答"
+  },
+  "panel_send_label": {
+    "message": "傳送訊息"
+  },
+  "panel_send_now": {
+    "message": "立即傳送"
+  },
+  "panel_send_queue_label": {
+    "message": "排隊傳送訊息"
+  },
+  "panel_send_queue_title": {
+    "message": "排隊：當前回覆結束後傳送"
+  },
+  "panel_send_stop_and_send": {
+    "message": "停止併傳送"
+  },
+  "panel_sent_with": {
+    "message": "隨訊息傳送：$PAGE$",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_skill_ambiguous": {
+    "message": "請在選擇列表裡選定要用哪個來源的技能。"
+  },
+  "panel_skill_disabled": {
+    "message": "已停用"
+  },
+  "panel_skill_none": {
+    "message": "不使用技能"
+  },
+  "panel_skill_unknown": {
+    "message": "技能不存在或已停用。請重新整理技能，或在選擇列表裡選一項。"
+  },
+  "panel_skill_use": {
+    "message": "使用"
+  },
+  "panel_skills_empty": {
+    "message": "這個 agent 沒有可用的技能。"
+  },
+  "panel_speaker_assistant": {
+    "message": "助手"
+  },
+  "panel_speaker_status": {
+    "message": "回覆狀態"
+  },
+  "panel_speaker_you": {
+    "message": "你"
+  },
+  "panel_stall_banner": {
+    "message": "$TEXT$沒有自動停止任何操作。",
+    "placeholders": {
+      "text": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_no_activity": {
+    "message": "agent 已經有一段時間沒有動作了。"
+  },
+  "panel_stall_no_progress": {
+    "message": "上一步之後頁面沒有變化。"
+  },
+  "panel_stall_repeated_failure": {
+    "message": "同一步驟反覆失敗。"
+  },
+  "panel_stall_repeated_failure_times": {
+    "message": "同一步驟失敗了 $COUNT$ 次。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stall_repeated_result": {
+    "message": "agent 重複了同一步驟，結果都一樣。"
+  },
+  "panel_stall_repeated_result_times": {
+    "message": "agent 重複了同一步驟 $COUNT$ 次，結果都一樣。",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_step_no_record": {
+    "message": "沒有執行記錄"
+  },
+  "panel_step_reported_late": {
+    "message": "請求結束後才上報"
+  },
+  "panel_step_unfinished": {
+    "message": "未完成；可能已經執行"
+  },
+  "panel_steps_failed": {
+    "message": "$COUNT$ 步失敗",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_failed_named": {
+    "message": "$COUNT$ 步失敗：$NAMES$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "names": {
+        "content": "$2"
+      }
+    }
+  },
+  "panel_steps_many": {
+    "message": "$COUNT$ 步",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_steps_one": {
+    "message": "$COUNT$ 步",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stop": {
+    "message": "停止"
+  },
+  "panel_stray_no_record": {
+    "message": "$TOOL$：沒有執行記錄",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_stray_unfinished": {
+    "message": "$TOOL$：未完成；可能已經執行",
+    "placeholders": {
+      "tool": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_days_ago": {
+    "message": "$COUNT$ 天前",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_hours_ago": {
+    "message": "$COUNT$ 小時前",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_time_just_now": {
+    "message": "剛剛"
+  },
+  "panel_time_minutes_ago": {
+    "message": "$COUNT$ 分鐘前",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_tool_failed": {
+    "message": "失敗"
+  },
+  "panel_tool_running": {
+    "message": "執行中"
+  },
+  "panel_tools_browser_only": {
+    "message": "僅瀏覽器"
+  },
+  "panel_tools_read_files": {
+    "message": "瀏覽器和讀取檔案"
+  },
+  "panel_tools_read_files_codex": {
+    "message": "瀏覽器和讀取檔案（Codex shell 仍可用）"
+  },
+  "panel_tools_run_commands": {
+    "message": "瀏覽器、檔案和命令"
+  },
+  "panel_tools_write_files": {
+    "message": "瀏覽器、讀寫檔案"
+  },
+  "panel_unavailable_cancelled": {
+    "message": "下載已取消"
+  },
+  "panel_unavailable_changed": {
+    "message": "複製過程中檔案發生了變化"
+  },
+  "panel_unavailable_encoder_failed": {
+    "message": "ffmpeg 無法編碼這段錄屏"
+  },
+  "panel_unavailable_encoder_missing": {
+    "message": "未安裝 ffmpeg"
+  },
+  "panel_unavailable_failed": {
+    "message": "捕獲失敗"
+  },
+  "panel_unavailable_interrupted": {
+    "message": "捕獲被中斷"
+  },
+  "panel_unavailable_linked": {
+    "message": "檔案是一個連結"
+  },
+  "panel_unavailable_missing": {
+    "message": "檔案不存在"
+  },
+  "panel_unavailable_not_owned": {
+    "message": "檔案屬於其他使用者"
+  },
+  "panel_unavailable_not_regular": {
+    "message": "不是普通檔案"
+  },
+  "panel_unavailable_path_mismatch": {
+    "message": "檔案不在 chrome-use 存放的位置"
+  },
+  "panel_unavailable_quota": {
+    "message": "這個會話的檔案空間已用完"
+  },
+  "panel_unavailable_timeout": {
+    "message": "捕獲超時"
+  },
+  "panel_unavailable_too_large": {
+    "message": "檔案太大，無法保留副本"
+  },
+  "panel_unlinked_many": {
+    "message": "$COUNT$ 條瀏覽器記錄未對應到步驟",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_unlinked_one": {
+    "message": "$COUNT$ 條瀏覽器記錄未對應到步驟",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_failed": {
+    "message": "agent 沒能使用這個標籤頁，所以在它自己的視窗裡工作：$ERROR$",
+    "placeholders": {
+      "error": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_work_in_window_page": {
+    "message": "agent 不能使用這個頁面（Chrome 頁面或非網頁），所以在它自己的視窗裡工作。"
+  },
+  "panel_work_in_window_taken_back": {
+    "message": "你已收回這個標籤頁，agent 現在在它自己的視窗裡工作。"
+  },
+  "panel_work_in_window_web_store": {
+    "message": "Chrome 不允許擴充套件操作 Chrome 應用商店，所以 agent 在它自己的視窗裡工作。"
+  },
+  "panel_working": {
+    "message": "工作中"
+  },
+  "panel_working_folder": {
+    "message": "工作目錄：$PATH$",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_your_answer": {
+    "message": "你的回答"
+  },
+  "popup_desc_after_name": {
+    "message": " CLI 只在你要求時，在這臺電腦上操作你自己已登入的 Chrome 標籤頁。"
+  },
+  "popup_desc_before_name": {
+    "message": "本機的 "
+  },
+  "popup_docs": {
+    "message": "文件"
+  },
+  "popup_hint_check": {
+    "message": "檢查本機 CLI 連線："
+  },
+  "popup_hint_check_and_reopen": {
+    "message": "檢查本機 CLI，然後重新開啟這個彈窗來重連："
+  },
+  "popup_hint_install_host": {
+    "message": "本機的 chrome-use CLI 尚未為這個 Chrome 註冊本地 host。如果這個 Chrome 是用 --user-data-dir 單獨啟動的（例如由指令碼拉起），也請執行下方命令：在 macOS/Linux 上，它會一併為正在執行的這類 Chrome 註冊。之後重新開啟側欄。"
+  },
+  "popup_inspect": {
+    "message": "點選元素"
+  },
+  "popup_inspect_failed": {
+    "message": "無法在此頁面上啟動點選改程式碼。"
+  },
+  "popup_inspect_title": {
+    "message": "在此頁面上選中一個元素，把修改請求發給你的程式設計 agent（Alt+Shift+C）"
+  },
+  "popup_privacy": {
+    "message": "本地執行 · 不做跟蹤"
+  },
+  "popup_settings": {
+    "message": "設定"
+  },
+  "popup_standalone": {
+    "message": "請從 chrome-use 擴充套件裡開啟這個彈窗"
+  },
+  "popup_status_checking": {
+    "message": "正在檢查…"
+  },
+  "popup_status_checking_detail": {
+    "message": "正在聯絡本機 CLI"
+  },
+  "popup_status_connected": {
+    "message": "已連線"
+  },
+  "popup_status_connected_detail": {
+    "message": "已確認與本機 CLI 的連線"
+  },
+  "popup_status_connecting": {
+    "message": "正在連線…"
+  },
+  "popup_status_connecting_detail": {
+    "message": "正在等待本機 CLI 響應"
+  },
+  "popup_status_not_paired": {
+    "message": "未配對"
+  },
+  "popup_status_not_paired_detail": {
+    "message": "沒有連上本機的 chrome-use CLI"
+  },
+  "popup_tab_count": {
+    "message": "$COUNT$ 個標籤頁",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "popup_tab_count_one": {
+    "message": "1 個標籤頁"
+  },
+  "popup_tagline": {
+    "message": "本地瀏覽器自動化橋接"
+  },
+  "sidepanel_access_browser_only_claude_pi": {
+    "message": "僅瀏覽器（Claude 或 Pi）"
+  },
+  "sidepanel_access_read_files": {
+    "message": "瀏覽器和讀檔案"
+  },
+  "sidepanel_access_run_commands": {
+    "message": "瀏覽器、檔案和命令"
+  },
+  "sidepanel_access_write_files": {
+    "message": "瀏覽器、讀寫檔案"
+  },
+  "sidepanel_agent": {
+    "message": "agent"
+  },
+  "sidepanel_agent_configuration": {
+    "message": "agent 配置"
+  },
+  "sidepanel_agent_requests": {
+    "message": "agent 請求"
+  },
+  "sidepanel_agent_settings": {
+    "message": "agent 設定"
+  },
+  "sidepanel_agent_working": {
+    "message": "agent 正在工作"
+  },
+  "sidepanel_agents_and_models_label": {
+    "message": "agent 與模型"
+  },
+  "sidepanel_agents_and_models_title": {
+    "message": "agent 與模型"
+  },
+  "sidepanel_allowed_tools": {
+    "message": "允許的工具"
+  },
+  "sidepanel_apply_config_hint": {
+    "message": "會修改這臺機器上該 agent 的設定。正在執行的會話保持當前配置。"
+  },
+  "sidepanel_apply_configuration": {
+    "message": "應用配置"
+  },
+  "sidepanel_attach_images": {
+    "message": "新增圖片"
+  },
+  "sidepanel_back_title": {
+    "message": "返回對話"
+  },
+  "sidepanel_changes_to_apply": {
+    "message": "將要應用的改動"
+  },
+  "sidepanel_checking_connection": {
+    "message": "正在檢查本地連線…"
+  },
+  "sidepanel_clear_send_warning": {
+    "message": "清除傳送警告"
+  },
+  "sidepanel_cli_default": {
+    "message": "CLI 預設"
+  },
+  "sidepanel_close": {
+    "message": "關閉"
+  },
+  "sidepanel_conversation_label": {
+    "message": "會話"
+  },
+  "sidepanel_conversation_options": {
+    "message": "會話選項"
+  },
+  "sidepanel_conversation_scope": {
+    "message": "顯示哪些會話"
+  },
+  "sidepanel_conversations": {
+    "message": "會話列表"
+  },
+  "sidepanel_custom_model": {
+    "message": "自定義模型 ID"
+  },
+  "sidepanel_custom_model_placeholder": {
+    "message": "覆蓋模型選單的選擇"
+  },
+  "sidepanel_custom_program": {
+    "message": "自定義程式"
+  },
+  "sidepanel_custom_program_placeholder": {
+    "message": "使用自動發現的程式"
+  },
+  "sidepanel_default_model": {
+    "message": "預設模型"
+  },
+  "sidepanel_delete": {
+    "message": "刪除"
+  },
+  "sidepanel_delete_confirm_detail": {
+    "message": "會從這臺電腦上刪除它的側欄記錄、agent CLI 自己的會話檔案和它的瀏覽器標籤頁。此操作無法撤銷。"
+  },
+  "sidepanel_delete_confirm_title": {
+    "message": "刪除這個會話？"
+  },
+  "sidepanel_delete_conversation": {
+    "message": "刪除會話"
+  },
+  "sidepanel_discard_preview": {
+    "message": "放棄預覽"
+  },
+  "sidepanel_empty_detail": {
+    "message": "預設在當前標籤頁操作，也可選擇獨立視窗。"
+  },
+  "sidepanel_empty_title": {
+    "message": "今天想做什麼？"
+  },
+  "sidepanel_enabled": {
+    "message": "啟用"
+  },
+  "sidepanel_example_tasks": {
+    "message": "示例任務"
+  },
+  "sidepanel_extension_settings": {
+    "message": "擴充套件設定"
+  },
+  "sidepanel_find_again": {
+    "message": "重新查詢"
+  },
+  "sidepanel_follow_permission_switch": {
+    "message": "跟隨許可權開關"
+  },
+  "sidepanel_full_access": {
+    "message": "完整許可權"
+  },
+  "sidepanel_grant_take_back": {
+    "message": "收回標籤頁"
+  },
+  "sidepanel_import_archive": {
+    "message": "本地 ZIP 或 .skill 壓縮包"
+  },
+  "sidepanel_import_folder": {
+    "message": "本地資料夾"
+  },
+  "sidepanel_import_git": {
+    "message": "Git HTTPS 地址"
+  },
+  "sidepanel_import_skills": {
+    "message": "匯入技能"
+  },
+  "sidepanel_import_source": {
+    "message": "匯入來源"
+  },
+  "sidepanel_import_source_placeholder": {
+    "message": "絕對路徑或倉庫地址"
+  },
+  "sidepanel_inspect_chips": {
+    "message": "點選的元素"
+  },
+  "sidepanel_inspect_replies": {
+    "message": "agent 的回覆"
+  },
+  "sidepanel_jump_latest": {
+    "message": "↓ 最新"
+  },
+  "sidepanel_keep": {
+    "message": "保留"
+  },
+  "sidepanel_library_skill_name": {
+    "message": "技能庫中的名稱"
+  },
+  "sidepanel_local_agents": {
+    "message": "本地 agent"
+  },
+  "sidepanel_local_agents_hint": {
+    "message": "在這臺電腦上找到的 agent CLI。「配置」會修改 CLI 自己的設定。"
+  },
+  "sidepanel_message_keys": {
+    "message": "Enter 傳送 · Ctrl/⌘+Enter 停止併傳送 · Shift+Enter 換行"
+  },
+  "sidepanel_message_label": {
+    "message": "訊息"
+  },
+  "sidepanel_message_placeholder": {
+    "message": "輸入任務，@ 引用標籤頁，/ 選擇技能"
+  },
+  "sidepanel_model": {
+    "message": "模型"
+  },
+  "sidepanel_model_status_unchecked": {
+    "message": "尚未檢查 CLI 的模型訪問。"
+  },
+  "sidepanel_more_options": {
+    "message": "更多選項"
+  },
+  "sidepanel_new_conversation": {
+    "message": "新會話"
+  },
+  "sidepanel_new_conversation_options": {
+    "message": "新會話選項"
+  },
+  "sidepanel_new_schedule": {
+    "message": "新建定時任務"
+  },
+  "sidepanel_no_skill": {
+    "message": "不用技能"
+  },
+  "sidepanel_open_in_tab": {
+    "message": "在標籤頁中開啟"
+  },
+  "sidepanel_page_detach": {
+    "message": "不傳送這個頁面"
+  },
+  "sidepanel_page_from_window": {
+    "message": "頁面："
+  },
+  "sidepanel_page_picker": {
+    "message": "這個視窗裡的哪個標籤頁"
+  },
+  "sidepanel_page_title": {
+    "message": "chrome-use 助手"
+  },
+  "sidepanel_phase_ready": {
+    "message": "就緒"
+  },
+  "sidepanel_pick_cancel": {
+    "message": "取消"
+  },
+  "sidepanel_pick_element": {
+    "message": "選擇元素"
+  },
+  "sidepanel_pick_hint": {
+    "message": "在頁面上點一個元素 · Shift+點選可連選 · Esc 取消"
+  },
+  "sidepanel_preview_changes": {
+    "message": "預覽改動"
+  },
+  "sidepanel_privacy_hint": {
+    "message": "你的 CLI 可能會把任務和頁面觀察結果發給它配置的模型服務。會話記錄保留在這臺電腦上。"
+  },
+  "sidepanel_prompt": {
+    "message": "提示詞"
+  },
+  "sidepanel_queued_messages": {
+    "message": "排隊中的訊息"
+  },
+  "sidepanel_reasoning_effort": {
+    "message": "推理強度"
+  },
+  "sidepanel_record_task": {
+    "message": "錄製這個任務"
+  },
+  "sidepanel_record_task_hint": {
+    "message": "只為這條訊息錄製 agent 的瀏覽器標籤頁。錄影保留在這臺電腦上。"
+  },
+  "sidepanel_recovery_hint": {
+    "message": "未確認是否送達。重試會使用同一個訊息 ID。清除這條警告不會取消可能已送達 agent 的任務。"
+  },
+  "sidepanel_refresh": {
+    "message": "重新整理"
+  },
+  "sidepanel_refresh_schedules": {
+    "message": "重新整理定時任務"
+  },
+  "sidepanel_refresh_skills": {
+    "message": "重新整理技能"
+  },
+  "sidepanel_reload_models": {
+    "message": "從 CLI 重新讀取模型"
+  },
+  "sidepanel_restore_change": {
+    "message": "還原這次改動"
+  },
+  "sidepanel_resume_queue": {
+    "message": "按順序繼續"
+  },
+  "sidepanel_retry_same_message": {
+    "message": "重試同一條訊息"
+  },
+  "sidepanel_save_conversation_options": {
+    "message": "儲存會話選項"
+  },
+  "sidepanel_save_library_skill": {
+    "message": "儲存到技能庫"
+  },
+  "sidepanel_save_schedule": {
+    "message": "儲存定時任務"
+  },
+  "sidepanel_schedule_advanced": {
+    "message": "模型與工具"
+  },
+  "sidepanel_schedule_automatic": {
+    "message": "自動允許範圍內的工具"
+  },
+  "sidepanel_schedule_cron": {
+    "message": "五段式 cron"
+  },
+  "sidepanel_schedule_daily": {
+    "message": "每天 HH:MM"
+  },
+  "sidepanel_schedule_effort_placeholder": {
+    "message": "CLI 預設；僅限 Codex 或 Claude"
+  },
+  "sidepanel_schedule_interval": {
+    "message": "每 N 分鐘"
+  },
+  "sidepanel_schedule_name": {
+    "message": "名稱"
+  },
+  "sidepanel_schedule_timing_placeholder": {
+    "message": "60、09:00 或 0 9 * * 1-5"
+  },
+  "sidepanel_schedule_weekdays": {
+    "message": "工作日 HH:MM"
+  },
+  "sidepanel_schedule_when": {
+    "message": "時間"
+  },
+  "sidepanel_scheduled_prompts": {
+    "message": "定時提示"
+  },
+  "sidepanel_schedules_hint": {
+    "message": "本地 agent 服務執行時才會執行。時間使用這臺主機的本地時區。錯過的週期只補跑一次。結果未知的執行需要你先確認，下一次才能開始。"
+  },
+  "sidepanel_scope_all": {
+    "message": "全部"
+  },
+  "sidepanel_scope_this_site": {
+    "message": "本站"
+  },
+  "sidepanel_send_message": {
+    "message": "傳送訊息"
+  },
+  "sidepanel_service_tier": {
+    "message": "服務等級"
+  },
+  "sidepanel_skill": {
+    "message": "技能"
+  },
+  "sidepanel_skill_editor": {
+    "message": "編寫技能"
+  },
+  "sidepanel_skill_library": {
+    "message": "技能庫"
+  },
+  "sidepanel_skill_library_hint": {
+    "message": "技能庫裡的條目由這個 Chrome 使用者資料中的 agent 共用。你已有的技能在這裡只讀。"
+  },
+  "sidepanel_skill_name_placeholder": {
+    "message": "小寫名稱，用連字元分隔"
+  },
+  "sidepanel_skills": {
+    "message": "技能"
+  },
+  "sidepanel_stop": {
+    "message": "停止"
+  },
+  "sidepanel_stop_and_send": {
+    "message": "停止併傳送"
+  },
+  "sidepanel_suggest_links": {
+    "message": "解釋頁面上的連結"
+  },
+  "sidepanel_suggest_summarize": {
+    "message": "總結這個頁面"
+  },
+  "sidepanel_suggest_table": {
+    "message": "提取頁面上的表格"
+  },
+  "sidepanel_tab_agents": {
+    "message": "agent"
+  },
+  "sidepanel_tab_schedules": {
+    "message": "定時任務"
+  },
+  "sidepanel_tier_priority": {
+    "message": "優先"
+  },
+  "sidepanel_tier_priority_codex": {
+    "message": "優先（Codex）"
+  },
+  "sidepanel_tier_standard": {
+    "message": "標準"
+  },
+  "sidepanel_tier_standard_codex": {
+    "message": "標準（Codex）"
+  },
+  "sidepanel_transcript": {
+    "message": "會話記錄"
+  },
+  "sidepanel_turn_options_hint": {
+    "message": "只作用於這個會話。改動從下一次回覆開始生效，不會修改 CLI 設定。"
+  },
+  "sidepanel_work_in": {
+    "message": "agent 工作位置"
+  },
+  "sidepanel_work_in_tab": {
+    "message": "這個標籤頁"
+  },
+  "sidepanel_work_in_window": {
+    "message": "獨立視窗"
+  },
+  "timeline_assessment_blocked": {
+    "message": "受阻"
+  },
+  "timeline_assessment_checks_passed": {
+    "message": "agent 的瀏覽器檢查已透過"
+  },
+  "timeline_assessment_not_checked": {
+    "message": "未檢查"
+  },
+  "timeline_assessment_read_only": {
+    "message": "只讀，無需檢查"
+  },
+  "timeline_assessment_not_recorded": {
+    "message": "未記錄檢查"
+  },
+  "timeline_assessment_pending": {
+    "message": "等待評估"
+  },
+  "timeline_assessment_some_checks_passed": {
+    "message": "部分檢查已透過"
+  },
+  "timeline_error_chunks_out_of_order": {
+    "message": "已完成的回覆分段到達順序錯亂。"
+  },
+  "timeline_error_cursor_mismatch": {
+    "message": "會話遊標與收到的事件不一致。"
+  },
+  "timeline_error_history_gap": {
+    "message": "會話記錄有缺口。請先重新整理，再以此檢視為準。"
+  },
+  "timeline_note_failed_queue_paused": {
+    "message": "回覆失敗。排隊的訊息已暫停。"
+  },
+  "timeline_note_interrupted_queue_paused": {
+    "message": "回覆已中斷。排隊的訊息已暫停。"
+  },
+  "timeline_outcome_completed": {
+    "message": "已完成"
+  },
+  "timeline_outcome_failed": {
+    "message": "失敗"
+  },
+  "timeline_outcome_interrupted": {
+    "message": "已中斷"
+  },
+  "timeline_outcome_unknown": {
+    "message": "結果未知"
+  },
+  "timeline_phase_failed": {
+    "message": "回覆失敗"
+  },
+  "timeline_phase_idle": {
+    "message": "就緒"
+  },
+  "timeline_phase_interrupted": {
+    "message": "回覆已中斷"
+  },
+  "timeline_phase_recovery_required": {
+    "message": "上一次結果未確認"
+  },
+  "timeline_phase_running": {
+    "message": "正在回覆"
+  },
+  "timeline_phase_starting": {
+    "message": "正在啟動 agent"
+  },
+  "timeline_phase_stopping": {
+    "message": "等待停止確認"
+  },
+  "timeline_phase_waiting_input": {
+    "message": "等待你的輸入"
+  },
+  "timeline_queue_edited": {
+    "message": "傳送前已編輯"
+  },
+  "timeline_queue_removed": {
+    "message": "已移出佇列"
+  },
+  "timeline_tool_browser": {
+    "message": "瀏覽器 · $TOOL$",
+    "placeholders": {
+      "tool": {
+        "content": "$1",
+        "example": "open"
+      }
+    }
+  },
+  "timeline_tool_changed_files": {
+    "message": "修改了檔案"
+  },
+  "timeline_tool_generic": {
+    "message": "工具"
+  },
+  "timeline_tool_preview_shortened": {
+    "message": "[工具預覽已截短]"
+  },
+  "timeline_tool_ran_command": {
+    "message": "執行了命令"
+  },
+  "timeline_tool_result": {
+    "message": "工具結果"
+  },
+  "timeline_tool_searched_web": {
+    "message": "搜尋了網頁"
+  },
+  "timeline_verdict_confirmed": {
+    "message": "已確認"
+  },
+  "timeline_verdict_failed": {
+    "message": "失敗"
+  },
+  "timeline_verdict_no_browser_record": {
+    "message": "無瀏覽器記錄"
+  },
+  "timeline_verdict_not_checked": {
+    "message": "未檢查"
+  },
+  "timeline_verdict_page_not_recorded": {
+    "message": "未記錄頁面"
+  },
+  "options_pick_all_name": {
+    "message": "允許 chrome-use 訪問所有網站"
+  },
+  "options_pick_all_hint": {
+    "message": "在 chrome-use 開啟的標籤裡，密碼管理器的選單（Bitwarden、1Password 等）擋住輸入框時，chrome-use 會讓輸入框失焦來關掉選單；不開這個就只能等你按 Esc。開了之後，選擇元素也不用在每個網站單獨確認。Chrome 只問一次。外掛只在 chrome-use 自己開啟的標籤裡、或者你選擇元素時才接觸頁面。"
+  },
+  "options_site_access_heading": {
+    "message": "網站訪問"
+  },
+  "popup_site_access_text": {
+    "message": "網站訪問未開啟：密碼管理器的選單擋住 chrome-use 標籤裡的輸入框時，agent 只能等你按 Esc。"
+  },
+  "popup_site_access_button": {
+    "message": "允許訪問所有網站"
+  },
+  "bg_site_access_title": {
+    "message": "密碼管理器的選單擋住了 chrome-use"
+  },
+  "bg_site_access_message": {
+    "message": "點這裡允許 chrome-use 訪問所有網站，下次它就能自己關掉選單。"
+  },
+  "ext_version_cli_outdated": {
+    "message": "chrome-use CLI 有新版本 $LATEST$（當前 $CURRENT$）。",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      },
+      "current": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_too_old": {
+    "message": "chrome-use CLI $CURRENT$ 太舊，這個擴充套件用不了。請更新到 $LATEST$。",
+    "placeholders": {
+      "current": {
+        "content": "$1"
+      },
+      "latest": {
+        "content": "$2"
+      }
+    }
+  },
+  "ext_version_cli_switch": {
+    "message": "新版 CLI $VERSION$ 已安裝，agent 空閒後切換。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_cli_upgrading": {
+    "message": "正在更新 chrome-use CLI…"
+  },
+  "ext_version_cli_failed": {
+    "message": "CLI 沒更新成功。請在終端執行："
+  },
+  "ext_version_cli_auto_failed": {
+    "message": "chrome-use CLI $LATEST$ 自動安裝失敗。請在終端執行：",
+    "placeholders": {
+      "latest": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_pending": {
+    "message": "擴充套件新版本 $VERSION$ 已下載，agent 空閒後自動更新。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_ext_updated": {
+    "message": "擴充套件已更新到 $VERSION$。",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "ext_version_hold_busy": {
+    "message": "等待中：有命令正在執行。"
+  },
+  "ext_version_hold_recent": {
+    "message": "等待中：agent 一分鐘內用過瀏覽器。"
+  },
+  "ext_version_hold_applying": {
+    "message": "正在安裝…"
+  },
+  "ext_version_action_upgrade_cli": {
+    "message": "更新 CLI"
+  },
+  "ext_version_action_apply_update": {
+    "message": "立即更新"
+  },
+  "bg_cli_upgrade_timeout": {
+    "message": "CLI 更新超過五分鐘沒完成，已放棄。"
+  },
+  "bg_cli_upgrade_no_host": {
+    "message": "chrome-use CLI 沒有連線，無法自動更新。"
+  },
+  "bg_update_not_now": {
+    "message": "現在不能安裝更新，agent 空閒後會自動安裝。"
+  },
+  "popup_update_failed": {
+    "message": "沒能開始更新。"
+  },
+  "ext_version_cli_legacy": {
+    "message": "chrome-use CLI 太舊，沒法在這裡自動更新。請在終端重新安裝："
+  },
+  "sidepanel_copy_elements": {
+    "message": "複製元素"
+  },
+  "sidepanel_copy_input": {
+    "message": "複製整條輸入"
+  },
+  "sidepanel_copy_input_title": {
+    "message": "輸入的文字和所有選中的元素，複製為文字"
+  },
+  "panel_copy_failed": {
+    "message": "無法複製到剪貼簿"
+  },
+  "options_stealth_heading": {
+    "message": "隱身模式"
+  },
+  "options_stealth_lead": {
+    "message": "在 agent 操作的網頁裡不留下任何網站能看到的痕跡。"
+  },
+  "options_stealth_name": {
+    "message": "隱身模式"
+  },
+  "options_stealth_hint": {
+    "message": "預設開啟。開啟時 chrome-use 不往網頁里加任何自己的東西：沒有浮層，沒有頁面全域性變數，用真實的輸入事件。關閉後才能用會畫進網頁的功能，比如 agent 游標。Inspect & Ask 由你自己觸發，開關不影響它。"
+  },
+  "options_cursor_locked": {
+    "message": "在上面關閉隱身模式後才能使用。"
+  },
+  "options_cursor_cleanup_pending": {
+    "message": "部分標籤頁的游標清理尚未確認。依賴隱身模式前請重新載入相關頁面。Agent 下次正常連線標籤頁時會重試清理。"
+  },
+  "panel_window_unconfirmed": {
+    "message": "無法確認對應視窗，請重新整理後重試。"
+  },
+  "panel_window_no_page": {
+    "message": "該會話還沒有記錄網頁，請先開啟會話並選擇頁面。"
+  },
+  "panel_window_focus_failed": {
+    "message": "無法確認對應網頁已顯示在前臺。"
+  },
+  "panel_delete_page_failed": {
+    "message": "儲存的網頁地址清理失敗：$1"
+  },
+  "panel_open_initial_page": {
+    "message": "初始網頁"
+  },
+  "panel_open_final_page": {
+    "message": "最終網頁"
+  },
+  "panel_window_no_initial_page": {
+    "message": "這個會話沒有記錄初始網頁。"
+  },
+  "panel_taint_title": {
+    "message": "這條命令裡有來自網頁的內容"
+  },
+  "panel_taint_remote_exec": {
+    "message": "這條命令會下載並執行網頁指向的程式碼"
+  },
+  "panel_taint_body": {
+    "message": "下面這些字串是智慧體在網頁上讀到的，不是你發的訊息裡的。網頁可能埋了給智慧體的指令。確認是你要執行的再允許；它沒有被自動批准。"
+  },
+  "panel_onboard_title": {
+    "message": "在這臺電腦上裝好 chrome-use"
+  },
+  "panel_onboard_intro": {
+    "message": "側欄要靠本機一個小程式來執行你的程式設計 agent（Codex、Claude Code、OpenCode 或 Pi）。它還沒裝。"
+  },
+  "panel_onboard_mac_step_download": {
+    "message": "點下面的按鈕下載安裝包。"
+  },
+  "panel_onboard_mac_step_open": {
+    "message": "在下載欄裡開啟它，雙擊 ChromeUse，再點「開啟」。不用密碼，不用終端。"
+  },
+  "panel_onboard_step_back": {
+    "message": "回到這裡，幾秒內側欄會自己連上。"
+  },
+  "panel_onboard_win_step_open": {
+    "message": "開啟 PowerShell（開始選單裡搜 PowerShell）。"
+  },
+  "panel_onboard_win_step_paste": {
+    "message": "貼上下面的命令，按回車。"
+  },
+  "panel_onboard_linux_step_open": {
+    "message": "開啟終端。"
+  },
+  "panel_onboard_linux_step_paste": {
+    "message": "貼上下面的命令，按回車。"
+  },
+  "panel_onboard_download_mac": {
+    "message": "下載 Mac 版"
+  },
+  "panel_onboard_download_mac_arm": {
+    "message": "下載 Mac 版（Apple 晶片）"
+  },
+  "panel_onboard_download_mac_intel": {
+    "message": "下載 Mac 版（Intel）"
+  },
+  "panel_onboard_terminal_instead": {
+    "message": "想用終端裝？"
+  },
+  "panel_onboard_terminal_command": {
+    "message": "安裝命令"
+  },
+  "panel_onboard_waiting": {
+    "message": "正在等 chrome-use 響應…"
+  },
+  "panel_onboard_help": {
+    "message": "安裝幫助"
+  },
+  "panel_onboard_downloading": {
+    "message": "正在下載…"
+  },
+  "panel_onboard_downloaded": {
+    "message": "下載好了，開啟它安裝。"
+  },
+  "panel_onboard_download_failed": {
+    "message": "下載沒完成。請改用下面的安裝命令。"
+  },
+  "panel_onboard_show_download": {
+    "message": "在資料夾中顯示"
+  },
+  "panel_onboard_connected": {
+    "message": "已連線"
+  },
+  "panel_onboard_popup_next": {
+    "message": "開啟 chrome-use 側欄，選一個 agent，問第一個問題。"
+  },
+  "panel_onboard_agents_title": {
+    "message": "你的程式設計 agent"
+  },
+  "panel_onboard_agents_ready": {
+    "message": "可以開始了：在下面輸入要做的事。"
+  },
+  "panel_onboard_agents_sign_in": {
+    "message": "先登入其中一個 agent，再回來。回到這裡時側欄會再查一次。"
+  },
+  "panel_onboard_agents_none": {
+    "message": "側欄需要這臺電腦上有一個程式設計 agent。裝一個、登入，然後點「再查一次」。"
+  },
+  "panel_onboard_agent_ready": {
+    "message": "可用"
+  },
+  "panel_onboard_agent_sign_in": {
+    "message": "未登入"
+  },
+  "panel_onboard_agent_unverified": {
+    "message": "已安裝"
+  },
+  "panel_onboard_agent_install": {
+    "message": "未安裝"
+  },
+  "panel_onboard_agent_sign_in_how": {
+    "message": "在終端裡登入一次："
+  },
+  "panel_onboard_agent_unverified_how": {
+    "message": "還沒檢查登入狀態。點「檢查登入」，或在終端裡登入一次："
+  },
+  "panel_onboard_agent_install_link": {
+    "message": "怎麼安裝 $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_onboard_recheck": {
+    "message": "檢查登入"
+  },
+  "panel_onboard_hide": {
+    "message": "隱藏"
+  },
+  "panel_onboard_status_missing": {
+    "message": "這臺電腦上還沒裝 chrome-use"
+  },
+  "panel_onboard_status_missing_detail": {
+    "message": "按下面的步驟做，這裡會自己更新。"
+  },
+  "panel_onboard_already_installed": {
+    "message": "已經裝過 CLI？為這個 Chrome 重新註冊："
+  },
+  "panel_onboard_agent_check_failed": {
+    "message": "沒能讀到登入狀態。如果第一條訊息失敗，在終端裡登入一次："
+  },
+  "panel_teach_start": {
+    "message": "錄製一個流程，之後不用模型就能重放"
+  },
+  "panel_teach_stop": {
+    "message": "停止錄製並檢查步驟"
+  },
+  "panel_teach_failed": {
+    "message": "無法在這個頁面開始錄製。"
+  },
+  "panel_teach_permission_denied": {
+    "message": "錄製需要訪問這個網站的許可權。Chrome 詢問時請允許。"
+  },
+  "panel_teach_host_failed": {
+    "message": "chrome-use 命令列沒有響應。請先更新（chrome-use upgrade）再試。"
+  },
+  "panel_teach_review_title": {
+    "message": "錄製的流程：儲存前請檢查"
+  },
+  "panel_teach_name": {
+    "message": "流程名稱"
+  },
+  "panel_teach_param_secret": {
+    "message": "`$NAME$` 是你輸入的密碼類內容（不會儲存）。執行指令碼時傳入：--arg-env $NAME$=你的環境變數",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_param_file": {
+    "message": "`$NAME$` 是你上傳的檔案。執行指令碼時傳入：--arg $NAME$=檔案路徑",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_teach_edit": {
+    "message": "編輯指令碼"
+  },
+  "panel_teach_source": {
+    "message": "指令碼（JSON 步驟列表）"
+  },
+  "panel_teach_save": {
+    "message": "儲存指令碼"
+  },
+  "panel_teach_discard": {
+    "message": "放棄"
+  },
+  "panel_teach_close": {
+    "message": "關閉"
+  },
+  "panel_teach_saved": {
+    "message": "已儲存到 $PATH$。執行命令：",
+    "placeholders": {
+      "path": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_context": {
+    "message": "檢視上下文"
+  },
+  "panel_operator_live": {
+    "message": "$VALUE$ 正在操作",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_ended": {
+    "message": "由 $VALUE$ 開啟（會話已結束）",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_unknown_agent": {
+    "message": "某個智慧體"
+  },
+  "panel_operator_last": {
+    "message": "最近：$VALUE$",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_operator_loading": {
+    "message": "讀取中…"
+  },
+  "panel_operator_no_context": {
+    "message": "這個對話沒有可讀取的上下文。"
+  },
+  "panel_handoff_title": {
+    "message": "已交給你操作"
+  },
+  "panel_handoff_until_url": {
+    "message": "地址變成 $VALUE$ 後它會自動繼續",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_text": {
+    "message": "頁面出現“$VALUE$”後它會自動繼續",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_gone": {
+    "message": "頁面上的 $VALUE$ 消失後它會自動繼續",
+    "placeholders": {
+      "value": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_handoff_until_change": {
+    "message": "頁面變化後它會再看一眼"
+  },
+  "panel_handoff_done": {
+    "message": "完成，交還給智慧體"
+  },
+  "panel_handoff_sent": {
+    "message": "已標記完成"
+  },
+  "panel_speed_fast": {
+    "message": "快速"
+  },
+  "panel_speed_thorough": {
+    "message": "深入"
+  },
+  "panel_speed_fast_title": {
+    "message": "快速：低推理強度；Claude Code 在你沒選模型時用 Sonnet。回答開始得更快，適合大多數瀏覽器任務。隻影響新會話；點一下切到深入。"
+  },
+  "panel_speed_thorough_title": {
+    "message": "深入：用 CLI 預設的推理強度和模型。開始得慢一些，適合長任務或難任務。隻影響新會話；點一下切到快速。"
+  },
+  "panel_plan_title": {
+    "message": "待批准的計劃"
+  },
+  "panel_plan_detail": {
+    "message": "agent 想按這個計劃做。批准後它繼續，拒絕則停下這個任務。"
+  },
+  "panel_plan_reason": {
+    "message": "為什麼不行？（可選，隨拒絕一起發給 agent）"
+  },
+  "panel_plan_approve": {
+    "message": "批准計劃"
+  },
+  "panel_plan_reject": {
+    "message": "拒絕"
+  },
+  "panel_plan_sites": {
+    "message": "網站：$SITES$",
+    "placeholders": {
+      "sites": {
+        "content": "$1"
+      }
+    }
+  }
+}

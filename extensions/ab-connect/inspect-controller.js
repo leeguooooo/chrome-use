@@ -4,7 +4,7 @@
 // talks to this module; the picker content script and the extension frame do,
 // and both are checked against the instance registry on every message.
 
-import { t } from './i18n.js';
+import { t, i18nReady } from './i18n.js';
 import { InspectRegistry, INSPECT_PORT_NAME, isLocalOrigin } from './inspect-registry.js';
 import { inspectProbe, validateProbeResult } from './inspect-probe.js';
 import { captureVerdict, cropScreenshots, shrinkForStorage } from './inspect-capture.js';
@@ -317,8 +317,10 @@ export class InspectController {
       // The panel needs no setup: only the terminal destination asks to be
       // enabled first, so only then does the input frame open at once.
       const instance = this.registry.forPickerSender(sender, handed.instanceId);
-      void Promise.all([this.settings(), this.destination(instance?.origin)]).then(([settings, destination]) => sendResponse({
-        ok: true, ...handed, frameUrl: this.chrome.runtime.getURL('inspect-frame.html'),
+      void Promise.all([this.settings(), this.destination(instance?.origin), i18nReady]).then(([settings, destination]) => sendResponse({
+        ok: true, ...handed,
+        labels: Object.fromEntries(['inspect_picker_hint_direct', 'inspect_picker_hint', 'inspect_picker_added'].map(key => [key, t(key)])),
+        frameUrl: this.chrome.runtime.getURL('inspect-frame.html'),
         frameOrigin: `chrome-extension://${this.chrome.runtime.id}`, enabled: settings.enabled || destination === 'panel' || instance?.mode === 'direct',
         mode: instance?.mode || 'frame', keep: !!instance?.keep,
       }));

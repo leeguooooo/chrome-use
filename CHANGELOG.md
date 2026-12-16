@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.6.1
+## 1.7.0
 
 <!-- release:start -->
+### Improvements
+
+**Side panel languages (ab-connect 0.7.0).** Open the side panel’s … menu and choose Language. Follow Chrome or select English, Simplified or Traditional Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German, French, Russian, Italian or Indonesian. Apply reloads this panel. Finish drafts first. Quick tasks insert localized prompts. Existing messages and agent replies are unchanged.
+
+**Codex conversations.** When another window holds the Codex thread, the panel retries the resume request twice. If Codex still explicitly refuses it before dispatch, the panel continues in a verified copy of saved history and sends only the current message once. The original stays open. Earlier failures are never replayed. If delivery is uncertain, review the conversation before retrying.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.6.1
+
 ### Improvements
 
 **Stellar side panel (ab-connect 0.6.1).** In the side panel, open the top-right **…** menu and choose **Theme → Stellar · Still** or **Stellar · Motion**. System is the default. Turn off Stellar on the artwork itself to restore it. The choice is saved locally per Chrome profile. Motion runs for about 13 seconds when the panel becomes visible, then settles to a still. It stops when hidden and respects reduced motion.
@@ -10,7 +23,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.6.0
 

@@ -1,4 +1,52 @@
 {
+  "panel_language": {
+    "message": "Language"
+  },
+  "panel_auto_locale": {
+    "message": "Follow Chrome"
+  },
+  "panel_language_save": {
+    "message": "Apply and reload"
+  },
+  "panel_language_draft": {
+    "message": "Send or clear drafts and attachments before changing the language."
+  },
+  "panel_auto_copy": {
+    "message": "Another window is using the previous thread. This conversation continued in a separate copy. Earlier messages were not resent."
+  },
+  "panel_error_backend": {
+    "message": "The agent rejected the request. Check the model and connection."
+  },
+  "panel_error_fork": {
+    "message": "Could not confirm a separate copy. Nothing was sent. Close the original thread in the other window and try again."
+  },
+  "panel_error_timeout": {
+    "message": "The agent took too long to respond. Check delivery before retrying."
+  },
+  "panel_error_offline": {
+    "message": "The local agent disconnected. Reconnect before trying again."
+  },
+  "panel_error_limit": {
+    "message": "The model is at capacity. Wait or switch models."
+  },
+  "panel_error_signin": {
+    "message": "Sign in to the selected agent and try again."
+  },
+  "panel_error_permission": {
+    "message": "Permission denied. Check the selected folder and access settings."
+  },
+  "panel_error_details": {
+    "message": "Technical details"
+  },
+  "panel_prompt_summary": {
+    "message": "Summarize this page in a few bullet points."
+  },
+  "panel_prompt_table": {
+    "message": "Extract the main table or list on this page as a Markdown table."
+  },
+  "panel_prompt_links": {
+    "message": "Find the important links on this page and explain where each one goes."
+  },
   "panel_theme_off": {
     "message": "Turn off Stellar"
   },

@@ -49,7 +49,8 @@
 
   const send = message => chrome.runtime.sendMessage({ ...message, instanceId });
   // A content script cannot import i18n.js; chrome.i18n works here directly.
-  const t = (key, ...substitutions) => chrome.i18n.getMessage(key, substitutions.map(String)) || key;
+  let labels;
+  const t = key => labels?.[key] || chrome.i18n.getMessage(key) || key;
 
   function el(name, style, text) {
     const node = document.createElement(name);
@@ -555,6 +556,7 @@
   async function begin() {
     const hello = await chrome.runtime.sendMessage({ type: 'inspect:hello' });
     if (!hello?.ok) return;
+    labels = hello.labels;
     instanceId = hello.instanceId;
     mode = hello.mode === 'direct' ? 'direct' : 'frame';
     keep = hello.keep === true;

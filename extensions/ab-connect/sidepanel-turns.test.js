@@ -402,6 +402,17 @@ test('only the last failed Codex resume offers a copy, never termination or auto
     ]);
     const f = await panel({conversation,events});
     const copies = buttons(f.transcript).filter(b=>b.textContent==='Continue in a separate copy');
+    const drafts = buttons(f.transcript).filter(b => b.textContent === 'Add to draft');
+    assert.equal(drafts.length, error.startsWith('[codex_thread_busy]') ? 1 : 0);
+    if (drafts.length) {
+      const input = f.nodes.get('message');
+      input.value = 'keep';
+      drafts[0].fire('click');
+      assert.equal(input.value, 'keep');
+      input.value = '';
+      drafts[0].fire('click');
+      assert.equal(input.value, 'hello');
+    }
     assert.equal(copies.length,error==='not related'?0:1);
     assert.ok(!f.calls.some(r=>['conversationSend','conversationRecoveryFork','conversationRecoveryTerminate'].includes(r.operation)));
     f.panel.close();
