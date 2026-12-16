@@ -68,6 +68,10 @@ the picker dismisses old confirmations and ignores earlier resume responses.
 An already-issued host request may still finish; fresh results remain selectable
 while it is pending.
 
+Use **Ctrl/Cmd+K** to search conversation titles, sites and models. Pin a conversation or filter to active tasks and queued messages. Use **@** to insert a tab title and link from this window. The reference omits query strings and fragments and grants no control. Use **+** for page selection, recording and priority sending. The top menu includes compact layout and Enter preferences.
+
+The queue shows the next actions in order. Expand an item to edit, remove or move it, mark it next during a reply, or send just that item when idle. Successful replies run ordinary follow-ups automatically. Earlier paused work still waits for **Resume in order**. With default shortcuts, Enter sends, Shift+Enter adds a line and Ctrl/Cmd+Enter requests a stop before priority sending. Escape in the empty composer stops a running task. A reconnect checks the saved message ID before offering a retry. In a copy, View original queue lets you bring one message into your draft as text. The original remains queued.
+
 Queued messages can be edited or removed only while still queued and matching
 the original text. Edits use a new ID; superseded IDs stay deduplicated. Long
 previews need a full-message read before changes. Queue operations preserve

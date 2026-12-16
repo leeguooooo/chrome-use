@@ -1,4 +1,139 @@
 {
+  "panel_ui_previous": {
+    "message": "查看原会话队列"
+  },
+  "panel_ui_previous_help": {
+    "message": "只复制文字到草稿。附件和页面授权不转移，原消息仍保留，请勿重复执行。"
+  },
+  "panel_ui_no_pending": {
+    "message": "原会话没有待发消息"
+  },
+  "panel_ui_draft": {
+    "message": "加入草稿"
+  },
+  "panel_ui_copied": {
+    "message": "已加入"
+  },
+  "panel_ui_hide": {
+    "message": "关闭队列"
+  },
+  "panel_ui_too_long": {
+    "message": "草稿太长，请先缩短内容。"
+  },
+  "panel_ui_save_first": {
+    "message": "请先加载全文并保存修改，再调整顺序。"
+  },
+  "panel_ui_open": {
+    "message": "在标签页中打开"
+  },
+  "panel_ui_refresh": {
+    "message": "刷新会话"
+  },
+  "panel_ui_delete": {
+    "message": "删除会话"
+  },
+  "panel_ui_more": {
+    "message": "会话菜单"
+  },
+  "panel_ui_tools": {
+    "message": "工具与发送选项"
+  },
+  "panel_ui_compact": {
+    "message": "紧凑布局"
+  },
+  "panel_ui_enter": {
+    "message": "回车换行，⌘ / Ctrl + 回车发送"
+  },
+  "panel_ui_search": {
+    "message": "搜索会话、网站或模型"
+  },
+  "panel_ui_tasks": {
+    "message": "进行中与待发送"
+  },
+  "panel_ui_pin": {
+    "message": "置顶当前会话"
+  },
+  "panel_ui_unpin": {
+    "message": "取消置顶"
+  },
+  "panel_ui_pick": {
+    "message": "选取页面元素"
+  },
+  "panel_ui_teach": {
+    "message": "录制操作流程"
+  },
+  "panel_ui_mention": {
+    "message": "@  引用标签页"
+  },
+  "panel_ui_no_match": {
+    "message": "没有匹配项"
+  },
+  "panel_ui_tab_notice": {
+    "message": "仅插入页面链接，不授予操作权限。"
+  },
+  "panel_ui_sending": {
+    "message": "正在发送…"
+  },
+  "panel_ui_uploading": {
+    "message": "正在上传附件…"
+  },
+  "panel_ui_confirming": {
+    "message": "正在确认送达…"
+  },
+  "panel_ui_busy": {
+    "message": "正在处理你的请求"
+  },
+  "panel_ui_stopping": {
+    "message": "正在等待停止确认"
+  },
+  "panel_ui_held": {
+    "message": "队列已暂停，旧任务不会自动执行。请核对后继续。"
+  },
+  "panel_ui_wait": {
+    "message": "当前回复完成后按顺序发送"
+  },
+  "panel_ui_priority": {
+    "message": "停止确认后优先发送"
+  },
+  "panel_ui_recovery": {
+    "message": "上次执行结果不确定，请先检查执行记录。"
+  },
+  "panel_ui_run": {
+    "message": "立即发送"
+  },
+  "panel_ui_first": {
+    "message": "下一个执行"
+  },
+  "panel_ui_up": {
+    "message": "上移"
+  },
+  "panel_ui_down": {
+    "message": "下移"
+  },
+  "panel_ui_stale": {
+    "message": "队列已变化，请刷新后重新确认。"
+  },
+  "panel_ui_link": {
+    "message": "页面上下文"
+  },
+  "panel_ui_empty_image": {
+    "message": "请描述这张图片。"
+  },
+  "panel_ui_reconnect": {
+    "message": "正在重新连接，恢复后先核对消息状态。"
+  },
+  "panel_ui_shortcuts": {
+    "message": "回车发送 · Shift + 回车换行"
+  },
+  "panel_ui_caution": {
+    "message": "新消息优先发送，旧任务保持暂停。"
+  },
+  "panel_ui_paused_busy": {
+    "message": "新消息也会排队，恢复后才会继续。"
+  },
+  "panel_ui_confirmed": {
+    "message": "消息已接收，正在同步进度…"
+  },
   "sidepanel_site_approvals": { "message": "站点授权" },
   "panel_site_approval_notification_title": { "message": "chrome-use 需要你在 $HOST$ 上授权", "placeholders": { "host": { "content": "$1" } } },
   "panel_site_approval_title": { "message": "允许 agent 在 $HOST$ 上操作吗？", "placeholders": { "host": { "content": "$1" } } },
@@ -1252,7 +1387,7 @@
     "message": "这个标签页"
   },
   "options_work_in_window": {
-    "message": "它自己的窗口"
+    "message": "独立窗口"
   },
   "panel_a_tool": {
     "message": "某个工具"
@@ -1763,7 +1898,7 @@
     "message": "agent 没有返回回答文本。"
   },
   "panel_empty_detail_window": {
-    "message": "描述一个页面或任务。agent 在它自己的浏览器窗口里工作，使用你本地 CLI 的登录。"
+    "message": "在独立窗口执行，保留当前页面。"
   },
   "panel_enable": {
     "message": "启用"
@@ -1851,7 +1986,7 @@
     "message": "改为让 agent 使用这个标签页"
   },
   "panel_grant_use": {
-    "message": "让 agent 使用这个标签页"
+    "message": "授权操作此页"
   },
   "panel_grant_use_title": {
     "message": "在这个对话里，agent 会用你的登录状态在 $URL$ 中操作，直到你收回标签页。借出期间该标签页的工具栏图标显示 AI。",
@@ -2323,7 +2458,7 @@
     "message": "发送未确认；正在检查已保存的消息"
   },
   "panel_queued": {
-    "message": "排队中：$TEXT$",
+    "message": "$TEXT$",
     "placeholders": {
       "text": {
         "content": "$1"
@@ -3217,10 +3352,10 @@
     "message": "放弃预览"
   },
   "sidepanel_empty_detail": {
-    "message": "描述一个页面或任务。agent 默认在这个标签页里工作（随时可以收回），使用你本地 CLI 的登录。"
+    "message": "默认在当前标签页操作，也可选择独立窗口。"
   },
   "sidepanel_empty_title": {
-    "message": "想让浏览器做什么？"
+    "message": "今天想做什么？"
   },
   "sidepanel_enabled": {
     "message": "启用"
@@ -3289,7 +3424,7 @@
     "message": "消息"
   },
   "sidepanel_message_placeholder": {
-    "message": "描述一个浏览器任务…"
+    "message": "输入任务，@ 引用标签页，/ 选择技能"
   },
   "sidepanel_model": {
     "message": "模型"
@@ -3379,7 +3514,7 @@
     "message": "还原这次改动"
   },
   "sidepanel_resume_queue": {
-    "message": "恢复队列"
+    "message": "按顺序继续"
   },
   "sidepanel_retry_same_message": {
     "message": "重试同一条消息"
@@ -3505,7 +3640,7 @@
     "message": "这个标签页"
   },
   "sidepanel_work_in_window": {
-    "message": "它自己的窗口"
+    "message": "独立窗口"
   },
   "timeline_assessment_blocked": {
     "message": "受阻"

@@ -527,6 +527,9 @@ impl Conversation {
             let index = self.queue.iter().position(|m| &m.id == id)?;
             self.direct_message_id = None;
             self.direct_ready = false;
+            // A priority send protects only work already waiting behind it.
+            // With no backlog, later follow-ups must drain after success.
+            self.queue_paused = self.queue_paused && self.queue.len() > 1;
             self.active_direct = true;
             self.queue.remove(index)?
         } else {
@@ -558,6 +561,43 @@ impl Conversation {
         self.queue_paused = true;
         Ok(accepted)
     }
+    /// Move only the exact queue the user reviewed. Never interrupt a live turn.
+    pub(super) fn move_queued(
+        &mut self,
+        id: &str,
+        order: &[String],
+        action: &str,
+    ) -> Result<(), String> {
+        if self.phase == Phase::RecoveryRequired
+            || self.direct_message_id.is_some()
+            || !self.queue.iter().map(|m| &m.id).eq(order.iter())
+        {
+            return Err(
+                "Queue changed or recovery pending. Refresh before moving a message.".into(),
+            );
+        }
+        let index = self
+            .queue
+            .iter()
+            .position(|m| m.id == id)
+            .ok_or("Message is no longer waiting")?;
+        match action {
+            "up" if index > 0 => self.queue.swap(index, index - 1),
+            "down" if index + 1 < self.queue.len() => self.queue.swap(index, index + 1),
+            "next" => {
+                let entry = self.queue.remove(index).unwrap();
+                self.queue.push_front(entry);
+            }
+            "run" if !self.phase.busy() && self.active.is_none() => {
+                self.direct_message_id = Some(id.to_owned());
+                self.direct_ready = true;
+            }
+            _ => return Err("Invalid queue move or conversation busy".into()),
+        }
+        self.updated = now();
+        Ok(())
+    }
+
     pub(super) fn edit_queued(
         &mut self,
         id: &str,
@@ -1578,6 +1618,36 @@ mod tests {
         assert_eq!(snapshot[0]["truncated"], true);
         assert_eq!(c.queue[0].text.len(), 10_922 * 3);
     }
+    #[test]
+    fn new_followups_drain_after_priority_success_without_old_backlog() {
+        let mut c = Conversation::new("codex", None, None).unwrap();
+        c.queue_paused = true;
+        c.accept_direct(message("first")).unwrap();
+        c.begin_next().unwrap();
+        c.accept(message("next")).unwrap();
+        c.terminal(0, "completed", None).unwrap();
+        assert_eq!(c.begin_next().unwrap().text, "next");
+    }
+
+    #[test]
+    fn queue_moves_validate_order_and_send_only_the_selected_item() {
+        let mut c = Conversation::new("codex", None, None).unwrap();
+        c.queue_paused = true;
+        let a = message("a");
+        let b = message("b");
+        let ids = vec![a.id.clone(), b.id.clone()];
+        c.accept(a).unwrap();
+        c.accept(b).unwrap();
+        c.move_queued(&ids[1], &ids, "up").unwrap();
+        assert!(c.move_queued(&ids[1], &ids, "run").is_err());
+        c.move_queued(&ids[1], &[ids[1].clone(), ids[0].clone()], "run")
+            .unwrap();
+        assert_eq!(c.begin_next().unwrap().text, "b");
+        c.terminal(0, "completed", None).unwrap();
+        assert!(c.begin_next().is_none());
+        assert_eq!(c.queue[0].text, "a");
+    }
+
     #[test]
     fn direct_message_waits_for_confirmation_and_leaves_ordinary_queue_paused() {
         let mut c = Conversation::new("codex", None, None).unwrap();

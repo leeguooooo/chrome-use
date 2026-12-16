@@ -237,6 +237,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   function error(error) {
     const text = String(error?.message || error);
+    if (/Queue changed|Message is no longer waiting|Invalid queue move/.test(text)) {
+      nodes.notice.textContent=t('panel_ui_stale');nodes.notice.hidden=false;return;
+    }
     const blocking = oldBuildBlocking(text);
     if (!blocking) { nodes.notice.textContent = text; nodes.notice.hidden = false; return; }
     // An older build keeps its service while one of its conversations works
@@ -334,6 +337,141 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     const state = await runtime.sendMessage({ type: 'ab-status' });
     if (epoch === connectionEpoch) renderConnection(state);
   }
+  const ui = Object.fromEntries(['oldQueueButton','oldQueue','queueBar','queueHelp','foldQueue','delivery','chatMenu','toolMenu','historySearch','tasksOnly','pinChat','compactMode','enterBreak','tabMentions','mention'].map(id=>[id,document.getElementById(id)]));
+  let folded = false, tasksOnly = false, pinned = new Set(), mentionEpoch = 0, mentionIndex = 0, choices = [];
+  let receipt = null, mutatingQueue = false;
+  function preferences() {
+    document.body?.classList?.toggle('compact', !!ui.compactMode?.checked);
+    controls();
+    const prefs = {compact:!!ui.compactMode?.checked, multiline:!!ui.enterBreak?.checked, pins:[...pinned].slice(-100)};
+    void Promise.resolve(storage?.local?.set?.({ab_panel_layout:prefs})).catch(error);
+  }
+  function renderDelivery() {
+    if (!ui.delivery) return;
+    if (ui.toolMenu) ui.toolMenu.title=t('panel_ui_tools');
+    nodes.status.classList.toggle('is-failed', ['failed','recoveryRequired'].includes(conversation?.phase));
+    const active = busyPhases.has(conversation?.phase), waiting = pendingMessages.get(selected);
+    const input = !!nodes.message.value.trim() || !!imageDrafts.get(selected)?.length || !!chipRecord.items.length;
+    nodes.send.hidden = active && !input && !sending;
+    if (!active && !input && !sending) nodes.send.classList.toggle('empty-send',true);
+    else nodes.send.classList.toggle('empty-send',false);
+    nodes.stop.hidden = !active;
+    const paused = conversation?.queuePaused && conversation?.queued;
+    if (mutatingQueue) nodes.resume.disabled = true;
+    ui.queueBar.hidden = !conversation?.queued && !waiting;
+    ui.queueBar.classList.toggle('paused', !!paused);
+    ui.foldQueue.setAttribute('aria-expanded',String(!folded));
+    ui.queueHelp.textContent = !conversation?.queued ? '' : t(conversation.phase === 'recoveryRequired' ? 'panel_ui_recovery' :
+      conversation.directMessageId ? 'panel_ui_priority' : paused ? active ? 'panel_ui_paused_busy' : 'panel_ui_held' : 'panel_ui_wait');
+    ui.queueHelp.hidden = !ui.queueHelp.textContent;
+    const last = timeline.rows.at(-1);
+    let label = '';
+    if (sending) label = t(waiting ? 'panel_ui_confirming' : imageDrafts.get(selected)?.length ? 'panel_ui_uploading' : 'panel_ui_sending');
+    else if (waiting && !waiting.unconfirmed) label = t('panel_ui_confirming');
+    else if (readFailures > 1 || (selected && !connected)) label = t('panel_ui_reconnect');
+    else if (conversation?.phase === 'stopping') label = t('panel_ui_stopping');
+    else if (active && last?.type === 'tool' && !last.completed && !last.failed)
+      label = String(last.name || last.tool || t('panel_ui_busy')).slice(0,80);
+    else if (active && !conversation.queuePaused && input) label=t('panel_send_queue_title');
+    else if (receipt?.chat === selected && !timeline.turns.has(receipt.id) && !queuedIds.has(receipt.id)) label = t('panel_ui_confirmed');
+    else if (paused && input) label = t('panel_ui_caution');
+    ui.delivery.hidden = !label;
+    ui.delivery.textContent = label;
+    ui.delivery.classList.toggle('processing', !!active || sending);
+  }
+  function hideMentions() {
+    mentionEpoch++; choices = []; mentionIndex = 0;
+    if (ui.tabMentions) ui.tabMentions.hidden = true;
+  }
+  function mentionMatch() {
+    const end = nodes.message.selectionStart ?? nodes.message.value.length;
+    const match = nodes.message.value.slice(0,end).match(/(?:^|\s)@([^@\n]{0,64})$/u);
+    return match && { start:end-match[1].length-1,end,query:match[1].toLowerCase() };
+  }
+  async function showMentions() {
+    const m = mentionMatch();
+    if (!m || !ui.tabMentions || !tabs?.query || nodes.message.disabled) return hideMentions();
+    const epoch = ++mentionEpoch, chat = selected;
+    choices=[];ui.tabMentions.hidden=true;
+    const list = await tabs.query(Number.isInteger(windowId) ? {windowId} : {currentWindow:true});
+    if (epoch !== mentionEpoch || selected !== chat || closed) return;
+    choices = []; mentionIndex = 0;
+    for (const tab of list) {
+      if (tab.id === ownTabId || tab.incognito || !/^https?:\/\//.test(tab.url || '')) continue;
+      let url;
+      try { url = new URL(tab.url); } catch { continue; }
+      const title = (tab.title || url.hostname).replace(/\s+/g,' ').slice(0,100);
+      if (!(title+' '+url.hostname).toLowerCase().includes(m.query)) continue;
+      // Only insert the visible title and origin/path. A reference grants no control.
+      const link = url.origin + url.pathname;
+      const choice = button(title+' · '+url.hostname,async()=>{
+        if (epoch !== mentionEpoch || chat !== selected || sending || mentionMatch()?.start !== m.start || mentionMatch()?.end !== m.end) return;
+        const field = nodes.message, value = field.value, inserted = '@'+title+' ('+link+') ';
+        if (value.length + inserted.length - m.end + m.start > 32768) return;
+        field.value = value.slice(0,m.start)+inserted+value.slice(m.end);
+        field.setSelectionRange?.(m.start+inserted.length,m.start+inserted.length);
+        hideMentions(); field.focus?.(); renderDelivery();
+      });
+      choice.title = link;
+      choices.push(choice);
+      if (choices.length === 7) break;
+    }
+    ui.tabMentions.replaceChildren(element('p',t(choices.length ? 'panel_ui_tab_notice':'panel_ui_no_match'),'hint'),...choices);
+    choices[0]?.classList.toggle('selected',true);
+    ui.tabMentions.hidden = false;
+  }
+  function composeKey(event) {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (ui.tabMentions && !ui.tabMentions.hidden && mentionMatch()) {
+      if (event.key === 'Escape') { event.preventDefault(); hideMentions(); return; }
+      if (choices.length && ['ArrowDown','ArrowUp','Enter'].includes(event.key)) {
+        event.preventDefault();
+        if (event.key === 'Enter') { choices[mentionIndex].click(); return; }
+        mentionIndex = (mentionIndex + (event.key==='ArrowDown'?1:-1)+choices.length)%choices.length;
+        choices.forEach((b,i)=>b.classList.toggle('selected',i===mentionIndex));
+        choices[mentionIndex].scrollIntoView?.({block:'nearest'}); return;
+      }
+    }
+    if (skillPickerKey(event)) return;
+    if (event.key === 'Escape' && (ui.chatMenu?.open || ui.toolMenu?.open || !nodes.conversationMenu.hidden)) return;
+    if (event.key === 'Escape' && !event.defaultPrevented && !nodes.stop.hidden && !nodes.stop.disabled && !nodes.message.value && !imageDrafts.get(selected)?.length && !chipRecord.items.length && nodes.conversationMenu.hidden && !picking) {
+      event.preventDefault(); nodes.stop.click(); return;
+    }
+    if (event.key !== 'Enter' || event.shiftKey || event.defaultPrevented) return;
+    const modified = event.ctrlKey || event.metaKey;
+    if (ui.enterBreak?.checked && !modified) return;
+    event.preventDefault(); void send(!!modified && !ui.enterBreak?.checked).catch(error);
+  }
+  ui.mention?.addEventListener('click',()=>{
+    const field=nodes.message, pos=field.selectionStart??field.value.length;
+    if (field.disabled || field.value.length > 32766) return;
+    const token=pos && !/\s/.test(field.value[pos-1])?' @':'@';
+    field.value=field.value.slice(0,pos)+token+field.value.slice(pos);
+    field.setSelectionRange?.(pos+token.length,pos+token.length);field.focus?.();void showMentions().catch(error);
+  });
+  ui.foldQueue?.addEventListener('click',()=>{
+    folded=!folded;nodes.queuedMessages.hidden=folded || !queuedIds.size;renderDelivery();
+  });
+  ui.historySearch?.addEventListener('input',renderConversationMenu);
+  ui.tasksOnly?.addEventListener('click',()=>{tasksOnly=!tasksOnly;renderConversationMenu();});
+  ui.pinChat?.addEventListener('click',()=>{
+    if (!selected) return;
+    if (pinned.has(selected)) pinned.delete(selected);else pinned.add(selected);
+    preferences();renderConversationMenu();
+  });
+  for(const field of [ui.compactMode,ui.enterBreak]) field?.addEventListener('change',preferences);
+  document.addEventListener?.('click',event=>{
+    for(const menu of [ui.chatMenu,ui.toolMenu]) if(menu?.open && (!menu.contains(event.target) || event.target.closest?.('button'))) menu.open=false;
+    if (event.target !== nodes.message && !ui.tabMentions?.contains?.(event.target) && event.target!==ui.mention) hideMentions();
+  });
+  document.addEventListener?.('keydown',event=>{
+    if(event.isComposing) return;
+    if(event.key==='Escape') {for(const menu of [ui.chatMenu,ui.toolMenu]) if(menu) menu.open=false;}
+    if ((event.ctrlKey || event.metaKey) && event.key?.toLowerCase()==='k' && !nodes.chatView.hidden && !sending) {
+      event.preventDefault();nodes.conversationMenu.hidden=false;nodes.conversationButton.setAttribute('aria-expanded','true');
+      renderConversationMenu();ui.historySearch?.focus?.();
+    }
+  });
   function controls() {
     const pending = pendingMessages.get(selected);
     nodes.pendingRecovery.hidden = !pending?.unconfirmed;
@@ -402,6 +540,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     nodes.phase.textContent = panelSupport?.mode === 'readOnly' ? t('panel_phase_read_only') : conversation ? phaseLabels[conversation.phase] || t('panel_phase_unknown') : t('panel_phase_ready');
     nodes.effectiveModel.textContent = conversation?.model || '';
     const control = turnView() && conversation?.phase !== 'idle' ? controlLabels[conversation?.control] : null;
+    nodes.control.classList.toggle('sr-only',conversation?.control==='agent');
     nodes.control.hidden = !control; nodes.control.textContent = control || '';
     nodes.recordTaskLabel.hidden = !panelSupport?.recording || panelSupport?.mode !== 'full';
     nodes.recordTask.disabled = !connected || sending;
@@ -409,18 +548,19 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     renderWorking();
     nodes.status.classList.toggle('idle', !conversation || (conversation.phase === 'idle' && !conversation.model && !conversation.project));
     nodes.status.classList.toggle('busy', busy);
-    nodes.queue.textContent = pending ? t('panel_queue_unconfirmed') : conversation?.queued ? (conversation.queuePaused ? t('panel_queue_count_paused', conversation.queued) : t('panel_queue_count', conversation.queued)) : '';
+    nodes.queue.textContent = pending ? t(sending ? 'panel_ui_confirming' : 'panel_queue_unconfirmed') : conversation?.queued ? (conversation.queuePaused ? t('panel_queue_count_paused', conversation.queued) : t('panel_queue_count', conversation.queued)) : '';
     nodes.resume.hidden = !conversation?.queuePaused || !conversation?.queued;
     nodes.resume.disabled = !connected || !writable || conversation?.phase === 'recoveryRequired';
     nodes.stop.disabled = !connected || !writable || !busy || conversation?.phase === 'stopping';
     nodes.stop.hidden = !busy;
     nodes.attachImages.hidden = !panelSupport?.imageAttachments; nodes.attachImages.disabled = !connected || sending || convertingImages;
-    nodes.send.disabled = convertingImages || !connected || !writable || sending || Boolean(pending) || conversation?.phase === 'recoveryRequired';
+    nodes.send.disabled = mutatingQueue || convertingImages || !connected || !writable || sending || Boolean(pending) || conversation?.phase === 'recoveryRequired';
     nodes.sendDirect.hidden = !busyPhases.has(conversation?.phase) && !conversation?.queuePaused;
     nodes.sendDirect.disabled = nodes.send.disabled || Boolean(conversation?.directMessageId);
     nodes.sendDirect.textContent = busyPhases.has(conversation?.phase) ? t('panel_send_stop_and_send') : t('panel_send_now');
-    nodes.send.title = busy ? t('panel_send_queue_title') : t('panel_send');
+    nodes.send.title = busy ? t('panel_send_queue_title') : t('panel_send')+' · '+(ui.enterBreak?.checked ? t('panel_ui_enter') : t('panel_ui_shortcuts'));
     nodes.send.setAttribute('aria-label', busy ? t('panel_send_queue_label') : t('panel_send_label'));
+    renderDelivery();
     if (openInTab) openInTab.hidden = tabMode || !runtime?.getURL || !tabs?.create;
     renderGrant();
   }
@@ -552,7 +692,16 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     nodes.scopeSite.textContent = domain ? t('panel_scope_site_domain', domain) : t('panel_scope_site');
     nodes.scopeSite.disabled = !domain;
     nodes.scopeSite.setAttribute('aria-selected', String(siteScope)); nodes.scopeAll.setAttribute('aria-selected', String(!siteScope));
-    const shown = siteScope ? conversations.filter(c => c.site && mainDomain(c.site) === domain) : conversations;
+    const query = ui.historySearch?.value?.trim().toLowerCase() || '';
+    if (ui.tasksOnly) ui.tasksOnly.setAttribute('aria-pressed',String(tasksOnly));
+    if (ui.pinChat) {
+      ui.pinChat.disabled = !selected; ui.pinChat.setAttribute('aria-pressed',String(pinned.has(selected)));
+      ui.pinChat.textContent = t(pinned.has(selected)?'panel_ui_unpin':'panel_ui_pin');
+    }
+    const shown = conversations.filter(c => (!siteScope || (c.site && mainDomain(c.site)===domain)) &&
+      (!tasksOnly || busyPhases.has(c.phase) || c.queued || c.phase==='recoveryRequired') &&
+      (!query || [c.title,c.site,c.agentId,c.model].some(v=>String(v||'').toLowerCase().includes(query))))
+      .sort((a,b)=>Number(pinned.has(b.id))-Number(pinned.has(a.id)));
     const newItem = element('button', undefined, 'conversation-item new'); newItem.type = 'button';
     newItem.append(element('span', t('panel_new_conversation_item'), 'title'));
     newItem.addEventListener('click', () => { closeConversationMenu(); nodes.conversation.value = ''; select(''); loadModels(); });
@@ -571,6 +720,10 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       choose.setAttribute('aria-pressed', String(c.id === selected));
       choose.append(element('span', titleOf(c, 'panel_conversation_untitled'), 'title'), element('span', [agentNames[c.agentId] || c.agentId, !siteScope && c.site, relativeTime(c.updated)].filter(Boolean).join(' · '), 'meta'));
       choose.addEventListener('click', () => { closeConversationMenu(); select(c.id); });
+      if (pinned.has(c.id)) item.classList.toggle('pinned',true);
+      if (c.queued || busyPhases.has(c.phase) || ['failed','recoveryRequired'].includes(c.phase)) {
+        choose.append(element('span', c.queued ? t(c.queuePaused?'panel_queue_count_paused':'panel_queue_count',c.queued) : phaseLabels[c.phase], 'history-state'));
+      }
       item.append(choose);
       // Explicit, independent actions: opening a webpage never selects or runs the chat.
       for (const [destination, labelKey] of [['initial', 'panel_open_initial_page'], ['final', 'panel_open_final_page']]) {
@@ -601,15 +754,20 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       }
       items.push(item);
     }
-    if (!shown.length) items.push(element('p', siteScope ? t('panel_no_conversations_on', domain) : t('panel_no_conversations'), 'conversation-empty'));
+    if (!shown.length) items.push(element('p', query || tasksOnly ? t('panel_ui_no_match') : siteScope ? t('panel_no_conversations_on', domain) : t('panel_no_conversations'), 'conversation-empty'));
     nodes.conversationItems.replaceChildren(...items);
   }
   function closeConversationMenu() { nodes.conversationMenu.hidden = true; nodes.conversationButton.setAttribute('aria-expanded', 'false'); }
   function setScope(next) { scope = next; storage?.local?.set({ ab_panel_conversation_scope: next }).catch(() => {}); renderConversationMenu(); }
   function select(id, duringCreate = false) {
     if (sending && !duringCreate) { nodes.conversation.value = selected; return; }
+    hideMentions(); receipt=null; folded=false;
+    if (ui.oldQueueButton) ui.oldQueueButton.hidden = true;
+    if (ui.oldQueue) { ui.oldQueue.hidden = true; ui.oldQueue.replaceChildren(); }
     drafts.set(selected, nodes.message.value);
     nodes.message.value = drafts.get(id) || '';
+    if (ui.chatMenu) ui.chatMenu.open = false;
+    if (ui.toolMenu) ui.toolMenu.open = false;
     nodes.conversation.value = id;
     nodes.deleteConfirm.hidden = true;
     selected = id; skillChoice = null; renderImageDrafts(); selectionEpoch++; conversation = conversations.find(c => c.id === id) || null;
@@ -829,6 +987,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     nodes.empty.hidden = timeline.rows.length > 0 || Boolean(timeline.recovery.context) || Boolean(timeline.imported);
     const live = busyPhases.has(conversation?.phase);
     renderForkContext();
+    let previousPage = null;
     for (const id of timeline.turnOrder) {
       const turn = timeline.turns.get(id);
       let card = turnCards.get(turn);
@@ -837,23 +996,72 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       if (waiting) continue;
       if (!card) { card = turnCard(turn); turnCards.set(turn, card); nodes.transcript.append(card.container); }
       renderTurn(card, turn, live && turn.messageId === conversation?.activeMessageId);
+      const ref = turn.attachedPage;
+      card.sentWith.classList.toggle('same-page', !!ref?.url && ref.url === previousPage);
+      previousPage = ref?.url || null;
     }
     renderWorking();
     if (follow) nodes.transcript.scrollTop = nodes.transcript.scrollHeight;
     nodes.latest.hidden = follow || timeline.rows.length === 0;
   }
+  // Reading the source queue never resumes it. Copy text only, without
+  // inheriting its tab grant, attachments, tool access or recording consent.
+  async function previousQueue() {
+    const source = timeline.recovery.context?.fromConversationId;
+    if (!ui.oldQueue || !source || source === selected || sending) return;
+    const epoch = selectionEpoch;
+    const from = conversations.find(c => c.id === source);
+    const data = await api('conversationRead',{conversationId:source,after:from?.lastSequence || 0});
+    if (selectionEpoch !== epoch || closed) return;
+    const box = ui.oldQueue;
+    const close = button('×',async()=>{ box.hidden=true; });
+    close.setAttribute('aria-label',t('panel_ui_hide'));
+    box.replaceChildren(close,element('strong',t('panel_ui_previous')),element('p',t('panel_ui_previous_help'),'hint'));
+    if (!data.queuedMessages?.length) box.append(element('p',t('panel_ui_no_pending'),'hint'));
+    for (const msg of data.queuedMessages || []) {
+      const row = element('div',undefined,'previous-message');
+      const copy = button(t('panel_ui_draft'),async()=>{
+        if (selectionEpoch !== epoch || sending || copy.disabled) return;
+        copy.disabled=true;
+        try {
+          const current = await api('conversationQueueMessageRead',{conversationId:source,messageId:msg.id});
+          if (selectionEpoch !== epoch || sending || closed || box.hidden) return;
+          const content = current.queuedMessage?.text;
+          if (!content || current.queuedMessage.id !== msg.id) throw new Error(t('panel_ui_stale'));
+          const merged = [nodes.message.value,content].filter(Boolean).join('\n');
+          if (new TextEncoder().encode(merged).length>32768) throw new Error(t('panel_ui_too_long'));
+          nodes.message.value=merged;
+          nodes.message.focus?.();renderDelivery();
+          copy.textContent=t('panel_ui_copied');
+        } finally { copy.disabled = copy.textContent===t('panel_ui_copied'); }
+      });
+      row.append(element('span',msg.text),copy);
+      box.append(row);
+    }
+    box.hidden=false;
+  }
+  ui.oldQueueButton?.addEventListener('click',()=>void previousQueue().catch(error));
   function renderForkContext() {
     const context = timeline.recovery.context;
     if (!context || forkView) return;
     forkView = element('section', undefined, 'turn-banner');
     forkView.append(element('p', t(context.writerCopy ? 'panel_writer_context' : 'panel_fork_context')));
     if (typeof context.fromConversationId === 'string') forkView.append(button(t('panel_open_earlier_conversation'), async () => { await list(); select(context.fromConversationId); }));
+    if (context.fromConversationId && ui.oldQueueButton) {
+      ui.oldQueueButton.hidden=false;
+      forkView.append(button(t('panel_ui_previous'),previousQueue));
+    }
     nodes.transcript.insertBefore(forkView, nodes.transcript.children[0] || null);
   }
   function renderTurn(card, turn, live) {
     if (card.user) updateRowView(card.user, turn.user, live);
     const pageSent = turn.attachedPage;
-    section(card, 'sentWith', pageSent, () => pageSent ? [element('span', t('panel_sent_with', pageName(pageSent)))] : []);
+    section(card, 'sentWith', pageSent, () => {
+      if (!pageSent) return [];
+      const details = element('details');
+      details.append(element('summary',hostOf(pageSent.url) || t('panel_ui_link')),element('span',t('panel_sent_with',pageName(pageSent))));
+      return [details];
+    });
     renderActing(card, turn);
     renderSteps(card, turn, live);
     renderUnlinked(card, turn);
@@ -1056,6 +1264,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   }
   function renderOutcome(card, turn) {
     const label = outcomeLabel(turn);
+    card.outcome.classList.toggle('interrupted', turn.outcome === 'interrupted');
     section(card, 'outcome', { label, error: turn.error, notes: turn.notes }, () => {
       const lines = [];
       if (label) lines.push(element('div', label, `outcome ${turn.outcome || turn.legacyTerminal || ''}`));
@@ -1275,25 +1484,29 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     }
   }
   function renderQueue(messages) {
-    nodes.queuedMessages.hidden = messages.length === 0;
+    nodes.queuedMessages.hidden = folded || messages.length === 0;
     const live = new Set(messages.map(message => message.id));
     for (const [id, view] of queuedNodes) if (!live.has(id)) { view.container.remove(); queuedNodes.delete(id); }
     for (const message of messages) {
       if (queuedNodes.has(message.id)) continue;
       const container = element('details', undefined, 'queued-message');
-      container.append(element('summary', t(message.direct ? 'panel_queued_direct' : 'panel_queued', message.text.split('\n')[0].slice(0, 100))));
+      const summary=element('summary');
+      summary.append(element('span', t(message.direct ? 'panel_queued_direct' : 'panel_queued', message.text.split('\n')[0].slice(0,100))));
+      container.append(summary);
       let expectedText = message.truncated ? null : message.text;
       const input = element('textarea'); input.readOnly = message.truncated === true; input.value = message.text; input.maxLength = 32768; input.setAttribute('aria-label', t('panel_queued_edit_label'));
       const actions = element('div', undefined, 'actions'); const status = element('p', '', 'hint');
       const id = selected, epoch = selectionEpoch;
       const mutate = async (operation, extra = {}) => {
-        if (selected !== id || selectionEpoch !== epoch) return;
+        if (selected !== id || selectionEpoch !== epoch || mutatingQueue) return;
         if (expectedText === null) throw new Error(t('panel_queued_load_first'));
+        mutatingQueue=true; controls();
         for (const node of actions.querySelectorAll('button')) node.disabled = true;
         try {
           await api(operation, { conversationId: id, messageId: message.id, expectedText, ...extra });
           if (selected === id && selectionEpoch === epoch) { status.textContent = t('panel_queued_saved'); await poll(); }
-        } catch (failure) { if (selected === id && selectionEpoch === epoch) status.textContent = t('panel_queued_unconfirmed'); throw failure; }
+        } catch (failure) { if (selected === id && selectionEpoch === epoch) status.textContent = t('panel_queued_unconfirmed'); for (const b of actions.querySelectorAll('button')) b.disabled=false; throw failure; }
+        finally { mutatingQueue=false; controls(); }
       };
       if (message.truncated) actions.append(button(t('panel_queued_load_full'), async () => {
         const result = await api('conversationQueueMessageRead', { conversationId: id, messageId: message.id });
@@ -1305,10 +1518,29 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
         if (input.value === expectedText) return;
         await mutate('conversationQueueEdit', { replacementId: crypto.randomUUID(), text: input.value });
       }), button(t('panel_queued_remove'), () => mutate('conversationQueueRemove')));
-      container.append(input, actions, status); queuedNodes.set(message.id, { container }); nodes.queuedMessages.append(container);
+      const move = async action => {
+        if (mutatingQueue || selected !== id || epoch !== selectionEpoch || !queuedIds.has(message.id)) return;
+        if (expectedText===null || input.value!==expectedText) throw new Error(t('panel_ui_save_first'));
+        mutatingQueue = true; controls();
+        try {
+          const response = await api('conversationQueueMove',{conversationId:id,messageId:message.id,action,order:[...queuedIds]});
+          if (selected===id && epoch===selectionEpoch) { conversation=response.conversation; controls(); await poll(); }
+        } catch (failure) {
+          status.textContent=t('panel_ui_stale'); await poll(); throw failure;
+        } finally { mutatingQueue=false; controls(); }
+      };
+      const up=button(t('panel_ui_up'),()=>move('up')),down=button(t('panel_ui_down'),()=>move('down'));
+      const next=button(t('panel_ui_first'),()=>move(busyPhases.has(conversation?.phase)?'next':'run'));
+      actions.append(up,down,next);
+      container.append(input,actions,status); queuedNodes.set(message.id,{container,up,down,next});nodes.queuedMessages.append(container);
     }
     for (const [index, message] of messages.entries()) {
-      const container = queuedNodes.get(message.id).container;
+      const {container,up,down,next}=queuedNodes.get(message.id);
+      const locked=!!conversation?.directMessageId || conversation?.phase==='recoveryRequired' || !connected;
+      up.disabled=locked||index===0; down.disabled=locked||index===messages.length-1;
+      const busy=busyPhases.has(conversation?.phase);
+      next.textContent=t(busy?'panel_ui_first':'panel_ui_run');
+      next.disabled=locked||(busy&&index===0);
       if (nodes.queuedMessages.children[index] !== container) nodes.queuedMessages.insertBefore(container, nodes.queuedMessages.children[index] || null);
     }
   }
@@ -1344,7 +1576,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
           const phaseChanged = listed.phase !== conversation.phase;
           if (titleChanged) listed.title = conversation.title;
           listed.phase = conversation.phase;
-          if (titleChanged || phaseChanged) conversationChoices();
+          const queueChanged=listed.queued!==conversation.queued || listed.queuePaused!==conversation.queuePaused;
+          Object.assign(listed,{queued:conversation.queued,queuePaused:conversation.queuePaused,updated:conversation.updated});
+          if (titleChanged || phaseChanged || queueChanged) conversationChoices();
         }
         const queued = result.queuedMessages || []; queuedIds = new Set(queued.map(message => message.id));
         renderTimeline(); renderRequests(); renderQueue(queued); controls();
@@ -1359,7 +1593,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
           if (id === selected && epoch === selectionEpoch) { if (nodes.message.value === (pending.typed ?? pending.text)) { nodes.message.value = ''; imageDrafts.delete(id); renderImageDrafts(); } controls(); }
           if (drafts.get(id) === pending.text) drafts.delete(id);
         } else if (pendingMessages.get(id) === pending) {
-          pending.unconfirmed = true;
+          if (!sending) pending.unconfirmed = true;
           if (id === selected && epoch === selectionEpoch) controls();
         }
       }
@@ -1371,7 +1605,16 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     if (closed) return;
     cancel(timer); timer = schedule(async () => {
       const started = Date.now(); let waited = false;
-      try { waited = await poll(readingBusy() ? readWait : 0); readFailures = 0; } catch (failure) { readFailures++; error(failure); }
+      try {
+        if (!connected) { await refresh(); return; }
+        if (readFailures > 1) {
+          await connectionStatus();
+          if (!connected) { readFailures++; renderDelivery(); loop(); return; }
+          await list();
+        }
+        waited = await poll(readingBusy() ? readWait : 0);
+        if (readFailures) { readFailures = 0; renderDelivery(); }
+      } catch (failure) { readFailures++; renderDelivery(); error(failure); }
       try { if (!nodes.agentsView.hidden && settingsSection === 'schedules') await loadSchedules(); } catch (failure) { error(failure); }
       loop(readDelay({ busy: readingBusy(), waited, elapsed: Date.now() - started, failures: readFailures }));
     }, delay);
@@ -1384,7 +1627,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     try {
       if (retry) {
         await api(pending.direct ? 'conversationSendDirect' : 'conversationSend', {conversationId:id,messageId:pending.id,text:pending.text, ...(pending.params || {})});
-        if (selected === id && nodes.message.value === pending.text) nodes.message.value = '';
+        if (selected === id && nodes.message.value === (pending.typed ?? pending.text)) {
+          nodes.message.value = ''; imageDrafts.delete(id); renderImageDrafts();
+        }
         if (drafts.get(id) === pending.text) drafts.delete(id);
       }
       if (pendingMessages.get(id) === pending) { pendingMessages.delete(id); await savePending(id); }
@@ -1396,7 +1641,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   async function send(direct = false) {
     if (panelSupport?.mode !== 'full') throw new Error(t('panel_error_cli_required'));
     const chips = [...chipRecord.items];
-    if (!connected || sending || convertingImages || pendingMessages.has(selected) || conversation?.phase === 'recoveryRequired' || (!nodes.message.value.trim() && !chips.length)) return;
+    if (!connected || sending || convertingImages || mutatingQueue || pendingMessages.has(selected) || conversation?.phase === 'recoveryRequired' || (!nodes.message.value.trim() && !chips.length && !imageDrafts.get(selected)?.length)) return;
     // A built-in command, looked up before skills.
     const command = parseResumeCommand(nodes.message.value);
     if (command) { await openResume(command.query); return; }
@@ -1415,7 +1660,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
           try { shots.push(await encodeImage(new Blob([base64Bytes(match[2])], { type: match[1] }))); imageNumbers[index] = images.length + shots.length; } catch {}
         }
       }
-      const text = composeMessage(typed, chips, { tabId: panelTab, imageNumbers });
+      const text = composeMessage(!typed.trim() && !chips.length && images.length ? t('panel_ui_empty_image') : typed, chips, { tabId: panelTab, imageNumbers });
       if (!selected) {
         const options = { agentId: nodes.agent.value };
         // The preset's model only where its chip is offered (it also sets the effort).
@@ -1458,11 +1703,16 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       pendingMessages.set(id, pending); controls();
       try { await savePending(id); } catch (failure) { pendingMessages.delete(id); throw failure; }
       const result = await api(direct ? 'conversationSendDirect' : 'conversationSend', params);
+      receipt={chat:id,id:pending.id}; hideMentions();
       pageDetached = false; renderPage(); nodes.recordTask.checked = false;
       if (selected === id) { conversation = result.conversation; if (nodes.message.value === typed) nodes.message.value = ''; }
       imageDrafts.delete(id); if (images.length) imageDrafts.delete(''); renderImageDrafts();
       if (chips.length) await dropChips(chips.map(chip => chip.id));
-      pendingMessages.delete(id); drafts.delete(id); await savePending(id); await list(); await poll();
+      pendingMessages.delete(id); drafts.delete(id); await savePending(id);
+      controls();
+      // Acknowledgement is definitive even if refreshing the list fails.
+      const reads = await Promise.allSettled([list(),poll()]);
+      if (reads.some(r=>r.status==='rejected')) { readFailures=2; loop(600); }
     } finally { sending = false; controls(); applyPendingBinding(); }
   }
   // A conversation keeps the model it was created with, so a model the account
@@ -1736,7 +1986,11 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     } finally { nodes.restoreConfig.disabled = false; }
   }
   async function refresh() {
-    clearError(); await connectionStatus(); if (!connected) return;
+    clearError();
+    try { await connectionStatus(); }
+    catch (failure) { readFailures++; loop(); throw failure; }
+    if (!connected) { readFailures++; loop(); return; }
+    readFailures = 0;
     queuedNodes.clear(); nodes.queuedMessages.replaceChildren();
     if (!panelSupport) return;
     if (panelSupport.mode === 'readOnly') { await discover(); return; }
@@ -1749,7 +2003,8 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     void loadReplies().catch(() => {}); replyLoop(); void loadGrants().catch(() => {});
   }
   nodes.composer.addEventListener('submit', event => { event.preventDefault(); void send().catch(error); });
-  nodes.message.addEventListener('keydown', event => { if (skillPickerKey(event)) return; if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(event.ctrlKey || event.metaKey).catch(error); } });
+  nodes.message.addEventListener('keydown',composeKey);
+
   function settingsTab(section) {
     settingsSection = section;
     for (const name of ['agents','skills','schedules']) nodes[`${name}SettingsTab`].setAttribute('aria-selected',String(name===section));
@@ -1900,9 +2155,9 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
     }
     return false;
   }
-  nodes.message.addEventListener('input', () => {skillPickerIndex=0;renderSkillPicker();});
+  nodes.message.addEventListener('input', () => {skillPickerIndex=0;renderSkillPicker();renderDelivery();void showMentions().catch(error);});
   // Moving the caret onto or off a `/word` shows or hides the choices.
-  nodes.message.addEventListener('click', () => renderSkillPicker());
+  nodes.message.addEventListener('click', () => { renderSkillPicker(); hideMentions(); });
   nodes.message.addEventListener('keyup', event => { if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) renderSkillPicker(); });
   nodes.reloadSkills.addEventListener('click', () => void loadSkills().catch(error));
   nodes.saveSkill.addEventListener('click', () => void (async () => {
@@ -2051,7 +2306,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   function cancelPick() { if (picking) void togglePick().catch(error); }
   function renderImageDrafts() {
     const images = imageDrafts.get(selected) || [];
-    nodes.attachmentDrafts.hidden = !images.length;
+    nodes.attachmentDrafts.hidden = !images.length; renderDelivery();
     nodes.attachmentDrafts.replaceChildren(...images.map((image, index) => {
       const item = element('div'); const preview = element('img'); preview.alt = image.name; preview.src = `data:${image.mediaType};base64,${image.data}`;
       item.append(preview, button(t('panel_image_remove'), async () => { images.splice(index, 1); renderImageDrafts(); })); return item;
@@ -2096,7 +2351,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   nodes.conversationButton.addEventListener('click', () => {
     if (sending) return;
     const open = nodes.conversationMenu.hidden; renderConversationMenu();
-    nodes.conversationMenu.hidden = !open; nodes.conversationButton.setAttribute('aria-expanded', String(open));
+    nodes.conversationMenu.hidden = !open; if(open) ui.historySearch?.focus?.(); nodes.conversationButton.setAttribute('aria-expanded', String(open));
   });
   nodes.scopeSite.addEventListener('click', () => setScope('site'));
   nodes.scopeAll.addEventListener('click', () => setScope('all'));
@@ -2108,7 +2363,7 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   suggestions?.addEventListener('click', event => {
     const prompt = event.target?.closest?.('[data-prompt]')?.dataset.prompt;
     if (!prompt || nodes.message.disabled) return;
-    nodes.message.value = prompt; nodes.message.focus?.();
+    nodes.message.value = prompt; nodes.message.focus?.(); renderDelivery();
   });
   nodes.newChat.addEventListener('click', () => { nodes.conversation.value = ''; select(''); loadModels(); });
   nodes.refresh.addEventListener('click', () => void refresh().catch(error));
@@ -2238,10 +2493,16 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
   async function controlConversation(operation) {
     const id = selected, epoch = selectionEpoch; if (!id || !connected) return;
     const result = await api(operation, { conversationId: id });
-    if (id === selected && epoch === selectionEpoch) { conversation = result.conversation; controls(); }
+    if (id === selected && epoch === selectionEpoch) { conversation = result.conversation; controls(); await poll(); }
   }
   nodes.stop.addEventListener('click', () => void controlConversation('conversationStop').catch(error));
-  nodes.resume.addEventListener('click', () => void controlConversation('conversationResumeQueue').catch(error));
+  nodes.resume.addEventListener('click', async () => {
+    if (nodes.resume.disabled || mutatingQueue) return;
+    mutatingQueue = true; controls();
+    try { await controlConversation('conversationResumeQueue'); }
+    catch (failure) { error(failure); }
+    finally { mutatingQueue = false; controls(); }
+  });
   nodes.latest.addEventListener('click', () => { nodes.transcript.scrollTop = nodes.transcript.scrollHeight; nodes.latest.hidden = true; });
   nodes.configForm.addEventListener('submit', event => { event.preventDefault(); void previewConfig().catch(error); });
   nodes.applyConfig.addEventListener('click', () => void applyConfig().catch(error));
@@ -2276,7 +2537,12 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
       // Agents an administrator turned off (managed `disabledAgents`, #781).
       const disabled = (await Promise.resolve(storage?.managed?.get?.('disabledAgents')).catch(() => null))?.disabledAgents;
       if (Array.isArray(disabled)) for (const agent of disabled) chatAgents.delete(agent);
-      const saved = await storage?.local?.get(['ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies', SPEED_KEY]);
+      const saved = await storage?.local?.get(['ab_panel_layout','ab_panel_conversation', 'ab_panel_pending', 'ab_panel_full_access', 'ab_panel_conversation_scope', 'ab_panel_agent', 'ab_panel_show_replies', SPEED_KEY]);
+      const layout=saved?.ab_panel_layout;
+      if (ui.compactMode) ui.compactMode.checked=!!layout?.compact;
+      if (ui.enterBreak) ui.enterBreak.checked=!!layout?.multiline;
+      document.body?.classList?.toggle('compact',!!layout?.compact);
+      if(Array.isArray(layout?.pins)) pinned=new Set(layout.pins.filter(v=>typeof v==='string').slice(-100));
       speed = speedOf(saved?.[SPEED_KEY]); optionsOwner = null;
       // Opened from a reply notification.
       if (Date.now() - Number(saved?.ab_panel_show_replies || 0) < 30000) replyBox.open = true;

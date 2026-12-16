@@ -407,3 +407,23 @@ test('only the last failed Codex resume offers a copy, never termination or auto
     f.panel.close();
   }
 });
+
+test('copy a queued message from the original to a draft without sending it or copying access', async () => {
+  const source='11111111-2222-4333-8444-555555555555';
+  const fork={...turnsJournal.conversation,phase:'idle',activeMessageId:null,queued:0};
+  const events=[{sequence:1,kind:'recoveryContext',data:{writerCopy:true,fromConversationId:source}}];
+  const old={id:'x',text:'queued text',record:true,attachments:[{id:'x'}]};
+  const f=await panel({conversation:fork,events,overrides:{
+    conversationRead:p=>({success:true,result:{conversation:p.conversationId===source?{id:source,queued:1}:fork,
+      journal:{events:p.conversationId===source?[]:events,cursor:1,more:false},queuedMessages:p.conversationId===source?[old]:[]}}),
+    conversationQueueMessageRead:()=>({success:true,result:{queuedMessage:old}})
+  }});
+  f.nodes.get('message').value='draft';
+  f.nodes.get('oldQueueButton').fire('click');await settle();
+  const add=buttons(f.nodes.get('oldQueue')).find(b=>b.textContent==='Add to draft');
+  add.fire('click');await settle();
+  assert.equal(f.nodes.get('message').value,'draft\nqueued text');
+  assert.equal(f.nodes.get('attachmentDrafts').children.length,0);
+  assert.ok(!f.calls.some(c=>['conversationSend','conversationResumeQueue','conversationQueueRemove','conversationSendDirect'].includes(c.operation)));
+  f.panel.close();
+});

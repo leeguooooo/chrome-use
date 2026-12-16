@@ -2160,6 +2160,14 @@ struct MessageStatus {
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QueueMove {
+    conversation_id: String,
+    message_id: String,
+    order: Vec<String>,
+    action: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct QueueRemove {
     conversation_id: String,
     message_id: String,
@@ -2802,6 +2810,36 @@ async fn dispatch(
             )?;
             Ok(
                 json!({"schemaVersion":1,"conversation":e.chat(&p.conversation_id)?.summary(),"queueChange":{"messageId":p.message_id,"replacementId":p.replacement_id,"kind":"edited"}}),
+            )
+        }
+        "conversationQueueMove" => {
+            let p: QueueMove =
+                serde_json::from_value(params.clone()).map_err(|_| "Invalid queue move")?;
+            let id = &p.conversation_id;
+            let mut e = engine.lock().await;
+            if e.is_blocked(id)? {
+                return Err(NOT_RESUMABLE.into());
+            }
+            e.chat(id)?
+                .move_queued(&p.message_id, &p.order, &p.action)?;
+            e.record(
+                id,
+                "queueMoved",
+                json!({"messageId":p.message_id,"action":p.action}),
+            )?;
+            let next = if p.action == "run" {
+                e.begin(id)?
+            } else {
+                None
+            };
+            e.persist(id)?;
+            let summary = e.chat(id)?.summary();
+            drop(e);
+            if let Some(message) = next {
+                launch(engine, id, message).await?;
+            }
+            Ok(
+                json!({"schemaVersion":1,"conversation":summary,"queueChange":{"messageId":p.message_id,"kind":"moved"}}),
             )
         }
         "conversationQueueRemove" => {

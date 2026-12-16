@@ -740,7 +740,9 @@ test('composer keeps stop and send together in one right-aligned group', async (
   const { readFileSync } = await import('node:fs');
   const html = readFileSync(new URL('./sidepanel.html', import.meta.url), 'utf8');
   const group = /<span class="composer-send">([\s\S]*?)<\/span>/.exec(html)?.[1] || '';
-  for (const id of ['resume', 'sendDirect', 'stop', 'send']) assert.match(group, new RegExp(`id="${id}"`), `${id} is in the send group`);
+  assert.match(html, /id="queueBar"[\s\S]*?id="resume"[\s\S]*?id="queuedMessages"/);
+  assert.match(html, /id="toolMenu"[\s\S]*?id="sendDirect"/);
+  for (const id of ['stop','send']) assert.match(group, new RegExp(`id="${id}"`), `${id} is in the send group`);
   const css = readFileSync(new URL('./sidepanel.css', import.meta.url), 'utf8');
   assert.match(css, /\.composer-send \{[^}]*margin-left:auto/);
   assert.match(css, /\.composer-send \{[^}]*flex:none/);
@@ -1726,4 +1728,55 @@ test('the latest conversation\'s agent gives way to an installed CLI when its ow
     assert.equal(f.nodes.get('agent').value,'claude');
     assert.equal(f.calls.filter(call=>call.operation==='agentInspect').length,0);f.panel.close();
   }
+});
+
+test('paused queues stay visible, folding is local and running one uses the reviewed order', async () => {
+  const current={...chat('b'),queuePaused:true,queued:2};
+  const queuedMessages=['one','two'].map(id=>({id,text:id,truncated:false}));
+  const f=await fixture({
+    conversationRead:()=>({success:true,result:{conversation:current,journal:{events:[],cursor:0,more:false},queuedMessages}}),
+    conversationQueueMove:()=>({success:true,result:{conversation:current}})
+  },{ab_panel_conversation:'b'});
+  assert.equal(f.nodes.get('queueBar').hidden,false);
+  assert.equal(f.nodes.get('resume').hidden,false);
+  f.nodes.get('foldQueue').fire('click');
+  assert.equal(f.nodes.get('queuedMessages').hidden,true);
+  f.nodes.get('foldQueue').fire('click');
+  const last=f.nodes.get('queuedMessages').children[1].querySelectorAll('button').at(-1);
+  assert.equal(last.textContent,'Send now');
+  last.fire('click');await settle();
+  const req=f.calls.find(c=>c.operation==='conversationQueueMove');
+  assert.deepEqual(req.params,{conversationId:'b',messageId:'two',action:'run',order:['one','two']});
+  assert.ok(!f.calls.some(c=>c.operation==='conversationResumeQueue'));
+  f.panel.close();
+});
+test('history filters tasks and searches without changing the selected chat', async()=>{
+  const f=await fixture({}, {ab_panel_conversation:'b'});
+  const field=f.nodes.get('historySearch');
+  field.value='b';field.fire('input');
+  assert.equal(f.nodes.get('conversationItems').querySelectorAll('button').filter(b=>b.className==='conversation-choose').length,1);
+  f.nodes.get('tasksOnly').fire('click');
+  assert.equal(f.nodes.get('conversationItems').querySelectorAll('button').filter(b=>b.className==='conversation-choose').length,0);
+  assert.equal(f.nodes.get('conversation').value,'b');
+  f.nodes.get('pinChat').fire('click');
+  assert.ok(f.writes.some(w=>w.ab_panel_layout?.pins?.includes('b')));
+  f.panel.close();
+});
+test('IME confirmation, Shift+Enter and multiline preferences do not send a draft',async()=>{
+  const f=await fixture({}, {ab_panel_conversation:'b',ab_panel_layout:{multiline:true}});
+  const input=f.nodes.get('message');input.value='草稿';
+  for(const detail of [{isComposing:true},{keyCode:229},{shiftKey:true},{}])input.fire('keydown',{key:'Enter',...detail});
+  await settle();
+  assert.ok(!f.calls.some(c=>c.operation==='conversationSend'||c.operation==='conversationSendDirect'));
+  assert.equal(input.value,'草稿');f.panel.close();
+});
+test('tab references omit parameters and fragments and grant no access',async()=>{
+  const tabs=tabApi([{id:20,title:'Docs',url:'https://docs.example/article?q=test#section'}]);
+  const f=await fixture({mode:'tab',initialConversation:'b',tabs});
+  const input=f.nodes.get('message');input.value='Look @do';input.fire('input');await settle();
+  const pick=f.nodes.get('tabMentions').querySelectorAll('button')[0];
+  pick.fire('click');await settle();
+  assert.equal(input.value,'Look @Docs (https://docs.example/article) ');
+  assert.ok(!f.calls.some(c=>c.type==='ab-tab-grant' && c.action==='grant'));
+  f.panel.close();
 });

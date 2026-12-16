@@ -7464,6 +7464,8 @@ Setup:
                              overrides and scheduled prompts. Schedules use host-local
                              times and isolated background sessions; active/unconfirmed
                              runs are never overlapped or replayed. See real-chrome docs.
+                             Ctrl/Cmd+K searches history. @ inserts a tab link.
+                             Expand queue rows to move them or send one while idle.
                              Queued messages support verified edit/remove; long
                              previews load in full before edits. Lost replies are
                              unconfirmed and never automatically replayed.

@@ -117,7 +117,7 @@ waits for that choice, and your own `confirm` never approves it.
 |---|---|
 | Loop, observe | `core/loop` |
 | Tab ownership, reconnect, cleanup | `core/tabs` |
-| Side panel, schedules, `mobile serve` | `core/agent-panel` |
+| Side panel, queue recovery, tab references, schedules, `mobile serve` | `core/agent-panel` |
 | Human clicks, headers, scroll, widgets, uploads, dates | `core/interacting` |
 | Reads, frames, shadow roots, screenshot crops | `core/reading` |
 | Waiting, scroll animations, observation limits | `core/waiting` |

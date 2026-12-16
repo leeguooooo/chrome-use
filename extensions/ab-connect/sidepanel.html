@@ -15,16 +15,26 @@
       <button id="conversationButton" class="conversation-picker" type="button" aria-haspopup="true" aria-expanded="false"><span id="conversationTitle" data-i18n="sidepanel_new_conversation">New conversation</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <select id="conversation" class="sr-only" tabindex="-1" aria-hidden="true"><option value="" data-i18n="sidepanel_new_conversation">New conversation</option></select>
       <button id="newChat" class="icon" type="button" title="New conversation" aria-label="New conversation" data-i18n-title="sidepanel_new_conversation" data-i18n-aria-label="sidepanel_new_conversation"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.4 3.6a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
-      <button id="deleteChat" class="icon" type="button" title="Delete conversation" aria-label="Delete conversation" data-i18n-title="sidepanel_delete_conversation" data-i18n-aria-label="sidepanel_delete_conversation" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg></button>
-      <button id="openInTab" class="icon" type="button" title="Open in a tab" aria-label="Open in a tab" data-i18n-title="sidepanel_open_in_tab" data-i18n-aria-label="sidepanel_open_in_tab" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
-      <button id="refresh" class="icon" type="button" title="Refresh" aria-label="Refresh" data-i18n-title="sidepanel_refresh" data-i18n-aria-label="sidepanel_refresh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
       <button id="agentsTab" class="icon" type="button" title="Agents &amp; models" aria-label="Agents and models" data-i18n-title="sidepanel_agents_and_models_title" data-i18n-aria-label="sidepanel_agents_and_models_label" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg></button>
+      <details class="panel-menu" id="chatMenu">
+        <summary data-i18n-aria-label="panel_ui_more" aria-label="More"><svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor"><circle cx="4" cy="10" r="1.45"/><circle cx="10" cy="10" r="1.45"/><circle cx="16" cy="10" r="1.45"/></svg></summary>
+        <div class="pop-sheet">
+          <button type="button" id="oldQueueButton" data-i18n="panel_ui_previous" hidden></button>
+          <button id="openInTab" class="icon" type="button" title="Open in a tab" aria-label="Open in a tab" data-i18n-title="sidepanel_open_in_tab" data-i18n-aria-label="sidepanel_open_in_tab" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span data-i18n="panel_ui_open"></span></button>
+          <button id="refresh" class="icon" type="button" title="Refresh" aria-label="Refresh" data-i18n-title="sidepanel_refresh" data-i18n-aria-label="sidepanel_refresh"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg><span data-i18n="panel_ui_refresh"></span></button>
+          <button id="deleteChat" class="icon" type="button" title="Delete conversation" aria-label="Delete conversation" data-i18n-title="sidepanel_delete_conversation" data-i18n-aria-label="sidepanel_delete_conversation" hidden><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg><span data-i18n="panel_ui_delete"></span></button>
+          <label><input type="checkbox" id="compactMode"><span data-i18n="panel_ui_compact"></span></label>
+          <label><input type="checkbox" id="enterBreak"><span data-i18n="panel_ui_enter"></span></label>
+        </div>
+      </details>
     </header>
     <div id="conversationMenu" class="conversation-menu" hidden>
+      <input type="search" id="historySearch" data-i18n-placeholder="panel_ui_search" data-i18n-aria-label="panel_ui_search" autocomplete="off">
       <div class="scope" role="tablist" aria-label="Which conversations" data-i18n-aria-label="sidepanel_conversation_scope">
         <button id="scopeSite" type="button" role="tab" data-i18n="sidepanel_scope_this_site">This site</button>
         <button id="scopeAll" type="button" role="tab" data-i18n="sidepanel_scope_all">All</button>
       </div>
+      <div class="history-filters"><button type="button" id="tasksOnly" aria-pressed="false" data-i18n="panel_ui_tasks"></button><button type="button" id="pinChat" aria-pressed="false" data-i18n="panel_ui_pin"></button></div>
       <div id="conversationItems" class="conversation-items" role="group" aria-label="Conversations" data-i18n-aria-label="sidepanel_conversations"></div>
     </div>
     <p id="connection" class="connection" role="status" data-i18n="sidepanel_checking_connection">Checking local connection…</p>
@@ -64,6 +74,12 @@
     <section id="siteApprovals" class="requests" aria-label="Site approvals" data-i18n-aria-label="sidepanel_site_approvals" hidden></section>
     <section id="teachReview" class="teach-review" aria-label="Recorded flow" data-i18n-aria-label="panel_teach_review_title" hidden></section>
     <section id="requests" class="requests" aria-label="Agent requests" data-i18n-aria-label="sidepanel_agent_requests"></section>
+    <section id="oldQueue" class="old-queue" hidden></section>
+    <div id="queueBar" class="queue-bar" hidden>
+      <button id="foldQueue" type="button" aria-expanded="true" aria-controls="queuedMessages"><span id="queue" class="hint"></span></button>
+      <button id="resume" class="quiet" type="button" data-i18n="sidepanel_resume_queue" hidden>Resume queue</button>
+      <small id="queueHelp"></small>
+    </div>
     <section id="queuedMessages" class="queued-messages" aria-label="Queued messages" data-i18n-aria-label="sidepanel_queued_messages" hidden></section>
     <section id="pendingRecovery" class="requests recovery" hidden>
       <p class="hint" data-i18n="sidepanel_recovery_hint">Delivery is unconfirmed. Retry uses the same message ID. Clearing this warning does not cancel a task that may have reached the agent.</p>
@@ -81,6 +97,7 @@
         <button id="handoffDone" type="button" data-i18n="panel_handoff_done">Done, hand back</button>
       </div>
     </section>
+    <div id="delivery" role="status" aria-live="polite" hidden></div>
     <form id="composer" class="composer">
       <div class="input-box">
         <div id="pickHint" class="pick-hint" role="status" hidden><span data-i18n="sidepanel_pick_hint">Click an element on the page · Shift+click for several · Esc cancels</span><button id="pickCancel" class="quiet" type="button" data-i18n="sidepanel_pick_cancel">Cancel</button></div>
@@ -98,9 +115,18 @@
         <input id="imageFiles" type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" multiple hidden>
         <label class="sr-only" for="message" data-i18n="sidepanel_message_label">Message</label>
         <textarea id="message" rows="2" placeholder="Describe a browser task…" maxlength="32768" data-i18n-placeholder="sidepanel_message_placeholder"></textarea>
+        <div id="tabMentions" class="tab-mentions" hidden></div>
         <div class="composer-controls">
-          <button id="pickElement" class="tool pick" type="button" aria-pressed="false" title="Pick element" aria-label="Pick element" data-i18n-title="sidepanel_pick_element" data-i18n-aria-label="sidepanel_pick_element" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><path d="M10 10l4.5 10.5 1.6-4.4 4.4-1.6z"/></svg></button>
-          <button id="teachRecord" class="tool teach" type="button" aria-pressed="false" title="Record a flow to replay" aria-label="Record a flow to replay" data-i18n-title="panel_teach_start" data-i18n-aria-label="panel_teach_start" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle class="teach-dot" cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg></button>
+          <details class="panel-menu" id="toolMenu">
+            <summary data-i18n-aria-label="panel_ui_tools" aria-label="Tools">+</summary>
+            <div class="pop-sheet">
+              <button id="mention" type="button" data-i18n="panel_ui_mention"></button>
+              <button id="pickElement" class="tool pick" type="button" aria-pressed="false" title="Pick element" aria-label="Pick element" data-i18n-title="sidepanel_pick_element" data-i18n-aria-label="sidepanel_pick_element" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><path d="M10 10l4.5 10.5 1.6-4.4 4.4-1.6z"/></svg><span data-i18n="panel_ui_pick"></span></button>
+              <button id="teachRecord" class="tool teach" type="button" aria-pressed="false" title="Record a flow to replay" aria-label="Record a flow to replay" data-i18n-title="panel_teach_start" data-i18n-aria-label="panel_teach_start" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle class="teach-dot" cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg><span data-i18n="panel_ui_teach"></span></button>
+              <label id="recordTaskLabel" class="chip record" title="Record the agent's browser tab for this message only. The recording stays on this computer." data-i18n-title="sidepanel_record_task_hint" hidden><input id="recordTask" class="sr-only" type="checkbox"><span class="record-dot" aria-hidden="true"></span><span data-i18n="sidepanel_record_task">Record this task</span></label>
+              <button id="sendDirect" class="pill" type="button" data-i18n="sidepanel_stop_and_send" hidden>Stop &amp; send</button>
+            </div>
+          </details>
           <button id="attachImages" class="tool" type="button" title="Attach images" aria-label="Attach images" data-i18n-title="sidepanel_attach_images" data-i18n-aria-label="sidepanel_attach_images" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/></svg></button>
           <span id="newOptions" class="new-options" aria-label="New conversation options" data-i18n-aria-label="sidepanel_new_conversation_options">
             <details class="more">
@@ -115,6 +141,7 @@
             </details>
             <label class="chip"><span class="sr-only" data-i18n="sidepanel_agent">Agent</span><select id="agent"><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
             <label id="projectChip" class="chip project" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="sr-only" data-i18n="panel_project_label">Project folder</span><select id="project"></select></label>
+            <button id="speed" class="chip speed" type="button" aria-pressed="true" hidden>Fast</button>
           </span>
           <button id="access" class="access" type="button" hidden aria-pressed="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M12 8v5M12 16h.01"/></svg><span id="accessLabel" data-i18n="sidepanel_full_access">Full access</span></button>
           <details id="turnOptions" class="more" hidden>
@@ -127,15 +154,10 @@
               <button id="saveTurnOptions" class="quiet" type="button" data-i18n="sidepanel_save_conversation_options">Save conversation options</button>
             </div>
           </details>
-          <label id="recordTaskLabel" class="chip record" title="Record the agent's browser tab for this message only. The recording stays on this computer." data-i18n-title="sidepanel_record_task_hint" hidden><input id="recordTask" class="sr-only" type="checkbox"><span class="record-dot" aria-hidden="true"></span><span data-i18n="sidepanel_record_task">Record this task</span></label>
-          <span id="queue" class="hint"></span>
           <label id="modelChip" class="chip model"><span class="sr-only" data-i18n="sidepanel_model">Model</span><select id="model"><option value="" data-i18n="sidepanel_default_model">Default model</option></select></label>
-          <button id="speed" class="chip speed" type="button" aria-pressed="true" hidden>Fast</button>
           <span class="composer-send">
-            <button id="resume" class="quiet" type="button" data-i18n="sidepanel_resume_queue" hidden>Resume queue</button>
-            <button id="sendDirect" class="pill" type="button" data-i18n="sidepanel_stop_and_send" hidden>Stop &amp; send</button>
-            <button id="stop" class="stop" type="button" disabled title="Stop" aria-label="Stop" data-i18n-title="sidepanel_stop" data-i18n-aria-label="sidepanel_stop">■</button>
-            <button id="send" class="primary send" type="submit" title="Enter to send · Ctrl/⌘+Enter to stop and send · Shift+Enter for a new line" aria-label="Send message" data-i18n-title="sidepanel_message_keys" data-i18n-aria-label="sidepanel_send_message">↑</button>
+            <button id="stop" class="stop" type="button" disabled title="Stop" aria-label="Stop" data-i18n-title="sidepanel_stop" data-i18n-aria-label="sidepanel_stop"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="2" fill="currentColor"/></svg></button>
+            <button id="send" class="primary send" type="submit" title="Enter to send · Ctrl/⌘+Enter to stop and send · Shift+Enter for a new line" aria-label="Send message" data-i18n-title="sidepanel_message_keys" data-i18n-aria-label="sidepanel_send_message"><svg width="19" height="19" viewBox="0 0 20 20" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="M10 16V4m-6 6 6-6 6 6"/></svg></button>
           </span>
         </div>
       </div>

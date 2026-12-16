@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.5.319
+## 1.6.0
 
 <!-- release:start -->
+### Improvements
+
+**A redesigned side panel.** Search and pin conversations, filter active tasks, reference tabs with @ and choose compact or multiline input. Light and dark layouts adapt to narrow windows.
+
+**Control your queue.** Reorder pending work, choose the next item, or send one message without releasing older paused tasks. Follow-ups no longer get stuck after an empty priority queue. Reconnect checks delivery before retrying. Requires ab-connect 0.6.0 and the updated native host.
+
+### Contributors
+
+@leeguooooo
+<!-- release:end -->
+
+## 1.5.319
+
 ### Fixes
 
 **Codex panel recovery.** If another Codex window is writing to the conversation, the panel retries only the resume handshake twice. Release the original there and resend, or choose **Continue in a separate copy**. Your next message forks saved Codex history into a new thread. No failed message is replayed, and the original stays open. Requires ab-connect 0.5.120 and the updated host.
@@ -10,7 +23,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.5.318
 

@@ -1,4 +1,139 @@
 {
+  "panel_ui_previous": {
+    "message": "View original queue"
+  },
+  "panel_ui_previous_help": {
+    "message": "Copy text only. Attachments and tab access stay behind. Originals remain queued. Avoid sending twice."
+  },
+  "panel_ui_no_pending": {
+    "message": "The original queue is empty"
+  },
+  "panel_ui_draft": {
+    "message": "Add to draft"
+  },
+  "panel_ui_copied": {
+    "message": "Added"
+  },
+  "panel_ui_hide": {
+    "message": "Close queue"
+  },
+  "panel_ui_too_long": {
+    "message": "Shorten the current draft first."
+  },
+  "panel_ui_save_first": {
+    "message": "Load the message and save your edits before moving it."
+  },
+  "panel_ui_open": {
+    "message": "Open in tab"
+  },
+  "panel_ui_refresh": {
+    "message": "Refresh conversation"
+  },
+  "panel_ui_delete": {
+    "message": "Delete conversation"
+  },
+  "panel_ui_more": {
+    "message": "Conversation menu"
+  },
+  "panel_ui_tools": {
+    "message": "Tools and sending options"
+  },
+  "panel_ui_compact": {
+    "message": "Compact layout"
+  },
+  "panel_ui_enter": {
+    "message": "Enter inserts a line break"
+  },
+  "panel_ui_search": {
+    "message": "Search chats, sites or models"
+  },
+  "panel_ui_tasks": {
+    "message": "Active & queued"
+  },
+  "panel_ui_pin": {
+    "message": "Pin this chat"
+  },
+  "panel_ui_unpin": {
+    "message": "Unpin this chat"
+  },
+  "panel_ui_pick": {
+    "message": "Pick page element"
+  },
+  "panel_ui_teach": {
+    "message": "Record a workflow"
+  },
+  "panel_ui_mention": {
+    "message": "@  Reference a tab"
+  },
+  "panel_ui_no_match": {
+    "message": "No matches"
+  },
+  "panel_ui_tab_notice": {
+    "message": "Insert a page link only. No tab access is granted."
+  },
+  "panel_ui_sending": {
+    "message": "Sending…"
+  },
+  "panel_ui_uploading": {
+    "message": "Uploading attachments…"
+  },
+  "panel_ui_confirming": {
+    "message": "Checking delivery…"
+  },
+  "panel_ui_busy": {
+    "message": "Working on your request"
+  },
+  "panel_ui_stopping": {
+    "message": "Waiting for stop confirmation"
+  },
+  "panel_ui_held": {
+    "message": "Paused to keep earlier work from running unexpectedly. Review before resuming."
+  },
+  "panel_ui_wait": {
+    "message": "Starts automatically after this reply"
+  },
+  "panel_ui_priority": {
+    "message": "Waiting for the current task to stop"
+  },
+  "panel_ui_recovery": {
+    "message": "Review the previous result before continuing."
+  },
+  "panel_ui_run": {
+    "message": "Send now"
+  },
+  "panel_ui_first": {
+    "message": "Run next"
+  },
+  "panel_ui_up": {
+    "message": "Move up"
+  },
+  "panel_ui_down": {
+    "message": "Move down"
+  },
+  "panel_ui_stale": {
+    "message": "The queue changed. Refresh and review it again."
+  },
+  "panel_ui_link": {
+    "message": "Page context"
+  },
+  "panel_ui_empty_image": {
+    "message": "Describe the attached image."
+  },
+  "panel_ui_reconnect": {
+    "message": "Reconnecting… Saved messages will be checked first."
+  },
+  "panel_ui_shortcuts": {
+    "message": "Enter to send · Shift+Enter for a new line"
+  },
+  "panel_ui_caution": {
+    "message": "Next message goes first. Older tasks remain paused."
+  },
+  "panel_ui_paused_busy": {
+    "message": "New messages will also wait until you resume."
+  },
+  "panel_ui_confirmed": {
+    "message": "Received. Checking progress…"
+  },
   "sidepanel_site_approvals": { "message": "Site approvals" },
   "panel_site_approval_notification_title": { "message": "chrome-use needs your approval on $HOST$", "placeholders": { "host": { "content": "$1" } } },
   "panel_site_approval_title": { "message": "Allow the agent on $HOST$?", "placeholders": { "host": { "content": "$1" } } },
@@ -1763,7 +1898,7 @@
     "message": "The agent returned no answer text."
   },
   "panel_empty_detail_window": {
-    "message": "Describe a page or a task. The agent works in its own browser window and uses your local CLI login."
+    "message": "The agent works in its own browser window. This page stays in view."
   },
   "panel_enable": {
     "message": "Enable"
@@ -2323,7 +2458,7 @@
     "message": "Send unconfirmed; checking stored message"
   },
   "panel_queued": {
-    "message": "Queued: $TEXT$",
+    "message": "$TEXT$",
     "placeholders": {
       "text": {
         "content": "$1"
@@ -3217,10 +3352,10 @@
     "message": "Discard preview"
   },
   "sidepanel_empty_detail": {
-    "message": "Describe a page or a task. The agent works in this tab by default (take it back any time) and uses your local CLI login."
+    "message": "The agent works in this tab by default. You can choose a separate window."
   },
   "sidepanel_empty_title": {
-    "message": "What should the browser do?"
+    "message": "What can I help with?"
   },
   "sidepanel_enabled": {
     "message": "Enabled"
@@ -3289,7 +3424,7 @@
     "message": "Message"
   },
   "sidepanel_message_placeholder": {
-    "message": "Describe a browser task…"
+    "message": "Ask anything, @ a tab or / for skills"
   },
   "sidepanel_model": {
     "message": "Model"
@@ -3379,7 +3514,7 @@
     "message": "Restore this change"
   },
   "sidepanel_resume_queue": {
-    "message": "Resume queue"
+    "message": "Resume in order"
   },
   "sidepanel_retry_same_message": {
     "message": "Retry same message"

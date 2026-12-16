@@ -697,6 +697,7 @@ pub fn handle_for_profile(
         | "conversationMessageStatus"
         | "conversationQueueEdit"
         | "conversationQueueMessageRead"
+        | "conversationQueueMove"
         | "conversationQueueRemove"
         | "conversationStop"
         | "conversationResumeQueue"
