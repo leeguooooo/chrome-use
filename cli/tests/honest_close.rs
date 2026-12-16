@@ -459,6 +459,13 @@ impl Daemon {
 
     /// The real CLI against this daemon, with `--json`.
     fn cli(&self, args: &[&str]) -> Output {
+        let mut all = vec!["--json"];
+        all.extend_from_slice(args);
+        self.cli_text(&all)
+    }
+
+    /// The real CLI against this daemon, printing what a person reads.
+    fn cli_text(&self, args: &[&str]) -> Output {
         Command::new(BIN)
             .env("AGENT_BROWSER_SOCKET_DIR", self.sock.path())
             .env("HOME", self.home.path())
@@ -469,7 +476,7 @@ impl Daemon {
             .env_remove("AGENT_BROWSER_PROVIDER")
             .env_remove("AGENT_BROWSER_SESSION")
             .env("NO_COLOR", "1")
-            .args(["--json", "--session", &self.session])
+            .args(["--session", &self.session])
             .args(args)
             .output()
             .expect("run chrome-use")
@@ -811,6 +818,62 @@ fn tab_close_never_closes_a_tab_the_session_did_not_create() {
     assert_eq!(r["success"], true, "{r}");
     assert!(fake.open_targets().contains(&"USER".to_string()));
     assert!(!fake.close_requests().contains(&"USER".to_string()));
+}
+
+/// A session over `--cdp` that adopted the user's tab and opened none.
+fn adopted_user_tab(name: &str) -> (Fake, Daemon) {
+    let (fake, url) = Fake::start(false);
+    {
+        let mut b = fake.0.lock().unwrap();
+        b.tabs
+            .push(("USER".to_string(), 1, "https://example.com/".into()));
+    }
+    let d = Daemon::start(name, &url, false);
+    let r = d.send(json!({"id": "a", "action": "tab_adopt", "spec": "USER"}));
+    assert_eq!(r["success"], true, "adopting the user's tab failed: {r}");
+    (fake, d)
+}
+
+/// `close` of a session that only adopted a tab leaves that tab, and the
+/// browser, open. Its reply names the tab it left and never claims a browser
+/// was closed.
+#[test]
+fn close_names_the_adopted_tab_it_left_open_and_closes_no_browser() {
+    let (fake, d) = adopted_user_tab("hc-adopt-json");
+    let tabs = d.tabs();
+    let user = tabs
+        .iter()
+        .find(|(_, t)| t == "USER")
+        .map(|(id, _)| id.clone())
+        .unwrap_or_else(|| panic!("{tabs:?}"));
+    let r = d.send(json!({"id": "x", "action": "close"}));
+    assert_eq!(r["success"], true, "{r}");
+    assert!(r["data"].get("browserClosed").is_none(), "{r}");
+    assert!(!closed_targets(&r).contains(&"USER".to_string()), "{r}");
+    assert_eq!(
+        r["data"]["adoptedTabsLeftOpen"],
+        json!([{"tabId": user, "targetId": "USER", "url": "https://example.com/"}]),
+        "{r}"
+    );
+    assert!(fake.open_targets().contains(&"USER".to_string()));
+}
+
+/// The text form: "Session ended", a line for the adopted tab, and no
+/// "Browser closed" for a browser that is still running.
+#[test]
+fn close_text_says_the_session_ended_not_the_browser() {
+    let (fake, d) = adopted_user_tab("hc-adopt-text");
+    let out = d.cli_text(&["close"]);
+    let all = text(&out);
+    assert!(out.status.success(), "{all}");
+    assert!(all.contains("✓ Session ended"), "{all}");
+    assert!(!all.contains("Browser closed"), "{all}");
+    assert!(
+        all.contains("Not closed: adopted tab") && all.contains("(USER) https://example.com/"),
+        "{all}"
+    );
+    assert!(all.contains("tab close USER --force"), "{all}");
+    assert!(fake.open_targets().contains(&"USER".to_string()));
 }
 
 fn record(d: &Daemon) -> String {

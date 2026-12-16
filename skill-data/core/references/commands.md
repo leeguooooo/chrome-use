@@ -11,6 +11,8 @@ chrome-use open            # Launch browser (no navigation); stays on about:blan
 chrome-use open <url>      # Launch + navigate (aliases: goto, navigate)
                               # Supports: https://, http://, file://, about:, data://
                               # Auto-prepends https:// if no protocol given
+                              # Chrome's error page (DNS, refused, TLS) fails with
+                              # navigation_incomplete and the error code, exit 1
 chrome-use back            # Go back
 chrome-use forward         # Go forward
 chrome-use reload          # Reload page

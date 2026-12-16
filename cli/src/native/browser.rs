@@ -1569,6 +1569,44 @@ fn register_scoped_target_ownership(
     );
 }
 
+/// Chrome's own error page (a navigation it could not complete).
+fn is_chrome_error_url(url: &str) -> bool {
+    url.trim_start()
+        .to_ascii_lowercase()
+        .starts_with("chrome-error:")
+}
+
+/// Whether the code Chrome's error page shows names a page that never
+/// loaded. `HTTP ERROR 404` (an empty error response) means the server
+/// answered: that page did load and is not a failed navigation. A code that
+/// could not be read is treated as a failure, since the page is still
+/// Chrome's error page.
+fn error_page_code_is_failed_load(code: Option<&str>) -> bool {
+    !code.is_some_and(|c| {
+        c.trim_start()
+            .to_ascii_uppercase()
+            .starts_with("HTTP ERROR")
+    })
+}
+
+/// The `navigation_incomplete:` error for a page that did not load. The prefix
+/// gives it `code: navigation_incomplete` and exit 1.
+fn failed_load_message(requested: &str, unreachable: Option<&str>, code: Option<&str>) -> String {
+    let why = match code {
+        Some(code) => format!("Chrome shows its error page: {code}"),
+        None => "Chrome shows its error page; the network error code was not readable".to_string(),
+    };
+    let which = match unreachable {
+        Some(u) if u != requested => format!(" (it was loading {u})"),
+        _ => String::new(),
+    };
+    format!(
+        "navigation_incomplete: Navigation to {requested} failed{which}. {why}. The requested \
+         page did not load; the tab is kept on the error page. Check the URL and that the site \
+         is reachable before trying again."
+    )
+}
+
 /// Tabs this daemon let go of when an `adopt` found nothing (#507): tabs an
 /// earlier adopt had tagged into the session's group. They are never taken
 /// back as adopted by a later reconnect or resync of this daemon, even when an
@@ -6475,6 +6513,30 @@ impl BrowserManager {
         self.browser_process.is_none() && !self.active_is_drivable()
     }
 
+    /// The tabs this session drives but did not create (taken with `adopt`):
+    /// `close` deliberately leaves them open, and says so. Empty for a
+    /// browser this session launched, whose tabs all close with it.
+    pub fn adopted_pages_summary(&self) -> Vec<Value> {
+        if self.browser_process.is_some() {
+            return Vec::new();
+        }
+        self.pages
+            .iter()
+            .filter(|p| {
+                self.adopted_targets.contains(&p.target_id)
+                    && !self.created_targets.contains(&p.target_id)
+                    && p.target_id != "provider-page"
+            })
+            .map(|p| {
+                json!({
+                    "tabId": format_tab_id(p.tab_id),
+                    "targetId": p.target_id,
+                    "url": p.url,
+                })
+            })
+            .collect()
+    }
+
     /// Targets this session owns for command resolution: tabs it created PLUS
     /// tabs it explicitly adopted. (Adopted tabs are owned-for-driving but, unlike
     /// created ones, never auto-closed — see `adopted_targets`.)
@@ -7259,6 +7321,19 @@ impl BrowserManager {
             }
         };
 
+        // A navigation Chrome could not complete still "loads" its error page.
+        // Keep the tab (it is the session's, and recoverable) but do not report
+        // the page that was asked for as opened.
+        if let Some(error) = self.failed_load_error(url, &page_url).await {
+            self.active_page_index = self.resolved_active_index();
+            if let Some(page) = self.pages.get_mut(self.active_page_index) {
+                page.url = page_url.clone();
+                page.title = sanitize_title(&title);
+            }
+            self.pin_active_target();
+            return Err(error);
+        }
+
         // Track visited origin for cross-origin localStorage collection in save_state
         if let Ok(parsed) = url::Url::parse(&page_url) {
             let origin = parsed.origin().ascii_serialization();
@@ -7344,6 +7419,16 @@ impl BrowserManager {
             unfinished = Some(continued);
         }
         let mut out = self.settle_opened_page(&fallback, unfinished).await;
+        // The tab exists and is kept (settled above), but a page Chrome could
+        // not load landed on its error page.
+        let page_url = out
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or(&fallback)
+            .to_string();
+        if let Some(error) = self.failed_load_error(url, &page_url).await {
+            return Err(error);
+        }
         out["navigation"] = json!("new-tab");
         Ok(out)
     }
@@ -7394,6 +7479,56 @@ impl BrowserManager {
             std::future::ready(tree),
         )
         .await
+    }
+
+    /// Whether the active tab is showing Chrome's own error page instead of
+    /// the page that was asked for: a navigation Chrome could not complete
+    /// (DNS, connection refused, TLS, aborted). Over the extension relay the
+    /// navigation request is accepted by `chrome.tabs.update` whatever happens
+    /// next, and the error page fires `load` like any page, so without this
+    /// check `open` printed ✓ and exit 0 on `chrome-error://chromewebdata/`.
+    ///
+    /// Reads only browser-side state and Chrome's own error page (never the
+    /// site): the main frame's `unreachableUrl`, and the error code the error
+    /// page shows. An empty HTTP error response (`HTTP ERROR 404`) did load
+    /// and is not reported. Returns the error for the caller to return, or
+    /// `None`.
+    async fn failed_load_error(&self, requested: &str, page_url: &str) -> Option<String> {
+        let session_id = self.active_session_id().ok()?.to_string();
+        let tree = tokio::time::timeout(
+            Duration::from_secs(2),
+            self.client
+                .send_command("Page.getFrameTree", None, Some(&session_id)),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
+        let unreachable = tree
+            .as_ref()
+            .and_then(|t| t.pointer("/frameTree/frame/unreachableUrl"))
+            .and_then(Value::as_str)
+            .filter(|u| !u.is_empty())
+            .map(str::to_string);
+        if unreachable.is_none() && !is_chrome_error_url(page_url) {
+            return None;
+        }
+        let code = tokio::time::timeout(
+            Duration::from_secs(2),
+            self.evaluate_simple("(document.querySelector('.error-code') || {}).textContent || ''"),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(|v| v.as_str().map(|s| s.trim().to_string()))
+        .filter(|s| !s.is_empty());
+        if !error_page_code_is_failed_load(code.as_deref()) {
+            return None;
+        }
+        Some(failed_load_message(
+            requested,
+            unreachable.as_deref(),
+            code.as_deref(),
+        ))
     }
 
     /// The tab `navigate` just loaded: read its address and title, record
@@ -11626,6 +11761,15 @@ impl BrowserManager {
 
             if let Some(new_tid) = self.pages.get(index).map(|p| p.target_id.clone()) {
                 self.close_leftover_blank_scratch(&new_tid).await;
+            }
+
+            // The tab exists and is kept, but the page asked for did not load.
+            if let Some(error) = self.failed_load_error(target_url, &current_url).await {
+                return Err(format!(
+                    "{error} The new tab is {} ({}).",
+                    format_tab_id(tab_id),
+                    result.target_id
+                ));
             }
         }
 
@@ -19225,3 +19369,164 @@ mod extension_frames_tests {
 #[cfg(test)]
 #[path = "blank_bootstrap_tests.rs"]
 mod blank_bootstrap_tests;
+
+/// `open` onto Chrome's own error page, and `close` of a session that adopted
+/// tabs: neither may report what did not happen.
+#[cfg(test)]
+mod truthful_open_close_tests {
+    use super::*;
+
+    const ERROR_PAGE: &str = "chrome-error://chromewebdata/";
+
+    fn page(tab_id: u32, target_id: &str, url: &str) -> PageInfo {
+        PageInfo {
+            tab_id,
+            label: None,
+            target_id: target_id.to_string(),
+            session_id: format!("S-{target_id}"),
+            url: url.to_string(),
+            title: String::new(),
+            target_type: "page".to_string(),
+        }
+    }
+
+    /// A fake tab whose main frame shows `url` (and `unreachable`, if any),
+    /// and whose page answers the error-code read with `code`.
+    async fn tab_showing(
+        url: &'static str,
+        unreachable: Option<&'static str>,
+        code: &'static str,
+    ) -> (BrowserManager, fake_cdp::Log) {
+        let (endpoint, log) = fake_cdp::start_with(move |req| match req["method"].as_str() {
+            Some("Page.getFrameTree") => {
+                let mut frame = json!({"id": "F", "loaderId": "L", "url": url,
+                                       "securityOrigin": "://", "mimeType": "text/html"});
+                if let Some(u) = unreachable {
+                    frame["unreachableUrl"] = json!(u);
+                }
+                json!({"frameTree": {"frame": frame}})
+            }
+            // chrome-use's own reads run in an isolated world, never the page's.
+            Some("Page.createIsolatedWorld") => json!({"executionContextId": 7}),
+            Some("Runtime.evaluate") => json!({"result": {"type": "string", "value": code}}),
+            _ => json!({}),
+        })
+        .await;
+        let mut mgr = BrowserManager::for_test(&endpoint, vec![page(1, "T1", url)]).await;
+        // The session's own tab, as `open` navigates or creates it.
+        mgr.created_targets.insert("T1".to_string());
+        (mgr, log)
+    }
+
+    #[test]
+    fn a_chrome_error_page_is_a_failed_load_and_says_so() {
+        assert!(is_chrome_error_url(ERROR_PAGE));
+        assert!(is_chrome_error_url("CHROME-ERROR://chromewebdata/"));
+        assert!(!is_chrome_error_url("https://example.com/404"));
+        let m = failed_load_message(
+            "http://127.0.0.1:18799/",
+            Some("http://127.0.0.1:18799/"),
+            Some("ERR_CONNECTION_REFUSED"),
+        );
+        assert!(
+            m.starts_with("navigation_incomplete: Navigation to http://127.0.0.1:18799/ failed."),
+            "{m}"
+        );
+        assert!(m.contains("ERR_CONNECTION_REFUSED"), "{m}");
+        let m = failed_load_message("https://a.invalid/", None, None);
+        assert!(m.contains("not readable"), "{m}");
+    }
+
+    #[test]
+    fn an_empty_http_error_response_did_load() {
+        assert!(error_page_code_is_failed_load(Some(
+            "ERR_CONNECTION_REFUSED"
+        )));
+        assert!(error_page_code_is_failed_load(Some(
+            "DNS_PROBE_FINISHED_NXDOMAIN"
+        )));
+        assert!(error_page_code_is_failed_load(None));
+        assert!(!error_page_code_is_failed_load(Some("HTTP ERROR 404")));
+        assert!(!error_page_code_is_failed_load(Some("HTTP ERROR 500")));
+    }
+
+    /// The relay's case: a redirect to a port nothing listens on lands on
+    /// Chrome's error page, which "loads". That is a failed navigation that
+    /// names the requested URL, where it went and Chrome's error code.
+    #[tokio::test]
+    async fn open_landing_on_chromes_error_page_is_navigation_incomplete() {
+        let (mgr, _) = tab_showing(
+            ERROR_PAGE,
+            Some("http://127.0.0.1:8799/"),
+            "ERR_CONNECTION_REFUSED",
+        )
+        .await;
+        let error = mgr
+            .failed_load_error("http://127.0.0.1:8765/redirect-port", ERROR_PAGE)
+            .await
+            .expect("Chrome's error page is not a loaded page");
+        assert!(
+            error.starts_with(
+                "navigation_incomplete: Navigation to http://127.0.0.1:8765/redirect-port failed \
+                 (it was loading http://127.0.0.1:8799/). Chrome shows its error page: \
+                 ERR_CONNECTION_REFUSED."
+            ),
+            "{error}"
+        );
+    }
+
+    /// A page that loaded is never read for an error code: no script runs in
+    /// a site's page for this check.
+    #[tokio::test]
+    async fn a_page_that_loaded_is_not_a_failed_load() {
+        let (mgr, log) = tab_showing("https://example.test/", None, "").await;
+        assert_eq!(
+            mgr.failed_load_error("https://example.test/", "https://example.test/")
+                .await,
+            None
+        );
+        assert!(
+            !log.lock().unwrap().iter().any(|m| m == "Runtime.evaluate"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+    }
+
+    /// An empty 404 shows Chrome's "HTTP ERROR 404" page, but the server
+    /// answered: `open` reports it as loaded, as over direct CDP.
+    #[tokio::test]
+    async fn an_empty_http_error_page_is_not_a_failed_load() {
+        let (mgr, _) = tab_showing(
+            ERROR_PAGE,
+            Some("http://127.0.0.1:8765/nope"),
+            "HTTP ERROR 404",
+        )
+        .await;
+        assert_eq!(
+            mgr.failed_load_error("http://127.0.0.1:8765/nope", ERROR_PAGE)
+                .await,
+            None
+        );
+    }
+
+    /// `close` names the adopted tabs it leaves open; a tab the session
+    /// created is not among them.
+    #[tokio::test]
+    async fn adopted_tabs_are_the_ones_close_leaves_open() {
+        let (endpoint, _) = fake_cdp::start().await;
+        let mut mgr = BrowserManager::for_test(
+            &endpoint,
+            vec![
+                page(1, "ADOPTED", "https://user.example/"),
+                page(2, "MINE", "https://mine.example/"),
+            ],
+        )
+        .await;
+        mgr.adopted_targets.insert("ADOPTED".to_string());
+        mgr.created_targets.insert("MINE".to_string());
+        assert_eq!(
+            mgr.adopted_pages_summary(),
+            vec![json!({"tabId": "t1", "targetId": "ADOPTED", "url": "https://user.example/"})]
+        );
+    }
+}
