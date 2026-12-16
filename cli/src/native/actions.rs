@@ -8542,6 +8542,15 @@ async fn handle_close_after_recovery(
     // other command reconnects, and never report closed for tabs that were not
     // (#485). On failure the session is left as it was, so `close` can be
     // retried.
+    // Adopted tabs are the user's or another session's: `close` ends the
+    // session's hold on them and leaves them open. Note them now, before
+    // dead-connection recovery can clear `state.browser`, so the reply still
+    // names them instead of dropping `adoptedTabsLeftOpen`.
+    let adopted_left: Vec<Value> = state
+        .browser
+        .as_ref()
+        .map(|mgr| mgr.adopted_pages_summary())
+        .unwrap_or_default();
     let mut report = super::browser::CloseReport::default();
     if let Some(mgr) = state.browser.as_mut() {
         if mgr.is_cdp_connection() && !mgr.is_connection_alive().await {
@@ -8713,6 +8722,22 @@ async fn handle_close_after_recovery(
     }
     if !forced_left.is_empty() {
         out["forcedTabsLeftOpen"] = json!(forced_left);
+    }
+    // A tab taken with `--force` is already reported above.
+    let forced_ids: Vec<&str> = forced_left
+        .iter()
+        .filter_map(|v| v.get("targetId").and_then(Value::as_str))
+        .collect();
+    let adopted_left: Vec<Value> = adopted_left
+        .into_iter()
+        .filter(|v| {
+            v.get("targetId")
+                .and_then(Value::as_str)
+                .is_none_or(|t| !forced_ids.contains(&t))
+        })
+        .collect();
+    if !adopted_left.is_empty() {
+        out["adoptedTabsLeftOpen"] = json!(adopted_left);
     }
     Ok(out)
 }
@@ -16229,6 +16254,43 @@ async fn handle_tab_switch(cmd: &Value, state: &mut DaemonState) -> Result<Value
         .get("tabId")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'tabId' parameter (expected `t<N>`, a label, or a targetId)")?;
+    // A `chrome-tab:<id>` handle of one of the session's own tabs was already
+    // rewritten to its `t<N>` by the dispatcher. One still here names a tab
+    // the session does not own. It used to fall through to label parsing and
+    // fail with "Invalid tab label", which told the agent nothing: say whose
+    // tab it is, as `--tab <handle>` does.
+    if let Some(chrome_tab) = super::browser::parse_chrome_tab_handle(tab_ref_str) {
+        let handle = tab_ref_str.trim();
+        let owner = match state.browser.as_mut() {
+            Some(mgr) if mgr.on_relay() => {
+                let owner = mgr.relay_tab_owner(chrome_tab).await;
+                if matches!(owner, super::browser::TabOwner::This) {
+                    // The session's own tab, not among its pages yet (a
+                    // pop-up just opened, a tab whose attach failed): look
+                    // again before saying anything about it.
+                    mgr.resync_targets().await.ok();
+                    let Some(tab_ref) = mgr.owned_tab_ref_for_handle(handle) else {
+                        return Err(format!(
+                            "`{handle}` is this session's tab, but the session cannot drive it \
+                             right now: it is not attached. Run `tab list` and select it by its \
+                             `t<N>`, or open the page again"
+                        ));
+                    };
+                    let mut rewritten = cmd.clone();
+                    rewritten["tabId"] = json!(tab_ref);
+                    return Box::pin(handle_tab_switch(&rewritten, state)).await;
+                }
+                owner.label()
+            }
+            _ => "someone other than this session".to_string(),
+        };
+        return Err(format!(
+            "Refusing to select `{handle}`: this session does not own it; it belongs to {owner}. \
+             `tab select` switches only between this session's tabs. To act on it in place, \
+             without bringing it forward, pass `--tab {handle} --force` to a command, and only \
+             when the user asked you to act on that tab"
+        ));
+    }
     let mut positional_note = None;
     let (result, old_target, new_target) = {
         let mgr = state.browser.as_mut().ok_or("Browser not launched")?;

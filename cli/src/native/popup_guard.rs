@@ -877,7 +877,7 @@ pub fn document_gone(error: &str) -> bool {
 /// is unknown (a timeout or a lost reply, after which the tab may well have
 /// navigated). Only a known failure may suggest opening the link again.
 pub fn navigation_failure_is_known(error: &str) -> bool {
-    error.starts_with("Navigation failed:")
+    error.starts_with("Navigation failed:") || super::browser::is_failed_load_error(error)
 }
 
 /// `followed` for a link chrome-use opened with `--follow`: true only when
@@ -1276,9 +1276,20 @@ mod tests {
         assert!(navigation_failure_is_known(
             "Navigation failed: net::ERR_NAME_NOT_RESOLVED"
         ));
+        assert!(navigation_failure_is_known(
+            &super::super::browser::failed_load_message(
+                "http://127.0.0.1:8799/",
+                None,
+                Some("ERR_CONNECTION_REFUSED"),
+            )
+        ));
+        assert!(navigation_failure_is_known(
+            &super::super::browser::failed_load_message("https://a.invalid/", None, None)
+        ));
         // Faults where the tab may already have navigated: unknown.
         for e in [
             "CDP command timed out: Page.navigate",
+            "navigation_incomplete: `load` for https://example.com/ had not arrived when the wait ended after 25000 ms",
             "the tab this command was driving is gone",
             "Browser not launched",
             "relay connection closed",

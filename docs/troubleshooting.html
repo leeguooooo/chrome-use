@@ -239,6 +239,11 @@
         以前这种情况只报一句「Operation timed out」。
         JSON 里的 code：提交情况未知时是 <code>navigation_commit_unknown</code>，否则是 <code>navigation_incomplete</code>；两者都是 <code>retryable: false</code>，即使消息里引用了超时。
       </p>
+      <p>
+        Chrome 根本加载不了的页面（DNS、连接被拒、TLS）会停在 Chrome 自己的错误页，它和普通页面一样会触发加载完成。
+        <code>open</code> 会检查这种情况并报 <code>navigation_incomplete: Navigation to &lt;url&gt; failed. Chrome shows its error page: &lt;ERR_CODE&gt;</code>，
+        退出码 1，标签页保留。HTTP 404 或 500 响应确实加载了，算成功，即使空响应让 Chrome 显示了自己的 <code>HTTP ERROR &lt;状态码&gt;</code> 页面。
+      </p>
       <div class="du-callout tip">
         <div class="du-callout-title">✅ 怎么办</div>
         不要重复 <code>open</code>。过一会儿用 <code>get url</code> 和 <code>snapshot</code> 再看；

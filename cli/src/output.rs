@@ -2220,9 +2220,43 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                     let count = data["ownershipDropped"].as_array().unwrap().len();
                     format!("Session closed; {count} stale ownership record(s) dropped. The original Chrome tabs could not be identified and were not reported closed.")
                 }
-                _ => format!("Browser closed{verified}"),
+                _ if data.get("browserClosed").and_then(|v| v.as_bool()) == Some(true) => {
+                    format!("Browser closed{verified}")
+                }
+                // Over the relay or `--cdp` nothing closes the browser itself:
+                // what ended is the session, with the tabs it opened.
+                _ => {
+                    let closed = data
+                        .get("tabsClosed")
+                        .and_then(|v| v.as_array())
+                        .map(Vec::len)
+                        .unwrap_or(0);
+                    if closed == 0 {
+                        "Session ended: no tab this session opened was left to close".to_string()
+                    } else {
+                        format!("Session ended{verified}")
+                    }
+                }
             };
             println!("{} {}", color::success_indicator(), label);
+            for tab in data
+                .get("adoptedTabsLeftOpen")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+            {
+                let id = tab.get("tabId").and_then(|v| v.as_str()).unwrap_or("?");
+                let target = tab.get("targetId").and_then(|v| v.as_str()).unwrap_or("?");
+                let url = tab.get("url").and_then(|v| v.as_str()).unwrap_or("");
+                println!(
+                    "  {}",
+                    color::dim(&format!(
+                        "Not closed: adopted tab {id} ({target}) {url}. Adopting a tab grants \
+                         control, not permission to close it; if the user asked for it to be \
+                         closed: chrome-use tab close {target} --force"
+                    ))
+                );
+            }
             for note in data
                 .get("notes")
                 .and_then(|v| v.as_array())
@@ -3164,6 +3198,12 @@ early or runs out:
     JSON code: navigation_commit_unknown when the commit is unknown, else
     navigation_incomplete; both retryable: false, though the message quotes
     a timeout.
+A page Chrome could not load at all (DNS, connection refused, TLS, aborted)
+ends on Chrome's error page, which loads like any page: open checks for it
+and fails with `navigation_incomplete: Navigation to <url> failed. Chrome
+shows its error page: <ERR_CODE>`, exit 1, keeping the tab. An HTTP 404 or
+500 response did load and is a success, even when Chrome shows its own
+`HTTP ERROR <status>` page for an empty one.
 
 Global Options:
   --json               Output as JSON
@@ -4690,6 +4730,11 @@ A tab Chrome replaced (a discarded tab gets a new id and target) is followed
 first, within the same budget: the extension reloads it in the background,
 and it is closed under its ref. One that cannot be followed is reported
 unverified, unless the extension reports its tab gone.
+On your own Chrome it prints `Session ended`: Chrome keeps running, and
+`Browser closed` (JSON `browserClosed: true`) is only for a browser this
+session launched. Tabs the session adopted stay open, listed in
+`adoptedTabsLeftOpen` with a `Not closed: adopted tab …` line each; close one
+only if the user asked, with `tab close <targetId> --force`.
 
 Aliases: quit, exit
 
@@ -5171,6 +5216,15 @@ stays bound to the same Chrome tab. An id or label whose tab is gone is
 refused, and the label is not given to another tab. If the tab you were
 driving is the one that is gone, commands on the current tab are refused
 until you pick one with `tab select <ref>`, `tab new` or `--tab <ref>`.
+
+`tab select` also takes the `chrome-tab:<id>` handle `tab list --all` prints
+for one of this session's own tabs. A handle of a tab the session does not
+own is refused, naming whose it is: act on it with `--tab <handle> --force`,
+and only when the user asked.
+
+`tab new <url>` whose page Chrome could not load (it shows its error page)
+fails with `navigation_incomplete`, as `open` does, and names the new tab,
+which is kept.
 
 Operations:
   list                       List tabs with ids and labels (external: ownership too)

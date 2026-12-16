@@ -475,7 +475,7 @@
       <p>
         Tab ids are stable strings like <code>t1</code>, <code>t2</code> and are not reused within a session.
         After a reconnect (a relay restart, for example) each id stays bound to the same Chrome tab; an id whose tab cannot be found again is refused rather than given to another tab, and its label stays reserved for that tab. If the tab you were driving is gone, commands on the current tab are refused until you pick one with <code>tab &lt;id&gt;</code>, <code>tab new &lt;url&gt;</code> or <code>--tab &lt;id&gt;</code>.
-        <code>tab select &lt;n&gt;</code> and <code>tab &lt;n&gt;</code> also take a bare number: a position in <code>tab list</code> order, counted from 0, so <code>tab select 0</code> is the first row.
+        <code>tab select &lt;n&gt;</code> and <code>tab &lt;n&gt;</code> also take a bare number: a position in <code>tab list</code> order, counted from 0, so <code>tab select 0</code> is the first row. It also takes the <code>chrome-tab:&lt;id&gt;</code> handle that <code>tab list --all</code> prints for one of the session's own tabs; a handle of a tab the session does not own is refused, naming whose it is.
         The reply names the stable id it picked; use that id from then on, since positions shift when tabs open or close. Everywhere else (<code>--tab</code>, <code>tab close</code>, <code>tab inspect</code>) a bare number errors; use <code>t2</code>.
         You can also give a tab a readable label (<code>docs</code>, <code>app</code>), interchangeable with the id.
       </p>

@@ -108,6 +108,14 @@ After a reconnect your tab ids and labels still name the same tabs. If the
 reply says the tab you were driving is gone and commands are refused, run
 `tab list`, pick the tab you mean with `tab select <ref>` (or `tab new`), then
 `snapshot -i` again; do not reuse the old refs or the lost tab's id.
+`tab select chrome-tab:<id>` works for your own tabs only; another's is
+refused with its owner (use `--tab <handle> --force` only on the user's ask).
+
+Over the relay `close` ends the session and prints `Session ended`, never
+`Browser closed` (that is only for a browser chrome-use launched). Tabs you
+adopted are not closed: they are listed in `adoptedTabsLeftOpen` and named on
+a `Not closed: adopted tab …` line. Close one only if the user asked:
+`tab close <targetId> --force`.
 
 When chrome-use got in your way (a failure you worked around, a misleading
 error, a missing feature), offer the user `chrome-use report --note "<goal>"`
