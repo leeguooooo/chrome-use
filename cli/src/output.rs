@@ -1139,7 +1139,9 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
             // (#502): the tab's real page, not a confirmed one.
             let commit_unverified =
                 data.get("commit").and_then(|v| v.as_str()) == Some("unverified");
-            let indicator = if unconfirmed || commit_unverified {
+            // `tab new <url>` whose tab is still on about:blank: not the page.
+            let tab_still_blank = action == Some("tab_new") && data.get("warning").is_some();
+            let indicator = if unconfirmed || commit_unverified || tab_still_blank {
                 color::warning_indicator()
             } else {
                 color::success_indicator()
