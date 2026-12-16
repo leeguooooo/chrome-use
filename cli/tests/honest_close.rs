@@ -65,6 +65,9 @@ struct Browser {
     /// when it dissolves the session's group), and how often it was asked.
     group_query_delay: Duration,
     group_queries: u32,
+    /// Drop the next WebSocket connection when `Browser.getVersion` arrives
+    /// (simulates a dead CDP connection before `close`).
+    drop_on_version: bool,
 }
 
 #[derive(Clone)]
@@ -363,6 +366,13 @@ async fn serve(fake: Fake, stream: tokio::net::TcpStream) {
         };
         if fake.hangs(req["method"].as_str().unwrap_or("")) {
             continue; // never answered
+        }
+        if req["method"] == "Browser.getVersion" {
+            let mut b = fake.0.lock().unwrap();
+            if b.drop_on_version {
+                b.drop_on_version = false;
+                return;
+            }
         }
         if req["method"] == "ABExt.call"
             && req["params"]["namespace"] == "tabGroups"
@@ -873,6 +883,31 @@ fn close_text_says_the_session_ended_not_the_browser() {
         "{all}"
     );
     assert!(all.contains("tab close USER --force"), "{all}");
+    assert!(fake.open_targets().contains(&"USER".to_string()));
+}
+
+/// If the CDP connection dies before `close`, dead-connection recovery clears
+/// the manager before the normal close path runs. Adopted tabs stay open and
+/// must still be named in `adoptedTabsLeftOpen`.
+#[test]
+fn close_after_dead_connection_still_names_adopted_tabs_left_open() {
+    let (fake, d) = adopted_user_tab("hc-adopt-dead");
+    let tabs = d.tabs();
+    let user = tabs
+        .iter()
+        .find(|(_, t)| t == "USER")
+        .map(|(id, _)| id.clone())
+        .unwrap_or_else(|| panic!("{tabs:?}"));
+    fake.0.lock().unwrap().drop_on_version = true;
+    let r = d.send(json!({"id": "x", "action": "close"}));
+    assert_eq!(r["success"], true, "{r}");
+    assert!(r["data"].get("browserClosed").is_none(), "{r}");
+    assert!(!closed_targets(&r).contains(&"USER".to_string()), "{r}");
+    assert_eq!(
+        r["data"]["adoptedTabsLeftOpen"],
+        json!([{"tabId": user, "targetId": "USER", "url": "https://example.com/"}]),
+        "{r}"
+    );
     assert!(fake.open_targets().contains(&"USER".to_string()));
 }
 

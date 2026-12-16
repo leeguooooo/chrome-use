@@ -1591,7 +1591,11 @@ fn error_page_code_is_failed_load(code: Option<&str>) -> bool {
 
 /// The `navigation_incomplete:` error for a page that did not load. The prefix
 /// gives it `code: navigation_incomplete` and exit 1.
-fn failed_load_message(requested: &str, unreachable: Option<&str>, code: Option<&str>) -> String {
+pub(crate) fn failed_load_message(
+    requested: &str,
+    unreachable: Option<&str>,
+    code: Option<&str>,
+) -> String {
     let why = match code {
         Some(code) => format!("Chrome shows its error page: {code}"),
         None => "Chrome shows its error page; the network error code was not readable".to_string(),
@@ -1605,6 +1609,14 @@ fn failed_load_message(requested: &str, unreachable: Option<&str>, code: Option<
          page did not load; the tab is kept on the error page. Check the URL and that the site \
          is reachable before trying again."
     )
+}
+
+/// Whether `error` is a confirmed error-page failure produced by
+/// [`failed_load_message`] (as opposed to a `navigation_incomplete:` lifecycle
+/// timeout whose outcome is unknown).
+pub(crate) fn is_failed_load_error(error: &str) -> bool {
+    error.starts_with("navigation_incomplete: Navigation to ")
+        && error.contains("Chrome shows its error page")
 }
 
 /// Tabs this daemon let go of when an `adopt` found nothing (#507): tabs an
@@ -7773,6 +7785,16 @@ impl BrowserManager {
             }
         }
         let mut out = self.settle_opened_page(&fallback, unfinished).await;
+        // Same-origin in-page jumps can redirect to an unreachable host/port;
+        // Chrome's error page still fires `load`, so check it here too.
+        let page_url = out
+            .get("url")
+            .and_then(Value::as_str)
+            .unwrap_or(&fallback)
+            .to_string();
+        if let Some(error) = self.failed_load_error(url, &page_url).await {
+            return Err(error);
+        }
         out["navigation"] = json!("in-page");
         Ok(Some(out))
     }
@@ -18079,8 +18101,8 @@ pub(crate) mod fake_cdp {
     /// endpoint leaves unanswered, as a relay that has stalled.
     pub(super) const NO_REPLY: &str = "(no reply)";
 
-    pub(super) async fn start_with_result(
-        reply: impl Fn(&Value) -> Result<Value, &'static str> + Send + Sync + 'static,
+    pub(super) async fn start_with_events(
+        reply: impl Fn(&Value) -> (Result<Value, &'static str>, Vec<Value>) + Send + Sync + 'static,
     ) -> (String, Log) {
         let reply = Arc::new(reply);
         let log: Log = Arc::default();
@@ -18101,7 +18123,8 @@ pub(crate) mod fake_cdp {
                         seen.lock()
                             .unwrap()
                             .push(req["method"].as_str().unwrap_or("").to_string());
-                        let mut out = match reply(&req) {
+                        let (res, events) = reply(&req);
+                        let mut out = match res {
                             Err(NO_REPLY) => continue,
                             Ok(result) => json!({"id": req["id"], "result": result}),
                             Err(msg) => {
@@ -18118,11 +18141,22 @@ pub(crate) mod fake_cdp {
                         {
                             return;
                         }
+                        for ev in events {
+                            if ws.send(Message::Text(ev.to_string().into())).await.is_err() {
+                                return;
+                            }
+                        }
                     }
                 });
             }
         });
         (url, log)
+    }
+
+    pub(super) async fn start_with_result(
+        reply: impl Fn(&Value) -> Result<Value, &'static str> + Send + Sync + 'static,
+    ) -> (String, Log) {
+        start_with_events(move |req| (reply(req), Vec::new())).await
     }
 }
 
@@ -19507,6 +19541,163 @@ mod truthful_open_close_tests {
                 .await,
             None
         );
+    }
+
+    /// A fake tab that starts on `start_url`, then after an in-page
+    /// `location.href = ...` jump lands on `landed_url` (with optional
+    /// `unreachable` and `.error-code`).
+    async fn tab_for_in_page_jump(
+        start_url: &'static str,
+        landed_url: &'static str,
+        unreachable: Option<&'static str>,
+        code: &'static str,
+    ) -> BrowserManager {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let jumped = Arc::new(AtomicBool::new(false));
+        let jumped_cb = jumped.clone();
+        let (endpoint, _) = fake_cdp::start_with_events(move |req| {
+            let sid = req
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or("S-T1");
+            match req["method"].as_str() {
+                Some("Page.getFrameTree") => {
+                    let after = jumped_cb.load(Ordering::SeqCst);
+                    let u = if after { landed_url } else { start_url };
+                    let mut frame = json!({
+                        "id": "F",
+                        "loaderId": if after { "L2" } else { "L1" },
+                        "url": u,
+                        "securityOrigin": "://",
+                        "mimeType": "text/html"
+                    });
+                    if after {
+                        if let Some(unr) = unreachable {
+                            frame["unreachableUrl"] = json!(unr);
+                        }
+                    }
+                    (Ok(json!({"frameTree": {"frame": frame}})), Vec::new())
+                }
+                Some("Page.createIsolatedWorld") => {
+                    (Ok(json!({"executionContextId": 7})), Vec::new())
+                }
+                Some("Runtime.evaluate") => {
+                    let expr = req
+                        .pointer("/params/expression")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if expr.starts_with("location.href = ") {
+                        jumped_cb.store(true, Ordering::SeqCst);
+                        let events = vec![
+                            json!({
+                                "method": "Page.frameStartedNavigating",
+                                "sessionId": sid,
+                                "params": { "frameId": "F" }
+                            }),
+                            json!({
+                                "method": "Page.loadEventFired",
+                                "sessionId": sid,
+                                "params": {}
+                            }),
+                        ];
+                        (
+                            Ok(json!({"result": {"type": "string", "value": ""}})),
+                            events,
+                        )
+                    } else if expr == "location.href" {
+                        let u = if jumped_cb.load(Ordering::SeqCst) {
+                            landed_url
+                        } else {
+                            start_url
+                        };
+                        (
+                            Ok(json!({"result": {"type": "string", "value": u}})),
+                            Vec::new(),
+                        )
+                    } else if expr == "document.title" {
+                        (
+                            Ok(json!({"result": {"type": "string", "value": "Title"}})),
+                            Vec::new(),
+                        )
+                    } else if expr.contains(".error-code") {
+                        (
+                            Ok(json!({"result": {"type": "string", "value": code}})),
+                            Vec::new(),
+                        )
+                    } else {
+                        (
+                            Ok(json!({"result": {"type": "string", "value": ""}})),
+                            Vec::new(),
+                        )
+                    }
+                }
+                _ => (Ok(json!({})), Vec::new()),
+            }
+        })
+        .await;
+        let mut mgr = BrowserManager::for_test(&endpoint, vec![page(1, "T1", start_url)]).await;
+        mgr.created_targets.insert("T1".to_string());
+        mgr
+    }
+
+    /// A same-origin in-page jump whose target redirects to an unreachable
+    /// port lands on Chrome's error page; `try_in_page_jump` must report
+    /// `navigation_incomplete` instead of returning success.
+    #[tokio::test]
+    async fn in_page_jump_landing_on_chromes_error_page_is_navigation_incomplete() {
+        let mut mgr = tab_for_in_page_jump(
+            "http://127.0.0.1:8765/owned",
+            ERROR_PAGE,
+            Some("http://127.0.0.1:8799/"),
+            "ERR_CONNECTION_REFUSED",
+        )
+        .await;
+        let err = mgr
+            .try_in_page_jump("http://127.0.0.1:8765/redirect-port", WaitUntil::Load)
+            .await
+            .expect_err("in-page jump to error page must fail");
+        assert!(is_failed_load_error(&err), "{err}");
+        assert!(err.contains("ERR_CONNECTION_REFUSED"), "{err}");
+        assert!(err.contains("http://127.0.0.1:8799/"), "{err}");
+    }
+
+    /// A same-origin in-page jump to an empty HTTP 404 still loaded and still
+    /// succeeds, matching direct CDP and the non-in-page path.
+    #[tokio::test]
+    async fn in_page_jump_to_empty_http_error_still_succeeds() {
+        let mut mgr = tab_for_in_page_jump(
+            "http://127.0.0.1:8765/owned",
+            ERROR_PAGE,
+            Some("http://127.0.0.1:8765/nope"),
+            "HTTP ERROR 404",
+        )
+        .await;
+        let done = mgr
+            .try_in_page_jump("http://127.0.0.1:8765/nope", WaitUntil::Load)
+            .await
+            .expect("empty HTTP 404 did load")
+            .expect("same-origin in-page jump should run");
+        assert_eq!(done["navigation"], "in-page");
+    }
+
+    /// A normal same-origin in-page jump still succeeds without running an
+    /// error-code read.
+    #[tokio::test]
+    async fn in_page_jump_to_loaded_page_succeeds() {
+        let mut mgr = tab_for_in_page_jump(
+            "http://127.0.0.1:8765/owned",
+            "http://127.0.0.1:8765/next",
+            None,
+            "",
+        )
+        .await;
+        let done = mgr
+            .try_in_page_jump("http://127.0.0.1:8765/next", WaitUntil::Load)
+            .await
+            .expect("normal page did load")
+            .expect("same-origin in-page jump should run");
+        assert_eq!(done["navigation"], "in-page");
+        assert_eq!(done["url"], "http://127.0.0.1:8765/next");
     }
 
     /// `close` names the adopted tabs it leaves open; a tab the session

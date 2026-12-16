@@ -8542,6 +8542,15 @@ async fn handle_close_after_recovery(
     // other command reconnects, and never report closed for tabs that were not
     // (#485). On failure the session is left as it was, so `close` can be
     // retried.
+    // Adopted tabs are the user's or another session's: `close` ends the
+    // session's hold on them and leaves them open. Note them now, before
+    // dead-connection recovery can clear `state.browser`, so the reply still
+    // names them instead of dropping `adoptedTabsLeftOpen`.
+    let adopted_left: Vec<Value> = state
+        .browser
+        .as_ref()
+        .map(|mgr| mgr.adopted_pages_summary())
+        .unwrap_or_default();
     let mut report = super::browser::CloseReport::default();
     if let Some(mgr) = state.browser.as_mut() {
         if mgr.is_cdp_connection() && !mgr.is_connection_alive().await {
@@ -8613,15 +8622,6 @@ async fn handle_close_after_recovery(
     // Tabs taken with `--force` stay open: they are the user's (or another
     // session's). Release the session's hold on them and say which they were.
     let mut forced_left = Vec::new();
-    // Adopted tabs are the user's or another session's: `close` ends the
-    // session's hold on them and leaves them open. Note them now, while the
-    // manager still knows them, so the reply says so instead of "Browser
-    // closed" (which an adopt-only session used to print with the tab open).
-    let adopted_left: Vec<Value> = state
-        .browser
-        .as_ref()
-        .map(|mgr| mgr.adopted_pages_summary())
-        .unwrap_or_default();
     if let Some(ref mut mgr) = state.browser {
         forced_left = mgr.release_forced_targets().await;
     }
@@ -8685,10 +8685,9 @@ async fn handle_close_after_recovery(
     }
     state.session_setup = SessionSetup::default();
 
-    // Close WebDriver sessions: the browser they drive ends with them.
+    // Close WebDriver sessions
     if let Some(ref mut wb) = state.webdriver_backend {
         let _ = wb.close().await;
-        report.browser_closed = true;
     }
     state.webdriver_backend = None;
     if let Some(ref mut appium) = state.appium {
@@ -8697,7 +8696,6 @@ async fn handle_close_after_recovery(
     state.appium = None;
     if let Some(ref mut driver) = state.safari_driver {
         driver.kill();
-        report.browser_closed = true;
     }
     state.safari_driver = None;
     state.backend_type = BackendType::Cdp;
