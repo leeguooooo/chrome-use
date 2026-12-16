@@ -3232,15 +3232,29 @@ pub(crate) fn start_profile_in_background(
 /// for a root chrome-use does not know how to start. Distros name the same
 /// browser differently: Arch's Google Chrome package ships only
 /// `google-chrome-stable`, Debian's also adds `google-chrome`, and Chromium is
-/// `chromium-browser` on some. The first name found on PATH wins; when none
-/// is, the usual name is returned so the spawn fails as it always did.
+/// `chromium-browser` on some. The first name found on PATH wins; when PATH is
+/// unset or none is executable, the usual name is returned so spawning falls
+/// back to the OS search path as it always did.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn linux_browser_launcher(root_name: &str) -> Option<&'static str> {
-    linux_browser_launcher_on(root_name, &std::env::var_os("PATH").unwrap_or_default())
+    linux_browser_launcher_on(root_name, std::env::var_os("PATH").as_deref())
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn linux_browser_launcher_on(root_name: &str, path: &std::ffi::OsStr) -> Option<&'static str> {
+fn linux_launcher_search_dirs(path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    path.map(|p| {
+        std::env::split_paths(p)
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn linux_browser_launcher_on(
+    root_name: &str,
+    path: Option<&std::ffi::OsStr>,
+) -> Option<&'static str> {
     use std::os::unix::fs::PermissionsExt;
     let names: &[&'static str] = match root_name {
         "google-chrome" => &["google-chrome", "google-chrome-stable"],
@@ -3249,8 +3263,9 @@ fn linux_browser_launcher_on(root_name: &str, path: &std::ffi::OsStr) -> Option<
         "chromium" => &["chromium", "chromium-browser"],
         _ => return None,
     };
+    let dirs = linux_launcher_search_dirs(path);
     let runnable = |name: &str| {
-        std::env::split_paths(path).any(|dir| {
+        dirs.iter().any(|dir| {
             std::fs::metadata(dir.join(name))
                 .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
                 .unwrap_or(false)
@@ -6386,12 +6401,12 @@ mod tests {
     fn linux_browser_launcher_when_only_alternate_name_is_on_path_picks_it() {
         let (_temp, path) = path_with_executables(&[&["unrelated"], &["google-chrome-stable"]]);
         assert_eq!(
-            super::linux_browser_launcher_on("google-chrome", &path),
+            super::linux_browser_launcher_on("google-chrome", Some(&path)),
             Some("google-chrome-stable")
         );
         let (_temp, path) = path_with_executables(&[&["chromium-browser"]]);
         assert_eq!(
-            super::linux_browser_launcher_on("chromium", &path),
+            super::linux_browser_launcher_on("chromium", Some(&path)),
             Some("chromium-browser")
         );
     }
@@ -6404,11 +6419,11 @@ mod tests {
             &["google-chrome", "chromium"],
         ]);
         assert_eq!(
-            super::linux_browser_launcher_on("google-chrome", &path),
+            super::linux_browser_launcher_on("google-chrome", Some(&path)),
             Some("google-chrome")
         );
         assert_eq!(
-            super::linux_browser_launcher_on("chromium", &path),
+            super::linux_browser_launcher_on("chromium", Some(&path)),
             Some("chromium")
         );
     }
@@ -6419,12 +6434,52 @@ mod tests {
         let (temp, path) = path_with_executables(&[&[]]);
         std::fs::write(temp.path().join("bin0").join("google-chrome-stable"), "").unwrap();
         assert_eq!(
-            super::linux_browser_launcher_on("google-chrome", &path),
+            super::linux_browser_launcher_on("google-chrome", Some(&path)),
             Some("google-chrome")
         );
         assert_eq!(
-            super::linux_browser_launcher_on("chromium", std::ffi::OsStr::new("")),
+            super::linux_browser_launcher_on("chromium", Some(std::ffi::OsStr::new(""))),
             Some("chromium")
+        );
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn linux_browser_launcher_when_path_is_unset_keeps_usual_name_without_searching_cwd() {
+        assert!(super::linux_launcher_search_dirs(None).is_empty());
+        assert_eq!(
+            super::linux_browser_launcher_on("google-chrome", None),
+            Some("google-chrome")
+        );
+        assert_eq!(
+            super::linux_browser_launcher_on("chromium", None),
+            Some("chromium")
+        );
+        assert_eq!(
+            super::linux_browser_launcher_on("microsoft-edge", None),
+            None
+        );
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn linux_browser_launcher_ignores_empty_path_segments() {
+        assert!(super::linux_launcher_search_dirs(Some(std::ffi::OsStr::new(""))).is_empty());
+        assert!(super::linux_launcher_search_dirs(Some(std::ffi::OsStr::new("::"))).is_empty());
+        assert_eq!(
+            super::linux_launcher_search_dirs(Some(std::ffi::OsStr::new(":/bin::/usr/bin:"))),
+            vec![
+                std::path::PathBuf::from("/bin"),
+                std::path::PathBuf::from("/usr/bin")
+            ]
+        );
+        let (_temp, dir_path) = path_with_executables(&[&["google-chrome-stable"]]);
+        let mut with_empty = std::ffi::OsString::from("::");
+        with_empty.push(&dir_path);
+        with_empty.push(":");
+        assert_eq!(
+            super::linux_browser_launcher_on("google-chrome", Some(&with_empty)),
+            Some("google-chrome-stable")
         );
     }
 
@@ -6433,7 +6488,7 @@ mod tests {
     fn linux_browser_launcher_when_root_is_unknown_returns_none() {
         let (_temp, path) = path_with_executables(&[&["microsoft-edge", "google-chrome"]]);
         assert_eq!(
-            super::linux_browser_launcher_on("microsoft-edge", &path),
+            super::linux_browser_launcher_on("microsoft-edge", Some(&path)),
             None
         );
     }
