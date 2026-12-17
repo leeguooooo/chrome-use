@@ -1061,7 +1061,9 @@ mod malformed_reply_tests {
         let sink = Arc::downgrade(&client.ws_tx);
         drop(client);
         tokio::time::timeout(std::time::Duration::from_secs(2), peer)
-            .await.expect("idle client kept its socket alive").unwrap();
+            .await
+            .expect("idle client kept its socket alive")
+            .unwrap();
         assert!(sink.upgrade().is_none());
     }
 

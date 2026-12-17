@@ -4071,9 +4071,8 @@ fn prepare_relay_dir(dir: &Path, managed: bool) -> std::io::Result<()> {
 
 fn write_relay_endpoint(path: &Path, url: &str) -> std::io::Result<()> {
     let dir = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
-    let managed = dirs::home_dir().is_some_and(|home| {
-        dir == home.join(".chrome-use") || dir == home.join(".agent-browser")
-    });
+    let managed = dirs::home_dir()
+        .is_some_and(|home| dir == home.join(".chrome-use") || dir == home.join(".agent-browser"));
     prepare_relay_dir(dir, managed)?;
     // NamedTempFile creates a private inode before the first byte is written.
     // Atomic replacement also avoids reusing an old link or permissive inode.
@@ -4090,7 +4089,8 @@ fn append_host_log(dir: &Path, line: &str) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        opts.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let mut file = opts.open(dir.join("nm-host.log"))?;
     #[cfg(unix)]
@@ -4119,7 +4119,8 @@ fn relay_files_private_on_creation_and_upgrade() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path().join("state");
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-    let public = |p: &Path| std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let public =
+        |p: &Path| std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o775)).unwrap();
     let log = dir.join("nm-host.log");
     append_host_log(&dir, "start").unwrap();
     assert_eq!((mode(&dir), mode(&log)), (0o700, 0o600));

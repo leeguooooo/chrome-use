@@ -1094,7 +1094,8 @@ async fn sample_relay(ctx: &Ctx<'_>) -> Result<Sample, SampleError> {
         let results: Vec<(usize, Outcome, Option<Value>)> =
             stream::iter(pages.iter().enumerate().map(|(i, p)| (i, p.clone())))
                 .map(|(i, p)| async move {
-                    let (outcome, audit) = measure_relay_page(client, &p, opts.background_only).await;
+                    let (outcome, audit) =
+                        measure_relay_page(client, &p, opts.background_only).await;
                     (i, outcome, audit)
                 })
                 .buffer_unordered(MEASURE_CONCURRENCY)

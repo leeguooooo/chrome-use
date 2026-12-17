@@ -81,7 +81,10 @@ struct Browser {
 struct Fake(Arc<Mutex<Browser>>);
 
 fn is_attach(method: &str) -> bool {
-    matches!(method, "Target.attachToTarget" | "ABExt.attachTabById" | "ABExt.attachBackground")
+    matches!(
+        method,
+        "Target.attachToTarget" | "ABExt.attachTabById" | "ABExt.attachBackground"
+    )
 }
 
 fn is_activation(method: &str, params: &Value) -> bool {
@@ -571,12 +574,18 @@ fn background_only_never_attaches_to_active_discarded_or_busy_pages() {
     let env = relay_env(&url);
     let (doc, _) = env.diag(&["--measure", "--force", "--background-only"]);
     assert_eq!(doc["options"]["backgroundOnly"], true);
-    assert_eq!(page(&doc, "chrome-tab:102")["measure"]["status"], "measured");
+    assert_eq!(
+        page(&doc, "chrome-tab:102")["measure"]["status"],
+        "measured"
+    );
     for id in [50, 60, 101, 201] {
         assert!(page(&doc, &format!("chrome-tab:{id}"))["metrics"].is_null());
     }
     assert!(!fake.tab("UDOCS").attached);
-    assert_eq!(fake.log().iter().filter(|(m, _, _)| is_attach(m)).count(), 1);
+    assert_eq!(
+        fake.log().iter().filter(|(m, _, _)| is_attach(m)).count(),
+        1
+    );
     no_activation(&fake, "background monitor");
 }
 
