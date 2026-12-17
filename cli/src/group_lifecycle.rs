@@ -820,7 +820,9 @@ pub async fn guarded_sweep(endpoint: &str, idle: Duration) -> Result<SweepReport
                 json!({"session":session,"target":target,"tabId":tab,"last":millis(last)});
             match call(&client, "ABExt.sleepIdle", request).await {
                 Ok(reply) if reply["slept"] == true => {
-                    report.slept.push(json!({"session":session,"tabId":reply["tabId"]}));
+                    report
+                        .slept
+                        .push(json!({"session":session,"tabId":reply["tabId"]}));
                 }
                 Err(_) => break,
                 _ => {}

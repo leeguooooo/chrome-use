@@ -5938,9 +5938,13 @@ async fn navigate_command(cmd: &Value, state: &mut DaemonState) -> Result<Value,
         RelayOpenTab::Navigate
     } else if mgr.on_relay() {
         let matched = mgr.relay_tab_for_open(url, reuse_tab).await?;
-        if matches!(matched, RelayOpenTab::Switch(_)) && cmd["headers"].as_object().is_some_and(|h| !h.is_empty()) {
+        if matches!(matched, RelayOpenTab::Switch(_))
+            && cmd["headers"].as_object().is_some_and(|h| !h.is_empty())
+        {
             RelayOpenTab::Fresh
-        } else { matched }
+        } else {
+            matched
+        }
     } else {
         RelayOpenTab::Navigate
     };
@@ -10368,8 +10372,11 @@ async fn handle_click(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
     // instead; the guard is armed in the clicked element's frame.
     let may_open_links = mgr.click_may_open_links_itself();
     let requested_background = cmd["backgroundLink"] == true;
-    let link_mode = if requested_background { popup_guard::LinkMode::All }
-        else { popup_guard::LinkMode::from_env() };
+    let link_mode = if requested_background {
+        popup_guard::LinkMode::All
+    } else {
+        popup_guard::LinkMode::from_env()
+    };
     let popup_guard = if link_mode != popup_guard::LinkMode::Off
         && may_open_links
         && button == "left"
@@ -29705,14 +29712,25 @@ mod tests {
                 "ABExt.call" => json!({"result":[]}),
                 _ => json!({}),
             }
-        }).await;
-        let page = PageInfo { tab_id: 3, label: None, target_id: "old".into(),
-            session_id: "cb-tab-7".into(), title: "fixture".into(),
-            url: "https://fixture.test".into(), target_type: "page".into() };
+        })
+        .await;
+        let page = PageInfo {
+            tab_id: 3,
+            label: None,
+            target_id: "old".into(),
+            session_id: "cb-tab-7".into(),
+            title: "fixture".into(),
+            url: "https://fixture.test".into(),
+            target_type: "page".into(),
+        };
         let mut state = DaemonState::new();
         state.browser = Some(BrowserManager::for_test(&endpoint, vec![page]).await);
         for all in [false, true] {
-            let response = execute_command(&json!({"id":"list","action":"tab_list","all":all,"full":true}), &mut state).await;
+            let response = execute_command(
+                &json!({"id":"list","action":"tab_list","all":all,"full":true}),
+                &mut state,
+            )
+            .await;
             assert_eq!(response["success"], true, "{response}");
         }
         relay_for_test(false);

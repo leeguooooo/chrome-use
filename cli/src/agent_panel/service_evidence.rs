@@ -1343,7 +1343,9 @@ pub(super) async fn recovery_dispatch(
                             && ev.data["messageId"].as_str() == view.message_id.as_deref()
                     });
             if !writer_copy && view.phase != Phase::RecoveryRequired {
-                return Err("Only a conversation that needs recovery can be continued elsewhere".into());
+                return Err(
+                    "Only a conversation that needs recovery can be continued elsewhere".into(),
+                );
             }
             if !writer_copy && probed.state != recovery::ProcessState::Exited {
                 return Err("The old agent process is not proven to have exited".into());
@@ -1442,7 +1444,9 @@ pub(super) async fn progress_tick(engine: &Arc<Mutex<Engine>>) -> Result<(), Str
 pub(super) fn fork_preface(store: &Store, id: &str) -> Option<String> {
     let events = store.events_from(id, 1).ok()?;
     let context = events.iter().find(|e| e.kind == "recoveryContext")?;
-    if context.data["writerCopy"] == true { return None; }
+    if context.data["writerCopy"] == true {
+        return None;
+    }
     Some(recovery::fork_preface(&context.data))
 }
 

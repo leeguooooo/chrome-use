@@ -91,7 +91,8 @@ pub fn note_window_readback(detail: &str, windows: Option<&Value>) {
 fn count_normal_windows(windows: Option<&Value>) -> Option<usize> {
     windows.and_then(Value::as_array).and_then(|rows| {
         let mut ids = HashSet::new();
-        rows.iter().all(|w| w["type"] == "normal" && w["id"].as_u64().is_some_and(|id| ids.insert(id)))
+        rows.iter()
+            .all(|w| w["type"] == "normal" && w["id"].as_u64().is_some_and(|id| ids.insert(id)))
             .then_some(rows.len())
     })
 }
@@ -99,8 +100,14 @@ fn count_normal_windows(windows: Option<&Value>) -> Option<usize> {
 #[test]
 fn window_readback_rejects_ambiguous_records() {
     let window = serde_json::json!({"id":2,"type":"normal"});
-    assert_eq!(count_normal_windows(Some(&serde_json::json!([window]))), Some(1));
-    assert_eq!(count_normal_windows(Some(&serde_json::json!([window,window]))), None);
+    assert_eq!(
+        count_normal_windows(Some(&serde_json::json!([window]))),
+        Some(1)
+    );
+    assert_eq!(
+        count_normal_windows(Some(&serde_json::json!([window, window]))),
+        None
+    );
     assert_eq!(count_normal_windows(Some(&serde_json::json!([]))), Some(0));
     assert_eq!(count_normal_windows(None), None);
 }

@@ -515,20 +515,34 @@ struct ProtocolContext<'a> {
 }
 
 fn codex_output_closed(requests: &HashMap<u64, String>, busy: bool, project: bool) -> String {
-    if requests.contains_key(&1) { return super::CODEX_STARTUP_CLOSED.into(); }
+    if requests.contains_key(&1) {
+        return super::CODEX_STARTUP_CLOSED.into();
+    }
     // Use a fixed vocabulary. Paths, protocol payloads and stderr can contain
     // user data and must stay out of a panel error.
     let stage = ["turn/start", "thread/resume", "thread/start", "model/list"]
-        .into_iter().find(|stage| requests.values().any(|method| method == stage))
-        .unwrap_or(if busy { "active turn" } else { "after initialize" });
-    let folder = if project { "selected project folder" } else { "private conversation folder" };
+        .into_iter()
+        .find(|stage| requests.values().any(|method| method == stage))
+        .unwrap_or(if busy {
+            "active turn"
+        } else {
+            "after initialize"
+        });
+    let folder = if project {
+        "selected project folder"
+    } else {
+        "private conversation folder"
+    };
     format!("Codex app-server output closed during {stage} ({folder}). An unfinished turn is unconfirmed. Check the backend log before resending. To change the working directory, choose a project folder in the conversation.")
 }
 
 #[test]
 fn codex_eof_identifies_stage_without_echoing_payloads() {
     let mut requests = HashMap::from([(1, "initialize".to_string())]);
-    assert_eq!(codex_output_closed(&requests, false, false), super::CODEX_STARTUP_CLOSED);
+    assert_eq!(
+        codex_output_closed(&requests, false, false),
+        super::CODEX_STARTUP_CLOSED
+    );
     requests.clear();
     requests.insert(2, "thread/resume".into());
     requests.insert(3, "private data".into());
@@ -559,7 +573,10 @@ async fn protocol(
     let mut session = setup.backend_session.clone();
     let mut resume_retries = 0;
     let mut automatic_parent: Option<String> = None;
-    let fork_from = setup.fork_from.as_deref().filter(|_| session.is_none() && codex);
+    let fork_from = setup
+        .fork_from
+        .as_deref()
+        .filter(|_| session.is_none() && codex);
     let mut turn: Option<String> = None;
     let mut queued: Option<Message> = None;
     let mut ready = false;

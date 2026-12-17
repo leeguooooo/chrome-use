@@ -8613,9 +8613,13 @@ impl BrowserManager {
     }
 
     async fn first_tab_readback(&self, detail: &str) {
-        let answer = tokio::time::timeout(Duration::from_millis(750),
-            self.chrome_call("windows", "getAll", json!([{ "windowTypes": ["normal"] }])))
-            .await.ok().and_then(Result::ok);
+        let answer = tokio::time::timeout(
+            Duration::from_millis(750),
+            self.chrome_call("windows", "getAll", json!([{ "windowTypes": ["normal"] }])),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
         first_tab::note_window_readback(detail, answer.as_ref());
     }
 
@@ -8651,18 +8655,35 @@ impl BrowserManager {
         };
         let mut params = serde_json::to_value(CreateTargetParams {
             auto_cleanup_ms: crate::group_lifecycle::cleanup_hint(self.via_relay()),
-            url: "about:blank".to_owned(), agent_group, background: None, dedicated_window,
-        }).map_err(|e| e.to_string())?;
-        let creation_id = self.via_relay().then(|| uuid::Uuid::new_v4().simple().to_string());
+            url: "about:blank".to_owned(),
+            agent_group,
+            background: None,
+            dedicated_window,
+        })
+        .map_err(|e| e.to_string())?;
+        let creation_id = self
+            .via_relay()
+            .then(|| uuid::Uuid::new_v4().simple().to_string());
         if let Some(id) = &creation_id {
             params["creationId"] = json!(id);
         }
         // Leave time to verify a late acknowledgement and finish setup, without
         // borrowing any of the ten seconds reserved for cleanup.
-        let create_by = if creation_id.is_some() { work - Duration::from_secs(3) } else { work };
-        let created = tokio::time::timeout_at(create_by,
-            self.client.send_command_typed::<_, CreateTargetResult>("Target.createTarget", &params, None),
-        ).await.unwrap_or_else(|_| Err("no answer within the first-tab budget".into()));
+        let create_by = if creation_id.is_some() {
+            work - Duration::from_secs(3)
+        } else {
+            work
+        };
+        let created = tokio::time::timeout_at(
+            create_by,
+            self.client.send_command_typed::<_, CreateTargetResult>(
+                "Target.createTarget",
+                &params,
+                None,
+            ),
+        )
+        .await
+        .unwrap_or_else(|_| Err("no answer within the first-tab budget".into()));
         let target_id = match created {
             Ok(result) => result.target_id,
             Err(error) => {
@@ -8671,11 +8692,16 @@ impl BrowserManager {
                 if let (Some(id), None) = (creation_id, opened) {
                     for delay in [0, 200, 400] {
                         tokio::time::sleep(Duration::from_millis(delay)).await;
-                        let check = self.client.send_command("ABExt.firstTabReceipt",
-                            Some(json!({"creationId": id})), None);
+                        let check = self.client.send_command(
+                            "ABExt.firstTabReceipt",
+                            Some(json!({"creationId": id})),
+                            None,
+                        );
                         match tokio::time::timeout(Duration::from_millis(300), check).await {
                             Ok(Ok(reply)) => {
-                                if let Some(tid) = reply["targetId"].as_str().filter(|t| !t.is_empty()) {
+                                if let Some(tid) =
+                                    reply["targetId"].as_str().filter(|t| !t.is_empty())
+                                {
                                     recovered = Some(tid.to_owned());
                                     break;
                                 }
@@ -10777,11 +10803,13 @@ impl BrowserManager {
             }
             if !live.contains(next) {
                 if info["replacedTargetId"].as_str() == Some(old.as_str())
-                    && !next.is_empty() && next != old
+                    && !next.is_empty()
+                    && next != old
                     && relay_chrome_tab_id(&old_session) != Some(chrome_id)
                     && !self.pages.iter().any(|p| p.target_id == next)
                 {
-                    self.listing_aliases.insert(old, (next.to_owned(), info["discarded"] == true));
+                    self.listing_aliases
+                        .insert(old, (next.to_owned(), info["discarded"] == true));
                 }
                 continue;
             }
@@ -18023,7 +18051,8 @@ mod acting_target_tests {
             assert_eq!(req["params"]["listing"], true);
             json!({"sessionId":"cb-tab-7","targetId":"T4","chromeTabId":42,
                    "replacedTargetId":"T3","discarded":true})
-        }).await;
+        })
+        .await;
         let mut mgr = BrowserManager::for_test(&url, vec![page(3, "cb-tab-7", "old")]).await;
         mgr.created_targets.insert("T3".into());
         mgr.reconcile_relay_aliases(&HashSet::new()).await.unwrap();
