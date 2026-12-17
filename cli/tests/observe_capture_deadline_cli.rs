@@ -37,6 +37,11 @@ enum Behaviour {
     OpenStream,
     /// The control: the click starts a plain fetch that never finishes.
     OpenFetch,
+    /// The click starts a `/poll` fetch that redirects to `/api/data` and
+    /// never finishes: the redirect must flip the request back to counted.
+    RedirectPollToData,
+    /// `reload --observe` succeeds, then the reloaded page stalls on reads.
+    StallAfterReload,
 }
 
 struct Page {
@@ -44,6 +49,7 @@ struct Page {
     created: bool,
     presses: u32,
     stalled: bool,
+    reloaded: bool,
 }
 
 #[derive(Clone)]
@@ -74,6 +80,7 @@ impl Fake {
                 created: false,
                 presses: 0,
                 stalled: false,
+                reloaded: false,
             })),
             out: Arc::new(Mutex::new(None)),
         };
@@ -213,8 +220,39 @@ impl Fake {
                                 "wallTime": 0, "timestamp": 0}}));
                             return Some(Ok(json!({})));
                         }
-                        Behaviour::StallBeforeClick => {}
+                        Behaviour::RedirectPollToData => {
+                            drop(p);
+                            self.push(json!({"method": "Network.requestWillBeSent",
+                                "sessionId": "S-T1",
+                                "params": {"requestId": "R1", "type": "Fetch",
+                                "request": {"method": "GET", "url": "https://send.test/poll",
+                                "headers": {"Accept": "*/*"}},
+                                "wallTime": 0, "timestamp": 0}}));
+                            self.push(json!({"method": "Network.requestWillBeSent",
+                                "sessionId": "S-T1",
+                                "params": {"requestId": "R1", "type": "Fetch",
+                                "redirectResponse": {"url": "https://send.test/poll", "status": 302},
+                                "request": {"method": "GET", "url": "https://send.test/api/data",
+                                "headers": {"Accept": "*/*"}},
+                                "wallTime": 0, "timestamp": 0}}));
+                            return Some(Ok(json!({})));
+                        }
+                        Behaviour::StallBeforeClick | Behaviour::StallAfterReload => {}
                     }
+                }
+                json!({})
+            }
+            "Page.reload" => {
+                if p.behaviour == Behaviour::StallAfterReload {
+                    p.reloaded = true;
+                    drop(p);
+                    let fake = self.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                        fake.push(json!({"method": "Page.loadEventFired", "sessionId": "S-T1",
+                            "params": {"timestamp": 1.0}}));
+                    });
+                    return Some(Ok(json!({})));
                 }
                 json!({})
             }
@@ -225,6 +263,9 @@ impl Fake {
                     json!({"result": {"type": "object",
                                       "value": {"pending": [], "sawChange": true}}})
                 } else if e.trim() == "location.href" {
+                    if p.behaviour == Behaviour::StallAfterReload && p.reloaded {
+                        p.stalled = true;
+                    }
                     json!({"result": {"type": "string", "value": "https://send.test/"}})
                 } else {
                     json!({"result": {"type": "undefined"}})
@@ -470,4 +511,41 @@ fn a_plain_fetch_the_click_starts_still_holds_the_settle() {
     let pending = settle["pendingRequests"].to_string();
     assert!(pending.contains("GET send.test/api/data"), "{v}");
     assert_eq!(fake.presses(), 1, "{v}");
+}
+
+#[test]
+fn a_poll_that_redirects_to_ordinary_data_still_holds_the_settle() {
+    let (fake, cdp) = Fake::start(Behaviour::RedirectPollToData);
+    let d = Daemon::start("observe-redirect-poll", &cdp);
+    let r = send_ref(&d);
+    let (v, _) = click_observe(&d, &r);
+    assert_eq!(v["success"], true, "{v}");
+    let settle = &v["data"]["observed"]["settle"];
+    assert_eq!(settle["quiet"], false, "{v}");
+    assert_eq!(settle["pending"], json!(["network"]), "{v}");
+    let pending = settle["pendingRequests"].to_string();
+    assert!(pending.contains("GET send.test/api/data"), "{v}");
+    assert_eq!(fake.presses(), 1, "{v}");
+}
+
+#[test]
+fn a_reload_observe_that_stalls_fails_within_the_deadline_and_keeps_navigation_data() {
+    let (_fake, cdp) = Fake::start(Behaviour::StallAfterReload);
+    let d = Daemon::start("observe-reload-stall", &cdp);
+    let _ = send_ref(&d);
+    let started = Instant::now();
+    let out = d.cli(&["--json", "reload", "--observe"]);
+    let took = started.elapsed();
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let v: Value = serde_json::from_str(text.trim())
+        .unwrap_or_else(|e| panic!("{e}: {text} {}", String::from_utf8_lossy(&out.stderr)));
+    assert_eq!(v["success"], false, "{v}");
+    let error = v["error"].as_str().unwrap_or_default();
+    assert!(error.starts_with("observe_timeout:"), "{v}");
+    assert!(
+        error.contains("the reload was performed (do not repeat it)"),
+        "{v}"
+    );
+    assert_eq!(v["data"]["url"], "https://send.test/", "{v}");
+    assert!(took < bound(), "took {took:?}: {v}");
 }

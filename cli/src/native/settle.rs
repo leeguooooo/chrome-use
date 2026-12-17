@@ -679,46 +679,58 @@ pub async fn arm(state: &DaemonState) -> Option<SettleArm> {
     })
 }
 
-/// Let go of an arm: stop its observer and release the handle. Best-effort,
-/// one round trip: a document that already went away took the object with it.
+/// Let go of an arm: stop its observer and release the handle. Best-effort:
+/// a document that already went away took the object with it.
 ///
-/// Bounded by [`ROUND_TRIP_ALLOWANCE_MS`]: the release runs on the page's main
+/// Bounded by [`ROUND_TRIP_ALLOWANCE_MS`]: the cleanup runs on the page's main
 /// thread, and a page busy in a long task would otherwise hold the settle far
-/// past its ceiling (a 20 s render held a 1 s settle for 20 s). The commands
-/// are already sent and still run when the page frees up, and an arm that is
-/// never released disconnects itself after [`ARM_LIFETIME_MS`].
+/// past its ceiling (a 20 s render held a 1 s settle for 20 s). Cleanup runs
+/// in a detached task so timing out the caller never drops `Runtime.releaseObject`
+/// before it is sent, and an arm that is never released still disconnects
+/// itself after [`ARM_LIFETIME_MS`].
 pub async fn release_arm(state: &DaemonState, arm: &SettleArm) {
-    let _ = tokio::time::timeout(
+    let Some(mgr) = state.browser.as_ref() else {
+        return;
+    };
+    let client = std::sync::Arc::clone(&mgr.client);
+    let object_id = arm.object_id.clone();
+    let session_id = arm.session_id.clone();
+    run_bounded_detached(
         Duration::from_millis(ROUND_TRIP_ALLOWANCE_MS),
-        release_arm_unbounded(state, arm),
+        async move {
+            let _ = client
+                .send_command(
+                    "Runtime.callFunctionOn",
+                    Some(json!({
+                        "objectId": object_id,
+                        "functionDeclaration": "function() { try { if (this.obs) this.obs.disconnect(); clearTimeout(this.timer); } catch (e) {} }",
+                        "returnByValue": true,
+                        "objectGroup": "chrome-use-settle-release",
+                    })),
+                    Some(&session_id),
+                )
+                .await;
+            let _ = client
+                .send_command(
+                    "Runtime.releaseObject",
+                    Some(json!({ "objectId": object_id })),
+                    Some(&session_id),
+                )
+                .await;
+        },
     )
     .await;
 }
 
-async fn release_arm_unbounded(state: &DaemonState, arm: &SettleArm) {
-    if let Some(mgr) = state.browser.as_ref() {
-        let _ = mgr
-            .client
-            .send_command(
-                "Runtime.callFunctionOn",
-                Some(json!({
-                    "objectId": arm.object_id,
-                    "functionDeclaration": "function() { try { if (this.obs) this.obs.disconnect(); clearTimeout(this.timer); } catch (e) {} }",
-                    "returnByValue": true,
-                    "objectGroup": "chrome-use-settle-release",
-                })),
-                Some(&arm.session_id),
-            )
-            .await;
-        let _ = mgr
-            .client
-            .send_command(
-                "Runtime.releaseObject",
-                Some(json!({ "objectId": arm.object_id })),
-                Some(&arm.session_id),
-            )
-            .await;
-    }
+/// Await a cleanup future for up to `budget`, letting it finish in the
+/// background if the caller's deadline expires (dropping a `JoinHandle`
+/// detaches rather than cancelling the spawned task).
+async fn run_bounded_detached<F>(budget: Duration, cleanup: F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let handle = tokio::spawn(cleanup);
+    let _ = tokio::time::timeout(budget, handle).await;
 }
 
 /// [`page_quiet`] run on an arm.
@@ -821,31 +833,41 @@ pub struct InFlightRequest {
     pub persistent: bool,
 }
 
-/// URL parts of well-known long polls and fire-and-forget telemetry that
-/// pages send with plain `fetch`/XHR, so their resource type does not give
-/// them away. Matched against the lowercased URL without its query.
-const PERSISTENT_URL_PARTS: &[&str] = &[
-    // Google WebChannel long polls (Gmail, Docs, Chat, Firestore listeners).
-    "/channel/bind",
-    "/listen/channel",
-    "/write/channel",
-    // Analytics and telemetry endpoints.
-    "/gen_204",
-    "google-analytics.com/",
-    "googletagmanager.com/",
-    "doubleclick.net/",
+/// Telemetry and analytics hostnames matched against the parsed URL hostname
+/// (exact host or dot-bounded subdomain), never against the path.
+const PERSISTENT_TELEMETRY_HOSTS: &[&str] = &[
+    "google-analytics.com",
+    "googletagmanager.com",
+    "doubleclick.net",
 ];
 
-/// URL path endings of long polls and beacons: generic long-poll endpoints
-/// (`/poll`, Discourse's `/message-bus/<id>/poll`), GA-style `/collect`
-/// beacons and Sentry's `/envelope/` reports.
-const PERSISTENT_URL_ENDINGS: &[&str] = &["/poll", "/longpoll", "/collect", "/envelope/"];
+/// Path segments of well-known long polls sent over plain `fetch`/XHR
+/// (Google WebChannel for Gmail, Docs, Chat, Firestore listeners).
+const PERSISTENT_LONG_POLL_PATH_PARTS: &[&str] =
+    &["/channel/bind", "/listen/channel", "/write/channel"];
+
+/// Path endings of well-known long polls sent over plain `fetch`/XHR
+/// (generic `/poll`, `/longpoll`, Discourse's `/message-bus/<id>/poll`).
+const PERSISTENT_LONG_POLL_PATH_ENDINGS: &[&str] = &["/poll", "/longpoll"];
+
+/// Path segments of fire-and-forget telemetry beacons sent over `fetch`/XHR/Image.
+const PERSISTENT_BEACON_PATH_PARTS: &[&str] = &["/gen_204"];
+
+/// Path endings of fire-and-forget telemetry beacons (GA-style `/collect`
+/// and Sentry's `/envelope/`).
+const PERSISTENT_BEACON_PATH_ENDINGS: &[&str] = &["/collect", "/envelope/"];
+
+fn host_matches_domain(host: &str, domain: &str) -> bool {
+    let host = host.trim_end_matches('.');
+    host.strip_suffix(domain)
+        .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+}
 
 /// Whether a request is a connection that never finishes on its own
-/// (server-sent events, a WebSocket, a media stream, a long poll) or a beacon
-/// nobody waits for. Waiting on one only ever runs into the settle ceiling,
-/// so settle ignores it. `kind` is CDP's `Network.ResourceType`, `accept` the
-/// request's `Accept` header.
+/// (server-sent events, a WebSocket, a media stream, a recognized long poll)
+/// or a beacon nobody waits for. Waiting on one only ever runs into the settle
+/// ceiling, so settle ignores it. `kind` is CDP's `Network.ResourceType`,
+/// `accept` the request's `Accept` header.
 pub fn is_persistent_request(kind: &str, url: &str, accept: &str) -> bool {
     // `Ping` is `navigator.sendBeacon` and `<a ping>`. WebSocket handshakes
     // normally arrive as `Network.webSocketCreated` and never get here; the
@@ -860,10 +882,51 @@ pub fn is_persistent_request(kind: &str, url: &str, accept: &str) -> bool {
     if accept.to_ascii_lowercase().contains("text/event-stream") {
         return true;
     }
-    let lower = url.to_ascii_lowercase();
-    let path = lower.split(['?', '#']).next().unwrap_or_default();
-    PERSISTENT_URL_PARTS.iter().any(|part| path.contains(part))
-        || PERSISTENT_URL_ENDINGS.iter().any(|end| path.ends_with(end))
+    // Never classify document loads (top-level or iframe HTML) as persistent
+    // via URL heuristics.
+    if kind == "Document" {
+        return false;
+    }
+    let (host, path) = match url::Url::parse(url) {
+        Ok(parsed) => (
+            parsed.host_str().unwrap_or_default().to_ascii_lowercase(),
+            parsed.path().to_ascii_lowercase(),
+        ),
+        Err(_) => (
+            String::new(),
+            url.to_ascii_lowercase()
+                .split(['?', '#'])
+                .next()
+                .unwrap_or_default()
+                .to_string(),
+        ),
+    };
+    if matches!(
+        kind,
+        "Fetch" | "XHR" | "Image" | "Script" | "Preflight" | "Other" | ""
+    ) && PERSISTENT_TELEMETRY_HOSTS
+        .iter()
+        .any(|domain| host_matches_domain(&host, domain))
+    {
+        return true;
+    }
+    if matches!(kind, "Fetch" | "XHR" | "Other" | "")
+        && (PERSISTENT_LONG_POLL_PATH_PARTS
+            .iter()
+            .any(|part| path.contains(part))
+            || PERSISTENT_LONG_POLL_PATH_ENDINGS
+                .iter()
+                .any(|end| path.ends_with(end)))
+    {
+        return true;
+    }
+    matches!(kind, "Fetch" | "XHR" | "Image" | "Preflight" | "Other" | "")
+        && (PERSISTENT_BEACON_PATH_PARTS
+            .iter()
+            .any(|part| path.contains(part))
+            || PERSISTENT_BEACON_PATH_ENDINGS
+                .iter()
+                .any(|end| path.ends_with(end)))
 }
 
 impl InFlightRequest {
@@ -914,6 +977,17 @@ impl InFlightRequest {
             started: received_at,
             seen: Instant::now(),
         }
+    }
+
+    /// Update an in-flight entry for a redirect hop that reuses `requestId`:
+    /// refresh method, URL, persistent classification, and `seen`, while
+    /// keeping the original `started` timestamp so the chain ages out together.
+    pub fn update_from_redirect(&mut self, params: &serde_json::Value) {
+        let fresh = Self::from_event(&self.id, params, self.started);
+        self.method = fresh.method;
+        self.url = fresh.url;
+        self.persistent = fresh.persistent;
+        self.seen = fresh.seen;
     }
 
     fn counts(&self, since: Instant) -> bool {
@@ -1070,6 +1144,9 @@ mod tests {
             event("XHR", "POST", "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8", "*/*"),
             event("XHR", "GET", "https://chat.google.com/webchannel/events/channel/bind?RID=rpc", "*/*"),
             event("Fetch", "POST", "https://region1.google-analytics.com/g/collect?v=2", "*/*"),
+            event("Script", "GET", "https://www.googletagmanager.com/gtag/js?id=G-123", "*/*"),
+            event("Image", "GET", "https://stats.g.doubleclick.net/r/collect?v=1", "*/*"),
+            event("Image", "GET", "https://www.google.com/gen_204?atyp=i", "*/*"),
             event("XHR", "POST", "https://o1.ingest.sentry.io/api/5/envelope/?sentry_key=x", "*/*"),
         ] {
             assert!(request.persistent, "{}", request.url);
@@ -1078,6 +1155,14 @@ mod tests {
         for request in [
             event("Fetch", "GET", "http://127.0.0.1:8000/api/data", "*/*"),
             event("Document", "GET", "http://localhost:8001/pay-widget", "text/html"),
+            event("Document", "GET", "https://example.com/collect", "text/html"),
+            event("Document", "GET", "https://example.com/poll", "text/html"),
+            event("Document", "GET", "https://example.com/channel/bind", "text/html"),
+            event("Document", "GET", "https://www.google-analytics.com/", "text/html"),
+            event("Script", "GET", "https://example.com/poll", "*/*"),
+            event("Stylesheet", "GET", "https://example.com/collect", "text/css"),
+            event("Fetch", "GET", "https://example.com/assets/google-analytics.com/widget.json", "*/*"),
+            event("Fetch", "GET", "https://notgoogle-analytics.com/api/data", "*/*"),
             event("Fetch", "POST", "https://example.com/api/polls/42/vote", "*/*"),
             event("XHR", "GET", "https://example.com/collections/shoes", "*/*"),
             event("XHR", "POST", "https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:commit", "*/*"),
@@ -1085,6 +1170,73 @@ mod tests {
             assert!(!request.persistent, "{}", request.url);
             assert_eq!(pending_requests(&[request], lookback()), 1);
         }
+    }
+
+    #[test]
+    fn redirects_refresh_persistent_classification_and_keep_started() {
+        let started = Instant::now() - Duration::from_millis(120);
+        let mut req = InFlightRequest::from_event(
+            "r1",
+            &json!({
+                "type": "Fetch",
+                "request": {
+                    "method": "GET",
+                    "url": "https://example.com/poll",
+                    "headers": { "Accept": "*/*" }
+                }
+            }),
+            started,
+        );
+        assert!(req.persistent);
+        assert_eq!(pending_requests(std::slice::from_ref(&req), lookback()), 0);
+
+        // Redirect from a long-poll URL to an ordinary data endpoint must count.
+        req.update_from_redirect(&json!({
+            "type": "Fetch",
+            "request": {
+                "method": "GET",
+                "url": "https://example.com/api/data",
+                "headers": { "Accept": "*/*" }
+            }
+        }));
+        assert!(!req.persistent);
+        assert_eq!(req.url, "https://example.com/api/data");
+        assert_eq!(req.started, started);
+        assert_eq!(pending_requests(std::slice::from_ref(&req), lookback()), 1);
+
+        // Redirect from an ordinary endpoint to telemetry stops counting.
+        req.update_from_redirect(&json!({
+            "type": "Fetch",
+            "request": {
+                "method": "GET",
+                "url": "https://region1.google-analytics.com/g/collect?v=2",
+                "headers": { "Accept": "*/*" }
+            }
+        }));
+        assert!(req.persistent);
+        assert_eq!(req.started, started);
+        assert_eq!(pending_requests(&[req], lookback()), 0);
+    }
+
+    #[tokio::test]
+    async fn bounded_detached_cleanup_returns_on_time_and_finishes_release() {
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let started = Instant::now();
+        run_bounded_detached(Duration::from_millis(25), async move {
+            // Simulate a slow `Runtime.callFunctionOn` reply exceeding the caller budget.
+            tokio::time::sleep(Duration::from_millis(80)).await;
+            // Second cleanup step (`Runtime.releaseObject`) must still run.
+            let _ = release_tx.send(());
+        })
+        .await;
+        assert!(
+            started.elapsed() < Duration::from_millis(70),
+            "caller should not wait for slow cleanup"
+        );
+        tokio::time::timeout(Duration::from_millis(250), release_rx)
+            .await
+            .expect("detached cleanup timed out")
+            .expect("second cleanup step was cancelled instead of completing");
     }
 
     fn wall_now() -> f64 {

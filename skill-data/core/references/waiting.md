@@ -36,7 +36,7 @@ flaky. Timeouts default to 25 seconds.
 **Do not sleep before reading the page.** `snapshot` and `--observe` wait by
 themselves: before capturing they wait for the DOM to stop mutating, for finite
 time-based transitions to finish, and for requests fired by the action to come back
-(not server-sent events, WebSockets, media, long polls or analytics beacons, which
+(not server-sent events, WebSockets, media, recognized long-poll endpoints or analytics beacons, which
 never finish on their own) — whichever takes longest, up to a 1 second ceiling, and they return the moment
 the page goes quiet (a static page costs about 100ms, not the ceiling). A
 `wait 2000` in front of a snapshot buys nothing and costs two seconds. If the
