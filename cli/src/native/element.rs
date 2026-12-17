@@ -337,6 +337,12 @@ pub struct RefEntry {
     /// than the accessibility tree, which on that page had nothing to compare.
     #[serde(default)]
     pub dom_sourced: bool,
+    /// The snapshot that minted it marked the element `[hidden]`: a person
+    /// can't see it (opacity 0, off the page, clipped, a 1px sr-only box).
+    /// Activating it is refused: a hidden twin of a visible button took
+    /// `press Enter` and nothing was saved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     /// What the accessibility tree itself reported for this node, when the
     /// role or name the snapshot published was derived from something else
     /// (a cursor-interactive element's visible text, a nearby label, a hidden
@@ -776,9 +782,17 @@ impl RefMap {
                 frame_id: frame_id.map(|s| s.to_string()),
                 fingerprint: None,
                 dom_sourced: false,
+                hidden: false,
                 ax_identity: None,
             },
         );
+    }
+
+    /// Flag a ref whose element the snapshot marked `[hidden]`.
+    pub fn mark_hidden(&mut self, ref_id: &str) {
+        if let Some(entry) = self.map.get_mut(ref_id) {
+            entry.hidden = true;
+        }
     }
 
     /// Flag a ref as minted by the DOM-walk fallback snapshot (#206).
@@ -823,6 +837,7 @@ impl RefMap {
                 frame_id: None,
                 fingerprint: None,
                 dom_sourced: false,
+                hidden: false,
                 ax_identity: None,
             },
         );
@@ -893,6 +908,7 @@ impl RefMap {
                 frame_id: m.frame_id,
                 fingerprint: m.fingerprint,
                 dom_sourced: false,
+                hidden: false,
                 ax_identity: None,
             },
         );
@@ -5522,6 +5538,7 @@ mod tests {
             frame_id: None,
             fingerprint: None,
             dom_sourced: false,
+            hidden: false,
             ax_identity: None,
         };
         let s = ref_hints::rank_suggestions("button", "Save", [("e14", "button", "Save changes")]);
@@ -5926,6 +5943,7 @@ mod tests {
                 ..Default::default()
             }),
             dom_sourced: false,
+            hidden: false,
             ax_identity: None,
         };
         let err = indistinguishable_ref_error("e7", &entry, 3);
@@ -6086,6 +6104,7 @@ mod tests {
             frame_id: None,
             fingerprint: None,
             dom_sourced: false,
+            hidden: false,
             ax_identity: None,
         };
         let g = Guess {
@@ -6330,6 +6349,7 @@ mod derived_identity_tests {
             frame_id: None,
             fingerprint: None,
             dom_sourced: false,
+            hidden: false,
             ax_identity: ax,
         }
     }

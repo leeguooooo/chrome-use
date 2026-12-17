@@ -57,6 +57,20 @@ read back at all is unknown, not different: the fill fails with "value is
 unknown" and writes nothing; check it with `get value <ref>` first. Do not
 repeat the fill yourself after any of these.
 
+These fail loudly instead of reporting a success that did not happen:
+- `click`, `dblclick`, `press`, `focus` or `tap` on a ref the snapshot marked
+  `[hidden]` (`hidden_target`); a hidden checkbox, radio or switch is still
+  allowed, since pages hide the real input behind a styled label.
+- `select` that fell back to the value setter and left another option chosen
+  (`select_wrong_option`), or whose choice cannot be read back
+  (`select_unconfirmed`).
+- `upload` of a path that is not a file (`upload_file_missing`); a relative
+  path is resolved against your working directory.
+
+A click stopped before the press because the target no longer owned the click
+point ("no mouse button was sent") is retried once by itself while the same
+document remains loaded.
+
 ## Before you write `eval`
 
 In real sessions most `eval` calls re-implemented a command that already

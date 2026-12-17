@@ -3298,6 +3298,9 @@ and document epoch are rechecked; unknown wheel points, context changes or
 transport errors stop without DOM-scroll fallback or input replay. Modal/dialog
 and popover blockers remain refusals. "click stopped before press" means no
 mouse button was sent; pointer/viewport may have moved, so observe before retrying.
+When the pre-press guard stops a click only because the target moved away from the
+click point (before any mouse button was sent), chrome-use retries once after a
+short jittered pause while the same document remains loaded.
 A hover tooltip (role=tooltip) covering a @ref target, usually opened by the
 control under the pointer, gets one trusted humanized pointer move off it and
 a recheck before the click reports the target occluded.
@@ -3305,7 +3308,9 @@ a recheck before the click reports the target occluded.
 A disabled control (`:disabled`) is refused with an error: the browser
 delivers no click to it, and a Save that is still disabled usually means the
 page never registered the edit before it. An `aria-disabled="true"` target is
-clicked, with a warning.
+clicked, with a warning. A ref the snapshot marked `[hidden]` is also refused
+(`hidden_target`), except checkbox, radio and switch controls hidden behind a
+styled label.
 
 A button that wraps a checkbox, switch or radio shows in `snapshot` as
 `[toggles=checkbox(checked=true)]`: clicking it flips that control. Treat such
@@ -3395,6 +3400,8 @@ Usage: chrome-use dblclick <selector>
 
 Sends two trusted pointer clicks and verifies the target received the double-click.
 Covered, disabled, transformed-frame or unmappable cross-origin targets are refused.
+A ref the snapshot marked `[hidden]` is also refused (`hidden_target`), except
+checkbox, radio and switch controls behind a styled label.
 There is no synthetic fallback; AGENT_BROWSER_CLICK_MODE=dom is unsupported here.
 If the target changes after the first click, the second is stopped. JSON includes
 dispatch: "pointer" and verified. Unverified delivery carries a warning; inspect
@@ -3614,7 +3621,9 @@ chrome-use focus - Focus an element
 
 Usage: chrome-use focus <selector>
 
-Sets keyboard focus to the specified element.
+Sets keyboard focus to the specified element. Refuses a ref the snapshot marked
+`[hidden]` (`hidden_target`), except checkbox, radio and switch controls behind
+a styled label.
 
 Global Options:
   --json               Output as JSON
@@ -3666,9 +3675,13 @@ chrome-use select - Select a dropdown option
 Usage: chrome-use select <selector> <value...>
 
 Selects one or more options by value or visible label. Native <select>
-controls use platform setters plus input/change events so React and Vue
-controlled forms commit the selection. Custom ARIA/react-select controls
-are opened and matched through their visible option list.
+controls try trusted type-ahead first, then fall back to platform setters plus
+input/change events so React and Vue controlled forms commit the selection.
+After the setter fallback, select reads the field back and fails with
+`select_wrong_option` if another option is selected (including another option
+with the same value) or `select_unconfirmed` if the <select> was replaced.
+Custom ARIA/react-select controls are opened and matched through their visible
+option list.
 
 For an autocomplete (type-to-search) field, use `pick <ref> --option "<text>"`
 instead: `select` does not type, so its suggestions never appear.
@@ -3766,9 +3779,11 @@ chrome-use upload - Upload files
 
 Usage: chrome-use upload <selector> <files...>
 
-Uploads one or more files to a file input element. If a React-style dropzone
-consumes the FileList and clears/replaces the input, delivery remains successful
-and a warning explains that the live input could not retain the files.
+Uploads one or more files to a file input element. Relative paths are resolved
+against your current working directory, and any path that is not a file fails
+with `upload_file_missing` before anything reaches Chrome. If a React-style
+dropzone consumes the FileList and clears/replaces the input, delivery remains
+successful and a warning explains that the live input could not retain the files.
 
 Global Options:
   --json               Output as JSON
@@ -3874,6 +3889,8 @@ chrome-use press - Press a key or key combination
 Usage: chrome-use press <key> [--selector <css|@ref>] [--hold <ms>]
 
 Presses a key or key combination. Supports special keys and modifiers.
+With --selector, a ref the snapshot marked `[hidden]` is refused (`hidden_target`),
+except checkbox, radio and switch controls behind a styled label.
 
 The key goes to whatever the page currently has focused, so the output names
 that element ("Pressed Enter → textarea[name=q]"). Use --selector to focus a
@@ -5872,7 +5889,9 @@ Operations:
     --note <text>        what the user should do; shown in the side panel
     --timeout <dur>      give up after <dur> (default 30m); --settle <dur> (3s)
                        Exit 0 = agent has the session back; 2 = still the user's.
-  done                 (for the human) the handed-off step is finished
+  done                 (for the human) the handed-off step is finished; on an
+                       agent-owned session it closes nothing and suggests
+                       `chrome-use --session <name> done` to end the task
   resume               Return control to the agent
   stop [name]          Stop one session daemon (default: current)
   prune                Stop all session daemons
@@ -6410,7 +6429,9 @@ chrome-use tap - Tap an element (touch gesture)
 Usage: chrome-use tap <selector>
 
 Taps an element. This is an alias for 'click' that provides semantic clarity
-for touch-based interfaces like iOS Safari.
+for touch-based interfaces like iOS Safari. Refuses a ref the snapshot marked
+`[hidden]` (`hidden_target`), except checkbox, radio and switch controls behind
+a styled label.
 
 Options:
   --json               Output as JSON
