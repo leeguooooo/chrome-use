@@ -68,7 +68,8 @@ These fail loudly instead of reporting a success that did not happen:
   path is resolved against your working directory.
 
 A click stopped before the press because the target no longer owned the click
-point ("no mouse button was sent") is retried once by itself.
+point ("no mouse button was sent") is retried once by itself while the same
+document remains loaded.
 
 ## Before you write `eval`
 

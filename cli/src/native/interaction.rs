@@ -169,6 +169,7 @@ pub async fn click(
 
 /// How a click reached the page, so the caller can say when it was one a page
 /// may ignore (issue #358).
+#[derive(Debug)]
 pub struct ClickOutcome {
     /// `pointer` (trusted `Input.dispatchMouseEvent`), `keyboard` (trusted
     /// Enter/Space on the focused element) or `dom` (`element.click()`,
@@ -229,6 +230,46 @@ pub async fn click_reporting(
     // clicking it through the DOM.
     refuse_covered: bool,
 ) -> Result<ClickOutcome, String> {
+    click_reporting_inner(
+        client,
+        session_id,
+        ref_map,
+        selector_or_ref,
+        button,
+        click_count,
+        iframe_sessions,
+        refuse_covered,
+        humanize::active_level() == humanize::HumanizeLevel::Human,
+    )
+    .await
+}
+
+struct ClickAttemptError {
+    message: String,
+    retry_epoch: Option<(String, ClickEpoch)>,
+}
+
+impl From<String> for ClickAttemptError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            retry_epoch: None,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn click_reporting_inner(
+    client: &CdpClient,
+    session_id: &str,
+    ref_map: &RefMap,
+    selector_or_ref: &str,
+    button: &str,
+    click_count: i32,
+    iframe_sessions: &HashMap<String, String>,
+    refuse_covered: bool,
+    guard_clicks: bool,
+) -> Result<ClickOutcome, String> {
     let first = click_reporting_once(
         client,
         session_id,
@@ -238,19 +279,35 @@ pub async fn click_reporting(
         click_count,
         iframe_sessions,
         refuse_covered,
+        guard_clicks,
+        None,
     )
     .await;
     let Err(error) = first else {
-        return first;
+        return first.map_err(|e| e.message);
     };
-    if !click_stopped_safely_to_retry(&error) {
-        return Err(error);
+    if !click_stopped_safely_to_retry(&error.message) {
+        return Err(error.message);
     }
+    let Some((epoch_session, expected_epoch)) = error.retry_epoch else {
+        return Err(error.message);
+    };
     // Nothing reached the page: the target moved away from the point for a
     // moment (a layout shift, a re-render, a toast sliding past). Try once
-    // more after a short, jittered pause, as a person would click again.
+    // more after a short, jittered pause, as a person would click again —
+    // only while the same document is still loaded.
     let pause = 200 + super::humanize::next_seed() % 200;
     tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
+    match read_click_epoch(client, &epoch_session).await {
+        Ok(Some(current)) if current == expected_epoch => {}
+        _ => {
+            return Err(format!(
+                "click stopped before press: the original document changed or could not be \
+                 confirmed; no mouse button was sent (stopped retry after: {})",
+                error.message
+            ));
+        }
+    }
     click_reporting_once(
         client,
         session_id,
@@ -260,9 +317,11 @@ pub async fn click_reporting(
         click_count,
         iframe_sessions,
         refuse_covered,
+        guard_clicks,
+        Some((&epoch_session, &expected_epoch)),
     )
     .await
-    .map_err(|again| format!("{again} (retried once after: {error})"))
+    .map_err(|again| format!("{} (retried once after: {})", again.message, error.message))
 }
 
 /// A click failure that is safe to repeat: the guard stopped it before any
@@ -284,7 +343,9 @@ async fn click_reporting_once(
     click_count: i32,
     iframe_sessions: &HashMap<String, String>,
     refuse_covered: bool,
-) -> Result<ClickOutcome, String> {
+    guard_clicks: bool,
+    expected_epoch: Option<(&str, &ClickEpoch)>,
+) -> Result<ClickOutcome, ClickAttemptError> {
     // AGENT_BROWSER_CLICK_MODE: "" (default) = coordinate click; a target that
     // something else covers is refused, other coordinate failures fall back to
     // the DOM; "dom-fallback" (= `click --allow-dom`) = also DOM-dispatch a
@@ -310,7 +371,7 @@ async fn click_reporting_once(
     .await?;
     let mut warning = None;
     match scroll.disabled.as_deref() {
-        Some("disabled") => return Err(disabled_click_error(selector_or_ref)),
+        Some("disabled") => return Err(disabled_click_error(selector_or_ref).into()),
         // aria-disabled is advisory: the browser still delivers the click and
         // some pages answer it (a validation message), so warn, don't refuse.
         Some("aria-disabled") => {
@@ -324,6 +385,9 @@ async fn click_reporting_once(
     }
 
     if mode == "dom" {
+        if let Some((exp_session, exp_epoch)) = expected_epoch {
+            verify_expected_click_epoch(client, exp_session, exp_epoch).await?;
+        }
         dom_click(
             client,
             session_id,
@@ -362,6 +426,9 @@ async fn click_reporting_once(
             .and_then(|e| e.frame_id.as_deref())
             .is_some_and(|f| iframe_sessions.contains_key(f));
     if mode != "coord" && button == "left" && click_count == 1 && in_oopif {
+        if let Some((exp_session, exp_epoch)) = expected_epoch {
+            verify_expected_click_epoch(client, exp_session, exp_epoch).await?;
+        }
         let keyboard = dom_activate(
             client,
             session_id,
@@ -419,7 +486,10 @@ async fn click_reporting_once(
                 // a user could not have made, and the agent then believes it hit
                 // the real control. Refuse unless the caller opted in.
                 if refuse_covered {
-                    return Err(occluded_refusal(selector_or_ref, &cover));
+                    return Err(occluded_refusal(selector_or_ref, &cover).into());
+                }
+                if let Some((exp_session, exp_epoch)) = expected_epoch {
+                    verify_expected_click_epoch(client, exp_session, exp_epoch).await?;
                 }
                 eprintln!(
                     "[click] target occluded at its click point; dispatching through \
@@ -458,12 +528,11 @@ async fn click_reporting_once(
                 )
                 .await?
                 {
-                    return Err(occluded_refusal(selector_or_ref, &cover));
+                    return Err(occluded_refusal(selector_or_ref, &cover).into());
                 }
             }
-            let guarded = scroll.header_recovered
-                || humanize::active_level() == humanize::HumanizeLevel::Human;
-            let target = if guarded {
+            let guarded = scroll.header_recovered || guard_clicks || expected_epoch.is_some();
+            let mut target = if guarded {
                 match scroll.target {
                     Some(target) => Some(target),
                     None => {
@@ -485,7 +554,22 @@ async fn click_reporting_once(
             } else {
                 None
             };
-            dispatch_click_guarded(
+            if let Some(target) = target.as_mut() {
+                if let Some((exp_session, exp_epoch)) = expected_epoch {
+                    if target.session_id != exp_session {
+                        return Err(
+                            "click stopped before press: the original document changed or could \
+                             not be confirmed; no mouse button was sent"
+                                .to_string()
+                                .into(),
+                        );
+                    }
+                    target.epoch = Some(exp_epoch.clone());
+                } else if target.epoch.is_none() {
+                    target.epoch = read_click_epoch(client, &target.session_id).await?;
+                }
+            }
+            if let Err(message) = dispatch_click_guarded(
                 client,
                 &effective_session_id,
                 tx,
@@ -494,12 +578,19 @@ async fn click_reporting_once(
                 click_count,
                 target.as_ref(),
             )
-            .await?;
+            .await
+            {
+                let retry_epoch = target.and_then(|t| t.epoch.map(|e| (t.session_id, e)));
+                return Err(ClickAttemptError {
+                    message,
+                    retry_epoch,
+                });
+            }
             Ok(ClickOutcome::trusted("pointer", warning))
         }
         Err(e) => {
             if scroll.header_recovered {
-                return Err(format!("click stopped before press: coordinate resolution failed after header wheel recovery ({e}); no mouse button was sent"));
+                return Err(format!("click stopped before press: coordinate resolution failed after header wheel recovery ({e}); no mouse button was sent").into());
             }
             // (B) The coordinate path failed — typically a persistent overlay
             // failing the occlusion guard, or coordinates that won't resolve.
@@ -508,7 +599,7 @@ async fn click_reporting_once(
             // Skipped for strict "coord" mode and for non-left / multi-clicks
             // (a DOM `.click()` can't express right/middle/double semantics).
             if mode == "coord" || button != "left" || click_count != 1 {
-                return Err(e);
+                return Err(e.into());
             }
             // A persistent overlay (the @ref occlusion guard gave up): refuse
             // unless the caller opted in, for the same reason as above.
@@ -516,7 +607,11 @@ async fn click_reporting_once(
                 return Err(format!(
                     "{e} To click the covered element anyway through the DOM \
                      (element.click(), isTrusted=false), add --allow-dom."
-                ));
+                )
+                .into());
+            }
+            if let Some((exp_session, exp_epoch)) = expected_epoch {
+                verify_expected_click_epoch(client, exp_session, exp_epoch).await?;
             }
             // An in-process frame's target the pointer could not reach: the
             // keyboard activation such targets had before.
@@ -682,7 +777,7 @@ async fn point_misses_element(
     )
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct ClickEpoch {
     frame_id: String,
     loader_id: String,
@@ -727,11 +822,20 @@ async fn read_click_epoch(client: &CdpClient, session: &str) -> Result<Option<Cl
     })
 }
 
+async fn verify_expected_click_epoch(
+    client: &CdpClient,
+    session_id: &str,
+    expected: &ClickEpoch,
+) -> Result<(), String> {
+    if read_click_epoch(client, session_id).await?.as_ref() != Some(expected) {
+        return Err("click stopped before press: the original document changed or could not be confirmed; no mouse button was sent".to_string());
+    }
+    Ok(())
+}
+
 async fn verify_click_epoch(client: &CdpClient, target: &ClickTargetGuard) -> Result<(), String> {
     if let Some(expected) = target.epoch.as_ref() {
-        if read_click_epoch(client, &target.session_id).await?.as_ref() != Some(expected) {
-            return Err("click stopped before press: the original document changed or could not be confirmed; no mouse button was sent".to_string());
-        }
+        verify_expected_click_epoch(client, &target.session_id, expected).await?;
     }
     Ok(())
 }
@@ -889,7 +993,7 @@ async fn scroll_into_view_if_needed(
     selector_or_ref: &str,
     iframe_sessions: &HashMap<String, String>,
     coordinate_click: bool,
-) -> Result<ScrollBeforeClick, String> {
+) -> Result<ScrollBeforeClick, ClickAttemptError> {
     let Ok((object_id, effective_session_id)) = resolve_element_object_id(
         client,
         session_id,
@@ -951,13 +1055,14 @@ async fn scroll_into_view_if_needed(
         );
         if x < 0.0 || y < 0.0 || x >= vw || y >= vh || dy.abs() < 1.0 || dy.abs() > vh + 1.0 {
             return Err(
-                "click stopped before press: header wheel point could not be confirmed".into(),
+                "click stopped before press: header wheel point could not be confirmed"
+                    .to_string()
+                    .into(),
             );
         }
-        target.epoch = Some(
-            epoch
-                .ok_or("click stopped before press: header recovery requires document identity")?,
-        );
+        target.epoch = Some(epoch.ok_or_else(|| {
+            "click stopped before press: header recovery requires document identity".to_string()
+        })?);
         recover_header_with_wheel(
             client,
             &target,
@@ -966,7 +1071,13 @@ async fn scroll_into_view_if_needed(
         )
         .await?;
         wait_for_paint_settled(client, &target.session_id).await;
-        verify_live_click_target(client, &target, None).await?;
+        if let Err(message) = verify_live_click_target(client, &target, None).await {
+            let retry_epoch = target.epoch.map(|e| (target.session_id, e));
+            return Err(ClickAttemptError {
+                message,
+                retry_epoch,
+            });
+        }
         true
     } else {
         // Keep the existing optional disabled probe for ordinary clicks.
@@ -4874,8 +4985,14 @@ pub async fn select_option(
                 // change nothing here.
                 if (plan && !el.multiple) {
                     const index = options.indexOf(matches[0]);
+                    const wantValue = matches[0].value;
                     return { ok: true, kind: 'select', plan: {
-                        index, selected: el.selectedIndex, value: matches[0].value,
+                        index,
+                        selected: el.selectedIndex,
+                        value: wantValue,
+                        label: norm(matches[0].label || matches[0].text),
+                        text: norm(matches[0].textContent),
+                        duplicateValue: options.filter(o => o.value === wantValue).length > 1,
                         disabled: el.matches(':disabled'),
                         labels: options.map(o => o.matches(':disabled') ? null : norm(o.label || o.text)),
                     } };
@@ -4958,9 +5075,9 @@ pub async fn select_option(
         )
         .await?;
     let mut fallback: Option<String> = None;
-    // The option type-ahead was asked to reach (value, label), for the
-    // read-back after the setter fallback.
-    let mut planned: Option<(String, String)> = None;
+    // The option type-ahead was asked to reach, for the read-back after the
+    // setter fallback.
+    let mut planned: Option<PlannedSelectOption> = None;
     if let Some(plan) = resp.pointer("/result/value/plan").cloned() {
         let index = plan.get("index").and_then(Value::as_i64);
         if index.is_some() && index == plan.get("selected").and_then(Value::as_i64) {
@@ -4981,14 +5098,7 @@ pub async fn select_option(
             }
             Err(reason) => {
                 fallback = Some(reason);
-                planned = plan.get("value").and_then(Value::as_str).map(|v| {
-                    let label = plan
-                        .get("index")
-                        .and_then(Value::as_u64)
-                        .and_then(|i| plan.get("labels")?.get(i as usize)?.as_str())
-                        .unwrap_or(v);
-                    (v.to_string(), label.to_string())
-                });
+                planned = PlannedSelectOption::from_plan(&plan);
             }
         }
         resp = client
@@ -5079,19 +5189,30 @@ pub async fn select_option(
     // Outlying Islands" with `⚠ Done`. Read the control back in a later
     // evaluation, after such a re-render, and fail unless it shows the option
     // asked for.
-    if let (Some(_), Some((want_value, want_label))) = (&fallback, &planned) {
+    if let (Some(_), Some(want)) = (&fallback, &planned) {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         const SHOWN: &str = r#"function() {
             if (!this.isConnected) return null;
+            const norm = s => String(s ?? '')
+                .replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
+                .replace(/\s+/g, ' ')
+                .trim();
             const o = this.options[this.selectedIndex];
-            return { value: this.value, label: o ? (o.label || o.text || "").trim() : "" };
+            return {
+                value: this.value,
+                index: this.selectedIndex,
+                label: o ? (o.label || o.text || "").trim() : "",
+                normLabel: o ? norm(o.label || o.text) : "",
+                text: o ? norm(o.textContent) : "",
+                duplicateValue: Array.from(this.options).filter(x => x.value === this.value).length > 1,
+            };
         }"#;
         let shown = call_on(client, &effective_session_id, &object_id, SHOWN)
             .await
             .ok()
             .and_then(|r| r.result.value)
             .unwrap_or(Value::Null);
-        if let Some(error) = select_readback_error(want_value, want_label, &shown) {
+        if let Some(error) = select_readback_error(want, &shown) {
             return Err(error);
         }
     }
@@ -5109,10 +5230,46 @@ pub async fn select_option(
     })
 }
 
+/// The native `<option>` that `select` planned to choose before falling back
+/// to the value setter.
+struct PlannedSelectOption {
+    value: String,
+    label: String,
+    text: String,
+    duplicate_value: bool,
+}
+
+impl PlannedSelectOption {
+    fn from_plan(plan: &Value) -> Option<Self> {
+        let value = plan.get("value").and_then(Value::as_str)?;
+        let label = plan
+            .get("label")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                plan.get("index")
+                    .and_then(Value::as_u64)
+                    .and_then(|i| plan.get("labels")?.get(i as usize)?.as_str())
+            })
+            .unwrap_or(value);
+        let text = plan.get("text").and_then(Value::as_str).unwrap_or(label);
+        let duplicate_value = plan
+            .get("duplicateValue")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Some(Self {
+            value: value.to_string(),
+            label: label.to_string(),
+            text: text.to_string(),
+            duplicate_value,
+        })
+    }
+}
+
 /// Why a `select` that fell back to the value setter did not end on the option
-/// asked for, read from the live control (`{value, label}`, or null when the
-/// element was replaced). `None` when it shows that option.
-fn select_readback_error(want_value: &str, want_label: &str, shown: &Value) -> Option<String> {
+/// asked for, read from the live control (`{value, label, ...}`, or null when
+/// the element was replaced). `None` when it shows that option.
+fn select_readback_error(want: &PlannedSelectOption, shown: &Value) -> Option<String> {
+    let want_label = &want.label;
     let Some(value) = shown.get("value").and_then(Value::as_str) else {
         return Some(format!(
             "select_unconfirmed: trusted type-ahead did not reach \"{want_label}\", the value \
@@ -5120,15 +5277,45 @@ fn select_readback_error(want_value: &str, want_label: &str, shown: &Value) -> O
              kept \"{want_label}\" is unknown. Run `snapshot` and check the field before going on"
         ));
     };
-    if value == want_value {
+    if shown.get("index").and_then(Value::as_i64) == Some(-1) {
+        return Some(format!(
+            "select_wrong_option: asked for \"{want_label}\", but no option is selected after \
+             the value-setter fallback. Choose it another way (`click` the field, then the \
+             option, or `pick`)"
+        ));
+    }
+    let display_label = shown.get("label").and_then(Value::as_str).unwrap_or(value);
+    if value != want.value {
+        return Some(format!(
+            "select_wrong_option: asked for \"{want_label}\", but the field shows \
+             \"{display_label}\": trusted type-ahead stopped on that option (the page saw it), \
+             and the page ignored the value-setter fallback. Nothing was confirmed; choose it \
+             another way (`click` the field, then the option, or `pick`)"
+        ));
+    }
+    let duplicate_value = want.duplicate_value
+        || shown
+            .get("duplicateValue")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+    if !duplicate_value {
         return None;
     }
-    let label = shown.get("label").and_then(Value::as_str).unwrap_or(value);
+    let shown_norm_label = shown
+        .get("normLabel")
+        .and_then(Value::as_str)
+        .unwrap_or(display_label);
+    let text_matches = shown
+        .get("text")
+        .and_then(Value::as_str)
+        .is_none_or(|t| t == want.text);
+    if shown_norm_label == want.label && text_matches {
+        return None;
+    }
     Some(format!(
-        "select_wrong_option: asked for \"{want_label}\", but the field shows \"{label}\": \
-         trusted type-ahead stopped on that option (the page saw it), and the page ignored the \
-         value-setter fallback. Nothing was confirmed; choose it another way (`click` the field, \
-         then the option, or `pick`)"
+        "select_wrong_option: asked for \"{want_label}\", but the field shows \"{display_label}\" \
+         (multiple options share value \"{value}\", so the value-setter fallback selected another \
+         option). Choose it another way (`click` the field, then the option, or `pick`)"
     ))
 }
 
@@ -8635,28 +8822,85 @@ mod click_header_wheel_tests;
 
 #[cfg(test)]
 mod select_readback_tests {
-    use super::select_readback_error;
+    use super::{select_readback_error, PlannedSelectOption};
     use serde_json::json;
+
+    fn want(value: &str, label: &str, duplicate_value: bool) -> PlannedSelectOption {
+        PlannedSelectOption {
+            value: value.to_string(),
+            label: label.to_string(),
+            text: label.to_string(),
+            duplicate_value,
+        }
+    }
 
     #[test]
     fn select_fallback_fails_when_the_field_shows_another_option() {
+        let ae = want("AE", "United Arab Emirates", false);
         let shown = json!({ "value": "UM", "label": "U.S. Outlying Islands" });
-        let e = select_readback_error("AE", "United Arab Emirates", &shown).unwrap();
+        let e = select_readback_error(&ae, &shown).unwrap();
         assert!(e.starts_with("select_wrong_option:"), "{e}");
         assert!(e.contains("U.S. Outlying Islands"), "{e}");
-        let e = select_readback_error("AE", "United Arab Emirates", &json!(null)).unwrap();
+        let e = select_readback_error(&ae, &json!(null)).unwrap();
         assert!(e.starts_with("select_unconfirmed:"), "{e}");
-        let ok = json!({ "value": "AE", "label": "United Arab Emirates" });
+        let ok = json!({ "value": "AE", "label": "United Arab Emirates", "index": 2 });
+        assert_eq!(select_readback_error(&ae, &ok), None);
+    }
+
+    #[test]
+    fn select_fallback_rejects_duplicate_value_wrong_option() {
+        let jp = want("dup", "日本", true);
+        let english_shown = json!({
+            "value": "dup",
+            "index": 1,
+            "label": "English",
+            "normLabel": "English",
+            "text": "English",
+            "duplicateValue": true,
+        });
+        let e = select_readback_error(&jp, &english_shown).unwrap();
+        assert!(e.starts_with("select_wrong_option:"), "{e}");
+        assert!(e.contains("日本"), "{e}");
+        assert!(e.contains("English"), "{e}");
+
+        // Selecting the earlier duplicate option that the setter actually picked still passes.
+        let en = want("dup", "English", true);
+        assert_eq!(select_readback_error(&en, &english_shown), None);
+
+        // Normalized whitespace in a duplicate-value option label still passes.
+        let spaced = json!({
+            "value": "dup",
+            "index": 1,
+            "label": "United   States",
+            "normLabel": "United States",
+            "text": "United States",
+            "duplicateValue": true,
+        });
         assert_eq!(
-            select_readback_error("AE", "United Arab Emirates", &ok),
+            select_readback_error(&want("dup", "United States", true), &spaced),
             None
         );
+
+        // Unselected field (selectedIndex == -1) with empty value is rejected.
+        let none_selected = json!({
+            "value": "",
+            "index": -1,
+            "label": "",
+            "normLabel": "",
+            "text": "",
+            "duplicateValue": false,
+        });
+        let e = select_readback_error(&want("", "Choose...", false), &none_selected).unwrap();
+        assert!(e.starts_with("select_wrong_option:"), "{e}");
     }
 }
 
 #[cfg(test)]
 mod click_retry_tests {
-    use super::click_stopped_safely_to_retry;
+    use super::*;
+    use futures_util::{SinkExt, StreamExt};
+    use std::sync::{Arc, Mutex};
+    use tokio_tungstenite::tungstenite::Message;
 
     #[test]
     fn only_a_click_stopped_before_any_button_was_sent_is_retried() {
@@ -8673,5 +8917,162 @@ mod click_retry_tests {
         ] {
             assert!(!click_stopped_safely_to_retry(no), "{no}");
         }
+    }
+
+    async fn run_retry_fixture(
+        navigate_after_first_mismatch: bool,
+        omit_loader_id: bool,
+    ) -> (Result<ClickOutcome, String>, Vec<Value>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut guard_calls = 0usize;
+            let mut navigated = false;
+            while let Some(Ok(Message::Text(raw))) = ws.next().await {
+                let request: Value = serde_json::from_str(&raw).unwrap();
+                seen.lock().unwrap().push(request.clone());
+                let method = request["method"].as_str().unwrap_or("");
+                let result = match method {
+                    "Page.getFrameTree" => {
+                        if omit_loader_id {
+                            json!({"frameTree":{"frame":{"id":"frame","url":"https://a.test/"}}})
+                        } else {
+                            json!({"frameTree":{"frame":{
+                                "id":"frame",
+                                "loaderId": if navigated { "loader-b" } else { "loader-a" },
+                                "url": if navigated { "https://b.test/" } else { "https://a.test/" }
+                            }}})
+                        }
+                    }
+                    "Page.createIsolatedWorld" => json!({"executionContextId": 7}),
+                    "Runtime.evaluate" => {
+                        let expr = request["params"]["expression"].as_str().unwrap_or("");
+                        let by_value = request["params"]["returnByValue"]
+                            .as_bool()
+                            .unwrap_or(false);
+                        if !by_value {
+                            json!({"result":{"type":"object","subtype":"node","objectId":"btn-1"}})
+                        } else if expr.contains("visibilityState") {
+                            json!({"result":{"type":"string","value":"visible"}})
+                        } else if expr.contains("elementFromPoint") {
+                            json!({"result":{"type":"boolean","value":false}})
+                        } else if expr.contains("getBoundingClientRect") {
+                            json!({"result":{"type":"object","value":{"x":120.0,"y":240.0,"w":80.0,"h":30.0}}})
+                        } else {
+                            json!({"result":{"type":"undefined"}})
+                        }
+                    }
+                    "Runtime.callFunctionOn" => {
+                        let func = request["params"]["functionDeclaration"]
+                            .as_str()
+                            .unwrap_or("");
+                        if func == CLICK_TARGET_GUARD_JS {
+                            guard_calls += 1;
+                            if guard_calls == 1 {
+                                if navigate_after_first_mismatch {
+                                    navigated = true;
+                                }
+                                json!({"result":{"type":"string","value":"original target no longer owns the click point"}})
+                            } else {
+                                json!({"result":{"type":"boolean","value":true}})
+                            }
+                        } else if func == SCROLL_AND_PROBE_DISABLED_JS {
+                            json!({"result":{"type":"string","value":""}})
+                        } else if func.contains("w===w.top") {
+                            json!({"result":{"type":"object","subtype":"null","value":null}})
+                        } else {
+                            json!({"result":{"type":"boolean","value":true}})
+                        }
+                    }
+                    "Input.dispatchMouseEvent" => json!({}),
+                    _ => json!({}),
+                };
+                if ws
+                    .send(Message::Text(
+                        json!({"id":request["id"],"result":result}).to_string(),
+                    ))
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let client = CdpClient::connect(&format!("ws://{address}"))
+            .await
+            .unwrap();
+        let ref_map = RefMap::new();
+        let iframes = HashMap::new();
+        let outcome = click_reporting_inner(
+            &client, "session", &ref_map, "#save", "left", 1, &iframes, true, true,
+        )
+        .await;
+        server.abort();
+        let commands = log.lock().unwrap().clone();
+        (outcome, commands)
+    }
+
+    #[tokio::test]
+    async fn click_retry_stops_without_resolving_or_pressing_after_navigation() {
+        let (outcome, commands) = run_retry_fixture(true, false).await;
+        let err = outcome.unwrap_err();
+        assert!(
+            err.contains("original document changed"),
+            "expected document-changed refusal, got: {err}"
+        );
+        let presses = commands
+            .iter()
+            .filter(|c| {
+                c["method"] == "Input.dispatchMouseEvent" && c["params"]["type"] == "mousePressed"
+            })
+            .count();
+        assert_eq!(presses, 0, "no mouse press may be sent after navigation");
+        let selector_lookups = commands
+            .iter()
+            .filter(|c| {
+                c["method"] == "Runtime.evaluate" && c["params"]["returnByValue"] == json!(false)
+            })
+            .count();
+        assert_eq!(
+            selector_lookups, 1,
+            "selector must not be re-resolved on the new document"
+        );
+    }
+
+    #[tokio::test]
+    async fn click_retry_succeeds_on_same_document_layout_shift() {
+        let (outcome, commands) = run_retry_fixture(false, false).await;
+        assert!(
+            outcome.is_ok(),
+            "expected retry to succeed, got: {outcome:?}"
+        );
+        let presses = commands
+            .iter()
+            .filter(|c| {
+                c["method"] == "Input.dispatchMouseEvent" && c["params"]["type"] == "mousePressed"
+            })
+            .count();
+        assert_eq!(presses, 1, "expected exactly one mouse press after retry");
+    }
+
+    #[tokio::test]
+    async fn click_retry_refuses_when_document_identity_is_unavailable() {
+        let (outcome, commands) = run_retry_fixture(false, true).await;
+        let err = outcome.unwrap_err();
+        assert!(
+            err.contains("original target no longer owns the click point"),
+            "got: {err}"
+        );
+        let presses = commands
+            .iter()
+            .filter(|c| {
+                c["method"] == "Input.dispatchMouseEvent" && c["params"]["type"] == "mousePressed"
+            })
+            .count();
+        assert_eq!(presses, 0, "must not retry without document identity");
     }
 }
