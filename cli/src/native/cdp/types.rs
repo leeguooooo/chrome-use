@@ -122,6 +122,11 @@ pub struct TargetInfo {
     pub url: String,
     pub attached: Option<bool>,
     pub browser_context_id: Option<String>,
+    /// Chrome's `openerId`: the target whose page opened this one
+    /// (`window.open`, `target="_blank"`). Direct CDP only; the relay's
+    /// synthesized target list does not carry it.
+    #[serde(default)]
+    pub opener_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

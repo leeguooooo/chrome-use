@@ -364,6 +364,50 @@ pub fn group_has_other_live_session(session: &str) -> bool {
         .any(|m| m.name != session && m.live && m.group.as_deref() == Some(key.as_str()))
 }
 
+/// Whether another session shares `session`'s Chrome tab group (either as a
+/// live, busy, or tab-holding member of the same project group, or another
+/// session using the same group title). When true, tab-group membership alone
+/// is not session-specific provenance.
+pub fn group_shared_with_other_session(session: &str) -> bool {
+    if let Some(key) = session_group(session) {
+        if group_members().iter().any(|m| {
+            m.name != session
+                && m.group.as_deref() == Some(key.as_str())
+                && (m.live || m.busy || m.has_record)
+        }) {
+            return true;
+        }
+    }
+    let own_title = crate::session_title::display_name(session);
+    let others = crate::connection::created_targets_by_other_sessions(session);
+    if others
+        .values()
+        .any(|other| crate::session_title::display_name(other) == own_title)
+    {
+        return true;
+    }
+    if let Ok(entries) = std::fs::read_dir(get_socket_dir()) {
+        for entry in entries.flatten() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let Some(other) = name
+                .strip_suffix(".pid")
+                .or_else(|| name.strip_suffix(".title"))
+            else {
+                continue;
+            };
+            if other != session
+                && lease_held(other)
+                && crate::session_title::display_name(other) == own_title
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// What joining a project group did.
 #[derive(Debug, Default)]
 pub struct Joined {

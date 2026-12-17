@@ -1807,6 +1807,9 @@ impl DaemonState {
                         title: te.target_info.title.clone(),
                         target_type: te.target_info.target_type.clone(),
                     });
+                    // A pop-up one of this session's own tabs opened after a
+                    // click returned is the session's own, not the user's.
+                    mgr.claim_if_opened_by_own_tab(&te.target_info).await;
                 }
             }
         }
@@ -2818,6 +2821,11 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             | "stream_status"
     ) || (action == "tab_list"
         && cmd.get("all").and_then(Value::as_bool) == Some(true))
+        // After `done`/`close` the session has no tabs; connecting to list
+        // them would open a blank one and leave it behind.
+        || (action == "tab_list"
+            && state.browser.is_none()
+            && crate::connection::session_has_ended(&state.session_id))
         // `done` connects only to find a tab to keep among the session's own:
         // without --keep, or with no tabs recorded, connecting would open a
         // first tab just to close it again.
@@ -2908,6 +2916,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         // Bind the tab refs carried from a replaced connection to this one,
         // whichever command (or an earlier failed attempt) got it connected.
         if state.browser.is_some() {
+            crate::connection::clear_session_ended(&state.session_id);
             if state.carried_tabs.is_none() && !state.carried_tabs_read {
                 match read_carried_tabs(&state.session_id) {
                     CarriedRecord::Missing => {}
@@ -3362,7 +3371,13 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     }
     let result = loop {
         let attempt_result = match action {
-            "launch" => handle_launch(cmd, state).await,
+            "launch" => {
+                let res = handle_launch(cmd, state).await;
+                if res.is_ok() {
+                    crate::connection::clear_session_ended(&state.session_id);
+                }
+                res
+            }
             "navigate" => handle_navigate(cmd, state).await,
             "read" => handle_read(cmd, state).await,
             "url" => handle_address_url(state).await,
@@ -6148,6 +6163,7 @@ async fn confirm_replacement_document(
         title: title.to_string(),
         attached: None,
         browser_context_id: None,
+        opener_id: None,
     });
     let page = mgr.active_page_info().ok_or(unconfirmed)?;
     result["url"] = page["url"].clone();
@@ -8506,6 +8522,12 @@ async fn handle_close(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
                 out["ownershipDropped"] = json!(all);
                 out["verifiedAbsent"] = json!(false);
                 out["tabClosureUnverified"] = json!(true);
+            }
+            // The whole session ended (not one tab): `tab list` now answers
+            // without connecting.
+            if cmd.get("tabId").is_none() && cmd.get("tab").is_none() && state.browser.is_none()
+            {
+                crate::connection::mark_session_ended(&state.session_id);
             }
             Ok(out)
         }
@@ -16015,6 +16037,16 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
 // ---------------------------------------------------------------------------
 
 async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    if state.browser.is_none()
+        && cmd.get("all").and_then(Value::as_bool) != Some(true)
+        && crate::connection::session_has_ended(&state.session_id)
+    {
+        let reason = state
+            .replaced_browser_pending
+            .clone()
+            .or_else(|| super::daemon::peek_reaped_marker(&state.session_id));
+        return Ok(crate::connection::ended_tab_list_data(reason.as_deref()));
+    }
     // A refused first connection leaves a live daemon without a browser.
     // Recover inventory through its bound endpoint, without connecting a
     // driving session, creating a target, or choosing another profile.
