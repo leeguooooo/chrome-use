@@ -368,6 +368,8 @@
         write whichever feels natural.
       </div>
 
+      <p><code>viewport</code> reads the page back after setting it. If the page does not lay out at the requested size, it fails with <code>viewport_not_applied</code> instead of printing ✓. The usual cause is browser zoom on the tab: at 125%, <code>viewport 1280 800</code> gives a 1024 × 640 page, and the error names the zoom. Reset the zoom to 100% (Ctrl+0 / Cmd+0) and run <code>viewport</code> again. With <code>--mobile</code>, a page without <code>&lt;meta name=&quot;viewport&quot;&gt;</code> lays out 980 px wide, as on a phone; that counts as success. A width or height of 0 or less is refused; <code>viewport reset</code> drops the override.</p>
+
       <hr class="du-divider" />
 
       <p><code>set device &quot;iPhone 13&quot;</code> uses a 390 × 844 CSS viewport at 3× scale and an iOS 15 user agent. Use <code>set device off</code> (aliases: <code>reset</code>, <code>none</code>, or <code>device off</code>) to clear device metrics, user-agent and touch overrides on the current tab. Future tabs stop inheriting the emulated UA. The reset restores the browser default UA, not a previous <code>--user-agent</code> or <code>set useragent</code> value; explicit headless launches retain their existing UA compatibility normalization. The reset reads the resulting native viewport and does not resize the Chrome window. On the relay, extension 0.5.98+ forgets cleared metrics after a successful reset so idle reattachment cannot replay the old mobile viewport. A partial failure reports which overrides were cleared. <code>viewport reset</code> only clears metrics; it deliberately keeps any user-agent override.</p>

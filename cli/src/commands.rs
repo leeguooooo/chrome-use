@@ -5822,6 +5822,18 @@ fn parse_viewport(rest: &[&str], id: &str) -> Result<Value, ParseError> {
         }
     };
 
+    // CDP reads a 0 width or height as "no override", so `viewport 0 0` would
+    // quietly leave the page at its own size.
+    if w <= 0 || h <= 0 {
+        return Err(ParseError::InvalidValue {
+            message: format!(
+                "Invalid viewport size: {w}x{h}; width and height must be above 0 \
+                 (to drop the override, use `viewport reset`)"
+            ),
+            usage: USAGE,
+        });
+    }
+
     let mut cmd = json!({ "id": id, "action": "viewport", "width": w, "height": h });
 
     // Device-scale-factor: positional, overridden by --dpr / --scale.
@@ -9732,6 +9744,26 @@ mod tests {
     #[test]
     fn test_viewport_invalid_width() {
         assert!(parse_command(&args("viewport abc 800"), &default_flags()).is_err());
+    }
+
+    #[test]
+    fn test_viewport_refuses_sizes_that_are_not_above_zero() {
+        for spec in [
+            "viewport 0 0",
+            "viewport 1280 0",
+            "viewport 0 800",
+            "viewport -5 800",
+            "viewport 0x0",
+            "set viewport 0 0",
+            "resize 1280x0",
+        ] {
+            let error = parse_command(&args(spec), &default_flags()).unwrap_err();
+            assert!(
+                error.format().contains("must be above 0"),
+                "{spec}: {}",
+                error.format()
+            );
+        }
     }
 
     #[test]

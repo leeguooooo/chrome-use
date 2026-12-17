@@ -241,6 +241,15 @@ chrome-use eval 'document.documentElement.scrollWidth + " vs " + innerWidth'
 
 `set viewport <w> <h> [scale]` is an equivalent alias.
 
+`viewport` reads the page back after setting it. If the page does not lay out
+at the requested size, it fails with `viewport_not_applied` instead of printing
+✓. The usual cause is browser zoom on the tab: at 125%, `viewport 1280 800`
+gives a 1024x640 page, and the error names the zoom. Reset the zoom to 100%
+(Ctrl+0 / Cmd+0) and run `viewport` again. With `--mobile`, a page without
+`<meta name="viewport">` lays out 980px wide, as on a phone; that counts as
+success. A width or height of 0 or less is refused; `viewport reset` drops the
+override.
+
 ### Dialogs
 
 `alert` and `beforeunload` are auto-accepted so agents never block; the
