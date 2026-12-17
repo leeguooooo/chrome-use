@@ -1652,6 +1652,14 @@ fn note_links_unavailable(value: &mut Value, source: &str) {
     }
 }
 
+/// Whether a rendered page's HTML holds no text a reader would get from it:
+/// the app shell a client-rendered site fires `load` on (a spinner, empty
+/// containers, scripts) before its content arrives. `read` keeps watching a
+/// freshly loaded page while this is true instead of reporting it empty.
+pub fn html_has_no_visible_text(html: &str) -> bool {
+    html_to_markdownish(html).trim().is_empty()
+}
+
 fn html_to_markdownish(html: &str) -> String {
     let stripped = tables::render_tables(&strip_ignored_html_blocks(html));
     let mut out = String::new();
@@ -1684,11 +1692,59 @@ fn html_to_markdownish(html: &str) -> String {
 }
 
 fn strip_ignored_html_blocks(html: &str) -> String {
-    let mut remaining = html.to_string();
+    let mut remaining = strip_html_comments(html);
     for tag in ["script", "style", "noscript", "svg", "head"] {
         remaining = strip_tag_block(&remaining, tag);
     }
     remaining
+}
+
+/// Elements whose content is text, not markup: a `<!--` inside them does not
+/// open a comment (`if (s.startsWith("<!--"))` in a script).
+const RAW_TEXT_TAGS: [&str; 4] = ["script", "style", "textarea", "title"];
+
+/// Drop `<!-- … -->` comments whole. The tag reader in `html_to_markdownish`
+/// ends a tag at its first `>`, so a comment holding one (an IE conditional
+/// comment, `<!-- upload -> scan -->`, `<!-- ?delay=<ms> -->`) leaked its
+/// tail into the page text. Like a browser, an unclosed comment runs to the
+/// end of the document, and raw-text elements are copied through untouched.
+fn strip_html_comments(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut out = String::with_capacity(html.len());
+    let mut cursor = 0;
+    loop {
+        let comment = lower[cursor..].find("<!--").map(|rel| cursor + rel);
+        let raw_text = RAW_TEXT_TAGS
+            .iter()
+            .filter_map(|tag| find_open_tag(&lower, tag, cursor).map(|start| (start, *tag)))
+            .min_by_key(|(start, _)| *start);
+        match (comment, raw_text) {
+            (Some(start), raw) if raw.is_none_or(|(raw_start, _)| start < raw_start) => {
+                out.push_str(&html[cursor..start]);
+                cursor = lower[start + 4..]
+                    .find("-->")
+                    .map_or(html.len(), |end| start + 4 + end + 3);
+            }
+            (_, Some((start, tag))) => {
+                let close = format!("</{tag}");
+                let end = lower[start + 1..]
+                    .find(&close)
+                    .map_or(html.len(), |rel| start + 1 + rel);
+                out.push_str(&html[cursor..end]);
+                cursor = end;
+                if end == html.len() {
+                    break;
+                }
+                // Copy the closing tag's `</` too, so the next search starts
+                // past it and does not find the same element again.
+                out.push_str(&html[cursor..cursor + 2]);
+                cursor += 2;
+            }
+            _ => break,
+        }
+    }
+    out.push_str(&html[cursor..]);
+    out
 }
 
 fn strip_tag_block(input: &str, tag: &str) -> String {
@@ -1896,6 +1952,60 @@ mod tests {
                 "https://example.com/llms.txt",
             ]
         );
+    }
+
+    #[test]
+    fn an_app_shell_has_no_visible_text() {
+        let shell = r#"<html><head><title>X</title><style>.s{}</style></head><body>
+<div id="app" role="main"><div class="spinner" aria-label="Loading"></div></div>
+<script>setTimeout(()=>{}, 1500)</script></body></html>"#;
+        assert!(html_has_no_visible_text(shell));
+        assert!(html_has_no_visible_text(""));
+    }
+
+    #[test]
+    fn a_comment_is_not_page_text() {
+        let shell = "<html><body><!-- Mirrors X: ?delay=<ms> sets when content renders. -->\
+<div id=\"app\"></div></body></html>";
+        assert!(html_has_no_visible_text(shell));
+        assert_eq!(html_to_markdownish("<p>a<!-- b > c -->d</p>").trim(), "ad");
+        let page = r#"<body><!--[if IE]><p class="browserupgrade">You are using an outdated
+browser.</p><![endif]--><h1>Release notes</h1>
+<!-- TODO(ops): flow is upload -> scan -> publish -->
+<p>Uploads are resumable.</p></body>"#;
+        assert_eq!(
+            html_to_markdownish(page).trim(),
+            "# Release notes\n\nUploads are resumable."
+        );
+    }
+
+    #[test]
+    fn an_unclosed_comment_runs_to_the_end() {
+        assert_eq!(
+            html_to_markdownish("<p>kept</p><!-- <p>gone</p>").trim(),
+            "kept"
+        );
+    }
+
+    #[test]
+    fn a_comment_marker_inside_a_script_or_style_is_not_a_comment() {
+        let page = r#"<body><script>if (s.startsWith("<!--")) x()</script>
+<p>first</p><style>/* <!-- */</style><p>second</p>
+<textarea>a <!-- b</textarea><p>third</p></body>"#;
+        let text = html_to_markdownish(page);
+        assert!(text.contains("first"), "{text}");
+        assert!(text.contains("second"), "{text}");
+        assert!(text.contains("third"), "{text}");
+    }
+
+    #[test]
+    fn a_page_with_text_is_not_blank() {
+        assert!(!html_has_no_visible_text(
+            "<html><body><h1>No results for \"muse code\"</h1></body></html>"
+        ));
+        assert!(!html_has_no_visible_text(
+            r#"<html><body><nav><a href="/home">Home</a></nav></body></html>"#
+        ));
     }
 
     #[test]

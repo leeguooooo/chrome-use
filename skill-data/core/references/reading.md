@@ -52,6 +52,14 @@ chrome-use get attr @e1 href
 chrome-use frames                          # discover child frames
 ```
 
+`read` on the active tab waits for the page to settle first, like `snapshot`,
+and prints `⚠ Page had not settled` when it was still changing. A page just
+opened that shows no text yet (X, LinkedIn and other client-rendered apps fire
+`load` on an empty shell) is re-read for up to 5s until its content appears.
+Still empty and still busy after that: `read` fails with `page_not_rendered`
+and reads nothing, so an empty result is never a page that had not drawn yet.
+An empty page that settled prints a ⚠ saying how long it was watched.
+
 Refs can reach cross-origin frames and accessible closed-shadow controls.
 `get text` without a selector reads all frames; `get text --pierce` helps with
 closed shadow roots. Do not replace bounded reads with a full HTML dump.
