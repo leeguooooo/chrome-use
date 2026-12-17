@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.7.0
+## 1.7.1
 
 <!-- release:start -->
+### Improvements
+
+**Answer a site approval from its notification (ab-connect 0.7.1).** When chrome-use holds an action for your approval (a purchase, a payment card field, a sensitive site), the Chrome notification now carries **Allow once** and **Decline** buttons, so one click answers it. Clicking the notification itself opens the approval card in a small window instead of the whole options page in a new tab. **Always allow on this site** stays on the card. On macOS, set Chrome's notification style to Alerts to see the buttons without hovering.
+
+**Agents read the exit code of a held action.** The trust-boundaries guide tells agents that an action exiting with code 3 did not run, even though the page looks unchanged, and to start `chrome-use confirm <id>` right away.
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.0
+
 ### Improvements
 
 **Side panel languages (ab-connect 0.7.0).** Open the side panel’s … menu and choose Language. Follow Chrome or select English, Simplified or Traditional Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German, French, Russian, Italian or Indonesian. Apply reloads this panel. Finish drafts first. Quick tasks insert localized prompts. Existing messages and agent replies are unchanged.
@@ -12,7 +25,6 @@
 ### Contributors
 
 @leeguooooo
-<!-- release:end -->
 
 ## 1.6.1
 
