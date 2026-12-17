@@ -181,7 +181,9 @@
 
       <p>
         全局可用 <code>AGENT_BROWSER_SETTLE_MS</code>（设 0 关闭等待）和
-        <code>AGENT_BROWSER_SETTLE_QUIET_MS</code> 调。等<strong>某个具体条件</strong>
+        <code>AGENT_BROWSER_SETTLE_QUIET_MS</code> 调。server-sent events、WebSocket、媒体流、长轮询和统计信标本来就不会结束，网络信号不等它们。
+        <code>--observe</code> 在动作前、后读页面各有 10 秒期限（<code>AGENT_BROWSER_OBSERVE_CAPTURE_MS</code>）；
+        页面卡在长任务里时，命令以 <code>observe_timeout</code> 失败，并说明动作有没有执行。等<strong>某个具体条件</strong>
         仍然是 <code>wait</code> 的活：settle 只知道页面停了，不知道你要的东西出现了没有。
       </p>
 

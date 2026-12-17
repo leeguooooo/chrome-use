@@ -35,8 +35,9 @@ flaky. Timeouts default to 25 seconds.
 
 **Do not sleep before reading the page.** `snapshot` and `--observe` wait by
 themselves: before capturing they wait for the DOM to stop mutating, for finite
-time-based transitions to finish, and for requests fired by the action to come back —
-whichever takes longest, up to a 1 second ceiling, and they return the moment
+time-based transitions to finish, and for requests fired by the action to come back
+(not server-sent events, WebSockets, media, long polls or analytics beacons, which
+never finish on their own) — whichever takes longest, up to a 1 second ceiling, and they return the moment
 the page goes quiet (a static page costs about 100ms, not the ceiling). A
 `wait 2000` in front of a snapshot buys nothing and costs two seconds. If the
 ceiling expires with the page still moving, the reply says so — `Page had not
@@ -61,7 +62,12 @@ window at once, including a re-render the action's own handler made while it was
 being dispatched (a click that redraws a list synchronously settles in about the
 100ms quiet window, not 500ms). Spinners that loop forever are ignored on purpose; they never end. Tune
 with `--settle-ms <ms>` (or `AGENT_BROWSER_SETTLE_MS`) and switch it off with
-`--no-settle` when you deliberately want the page mid-flight. Since the wait
+`--no-settle` when you deliberately want the page mid-flight. `--observe` also
+gives its reads of the page 10 seconds before the action and 10 after
+(`AGENT_BROWSER_OBSERVE_CAPTURE_MS`); a page stuck in a long task fails the
+command with `observe_timeout`, which says whether the action was performed.
+Before the action: nothing was done. After it: do not repeat the action, run
+`snapshot -i`. Since the wait
 already happened, `--with-screenshot <path>` saves the pixels from that same
 settled moment (`snapshot -i --with-screenshot ./page.png`, or an action with
 `--observe`) — the tree is still what you read the page from; the image is an

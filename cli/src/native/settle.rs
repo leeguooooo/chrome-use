@@ -681,7 +681,21 @@ pub async fn arm(state: &DaemonState) -> Option<SettleArm> {
 
 /// Let go of an arm: stop its observer and release the handle. Best-effort,
 /// one round trip: a document that already went away took the object with it.
+///
+/// Bounded by [`ROUND_TRIP_ALLOWANCE_MS`]: the release runs on the page's main
+/// thread, and a page busy in a long task would otherwise hold the settle far
+/// past its ceiling (a 20 s render held a 1 s settle for 20 s). The commands
+/// are already sent and still run when the page frees up, and an arm that is
+/// never released disconnects itself after [`ARM_LIFETIME_MS`].
 pub async fn release_arm(state: &DaemonState, arm: &SettleArm) {
+    let _ = tokio::time::timeout(
+        Duration::from_millis(ROUND_TRIP_ALLOWANCE_MS),
+        release_arm_unbounded(state, arm),
+    )
+    .await;
+}
+
+async fn release_arm_unbounded(state: &DaemonState, arm: &SettleArm) {
     if let Some(mgr) = state.browser.as_ref() {
         let _ = mgr
             .client
@@ -801,6 +815,55 @@ pub struct InFlightRequest {
     pub started: Instant,
     /// When the daemon drained the event: what the bounded list is pruned by.
     pub seen: Instant,
+    /// A connection that stays open by design (a stream, a long poll) or a
+    /// beacon nobody waits for: never a settle blocker, see
+    /// [`is_persistent_request`].
+    pub persistent: bool,
+}
+
+/// URL parts of well-known long polls and fire-and-forget telemetry that
+/// pages send with plain `fetch`/XHR, so their resource type does not give
+/// them away. Matched against the lowercased URL without its query.
+const PERSISTENT_URL_PARTS: &[&str] = &[
+    // Google WebChannel long polls (Gmail, Docs, Chat, Firestore listeners).
+    "/channel/bind",
+    "/listen/channel",
+    "/write/channel",
+    // Analytics and telemetry endpoints.
+    "/gen_204",
+    "google-analytics.com/",
+    "googletagmanager.com/",
+    "doubleclick.net/",
+];
+
+/// URL path endings of long polls and beacons: generic long-poll endpoints
+/// (`/poll`, Discourse's `/message-bus/<id>/poll`), GA-style `/collect`
+/// beacons and Sentry's `/envelope/` reports.
+const PERSISTENT_URL_ENDINGS: &[&str] = &["/poll", "/longpoll", "/collect", "/envelope/"];
+
+/// Whether a request is a connection that never finishes on its own
+/// (server-sent events, a WebSocket, a media stream, a long poll) or a beacon
+/// nobody waits for. Waiting on one only ever runs into the settle ceiling,
+/// so settle ignores it. `kind` is CDP's `Network.ResourceType`, `accept` the
+/// request's `Accept` header.
+pub fn is_persistent_request(kind: &str, url: &str, accept: &str) -> bool {
+    // `Ping` is `navigator.sendBeacon` and `<a ping>`. WebSocket handshakes
+    // normally arrive as `Network.webSocketCreated` and never get here; the
+    // arm is defensive.
+    if matches!(
+        kind,
+        "EventSource" | "WebSocket" | "Media" | "Ping" | "CSPViolationReport"
+    ) {
+        return true;
+    }
+    // `fetch` reading an event stream (no `EventSource` involved).
+    if accept.to_ascii_lowercase().contains("text/event-stream") {
+        return true;
+    }
+    let lower = url.to_ascii_lowercase();
+    let path = lower.split(['?', '#']).next().unwrap_or_default();
+    PERSISTENT_URL_PARTS.iter().any(|part| path.contains(part))
+        || PERSISTENT_URL_ENDINGS.iter().any(|end| path.ends_with(end))
 }
 
 impl InFlightRequest {
@@ -828,17 +891,35 @@ impl InFlightRequest {
                 .unwrap_or_default()
                 .to_string()
         };
+        let kind = params
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let accept = request
+            .and_then(|r| r.get("headers"))
+            .and_then(serde_json::Value::as_object)
+            .and_then(|headers| {
+                headers
+                    .iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case("accept"))
+                    .and_then(|(_, value)| value.as_str())
+            })
+            .unwrap_or_default();
+        let url = field("url");
         Self {
             id: id.to_string(),
             method: field("method"),
-            url: field("url"),
+            persistent: is_persistent_request(kind, &url, accept),
+            url,
             started: received_at,
             seen: Instant::now(),
         }
     }
 
     fn counts(&self, since: Instant) -> bool {
-        self.started >= since && self.started.elapsed() < Duration::from_millis(NETWORK_STALE_MS)
+        !self.persistent
+            && self.started >= since
+            && self.started.elapsed() < Duration::from_millis(NETWORK_STALE_MS)
     }
 
     /// `GET www.google.com/gen_204 (0.4s)`: host and path only (no query, no
@@ -960,6 +1041,49 @@ mod tests {
             url: format!("https://example.com/{id}?token=secret"),
             started,
             seen: Instant::now(),
+            persistent: false,
+        }
+    }
+
+    /// Streams, long polls and beacons never hold settle; an ordinary fetch,
+    /// a document load and a fetch whose path merely contains `poll` or
+    /// `collect` still do.
+    #[test]
+    fn persistent_connections_never_hold_settle() {
+        let now = Instant::now();
+        let event = |kind: &str, method: &str, url: &str, accept: &str| {
+            InFlightRequest::from_event(
+                "r",
+                &json!({ "type": kind, "request": { "method": method, "url": url,
+                         "headers": { "Accept": accept } } }),
+                now,
+            )
+        };
+        for request in [
+            event("EventSource", "GET", "http://127.0.0.1:8000/events", "text/event-stream"),
+            event("Fetch", "GET", "https://example.com/api/events", "text/event-stream"),
+            event("WebSocket", "GET", "wss://example.com/socket", ""),
+            event("Media", "GET", "https://example.com/a.mp4", ""),
+            event("Ping", "POST", "https://example.com/beacon", ""),
+            event("Fetch", "GET", "http://127.0.0.1:8000/poll", "*/*"),
+            event("XHR", "GET", "https://forum.example/message-bus/abc/poll?dlp=t", "*/*"),
+            event("XHR", "POST", "https://firestore.googleapis.com/google.firestore.v1.Firestore/Listen/channel?VER=8", "*/*"),
+            event("XHR", "GET", "https://chat.google.com/webchannel/events/channel/bind?RID=rpc", "*/*"),
+            event("Fetch", "POST", "https://region1.google-analytics.com/g/collect?v=2", "*/*"),
+            event("XHR", "POST", "https://o1.ingest.sentry.io/api/5/envelope/?sentry_key=x", "*/*"),
+        ] {
+            assert!(request.persistent, "{}", request.url);
+            assert_eq!(pending_requests(&[request], lookback()), 0);
+        }
+        for request in [
+            event("Fetch", "GET", "http://127.0.0.1:8000/api/data", "*/*"),
+            event("Document", "GET", "http://localhost:8001/pay-widget", "text/html"),
+            event("Fetch", "POST", "https://example.com/api/polls/42/vote", "*/*"),
+            event("XHR", "GET", "https://example.com/collections/shoes", "*/*"),
+            event("XHR", "POST", "https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents:commit", "*/*"),
+        ] {
+            assert!(!request.persistent, "{}", request.url);
+            assert_eq!(pending_requests(&[request], lookback()), 1);
         }
     }
 
