@@ -414,6 +414,44 @@ mod tests {
             .is_err());
         assert!(!root.path().join("outside").exists());
     }
+    #[tokio::test]
+    async fn archive_import_rejects_unix_and_dos_symlink_entries() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("profile");
+
+        let unix_link_zip = root.path().join("unix-link.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&unix_link_zip).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("example/SKILL.md", options).unwrap();
+        zip.write_all(b"---\nname: example\n---\nInstructions")
+            .unwrap();
+        zip.add_symlink("example/link.txt", "target.txt", options)
+            .unwrap();
+        zip.finish().unwrap();
+        let err = super::import(&library, "archive", unix_link_zip.to_str().unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(err, "Archive contains symbolic links");
+
+        let dos_link_zip = root.path().join("dos-link.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&dos_link_zip).unwrap());
+        zip.start_file("example/SKILL.md", options).unwrap();
+        zip.write_all(b"---\nname: example\n---\nInstructions")
+            .unwrap();
+        let dos_symlink_options = zip::write::SimpleFileOptions::default()
+            .system(zip::System::Dos)
+            .external_attributes(0o120777 << 16);
+        zip.start_file("example/link.txt", dos_symlink_options)
+            .unwrap();
+        zip.write_all(b"target.txt").unwrap();
+        zip.finish().unwrap();
+        let err = super::import(&library, "archive", dos_link_zip.to_str().unwrap())
+            .await
+            .unwrap_err();
+        assert_eq!(err, "Archive contains symbolic links");
+        assert!(!library.join("skill-library/example").exists());
+    }
     #[test]
     #[cfg(unix)]
     fn skill_leaf_symlinks_are_not_followed() {
@@ -530,6 +568,7 @@ pub(super) async fn import(directory: &Path, kind: &str, source: &str) -> Result
                 if entry
                     .unix_mode()
                     .is_some_and(|mode| mode & 0o170000 == 0o120000)
+                    || (entry.external_attributes() >> 16) & 0o170000 == 0o120000
                 {
                     return Err("Archive contains symbolic links".into());
                 }
