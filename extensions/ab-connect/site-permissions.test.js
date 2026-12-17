@@ -208,3 +208,24 @@ test('a managed read that answers in time is used', async () => {
   const sp = createSitePermissions({ storage, notifications: { create() {}, clear() {} }, t: k => k, now: () => 1 });
   assert.deepEqual((await sp.policy()).managed, { sensitiveSites: false });
 })
+
+test('worker: the notification carries Allow once and Decline, and its buttons answer the request', async () => {
+  const chrome = fakeChrome();
+  const sp = createSitePermissions({ storage: chrome.storage, notifications: chrome.notifications, t: k => k, now: () => 7 });
+  await sp.approval({ op: 'request', id: 's_n1', host: 'shop.test', category: 'click', reason: 'purchase', action: 'click', session: 'buy' });
+  assert.deepEqual(chrome.notifications.created[0].opts.buttons.map(b => b.title), ['panel_site_allow_once', 'panel_site_decline']);
+  assert.deepEqual(await sp.onNotificationButton('ab-site-s_n1', 0), { recorded: true, decision: 'once' });
+  assert.deepEqual(await sp.approval({ op: 'status', id: 's_n1' }), { known: true, decision: 'once' });
+  assert.deepEqual((await sp.policy()).user.allow, []);
+  assert.equal(chrome.areas.local[SITE_PERMISSIONS_KEY].history.at(-1).by, 'notification');
+  assert.ok(chrome.notifications.cleared.includes('ab-site-s_n1'));
+  // A second press on a request already answered changes nothing.
+  assert.deepEqual(await sp.onNotificationButton('ab-site-s_n1', 1), { recorded: false });
+  assert.deepEqual(await sp.approval({ op: 'status', id: 's_n1' }), { known: true, decision: 'once' });
+
+  await sp.approval({ op: 'request', id: 's_n2', host: 'shop.test', session: 'buy' });
+  assert.deepEqual(await sp.onNotificationButton('ab-site-s_n2', 1), { recorded: true, decision: 'decline' });
+  assert.deepEqual(await sp.approval({ op: 'status', id: 's_n2' }), { known: true, decision: 'decline' });
+  assert.equal(await sp.onNotificationButton('panel-turn:x', 0), null);
+  assert.equal(await sp.onNotificationButton('ab-site-s_n2', 5), null);
+});

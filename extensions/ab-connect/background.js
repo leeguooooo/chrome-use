@@ -358,13 +358,23 @@ chrome.notifications.onClicked.addListener(id => {
     void chrome.notifications.clear(id).catch(() => {});
     return;
   }
-  // A site approval: its choices live on the options page (and the side panel).
+  // A site approval: the notification's own buttons answer it in one click;
+  // clicking its body opens the approval card in a small window of its own
+  // (falling back to a tab) instead of the whole options page in a tab.
   if (typeof id === 'string' && id.startsWith('ab-site-')) {
-    void chrome.tabs.create({ url: chrome.runtime.getURL('options.html#permissions') }).catch(() => {});
+    const url = chrome.runtime.getURL('options.html#permissions');
+    void chrome.windows.create({ url, type: 'popup', width: 480, height: 620, focused: true })
+      .catch(() => chrome.tabs.create({ url }))
+      .catch(() => {});
     return;
   }
   openFromNotification(id, { windowId: lastFocusedWindowId, chrome, panels: panelPresence, pending: selection => { pendingPanelSelect = selection; }, tabs: agentPanelEntry.ready ? notificationPanels : null });
 });
+try {
+  chrome.notifications.onButtonClicked.addListener((id, index) => {
+    void sitePermissions.onNotificationButton(id, index).catch(() => {});
+  });
+} catch {}
 const SKIP_URL = /^(chrome|chrome-extension|devtools|chrome-untrusted|edge|about):/i;
 
 /** @type {chrome.runtime.Port|null} */
