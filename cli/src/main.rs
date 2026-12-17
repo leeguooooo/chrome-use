@@ -4135,13 +4135,10 @@ fn main() {
         && connection::session_has_ended(&flags.session)
         && !connection::daemon_ready(&flags.session)
     {
+        let reason = native::daemon::peek_reaped_marker(&flags.session);
         let resp = connection::Response {
             success: true,
-            data: Some(serde_json::json!({
-                "tabs": [],
-                "ended": true,
-                "note": connection::SESSION_ENDED_TAB_LIST_NOTE,
-            })),
+            data: Some(connection::ended_tab_list_data(reason.as_deref())),
             error: None,
             code: None,
             retryable: None,

@@ -3371,7 +3371,13 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     }
     let result = loop {
         let attempt_result = match action {
-            "launch" => handle_launch(cmd, state).await,
+            "launch" => {
+                let res = handle_launch(cmd, state).await;
+                if res.is_ok() {
+                    crate::connection::clear_session_ended(&state.session_id);
+                }
+                res
+            }
             "navigate" => handle_navigate(cmd, state).await,
             "read" => handle_read(cmd, state).await,
             "url" => handle_address_url(state).await,
@@ -16035,11 +16041,11 @@ async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         && cmd.get("all").and_then(Value::as_bool) != Some(true)
         && crate::connection::session_has_ended(&state.session_id)
     {
-        return Ok(json!({
-            "tabs": [],
-            "ended": true,
-            "note": crate::connection::SESSION_ENDED_TAB_LIST_NOTE,
-        }));
+        let reason = state
+            .replaced_browser_pending
+            .clone()
+            .or_else(|| super::daemon::peek_reaped_marker(&state.session_id));
+        return Ok(crate::connection::ended_tab_list_data(reason.as_deref()));
     }
     // A refused first connection leaves a live daemon without a browser.
     // Recover inventory through its bound endpoint, without connecting a

@@ -433,6 +433,29 @@ pub const SESSION_ENDED_TAB_LIST_NOTE: &str = "This session has ended (`done` or
     has no tabs; nothing was opened to list them. `chrome-use open <url>` starts a new task; \
     `chrome-use tab list --all` lists every tab in Chrome without connecting.";
 
+/// Payload `tab list` returns when a session ended (`done` or `close`). When
+/// another session initiated the close (e.g. `close --all`), include that
+/// recorded reason so the first `tab list` identifies the external close.
+pub fn ended_tab_list_data(reason: Option<&str>) -> serde_json::Value {
+    match reason.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(reason) => serde_json::json!({
+            "tabs": [],
+            "ended": true,
+            "reason": reason,
+            "note": format!(
+                "This session has ended ({reason}), so it has no tabs; nothing was opened to list \
+                 them. `chrome-use open <url>` starts a new task; `chrome-use tab list --all` \
+                 lists every tab in Chrome without connecting."
+            ),
+        }),
+        None => serde_json::json!({
+            "tabs": [],
+            "ended": true,
+            "note": SESSION_ENDED_TAB_LIST_NOTE,
+        }),
+    }
+}
+
 /// Marker that `done` or `close` ended this session and nothing has connected
 /// since. A plain `tab list` then answers "no tabs" instead of connecting:
 /// over the relay, connecting opens a first `about:blank` tab only to list it,
