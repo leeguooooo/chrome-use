@@ -4129,6 +4129,31 @@ fn main() {
         exit(if resp.success { 0 } else { 1 });
     }
 
+    // A plain `tab list` after `done`/`close`, with the daemon gone: starting
+    // one would connect and, over the relay, open a blank tab only to list it.
+    if cmd.get("action").and_then(|v| v.as_str()) == Some("tab_list")
+        && connection::session_has_ended(&flags.session)
+        && !connection::daemon_ready(&flags.session)
+    {
+        let resp = connection::Response {
+            success: true,
+            data: Some(serde_json::json!({
+                "tabs": [],
+                "ended": true,
+                "note": connection::SESSION_ENDED_TAB_LIST_NOTE,
+            })),
+            error: None,
+            code: None,
+            retryable: None,
+            warning: None,
+            timing: None,
+            action_context: None,
+            native_focus: None,
+        };
+        print_response_with_opts(&resp, Some("tab_list"), &OutputOptions::from_flags(&flags));
+        exit(0);
+    }
+
     // Handle state management commands locally — these are pure file operations
     // that don't need a daemon, avoiding an unnecessary daemon startup that
     // would lack runtime config like session_name.

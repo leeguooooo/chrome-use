@@ -43,6 +43,7 @@ that ends without `done` has its tabs closed after 30 idle minutes
 tab the user is looking at or switched to. A new task in the same project
 takes over the tabs of the project's ended sessions. `tabs cleanup` clears
 ended sessions' groups now, when the user asks for that.
+After `done` or `close`, `tab list` says the session ended and opens nothing.
 Extension 0.5.48 has a separate guarded native-grouping capability for Thermo;
 it does not grant chrome-use sessions ownership of the user's tabs.
 
@@ -62,6 +63,9 @@ The user is working in the same Chrome. Never use `--activate`, `--front` or
 in front of a window and can bring Chrome over whatever the user is doing.
 Never `tab adopt` a tab the user opened unless they asked you to work in it;
 your own tabs are the ones in your group, and that is where you work.
+A popup or OAuth window your own tab opened is yours, also when it appeared
+after the click returned and `tab adopt` or `tab list` picks it up later:
+`tab close` and `done` close it like a tab you opened.
 When the user asks which tabs they have open, or to find one of their tabs,
 run `tab list --all`: every tab of the connected profile, across windows, by
 observation only (nothing is attached or activated, no page is read). Each

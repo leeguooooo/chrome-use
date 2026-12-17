@@ -257,6 +257,7 @@ mod tests {
             url: url.to_string(),
             attached: Some(true),
             browser_context_id: None,
+            opener_id: None,
         }
     }
 

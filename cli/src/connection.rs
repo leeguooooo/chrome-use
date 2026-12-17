@@ -428,6 +428,36 @@ pub fn clear_session_launched(session: &str) {
     let _ = fs::remove_file(get_launched_marker_path(session));
 }
 
+/// What `tab list` says for a session that `done` or `close` ended.
+pub const SESSION_ENDED_TAB_LIST_NOTE: &str = "This session has ended (`done` or `close`), so it \
+    has no tabs; nothing was opened to list them. `chrome-use open <url>` starts a new task; \
+    `chrome-use tab list --all` lists every tab in Chrome without connecting.";
+
+/// Marker that `done` or `close` ended this session and nothing has connected
+/// since. A plain `tab list` then answers "no tabs" instead of connecting:
+/// over the relay, connecting opens a first `about:blank` tab only to list it,
+/// and that tab stays behind. Outlives the daemon, like the `.launched`
+/// marker; the next command that connects removes it.
+fn get_ended_marker_path(session: &str) -> PathBuf {
+    get_socket_dir().join(format!("{}.ended", session))
+}
+
+pub fn mark_session_ended(session: &str) {
+    let path = get_ended_marker_path(session);
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, "ended");
+}
+
+pub fn session_has_ended(session: &str) -> bool {
+    get_ended_marker_path(session).exists()
+}
+
+pub fn clear_session_ended(session: &str) {
+    let _ = fs::remove_file(get_ended_marker_path(session));
+}
+
 fn get_version_path(session: &str) -> PathBuf {
     get_socket_dir().join(format!("{}.version", session))
 }

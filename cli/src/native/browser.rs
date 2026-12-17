@@ -3963,28 +3963,61 @@ pub(crate) fn relay_popup_candidate<'a>(
     before: &HashSet<i64>,
     ours: &HashSet<i64>,
 ) -> Option<&'a Value> {
-    let id = |t: &Value| t.get("id").and_then(Value::as_i64);
-    let group = |t: &Value| t.get("groupId").and_then(Value::as_i64).filter(|g| *g >= 0);
-    let our_groups: HashSet<i64> = tabs
-        .iter()
-        .filter(|t| id(t).is_some_and(|i| ours.contains(&i)))
-        .filter_map(group)
-        .collect();
+    let our_groups = relay_groups_of(tabs, ours);
     tabs.iter().find(|t| {
-        let Some(tab_id) = id(t) else {
-            return false;
-        };
-        if before.contains(&tab_id) || ours.contains(&tab_id) {
-            return false;
-        }
-        match group(t) {
-            Some(g) => our_groups.contains(&g),
-            None => t
-                .get("openerTabId")
-                .and_then(Value::as_i64)
-                .is_some_and(|o| ours.contains(&o)),
-        }
+        tab_id_of(t).is_some_and(|id| !before.contains(&id)) && opened_by_ours(t, ours, &our_groups)
     })
+}
+
+fn tab_id_of(t: &Value) -> Option<i64> {
+    t.get("id").and_then(Value::as_i64)
+}
+
+fn tab_group_of(t: &Value) -> Option<i64> {
+    t.get("groupId").and_then(Value::as_i64).filter(|g| *g >= 0)
+}
+
+/// The tab groups our tabs (`ours`, Chrome tab ids) are in.
+fn relay_groups_of(tabs: &[Value], ours: &HashSet<i64>) -> HashSet<i64> {
+    tabs.iter()
+        .filter(|t| tab_id_of(t).is_some_and(|i| ours.contains(&i)))
+        .filter_map(tab_group_of)
+        .collect()
+}
+
+/// Whether chrome.tabs.Tab `t` is not ours but was opened by one of `ours`:
+/// in one of our groups, or in no group with one of ours as its opener (see
+/// [`relay_popup_candidate`] for why another group always wins).
+fn opened_by_ours(t: &Value, ours: &HashSet<i64>, our_groups: &HashSet<i64>) -> bool {
+    let Some(tab_id) = tab_id_of(t) else {
+        return false;
+    };
+    if ours.contains(&tab_id) {
+        return false;
+    }
+    match tab_group_of(t) {
+        Some(g) => our_groups.contains(&g),
+        None => t
+            .get("openerTabId")
+            .and_then(Value::as_i64)
+            .is_some_and(|o| ours.contains(&o)),
+    }
+}
+
+/// Whether Chrome tab `chrome_tab_id` was opened by one of `ours`, by the
+/// same test [`relay_popup_candidate`] applies at click time. A sign-in
+/// pop-up that appears only after the click returned (an OAuth button that
+/// waits on its backend first) is attached later, by `tab adopt` or `tab
+/// list`, and must still count as the session's own.
+pub(crate) fn relay_tab_opened_by_ours(
+    tabs: &[Value],
+    chrome_tab_id: i64,
+    ours: &HashSet<i64>,
+) -> bool {
+    let our_groups = relay_groups_of(tabs, ours);
+    tabs.iter()
+        .find(|t| tab_id_of(t) == Some(chrome_tab_id))
+        .is_some_and(|t| opened_by_ours(t, ours, &our_groups))
 }
 
 /// The color the extension gives an agent group titled `title`
@@ -5178,7 +5211,9 @@ impl BrowserManager {
         // tab, never a URL match.
         if let Some(chrome_tab_id) = parse_chrome_tab_handle(spec) {
             let target = self.attach_chrome_tab_by_id(chrome_tab_id).await?;
-            return self.adopt_target_info(target).await;
+            self.adopt_target_info(target.clone()).await?;
+            self.claim_if_opened_by_own_tab(&target).await;
+            return Ok(());
         }
         let all = self.collect_all_targets().await?;
         let via_relay = self.via_relay();
@@ -5201,7 +5236,9 @@ impl BrowserManager {
                 }
             },
         };
-        self.adopt_target_info(target).await
+        self.adopt_target_info(target.clone()).await?;
+        self.claim_if_opened_by_own_tab(&target).await;
+        Ok(())
     }
 
     /// Adopt only the tab an exact handle names: a `chrome-tab:<id>` (relay)
@@ -5287,6 +5324,7 @@ impl BrowserManager {
             url,
             attached: Some(true),
             browser_context_id: None,
+            opener_id: None,
         })
     }
 
@@ -5339,6 +5377,93 @@ impl BrowserManager {
         self.active_page_index = self.pages.len() - 1;
         self.pin_active_target();
         Ok(())
+    }
+
+    /// Make `target`, a tab this session just attached (`tab adopt`, `tab
+    /// list` or a new-target event), the session's own (created) when one of
+    /// the session's own tabs opened it: a sign-in or OAuth pop-up that
+    /// appeared only after the click returned, so the click's own pop-up check
+    /// never saw it. Such a tab is closed by `close` and `done`, and `tab
+    /// close` needs no `--force`. Any other tab (the user's) keeps its ownership.
+    pub(crate) async fn claim_if_opened_by_own_tab(&mut self, target: &TargetInfo) {
+        let id = target.target_id.as_str();
+        if self.created_targets.contains(id)
+            || self.forced_targets.contains_key(id)
+            || is_disowned(id)
+            || !self.pages.iter().any(|p| p.target_id == id)
+        {
+            return;
+        }
+        if self.opened_by_own_tab(target).await {
+            self.adopted_targets.remove(id);
+            self.remember_created_target(id);
+        }
+    }
+
+    /// The targets in `live` that have no page in this session yet and that
+    /// it did not create.
+    fn new_tabs_not_created(&self, live: &[TargetInfo]) -> Vec<TargetInfo> {
+        live.iter()
+            .filter(|t| !self.created_targets.contains(&t.target_id))
+            .filter(|t| !self.pages.iter().any(|p| p.target_id == t.target_id))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether one of this session's created tabs opened `target`. On direct
+    /// CDP, Chrome's `openerId` says so. Over the relay the same two signals
+    /// as for a pop-up the click caught (see [`Self::adopt_relay_popup`]):
+    /// Chrome's tab data puts it in our group or names our tab as its opener,
+    /// and the extension confirms it as an agent pop-up.
+    async fn opened_by_own_tab(&self, target: &TargetInfo) -> bool {
+        if target
+            .opener_id
+            .as_deref()
+            .is_some_and(|opener| self.created_targets.contains(opener))
+        {
+            return true;
+        }
+        if !self.via_relay() {
+            return false;
+        }
+        let Some(chrome_tab) = self
+            .pages
+            .iter()
+            .find(|p| p.target_id == target.target_id)
+            .and_then(|p| relay_chrome_tab_id(&p.session_id))
+        else {
+            return false;
+        };
+        let ours = self.relay_own_chrome_tabs();
+        if ours.is_empty() {
+            return false;
+        }
+        let tabs = match tokio::time::timeout(
+            Duration::from_secs(2),
+            self.chrome_call("tabs", "query", json!([{}])),
+        )
+        .await
+        {
+            Ok(Ok(v)) => v.as_array().cloned().unwrap_or_default(),
+            _ => return false,
+        };
+        if !relay_tab_opened_by_ours(&tabs, chrome_tab, &ours) {
+            return false;
+        }
+        // Already attached, so this only reads the extension's verdict.
+        let confirmed = tokio::time::timeout(
+            RELAY_POPUP_ATTACH_BUDGET,
+            self.client.send_command_typed::<_, Value>(
+                "ABExt.attachTabById",
+                &json!({ "chromeTabId": chrome_tab }),
+                None,
+            ),
+        )
+        .await;
+        matches!(
+            confirmed.map(|r| r.map(|resp| relay_popup_attach_verdict(&resp, chrome_tab))),
+            Ok(Ok(RelayPopupVerdict::Confirmed(t))) if t == target.target_id
+        )
     }
 
     /// Adopt an existing extension or direct-CDP tab without navigating it.
@@ -6063,6 +6188,7 @@ impl BrowserManager {
                 url,
                 attached: Some(true),
                 browser_context_id: None,
+                opener_id: None,
             });
         }
 
@@ -6168,6 +6294,7 @@ impl BrowserManager {
             // scoped getTargets to our own tab group (#40) — so `page_targets` are
             // all ours: adopt them (this restores follow-popup + cross-session
             // adopt under isolation, since foreign tabs were already filtered out).
+            let unowned_before = self.new_tabs_not_created(&page_targets);
             if scoped {
                 let target_ids: Vec<String> = page_targets
                     .iter()
@@ -6203,6 +6330,9 @@ impl BrowserManager {
                     title: sanitize_title(&target.title),
                     target_type: target.target_type.clone(),
                 });
+            }
+            for target in &unowned_before {
+                self.claim_if_opened_by_own_tab(target).await;
             }
             if scoped {
                 self.regroup_own_tabs().await;
@@ -10845,6 +10975,10 @@ impl BrowserManager {
         // Not another session's tabs: the relay lists the whole group (#687).
         let live = self.without_leased_elsewhere(self.live_relay_targets(live).await);
         let mut live_ids: HashSet<String> = live.iter().map(|t| t.target_id.clone()).collect();
+        // Tabs this listing attaches for the first time that the session did
+        // not create: a pop-up its own tab opened after a click returned is
+        // among them.
+        let unowned_before = self.new_tabs_not_created(&live);
         let on_relay = self.agent_group().is_some();
         if on_relay && self.relay_scoped {
             let target_ids: Vec<String> =
@@ -10898,6 +11032,9 @@ impl BrowserManager {
             if self.browser_process.is_some() || self.owned_targets().contains(&target.target_id) {
                 let _ = self.enable_domains(&attach_result.session_id).await;
             }
+        }
+        for target in &unowned_before {
+            self.claim_if_opened_by_own_tab(target).await;
         }
 
         if on_relay && self.relay_scoped {
@@ -14654,6 +14791,7 @@ mod tests {
             url: String::new(),
             attached: None,
             browser_context_id: None,
+            opener_id: None,
         };
 
         assert!(should_track_target(&target));
@@ -14668,6 +14806,7 @@ mod tests {
             url: "chrome://newtab/".to_string(),
             attached: None,
             browser_context_id: None,
+            opener_id: None,
         };
 
         assert!(!should_track_target(&target));
@@ -14691,6 +14830,7 @@ mod tests {
             url: "https://example.com/popup".to_string(),
             attached: None,
             browser_context_id: None,
+            opener_id: None,
         };
 
         assert!(update_page_target_info_in_pages(&mut pages, &target));
@@ -19225,3 +19365,37 @@ mod extension_frames_tests {
 #[cfg(test)]
 #[path = "blank_bootstrap_tests.rs"]
 mod blank_bootstrap_tests;
+
+#[cfg(test)]
+mod own_popup_tests {
+    use super::relay_tab_opened_by_ours;
+    use serde_json::json;
+    use std::collections::HashSet;
+
+    /// A tab one of the session's own tabs opened is the session's own when
+    /// it is attached later; the user's tabs and other sessions' are not.
+    #[test]
+    fn a_tab_our_tab_opened_is_ours_when_attached_later() {
+        let ours: HashSet<i64> = [10].into();
+        let tabs = vec![
+            json!({ "id": 10, "groupId": 7, "url": "https://app.test/" }),
+            // in our group (Chrome adds a pop-up to its source tab's group)
+            json!({ "id": 11, "groupId": 7, "openerTabId": 3, "url": "https://sso.test/" }),
+            // ungrouped, opened by our tab
+            json!({ "id": 12, "groupId": -1, "openerTabId": 10, "url": "https://pay.test/" }),
+            // the user's: no group, opener is the user's tab
+            json!({ "id": 13, "groupId": -1, "openerTabId": 3, "url": "https://mail.test/" }),
+            // another session's group, even with our tab as opener
+            json!({ "id": 14, "groupId": 99, "openerTabId": 10, "url": "https://x.test/" }),
+        ];
+        assert!(relay_tab_opened_by_ours(&tabs, 11, &ours));
+        assert!(relay_tab_opened_by_ours(&tabs, 12, &ours));
+        assert!(!relay_tab_opened_by_ours(&tabs, 13, &ours));
+        assert!(!relay_tab_opened_by_ours(&tabs, 14, &ours));
+        assert!(
+            !relay_tab_opened_by_ours(&tabs, 10, &ours),
+            "our own tab is not a pop-up"
+        );
+        assert!(!relay_tab_opened_by_ours(&tabs, 404, &ours));
+    }
+}
