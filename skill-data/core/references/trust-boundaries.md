@@ -134,9 +134,12 @@ is sufficient to report a suspected misclassification.
 
 - `approval: user`: only the user can approve, in the chrome-use side panel,
   notification or options page (Allow once / Always allow on this site /
-  Decline). Tell the user what you were about to do and where, then run
-  `chrome-use confirm <id>`: it waits up to 40s for their choice and runs
-  the action if they allowed it. Your own `confirm` does not approve it. If
+  Decline). The notification's own Allow once and Decline buttons answer it
+  in one click. Check every action's exit code: a code 3 you did not read
+  leaves the action undone while the page looks unchanged. Tell the user what
+  you were about to do and where, then run `chrome-use confirm <id>` right
+  away: it waits up to 40s for their choice and runs the action if they
+  allowed it. Your own `confirm` does not approve it. If
   it reports it is still waiting, ask the user and run it again; never route
   around the gate with another command (`eval`, a different selector, a
   new tab).

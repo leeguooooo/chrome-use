@@ -285,6 +285,9 @@ export function createSitePermissions(api) {
             type: 'basic', iconUrl: 'icons/icon128.png', priority: 2, requireInteraction: true,
             title: api.t('panel_site_approval_notification_title', request.host),
             message: request.description || request.host,
+            // One click from the notification itself. "Always allow" stays on
+            // the approval card, where the person sees the whole request.
+            buttons: [{ title: api.t('panel_site_allow_once') }, { title: api.t('panel_site_decline') }],
           });
         } catch {}
         return { filed: true, id: request.id };
@@ -298,6 +301,29 @@ export function createSitePermissions(api) {
         return { recorded: true };
       });
       return Promise.reject(new Error(`siteApproval: unknown op ${op}`));
+    },
+    /**
+     * A button on a site approval notification: 0 is Allow once, 1 is Decline.
+     * Resolves null for any other notification so the caller can pass every
+     * `notifications.onButtonClicked` event here.
+     */
+    onNotificationButton(notificationId, buttonIndex) {
+      if (typeof notificationId !== 'string' || !notificationId.startsWith('ab-site-')) return Promise.resolve(null);
+      const decision = buttonIndex === 0 ? 'once' : buttonIndex === 1 ? 'decline' : null;
+      if (!decision) return Promise.resolve(null);
+      const id = notificationId.slice('ab-site-'.length);
+      return serial(async () => {
+        const requests = await loadRequests();
+        if (!requests.some(r => r.id === id && !r.decision)) {
+          try { api.notifications?.clear?.(notificationId); } catch {}
+          return { recorded: false };
+        }
+        const out = applyDecision(await loadStore(), requests, id, decision, now(), 'notification');
+        await api.storage.local.set({ [SITE_PERMISSIONS_KEY]: out.store });
+        await saveRequests(out.requests);
+        try { api.notifications?.clear?.(notificationId); } catch {}
+        return { recorded: true, decision };
+      });
     },
     /** Messages from the side panel / options page (`ab-site-permission`). */
     onMessage(msg) {
