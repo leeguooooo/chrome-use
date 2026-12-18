@@ -1274,6 +1274,18 @@ pub const NO_CURRENT_TAB_NEXT: &str = "Nothing was adopted, and this session has
      user's is acted on only by its exact handle with `--tab <handle> --force`, and only when \
      the user asked for that tab.";
 
+/// The session whose adoption record this daemon keeps: the daemon's own.
+fn adoption_session() -> Option<String> {
+    #[cfg(test)]
+    if let Some(session) = TEST_ADOPTION_SESSION.lock().ok().and_then(|g| g.clone()) {
+        return Some(session);
+    }
+    DAEMON_SESSION.get().cloned()
+}
+
+#[cfg(test)]
+static TEST_ADOPTION_SESSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 fn no_current_tab_path() -> Option<std::path::PathBuf> {
     let session = DAEMON_SESSION.get()?;
     Some(crate::connection::get_socket_dir().join(format!("{session}.no-current-tab")))
@@ -6212,8 +6224,8 @@ impl BrowserManager {
                 // Only a record makes a tab already in the group ours: the
                 // session's creation record, or its own adoption record. The
                 // rest are listed, not driven.
-                if let Some(session) = DAEMON_SESSION.get() {
-                    let recorded = crate::connection::read_adopted_targets(session, &self.ws_url);
+                if let Some(session) = adoption_session() {
+                    let recorded = crate::connection::read_adopted_targets(&session, &self.ws_url);
                     for id in target_ids.iter().filter(|id| recorded.contains(*id)) {
                         if !self.created_targets.contains(id) {
                             self.adopted_targets.insert(id.clone());
@@ -6584,7 +6596,7 @@ impl BrowserManager {
         if self.browser_process.is_some() {
             return;
         }
-        let Some(session) = DAEMON_SESSION.get() else {
+        let Some(session) = adoption_session() else {
             return;
         };
         let Ok(mut persisted) = self.persisted_adopted.lock() else {
@@ -6593,8 +6605,11 @@ impl BrowserManager {
         if *persisted == self.adopted_targets {
             return;
         }
-        match crate::connection::write_adopted_targets(session, &self.ws_url, &self.adopted_targets)
-        {
+        match crate::connection::write_adopted_targets(
+            &session,
+            &self.ws_url,
+            &self.adopted_targets,
+        ) {
             Ok(()) => *persisted = self.adopted_targets.clone(),
             Err(error) => eprintln!("Failed to record adopted tabs for session {session}: {error}"),
         }
@@ -17179,6 +17194,54 @@ mod first_tab_custody_tests {
             "the user's tab was probed or enabled: {:?}",
             state.methods
         );
+    }
+
+    /// A tab the session adopted is driven again by its next daemon (same
+    /// session, same browser), and by no other session.
+    #[tokio::test]
+    async fn an_adopted_tab_survives_a_daemon_restart_of_its_own_session() {
+        let guard =
+            crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR", "XDG_RUNTIME_DIR"]);
+        let dir = tempfile::tempdir().expect("tempdir");
+        guard.set(
+            "AGENT_BROWSER_SOCKET_DIR",
+            dir.path().to_str().expect("utf-8"),
+        );
+        guard.remove("XDG_RUNTIME_DIR");
+        let (chrome, url) = start().await;
+        chrome.0.lock().unwrap().targets = vec!["USER".to_string()];
+        *TEST_ADOPTION_SESSION.lock().unwrap() = Some("adopter".to_string());
+
+        // First daemon: nothing recorded, so the tab is listed, not driven;
+        // `tab adopt` takes it and the record keeps it.
+        relay_for_test(true);
+        let mut first = BrowserManager::connect_cdp(&url).await.unwrap();
+        relay_for_test(false);
+        assert_eq!(first.active_session_id().unwrap_err(), NO_OWNED_TAB);
+        first.adopted_targets.insert("USER".to_string());
+        first.sync_persisted_adopted_targets();
+        drop(first);
+
+        // The daemon restarted: the same session drives the tab again.
+        relay_for_test(true);
+        let second = BrowserManager::connect_cdp(&url).await;
+        relay_for_test(false);
+        let second = second.unwrap();
+        let owned = second.owned_targets();
+        let active = second.active_session_id().map(str::to_string);
+
+        // Another session on the same browser does not inherit it.
+        *TEST_ADOPTION_SESSION.lock().unwrap() = Some("someone-else".to_string());
+        relay_for_test(true);
+        let other = BrowserManager::connect_cdp(&url).await;
+        relay_for_test(false);
+        *TEST_ADOPTION_SESSION.lock().unwrap() = None;
+        let other = other.unwrap();
+
+        assert!(owned.contains("USER"), "{owned:?}");
+        assert_eq!(active.as_deref(), Ok("S-USER"));
+        assert_eq!(other.active_session_id().unwrap_err(), NO_OWNED_TAB);
+        assert!(!other.owned_targets().contains("USER"));
     }
 
     /// The same session's own recorded tab is still driven.
