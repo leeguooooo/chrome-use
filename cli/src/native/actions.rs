@@ -2463,6 +2463,7 @@ pub async fn execute_command(cmd: &Value, state: &mut DaemonState) -> Value {
     // tab closed by hand meanwhile (#899).
     if let Some(mgr) = state.browser.as_ref() {
         mgr.sync_persisted_chrome_tabs();
+        mgr.sync_persisted_adopted_targets();
     }
     if let Some(note) = take_forced_note() {
         annotate_forced(&mut response, &note);
@@ -8717,6 +8718,17 @@ async fn handle_close_after_recovery(
     })?;
     state.carried_tabs_unknown = None;
     state.carried_tabs_cleanup = None;
+    // Nor do its adoptions: the user's tabs it adopted stay open, unclaimed.
+    if let Err(e) = crate::connection::write_adopted_targets(
+        &state.session_id,
+        "",
+        &std::collections::HashSet::new(),
+    ) {
+        eprintln!(
+            "could not remove the adoption record of {}: {e}",
+            state.session_id
+        );
+    }
     let mut out = report.to_json();
     if !had_something {
         out["nothingToClose"] = json!(true);
@@ -11351,6 +11363,18 @@ const PICK_JS_PRELUDE: &str = r#"
         if (!opts.some(visible)) opts = [...doc.querySelectorAll('li[role=option], [class*=option], [class*=item]')];
         return [...new Set(opts)].filter(o => o !== el && visible(o) && norm(o.textContent)).slice(0, 200);
     };
+    // The box a person clicks to open a react-select style field: the nearest
+    // ancestor named like a control (or a role=combobox wrapper), within six
+    // levels and inside the form.
+    const control = () => {
+        for (let n = el.parentElement, depth = 0; n && depth < 6; n = n.parentElement, depth++) {
+            if (n.tagName === 'FORM' || n === doc.body) break;
+            const cls = typeof n.className === 'string' ? n.className : '';
+            if (/(^|\s)form-control(\s|$)/.test(cls)) continue;
+            if (/(^|[\s_-])control($|[\s_-])/i.test(cls) || (n.getAttribute('role') || '') === 'combobox') return n;
+        }
+        return null;
+    };
     const hiddenFields = () => {
         const scope = el.form || el.closest('form, fieldset, [role=group], [role=search]') || doc;
         const out = {};
@@ -11377,7 +11401,11 @@ fn pick_collect_function() -> String {
             const role = (el.getAttribute('role') || '').toLowerCase();
             const ac = (el.getAttribute('aria-autocomplete') || '').toLowerCase();
             const textTypes = ['', 'text', 'search', 'email', 'url', 'tel', 'number'];
-            const editable = !el.disabled && !el.readOnly && (
+            // react-select's non-searchable dummy input is not readOnly; it
+            // says so with aria-readonly and inputmode=none.
+            const editable = !el.disabled && !el.readOnly
+                && el.getAttribute('aria-readonly') !== 'true'
+                && (el.getAttribute('inputmode') || '').toLowerCase() !== 'none' && (
                 (el.tagName === 'INPUT' && textTypes.includes((el.getAttribute('type') || '').toLowerCase()))
                 || el.tagName === 'TEXTAREA' || el.isContentEditable);
             const ownsListbox = linked().some(t =>
@@ -11437,14 +11465,12 @@ fn pick_verify_function() -> String {
             const deadline = Date.now() + 1500;
             let r;
             // A react-select style field clears its own input once a choice is
-            // made and shows the choice beside it (singleValue / multiValue).
+            // made and shows the choice beside it (singleValue / multiValue),
+            // inside its own control box, never a neighbouring select's.
             const shown = () => {{
-                for (let n = el.parentElement, depth = 0; n && depth < 6; n = n.parentElement, depth++) {{
-                    if (n.tagName === 'FORM' || n === doc.body) break;
-                    const v = n.querySelector('[class*=singleValue], [class*=single-value], [class*=multiValue], [class*=multi-value]');
-                    if (v) return norm(v.textContent);
-                }}
-                return '';
+                const box = control();
+                const v = box && box.querySelector('[class*=singleValue], [class*=single-value], [class*=multiValue], [class*=multi-value]');
+                return v ? norm(v.textContent) : '';
             }};
             for (;;) {{
                 const own = norm(el.value !== undefined ? el.value : el.textContent);
@@ -11813,7 +11839,12 @@ async fn pick_open_control(
         }
     }
     if has_control {
-        match click_control().await {
+        match click_control().await.map_err(|e| {
+            e.replace(
+                super::element::PINNED_SELECTOR,
+                &format!("the control around {selector}"),
+            )
+        }) {
             Ok(_) => return Ok("control"),
             Err(e) if pick_is_occluded(&e) => covered = Some(e),
             Err(e) => return Err(e),
@@ -11842,6 +11873,14 @@ fn pick_key_position_function() -> String {
             const opts = collect();
             const active = el.getAttribute('aria-activedescendant');
             let at = active ? opts.findIndex(o => o.id === active) : -1;
+            // react-select on Apple devices sets no aria-activedescendant; its
+            // live region names the highlighted option instead:
+            // "<label>[ selected][ disabled], <i> of <n>."
+            if (at < 0) {{
+                const live = doc.getElementById('aria-focused');
+                const m = live && /^(.*?)(?: selected)?(?: disabled)?, \d+ of \d+\.$/.exec(norm(live.textContent));
+                if (m) at = opts.findIndex(o => norm(o.textContent) === m[1]);
+            }}
             if (at < 0) at = opts.findIndex(o =>
                 o.getAttribute('data-highlighted') !== null
                 || o.getAttribute('data-focus') === 'true'
@@ -12055,6 +12094,12 @@ async fn pick_inner(
                 ),
             )
             .await;
+        let clicked = clicked.map_err(|e| {
+            e.replace(
+                super::element::PINNED_SELECTOR,
+                &format!("option {:?}", texts[idx]),
+            )
+        });
         let (dispatch, click_warning) = match clicked {
             Ok(outcome) => (outcome.dispatch, outcome.warning),
             // Something covers the option: walk to it with the arrow keys

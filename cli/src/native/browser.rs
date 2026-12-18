@@ -4601,6 +4601,8 @@ pub struct BrowserManager {
     /// (#899), so [`BrowserManager::sync_persisted_chrome_tabs`] writes only
     /// when what the session knows has changed.
     persisted_chrome_tabs: std::sync::Mutex<HashMap<String, i64>>,
+    /// The adoptions last written to the session's adoption record.
+    persisted_adopted: std::sync::Mutex<HashSet<String>>,
     /// The session's *intended* active tab, pinned by stable target_id rather
     /// than the fragile `active_page_index`. Set on every explicit open / tab new
     /// / tab switch. `active_session_id` resolves through this so a foreign tab
@@ -4866,6 +4868,7 @@ impl BrowserManager {
                 forced_targets: HashMap::new(),
                 dropped_chrome_tabs: HashMap::new(),
                 persisted_chrome_tabs: Default::default(),
+                persisted_adopted: Default::default(),
                 active_target_id: None,
                 relay_target_misses: HashMap::new(),
                 listing_aliases: HashMap::new(),
@@ -5002,6 +5005,7 @@ impl BrowserManager {
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: recorded_tabs.clone(),
             persisted_chrome_tabs: std::sync::Mutex::new(recorded_tabs),
+            persisted_adopted: Default::default(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
@@ -6205,8 +6209,20 @@ impl BrowserManager {
                     .iter()
                     .map(|target| target.target_id.clone())
                     .collect();
-                // Only a record makes a tab already in the group ours; the
+                // Only a record makes a tab already in the group ours: the
+                // session's creation record, or its own adoption record. The
                 // rest are listed, not driven.
+                if let Some(session) = DAEMON_SESSION.get() {
+                    let recorded = crate::connection::read_adopted_targets(session, &self.ws_url);
+                    for id in target_ids.iter().filter(|id| recorded.contains(*id)) {
+                        if !self.created_targets.contains(id) {
+                            self.adopted_targets.insert(id.clone());
+                        }
+                    }
+                    if let Ok(mut persisted) = self.persisted_adopted.lock() {
+                        *persisted = recorded;
+                    }
+                }
                 self.foreign_at_connect = unclaimed_scoped_targets(
                     &target_ids,
                     &self.created_targets,
@@ -6561,6 +6577,29 @@ impl BrowserManager {
     /// record has them before the daemon can idle out. Writes nothing when
     /// nothing changed, and never for a launched browser or a session with no
     /// created tabs.
+    /// Keep the session's adoption record in step with `adopted_targets`, so a
+    /// restarted daemon of this session drives the tabs it adopted again
+    /// (they are otherwise refused, see [`register_scoped_target_ownership`]).
+    pub(crate) fn sync_persisted_adopted_targets(&self) {
+        if self.browser_process.is_some() {
+            return;
+        }
+        let Some(session) = DAEMON_SESSION.get() else {
+            return;
+        };
+        let Ok(mut persisted) = self.persisted_adopted.lock() else {
+            return;
+        };
+        if *persisted == self.adopted_targets {
+            return;
+        }
+        match crate::connection::write_adopted_targets(session, &self.ws_url, &self.adopted_targets)
+        {
+            Ok(()) => *persisted = self.adopted_targets.clone(),
+            Err(error) => eprintln!("Failed to record adopted tabs for session {session}: {error}"),
+        }
+    }
+
     pub(crate) fn sync_persisted_chrome_tabs(&self) {
         if self.browser_process.is_some() || self.created_targets.is_empty() {
             return;
@@ -10300,6 +10339,7 @@ impl BrowserManager {
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
+            persisted_adopted: Default::default(),
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
             relay_scoped: false,
@@ -13527,6 +13567,7 @@ async fn initialize_lightpanda_manager(
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
+            persisted_adopted: Default::default(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
@@ -17787,6 +17828,7 @@ mod relay_upload_tests {
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
+            persisted_adopted: Default::default(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),

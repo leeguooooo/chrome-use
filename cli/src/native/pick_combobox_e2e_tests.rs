@@ -28,7 +28,7 @@ body{margin:0;font:14px sans-serif} .row{display:flex;align-items:center;margin:
 </form>
 <script>
 window.trace = [];
-function mount(slot, n, name, options, { searchable = false, roleOption = true, value = -1 } = {}) {
+function mount(slot, n, name, options, { searchable = false, roleOption = true, value = -1, apple = false } = {}) {
   const s = { open: false, focused: -1, value, filter: '' };
   const input = document.createElement('input');
   input.id = 'react-select-' + n + '-input';
@@ -40,7 +40,7 @@ function mount(slot, n, name, options, { searchable = false, roleOption = true, 
   if (searchable) {
     input.style.cssText = 'color:inherit;background:0;opacity:1;width:100%;grid-area:1/2;font:inherit;min-width:2px;border:0;margin:0;outline:0;padding:0';
   } else {
-    input.readOnly = true;
+    // Like react-select 5: not readOnly, only marked read-only for AT.
     input.setAttribute('aria-readonly', 'true');
     input.setAttribute('inputmode', 'none');
     input.style.cssText = 'background:0;border:0;caret-color:transparent;font-size:inherit;grid-area:1/1/2/3;outline:0;padding:0;width:1px;color:transparent;left:-100px;opacity:0;position:relative;transform:scale(.01)';
@@ -91,7 +91,17 @@ function mount(slot, n, name, options, { searchable = false, roleOption = true, 
       o.addEventListener('click', e => { if (!e.isTrusted) return; trace.push(name + ':click'); choose(i); });
       list.appendChild(o);
     }
-    if (s.focused >= 0) input.setAttribute('aria-activedescendant', 'react-select-' + n + '-option-' + s.focused);
+    // On Apple devices react-select sets no aria-activedescendant and names
+    // the highlighted option in a live region instead.
+    if (s.focused >= 0 && !apple) input.setAttribute('aria-activedescendant', 'react-select-' + n + '-option-' + s.focused);
+    if (s.focused >= 0 && apple) {
+      const v = visible().map(([, i]) => i);
+      const live = document.createElement('span');
+      live.id = 'aria-focused';
+      live.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)';
+      live.textContent = options[s.focused] + (s.focused === s.value ? ' selected' : '') + ', ' + (v.indexOf(s.focused) + 1) + ' of ' + v.length + '.';
+      menu.appendChild(live);
+    }
     menu.appendChild(list);
     slot.appendChild(menu);
   };
@@ -123,7 +133,7 @@ function mount(slot, n, name, options, { searchable = false, roleOption = true, 
   render();
 }
 mount(document.getElementById('year'), 2, 'year', ['2024年', '2025年', '2026年']);
-mount(document.getElementById('fruit'), 3, 'fruit', ['Apple', 'Banana', 'Cherry', 'Durian'], { roleOption: false, value: 2 });
+mount(document.getElementById('fruit'), 3, 'fruit', ['Apple', 'Banana', 'Cherry', 'Durian'], { roleOption: false, value: 2, apple: true });
 mount(document.getElementById('city'), 4, 'city', ['Aomori', 'Kyoto', 'Nagoya', 'Osaka', 'Sapporo'], { searchable: true });
 </script>"##;
 
@@ -160,7 +170,8 @@ async fn e2e_pick_react_select_style_comboboxes() {
 
     // Everything around this one is covered by a layer, so no pointer reaches
     // the control or its menu: the keyboard opens it and walks from the
-    // current value (Cherry) up to Banana.
+    // current value (Cherry) up to Banana, reading where it is from the live
+    // region (react-select on macOS sets no aria-activedescendant).
     let fruit = run_cmd(
         &mut state,
         json!({"id":"fruit","action":"pick","selector":"#react-select-3-input","option":"banana"}),

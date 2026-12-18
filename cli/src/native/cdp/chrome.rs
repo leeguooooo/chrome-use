@@ -1035,10 +1035,11 @@ pub async fn auto_connect_cdp() -> Result<String, String> {
 
     if host_installed {
         return Err("The chrome-use extension is installed, but its relay \
-             isn't connected right now. Only the extension can open the relay: \
+             didn't connect within 15s. Only the extension can open the relay: \
              Chrome gives a command-line program no way to start an extension's \
-             service worker, and the worker's own keepalive alarm reconnects only \
-             about every 30s. Wake it up — click the extension's toolbar icon, or \
+             service worker, so chrome-use can only wait for Chrome to wake it \
+             (its keepalive alarm, at best about every 30s while Chrome runs the \
+             extension). Wake it up — click the extension's toolbar icon, or \
              reload it at chrome://extensions — then retry; `chrome-use extension \
              status` shows whether it is disabled in a profile. (chrome-use will not attach to a raw --remote-debugging-port \
              while the extension is set up, because that pops Chrome's \"Allow \

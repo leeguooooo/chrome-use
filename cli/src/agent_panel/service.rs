@@ -289,6 +289,44 @@ fn older_build_owning(directory: &Path, profile: &str, params: &Value) -> Option
     keeps_busy(&list, conversation).then_some(existing)
 }
 
+/// Ask the idle panel services of other profile ids that run a different
+/// build to stop. One with an active conversation is left alone, as
+/// [`ensure`] does for its own profile; nothing is waited for.
+fn stop_idle_other_builds(root: &Path, except: &str) {
+    let Ok(binary_hash) = BINARY_HASH.as_ref() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(root.join("profiles")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(profile) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if profile == except {
+            continue;
+        }
+        let Ok(existing) = endpoint(&entry.path(), &profile) else {
+            continue;
+        };
+        let Ok(health) = exchange(&existing, "health", json!({})) else {
+            continue;
+        };
+        if health["binaryHash"] == *binary_hash || health["active"].as_u64() != Some(0) {
+            continue;
+        }
+        // Its schedules fire only while it runs, and nothing would start it
+        // again for them.
+        let scheduled = super::schedules::load(&entry.path().join("conversations"))
+            .map(|all| all.values().any(|s| s.enabled))
+            .unwrap_or(true);
+        if scheduled {
+            continue;
+        }
+        let _ = exchange(&existing, "serviceStop", json!({}));
+    }
+}
+
 /// `chrome-use upgrade --force`: stop every conversation of every running
 /// panel service, then the services themselves, without asking, so the next
 /// panel request starts the build just installed. One line per profile.
@@ -407,6 +445,13 @@ fn ensure(directory: &Path, root: &Path, profile: &str) -> Result<Endpoint, Stri
                 std::thread::sleep(Duration::from_millis(30));
             }
         }
+    }
+    // A new service is about to start, usually because this build is new.
+    // Services of other profile ids still running another build predate the
+    // idle exit and would stay up for days; ask the idle ones to stop.
+    {
+        let (root, profile) = (root.to_path_buf(), profile.to_string());
+        std::thread::spawn(move || stop_idle_other_builds(&root, &profile));
     }
     // Probe the real OS ownership lock, without trusting a stale PID file.
     let ownership = private_open(&directory.join("service.lock"), true)?;
