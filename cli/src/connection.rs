@@ -904,6 +904,77 @@ pub fn clear_kept_tab(session: &str, target_id: &str) -> Result<Option<String>, 
     Ok(previous)
 }
 
+fn get_adopted_targets_path(session: &str) -> PathBuf {
+    get_socket_dir().join(format!("{session}.adopted-targets.json"))
+}
+
+/// The tabs a session took without opening them (`tab adopt`, `--tab … --force`,
+/// a pop-up of its own tab), so a restarted daemon of the SAME session drives
+/// them again. Drive rights only: never closing rights, never inherited by a
+/// successor session, and only on the browser it was written for.
+#[derive(Deserialize, Serialize)]
+struct AdoptedTargetRecord {
+    endpoint_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    browser_sha256: Option<String>,
+    target_ids: Vec<String>,
+}
+
+/// Replace the session's adoption record; an empty set removes it.
+pub fn write_adopted_targets(
+    session: &str,
+    endpoint: &str,
+    targets: &HashSet<String>,
+) -> Result<(), String> {
+    let path = get_adopted_targets_path(session);
+    if targets.is_empty() {
+        return match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.to_string()),
+        };
+    }
+    let mut target_ids: Vec<String> = targets.iter().cloned().collect();
+    target_ids.sort_unstable();
+    let record = AdoptedTargetRecord {
+        endpoint_sha256: endpoint_sha256(endpoint),
+        browser_sha256: browser_sha256(endpoint),
+        target_ids,
+    };
+    fs::create_dir_all(get_socket_dir()).map_err(|error| error.to_string())?;
+    let encoded = serde_json::to_vec(&record).map_err(|error| error.to_string())?;
+    let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    fs::write(&temporary, encoded).map_err(|error| error.to_string())?;
+    fs::rename(&temporary, &path).map_err(|error| error.to_string())
+}
+
+/// The session's recorded adoptions on the browser behind `endpoint` (same
+/// endpoint, or the same relay profile after a host restart). Anything else,
+/// or no record: none.
+pub fn read_adopted_targets(session: &str, endpoint: &str) -> HashSet<String> {
+    read_adopted_targets_in(session, endpoint, browser_sha256(endpoint).as_deref())
+}
+
+fn read_adopted_targets_in(
+    session: &str,
+    endpoint: &str,
+    browser: Option<&str>,
+) -> HashSet<String> {
+    let Some(record) = fs::read_to_string(get_adopted_targets_path(session))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<AdoptedTargetRecord>(&raw).ok())
+    else {
+        return HashSet::new();
+    };
+    let same_browser = record.endpoint_sha256 == endpoint_sha256(endpoint)
+        || matches!((record.browser_sha256.as_deref(), browser), (Some(a), Some(b)) if a == b);
+    if same_browser {
+        record.target_ids.into_iter().collect()
+    } else {
+        HashSet::new()
+    }
+}
+
 pub fn has_created_targets(session: &str) -> bool {
     fs::read_to_string(get_created_targets_path(session))
         .ok()
@@ -2429,7 +2500,10 @@ pub(crate) fn ensure_daemon_with_lifecycle_lock(
         );
     }
 
-    for _ in 0..50 {
+    // 20s: a loaded machine can take well over 5s to bring a daemon up, and a
+    // daemon that misses this window is stopped below, so the window has to
+    // cover a slow start rather than leave every command failing on it.
+    for _ in 0..200 {
         if daemon_ready(session) {
             return Ok(DaemonResult {
                 already_running: false,
@@ -2490,7 +2564,21 @@ pub(crate) fn ensure_daemon_with_lifecycle_lock(
     #[cfg(windows)]
     let endpoint_info = format!("port: 127.0.0.1:{}", resolve_port(session));
 
-    Err(format!("Daemon failed to start ({})", endpoint_info))
+    // Reported as not started, so it must not come up later on its own and
+    // serve this session's next command: a daemon that finished starting after
+    // this error once ran the script's following `eval` while the caller
+    // believed the session was down. Stopped without its shutdown, so a tab it
+    // may already have recorded stays recorded for the next daemon.
+    if let Some(child) = daemon_child.as_mut() {
+        kill_daemon_keeping_tabs(session);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    Err(format!(
+        "Daemon failed to start ({endpoint_info}); it was stopped, so nothing runs in this session \
+         until a later command starts it again"
+    ))
 }
 
 /// Give a concurrently-starting registered daemon its remaining startup grace.
@@ -4193,6 +4281,36 @@ mod tests {
                 "target_ids": ["t1"],
             })
         );
+    }
+
+    /// A session's adoptions come back to the same session on the same
+    /// browser only, and an empty set leaves no record behind.
+    #[test]
+    fn adopted_targets_return_only_to_their_session_and_browser() {
+        let (_guard, _dir) = socket_dir_for_test();
+        write_adopted_targets("mine", "ws://relay/first", &ids(&["u1"])).expect("write");
+        assert_eq!(
+            read_adopted_targets("mine", "ws://relay/first"),
+            ids(&["u1"])
+        );
+        assert!(read_adopted_targets("other", "ws://relay/first").is_empty());
+        assert!(read_adopted_targets_in("mine", "ws://relay/second", Some("profile-a")).is_empty());
+
+        let keyed = serde_json::json!({
+            "endpoint_sha256": endpoint_sha256("ws://relay/first"),
+            "browser_sha256": "profile-a",
+            "target_ids": ["u1"],
+        });
+        fs::write(get_adopted_targets_path("mine"), keyed.to_string()).expect("keyed");
+        // The relay host restarted on another port: same profile, same tabs.
+        assert_eq!(
+            read_adopted_targets_in("mine", "ws://relay/second", Some("profile-a")),
+            ids(&["u1"])
+        );
+        assert!(read_adopted_targets_in("mine", "ws://relay/second", Some("profile-b")).is_empty());
+
+        write_adopted_targets("mine", "ws://relay/first", &HashSet::new()).expect("clear");
+        assert!(!get_adopted_targets_path("mine").exists());
     }
 
     /// #899: the tab ids are written next to the target ids, survive a

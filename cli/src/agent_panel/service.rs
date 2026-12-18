@@ -289,6 +289,44 @@ fn older_build_owning(directory: &Path, profile: &str, params: &Value) -> Option
     keeps_busy(&list, conversation).then_some(existing)
 }
 
+/// Ask the idle panel services of other profile ids that run a different
+/// build to stop. One with an active conversation is left alone, as
+/// [`ensure`] does for its own profile; nothing is waited for.
+fn stop_idle_other_builds(root: &Path, except: &str) {
+    let Ok(binary_hash) = BINARY_HASH.as_ref() else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(root.join("profiles")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Some(profile) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        if profile == except {
+            continue;
+        }
+        let Ok(existing) = endpoint(&entry.path(), &profile) else {
+            continue;
+        };
+        let Ok(health) = exchange(&existing, "health", json!({})) else {
+            continue;
+        };
+        if health["binaryHash"] == *binary_hash || health["active"].as_u64() != Some(0) {
+            continue;
+        }
+        // Its schedules fire only while it runs, and nothing would start it
+        // again for them.
+        let scheduled = super::schedules::load(&entry.path().join("conversations"))
+            .map(|all| all.values().any(|s| s.enabled))
+            .unwrap_or(true);
+        if scheduled {
+            continue;
+        }
+        let _ = exchange(&existing, "serviceStop", json!({}));
+    }
+}
+
 /// `chrome-use upgrade --force`: stop every conversation of every running
 /// panel service, then the services themselves, without asking, so the next
 /// panel request starts the build just installed. One line per profile.
@@ -407,6 +445,13 @@ fn ensure(directory: &Path, root: &Path, profile: &str) -> Result<Endpoint, Stri
                 std::thread::sleep(Duration::from_millis(30));
             }
         }
+    }
+    // A new service is about to start, usually because this build is new.
+    // Services of other profile ids still running another build predate the
+    // idle exit and would stay up for days; ask the idle ones to stop.
+    {
+        let (root, profile) = (root.to_path_buf(), profile.to_string());
+        std::thread::spawn(move || stop_idle_other_builds(&root, &profile));
     }
     // Probe the real OS ownership lock, without trusting a stale PID file.
     let ownership = private_open(&directory.join("service.lock"), true)?;
@@ -1125,6 +1170,33 @@ struct Engine {
     /// Per conversation: strings browser results carried and what the user
     /// typed, for the pre-exec guard (#781). Memory only.
     taint: HashMap<String, super::injection_guard::Taint>,
+    /// When the last authenticated request arrived or finished. A service
+    /// with nothing running exits after [`IDLE_EXIT`] of quiet (see
+    /// [`idle_exit_due`]); `ensure` starts a new one on the next request.
+    last_activity: std::time::Instant,
+}
+
+/// How long a panel service with no work waits before it exits. Each Chrome
+/// profile id gets its own service, and one whose profile stopped calling
+/// (another Chrome profile, a reinstalled extension, a test browser) used to
+/// stay up for days.
+const IDLE_EXIT: Duration = Duration::from_secs(30 * 60);
+
+/// Whether an idle service should exit: nothing running, no approval waiting,
+/// no enabled schedule to fire, no request in flight, and quiet for
+/// [`IDLE_EXIT`].
+fn idle_exit_due(
+    jobs: usize,
+    pending_requests: usize,
+    enabled_schedules: usize,
+    in_flight: usize,
+    idle_for: Duration,
+) -> bool {
+    jobs == 0
+        && pending_requests == 0
+        && enabled_schedules == 0
+        && in_flight == 0
+        && idle_for >= IDLE_EXIT
 }
 
 impl Engine {
@@ -1162,6 +1234,7 @@ impl Engine {
             session_roots: None,
             tab_grants: HashMap::new(),
             taint: HashMap::new(),
+            last_activity: std::time::Instant::now(),
         }
     }
     /// Answer every waiting approval for a full-access conversation exactly as
@@ -3860,19 +3933,42 @@ pub fn run(args: &[String]) -> Result<(), String> {
                             };
                             let request=tokio::time::timeout(Duration::from_secs(10),read).await.map_err(|_|())??;
                             if request.capability!=capability || request.request_id.len()>100 {return Err(());}
+                            engine.lock().await.last_activity=std::time::Instant::now();
                             // A slow operation gets its own budget; a timeout answers with an
                             // error instead of closing the connection without a reply.
                             let result=match tokio::time::timeout(Duration::from_secs(operation_seconds(&request.operation)),dispatch(&engine,&request.operation,&request.params)).await {Ok(result)=>result,Err(_)=>Err(format!("{} did not finish in time; its outcome is unconfirmed",request.operation))};
                             let reply=match result {Ok(result)=>json!({"requestId":request.request_id,"result":result}),Err(error)=>json!({"requestId":request.request_id,"error":error})};let bytes=reply.to_string().into_bytes();if bytes.len()>MAX_FRAME{return Err(());}
+                            engine.lock().await.last_activity=std::time::Instant::now();
                             stream.write_all(&(bytes.len() as u32).to_le_bytes()).await.map_err(|_|())?;stream.write_all(&bytes).await.map_err(|_|())?;Ok::<(),()>(())
                         };let _=task.await;
                     });
                 }
-                _=tokio::time::sleep(Duration::from_millis(100))=>{let e=engine.lock().await;if e.stop && e.jobs.is_empty() && slots.available_permits()==16 {break;}}
+                _=tokio::time::sleep(Duration::from_millis(100))=>{
+                    let mut e=engine.lock().await;
+                    let enabled=e.schedules.values().filter(|s| s.enabled).count();
+                    if !e.stop && idle_exit_due(e.jobs.len(),e.requests.len(),enabled,16-slots.available_permits(),e.last_activity.elapsed()) {e.stop=true;}
+                    if e.stop && e.jobs.is_empty() && slots.available_permits()==16 {break;}
+                }
             }
         }
         let _=std::fs::remove_file(directory.join("service.json"));Ok::<(),String>(())
     })
+}
+
+#[cfg(test)]
+mod idle_exit_tests {
+    use super::*;
+
+    #[test]
+    fn an_idle_service_exits_only_with_nothing_to_do() {
+        let quiet = IDLE_EXIT;
+        assert!(idle_exit_due(0, 0, 0, 0, quiet));
+        assert!(!idle_exit_due(0, 0, 0, 0, quiet - Duration::from_secs(1)));
+        assert!(!idle_exit_due(1, 0, 0, 0, quiet), "a running agent");
+        assert!(!idle_exit_due(0, 1, 0, 0, quiet), "an approval waiting");
+        assert!(!idle_exit_due(0, 0, 1, 0, quiet), "an enabled schedule");
+        assert!(!idle_exit_due(0, 0, 0, 1, quiet), "a request in flight");
+    }
 }
 
 #[cfg(test)]

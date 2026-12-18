@@ -33,6 +33,9 @@ mod cursor_cleanup;
 #[path = "teach_e2e_tests.rs"]
 mod teach;
 
+#[path = "pick_combobox_e2e_tests.rs"]
+mod pick_combobox;
+
 fn assert_success(resp: &Value) {
     assert_eq!(
         resp.get("success").and_then(|v| v.as_bool()),

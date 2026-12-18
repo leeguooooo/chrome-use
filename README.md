@@ -106,11 +106,15 @@ windows has a group in each, and one window can hold more than one group of the
 project, for example after a rename; the sessions guide says how the extension
 finds and renames groups. By default each `--session` drives only its own tabs:
 those it opened, which go into the group; those it took with `tab adopt` or
-`--tab <handle> --force`, which stay where they were; and those it takes when
-its daemon starts and whenever it re-reads its tabs (`tab list`, for example).
-The latter are the tabs filed under its project, that is, the group's tabs and
-the tabs another session of the project adopted, which stay where they were, in
-the group or outside it; it leaves out, wherever they are, the tabs another
+`--tab <handle> --force`, which stay where they were; and those its
+record names when its daemon starts, including the tabs an ended session of
+the project opened. A tab already filed under the project when the daemon
+starts that no record names (one another session adopted, or one of yours that
+ended up in the group) is listed but not driven: a session with no tab of its
+own refuses page commands rather than run them there, and `tab adopt` takes
+it. A tab that joins the project's tabs while the daemon runs, such as a pop-up
+of the session's work, is taken when the session re-reads its tabs (`tab
+list`, for example). It leaves out, wherever they are, the tabs another
 session still at work opened and those left for the user (with `keep`, for
 example). A daemon started by `chrome-use adopt <spec>` takes only the tab that
 names when it starts. If the session had already joined its project's group, its
@@ -394,7 +398,7 @@ After cross-site navigation or reconnecting, page reads use the current document
 
 `chrome-use mobile serve --bind IP:17345` waits with exponential backoff (1–60 seconds) when that IP is unavailable. It keeps the exact address and reports readiness only after listening succeeds. Update `--bind` and the phone endpoint after changing networks; it never switches to all interfaces automatically. Other bind errors fail immediately.
 
-Custom comboboxes are scrolled into view instantly and opened with trusted pointer input. `pick` reports `verified: false` with a warning when the choice is unconfirmed. Page/container scrolling uses instant movement even with CSS smooth scrolling; an unchanged position returns `scrolled: false` with a warning.
+Custom comboboxes are scrolled into view instantly and opened with trusted pointer input. `pick` clicks the control box when the field's own input is hidden or covered (as in react-select), falls back to ArrowDown, arrow keys and Enter when every pointer route is covered, and reads the choice back from the value the control shows. `select` with one value on a custom combobox runs the same `pick`. `pick` reports `verified: false` with a warning when the choice is unconfirmed. Page/container scrolling uses instant movement even with CSS smooth scrolling; an unchanged position returns `scrolled: false` with a warning.
 
 A wait-condition timeout alone does not diagnose a browser connection failure. `wait --text` matches a case-sensitive substring: use the actual page wording, and do not wait again after the requested receipt is already visible.
 

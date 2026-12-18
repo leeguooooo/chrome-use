@@ -3667,8 +3667,9 @@ Usage: chrome-use select <selector> <value...>
 
 Selects one or more options by value or visible label. Native <select>
 controls use platform setters plus input/change events so React and Vue
-controlled forms commit the selection. Custom ARIA/react-select controls
-are opened and matched through their visible option list.
+controlled forms commit the selection. One value on a custom ARIA or
+react-select control runs `pick` (trusted open, match by visible text,
+read-back); several values there are matched through the visible list.
 
 For an autocomplete (type-to-search) field, use `pick <ref> --option "<text>"`
 instead: `select` does not type, so its suggestions never appear.
@@ -3703,6 +3704,13 @@ clicks the best match (exact, then case-insensitive, then prefix, then
 substring), and checks that the field took it. The output names the option,
 the field's value and any hidden form field the choice set (e.g. a city code).
 
+When the field's own input is hidden or covered (react-select keeps a 1px
+input under its placeholder or label), pick clicks the control box around it.
+When every pointer route is covered, it focuses the field, opens the list with
+ArrowDown, moves to the option with the arrow keys (reading
+aria-activedescendant each step) and presses Enter (dispatch: keyboard). The
+choice is read back from the field or the value the control shows (singleValue).
+
 Errors, rather than reporting success, when no option matches; the error
 lists the options that were visible.
 
@@ -3712,6 +3720,7 @@ Global Options:
 
 Examples:
   chrome-use pick @e4 --option "Europe"        # custom dropdown
+  chrome-use pick @e9 --option "2026"          # prefix: matches "2026年"
   chrome-use pick @e6 --option "Kyoto"         # autocomplete: types, clicks the suggestion
   chrome-use pick "#country" "Japan"           # positional form
 "##

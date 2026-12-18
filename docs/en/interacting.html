@@ -117,7 +117,7 @@
         <code>snapshot -i</code> (e.g. <code>@e42</code>); first <a href="/en/finding.html">find the element</a>,
         then act on it with the commands here.
       </p>
-      <p>Custom comboboxes scroll instantly into view before trusted pointer input opens and selects an option. pick returns verified: false with a warning when the choice is unconfirmed; hidden form changes are reported as evidence, not proof, when selection clears the search input. Page/container scrolling is instant and reports scrolled: false with a warning when the position is unchanged.</p>
+      <p>Custom comboboxes scroll instantly into view before trusted pointer input opens and selects an option. When the field's own input is hidden or covered (react-select), pick clicks the control box; when every pointer route is covered it opens the list with ArrowDown, moves with the arrow keys and commits with Enter, then reads the choice back from the value the control shows. select with one value on a custom combobox runs the same pick. pick returns verified: false with a warning when the choice is unconfirmed; hidden form changes are reported as evidence, not proof, when selection clears the search input. Page/container scrolling is instant and reports scrolled: false with a warning when the position is unchanged.</p>
 
       <!-- ============ Clicking &amp; pointer ============ -->
       <h2>Clicking &amp; pointer</h2>
