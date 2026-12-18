@@ -4314,6 +4314,12 @@ async fn retry_relay_connect_after_wait(last_err: String) -> Result<BrowserManag
     {
         return Err(blocker);
     }
+    // Same recovery the front end runs before its wait: re-register a missing
+    // native host, and reap hosts whose Chrome is gone so the extension's
+    // worker reconnects on its next wake instead of finding a dead host.
+    crate::connect::ensure_host_installed();
+    #[cfg(unix)]
+    crate::connect::reap_orphaned_hosts();
     let budget = env::var("AGENT_BROWSER_RELAY_REVIVE_SECS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
@@ -11395,6 +11401,7 @@ fn pick_collect_function() -> String {
             return {{
                 texts: opts.map(o => norm(o.textContent)),
                 typeahead,
+                editable,
                 topFrame: window.top === window,
                 hidden: hiddenFields(),
                 opts,
@@ -11429,8 +11436,19 @@ fn pick_verify_function() -> String {
             const lc = norm(chosen).toLowerCase();
             const deadline = Date.now() + 1500;
             let r;
+            // A react-select style field clears its own input once a choice is
+            // made and shows the choice beside it (singleValue / multiValue).
+            const shown = () => {{
+                for (let n = el.parentElement, depth = 0; n && depth < 6; n = n.parentElement, depth++) {{
+                    if (n.tagName === 'FORM' || n === doc.body) break;
+                    const v = n.querySelector('[class*=singleValue], [class*=single-value], [class*=multiValue], [class*=multi-value]');
+                    if (v) return norm(v.textContent);
+                }}
+                return '';
+            }};
             for (;;) {{
-                const value = norm(el.value !== undefined ? el.value : el.textContent);
+                const own = norm(el.value !== undefined ? el.value : el.textContent);
+                const value = own || shown();
                 const lv = value.toLowerCase();
                 const opt = opts && opts[idx];
                 const closed = !opt || !opt.isConnected || !visible(opt)
@@ -11608,7 +11626,7 @@ async fn pick_collect(
         session_id,
         found,
         "function() { return { texts: this.texts, typeahead: this.typeahead, \
-         topFrame: this.topFrame, hidden: this.hidden }; }"
+         editable: this.editable, topFrame: this.topFrame, hidden: this.hidden }; }"
             .to_string(),
         Vec::new(),
     )
@@ -11665,6 +11683,225 @@ async fn pick_option_pin(
         target: super::element::object_backend_node_id(client, session_id, option).await?,
         require_visible: false,
     })
+}
+
+/// Whether a click error is the refusal for a covered target.
+fn pick_is_occluded(error: &str) -> bool {
+    error.contains(" is occluded by ")
+        || (error.starts_with("click refused: ") && error.contains(" is covered by "))
+}
+
+/// Facts about the field `pick` was given, and the element around it that a
+/// person would click to open it. A react-select keeps a 1px, transparent
+/// input (shifted 100px left when the select is not searchable) inside a
+/// `*-control` box; the input's own click point lands on a label or the
+/// placeholder, so the control is the target. Read-only; marks nothing.
+const PICK_CONTROL_JS: &str = r#"function(want) {
+    const el = this;
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const tiny = r.width < 4 || r.height < 4 || parseFloat(style.opacity) < 0.05;
+    let control = null;
+    for (let n = el.parentElement, depth = 0; n && depth < 6; n = n.parentElement, depth++) {
+        if (n.tagName === 'FORM' || n === el.ownerDocument.body) break;
+        const cls = typeof n.className === 'string' ? n.className : '';
+        const b = n.getBoundingClientRect();
+        if (b.width < 16 || b.height < 12 || /(^|\s)form-control(\s|$)/.test(cls)) continue;
+        if (/(^|[\s_-])control($|[\s_-])/i.test(cls) || (n.getAttribute('role') || '') === 'combobox') {
+            control = n;
+            break;
+        }
+    }
+    if (want === 'control') return control ? [control] : null;
+    return { tiny, control: !!control };
+}"#;
+
+/// One trusted key press on the field `pick` works on, focusing it first.
+async fn pick_press(
+    client: &CdpClient,
+    session_id: &str,
+    object_id: &str,
+    key: &str,
+) -> Result<(), String> {
+    pick_call(
+        client,
+        session_id,
+        object_id,
+        "function() { if (this.ownerDocument.activeElement !== this) this.focus(); }".to_string(),
+        Vec::new(),
+    )
+    .await?;
+    interaction::press_key(client, session_id, key).await
+}
+
+/// Open a custom combobox and say how: `pointer` (the field itself),
+/// `control` (the box around it) or `keyboard` (focus + ArrowDown, when
+/// every pointer route is covered). A covered target is never clicked through
+/// the DOM; any other click failure is returned as it is.
+#[allow(clippy::too_many_arguments)]
+async fn pick_open_control(
+    client: &CdpClient,
+    session_id: &str,
+    effective_session_id: &str,
+    object_id: &str,
+    ref_map: &RefMap,
+    selector: &str,
+    iframe_sessions: &HashMap<String, String>,
+) -> Result<&'static str, String> {
+    let facts = pick_call(
+        client,
+        effective_session_id,
+        object_id,
+        PICK_CONTROL_JS.to_string(),
+        vec![pick_val(json!("facts"))],
+    )
+    .await?;
+    let has_control = facts["control"].as_bool().unwrap_or(false);
+    let tiny = facts["tiny"].as_bool().unwrap_or(false);
+    let click_control = || async {
+        let reply = client
+            .send_command(
+                "Runtime.callFunctionOn",
+                Some(json!({
+                    "objectId": object_id,
+                    "functionDeclaration": PICK_CONTROL_JS,
+                    "arguments": [{ "value": "control" }],
+                    "returnByValue": false,
+                    "objectGroup": PICK_GROUP,
+                })),
+                Some(effective_session_id),
+            )
+            .await?;
+        let list = reply["result"]["objectId"]
+            .as_str()
+            .ok_or("pick failed: the control around the field went away")?
+            .to_string();
+        let pin = pick_option_pin(client, effective_session_id, &list, 0).await?;
+        super::element::SEMANTIC_PIN
+            .scope(
+                pin,
+                interaction::click_reporting(
+                    client,
+                    session_id,
+                    ref_map,
+                    super::element::PINNED_SELECTOR,
+                    "left",
+                    1,
+                    iframe_sessions,
+                    true,
+                ),
+            )
+            .await
+    };
+    let mut covered = None;
+    if !(has_control && tiny) {
+        match interaction::click_reporting(
+            client,
+            session_id,
+            ref_map,
+            selector,
+            "left",
+            1,
+            iframe_sessions,
+            true,
+        )
+        .await
+        {
+            Ok(_) => return Ok("pointer"),
+            Err(e) if pick_is_occluded(&e) => covered = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    if has_control {
+        match click_control().await {
+            Ok(_) => return Ok("control"),
+            Err(e) if pick_is_occluded(&e) => covered = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    pick_press(client, effective_session_id, object_id, "ArrowDown")
+        .await
+        .map_err(|e| {
+            format!(
+                "pick could not open {selector}: {}; the keyboard fallback failed too: {e}",
+                covered.unwrap_or_default()
+            )
+        })?;
+    Ok("keyboard")
+}
+
+/// Which option the keyboard is on, read fresh each step (a menu may render
+/// new option nodes on every move): the field's aria-activedescendant, else
+/// an option marked focused or highlighted. Returns the visible option texts
+/// and that index (-1 when nothing says).
+fn pick_key_position_function() -> String {
+    format!(
+        r#"function() {{
+            const el = this;
+            {prelude}
+            const opts = collect();
+            const active = el.getAttribute('aria-activedescendant');
+            let at = active ? opts.findIndex(o => o.id === active) : -1;
+            if (at < 0) at = opts.findIndex(o =>
+                o.getAttribute('data-highlighted') !== null
+                || o.getAttribute('data-focus') === 'true'
+                || /(^|[\s_-])(is-)?(focused|highlighted)($|[\s_-])/i.test(typeof o.className === 'string' ? o.className : '')
+                || o === doc.activeElement);
+            return {{ texts: opts.map(o => norm(o.textContent)), at }};
+        }}"#,
+        prelude = PICK_JS_PRELUDE
+    )
+}
+
+/// Move the keyboard highlight to the option reading `chosen` and press Enter.
+/// Every step re-reads where the highlight is, so a value chosen earlier (the
+/// menu opens on it) or a list that re-renders does not throw the count off.
+/// Refuses rather than guesses when the page never says which option is
+/// highlighted.
+async fn pick_keyboard_choose(
+    client: &CdpClient,
+    session_id: &str,
+    object_id: &str,
+    chosen: &str,
+    covered: &str,
+) -> Result<(), String> {
+    for _ in 0..64 {
+        let at = pick_call(
+            client,
+            session_id,
+            object_id,
+            pick_key_position_function(),
+            Vec::new(),
+        )
+        .await?;
+        let texts = pick_texts(&at);
+        let here = at["at"].as_i64().unwrap_or(-1);
+        let Some(goal) = texts.iter().position(|t| t == chosen) else {
+            return Err(format!(
+                "pick: option {chosen:?} left the list while moving to it with the keyboard \
+                 ({covered}). visible options: {}",
+                pick_available(&texts)
+            ));
+        };
+        if here < 0 {
+            return Err(format!(
+                "pick: option {chosen:?} is covered ({covered}), and the list does not say which \
+                 option the keyboard is on, so arrow keys would be a guess. Uncover it (scroll, \
+                 close the overlay) and retry"
+            ));
+        }
+        let key = match (here as usize).cmp(&goal) {
+            std::cmp::Ordering::Equal => {
+                return pick_press(client, session_id, object_id, "Enter").await;
+            }
+            std::cmp::Ordering::Less => "ArrowDown",
+            std::cmp::Ordering::Greater => "ArrowUp",
+        };
+        pick_press(client, session_id, object_id, key).await?;
+    }
+    Err(format!(
+        "pick: the keyboard did not reach option {chosen:?} ({covered})"
+    ))
 }
 
 /// Atomic combobox select: `pick <selector> --option "<text>"`. Opens the control
@@ -11758,38 +11995,52 @@ async fn pick_inner(
         ));
     }
 
-    // Custom widgets can require trusted pointer input to mount their menu.
-    // Scroll instantly before placing that click, even in a hidden smooth page.
-    interaction::click_reporting(
+    // Custom widget: open it the way a person would, with a trusted pointer
+    // click on the control (or the keyboard when every pointer route is
+    // covered), then look for the option.
+    *held = Some(effective_session_id.clone());
+    let opened_by = pick_open_control(
         &mgr.client,
         &session_id,
+        &effective_session_id,
+        &object_id,
         &state.ref_map,
         selector,
-        "left",
-        1,
         &state.iframe_sessions,
-        true,
     )
     .await?;
-
-    // Custom widget: open it and look for the option.
-    *held = Some(effective_session_id.clone());
-    let (opened, opts) = pick_collect(
+    let (mut opened, mut opts) = pick_collect(
         &mgr.client,
         &effective_session_id,
         &object_id,
         vec![json!(option), json!(true), json!(2500)],
     )
     .await?;
+    if opened_by != "keyboard" && pick_texts(&opened).is_empty() {
+        // The pointer landed but no list showed up. ArrowDown on the focused
+        // field is how a keyboard user opens an ARIA combobox.
+        pick_press(&mgr.client, &effective_session_id, &object_id, "ArrowDown").await?;
+        (opened, opts) = pick_collect(
+            &mgr.client,
+            &effective_session_id,
+            &object_id,
+            vec![json!(option), json!(true), json!(1500)],
+        )
+        .await?;
+    }
     let opts = opts.ok_or("pick failed: the option list could not be read")?;
     let texts = pick_texts(&opened);
     let typeahead = opened
         .get("typeahead")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    let editable = opened
+        .get("editable")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     if let Some(idx) = pick_best_option(option, &texts) {
         let pin = pick_option_pin(&mgr.client, &effective_session_id, &opts, idx).await?;
-        let outcome = super::element::SEMANTIC_PIN
+        let clicked = super::element::SEMANTIC_PIN
             .scope(
                 pin,
                 interaction::click_reporting(
@@ -11803,7 +12054,24 @@ async fn pick_inner(
                     true,
                 ),
             )
-            .await?;
+            .await;
+        let (dispatch, click_warning) = match clicked {
+            Ok(outcome) => (outcome.dispatch, outcome.warning),
+            // Something covers the option: walk to it with the arrow keys
+            // and commit it with Enter, as a keyboard user would.
+            Err(e) if pick_is_occluded(&e) => {
+                pick_keyboard_choose(
+                    &mgr.client,
+                    &effective_session_id,
+                    &object_id,
+                    &texts[idx],
+                    &e,
+                )
+                .await?;
+                ("keyboard", None)
+            }
+            Err(e) => return Err(e),
+        };
         let verify = pick_call(
             &mgr.client,
             &effective_session_id,
@@ -11820,23 +12088,40 @@ async fn pick_inner(
         let verified = verify["verified"].as_bool().unwrap_or(false);
         let mut out = json!({
             "picked": texts[idx], "selector": selector, "kind": "custom", "via": "open",
-            "dispatch": outcome.dispatch, "verified": verified,
+            "opened": opened_by, "dispatch": dispatch, "verified": verified,
+            "value": verify.get("value"),
         });
         if let Some(h) = pick_hidden_changed(&verify) {
             out["hiddenChanged"] = h;
         }
         if !verified {
-            out["warning"] = json!("clicked the option, but the field did not confirm the choice; check with snapshot -i / get value before continuing");
-        } else if let Some(w) = outcome.warning {
+            let value = verify.get("value").and_then(|v| v.as_str()).unwrap_or("");
+            out["warning"] = json!(format!(
+                "chose {:?}, but the control did not confirm it (it now shows {value:?}); check \
+                 with `snapshot -i` / `get text` before continuing",
+                texts[idx]
+            ));
+        } else if let Some(w) = click_warning {
             out["warning"] = json!(w);
         }
         return Ok(out);
     }
     if !typeahead {
+        // Only an editable field can be typed into; a read-only one (a
+        // non-searchable react-select) lists everything it has once open.
+        let hint = if editable {
+            format!(
+                " If this field only lists options after you type, `pick {selector} --option \"<first letters>\"` \
+                 types them for you once it is marked as a combobox; otherwise `type {selector} \"<text>\"`, \
+                 then `snapshot -i` and click the suggestion"
+            )
+        } else {
+            " Pass the text of one of those options (a prefix such as \"2026\" matches \"2026年\")"
+                .to_string()
+        };
         return Err(format!(
-            "option {option:?} did not appear after opening the control. visible options: {}. \
-             If this field only lists options after you type, `type {selector} \"<text>\"`, \
-             then `snapshot -i` and click the suggestion",
+            "option {option:?} did not appear after opening the control (opened by {opened_by}). \
+             visible options: {}.{hint}",
             pick_available(&texts)
         ));
     }
@@ -12910,6 +13195,35 @@ async fn handle_select(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
             .map(|s| vec![s.to_string()])
             .unwrap_or_default(),
     };
+
+    // A custom combobox (react-select and friends) is not a native <select>:
+    // choosing one value there is exactly `pick`, which opens it with
+    // trusted input, chooses by visible text and reads the choice back.
+    if values.len() == 1 {
+        let (object_id, element_session) = super::element::resolve_element_object_id(
+            &mgr.client,
+            &session_id,
+            &state.ref_map,
+            selector,
+            &state.iframe_sessions,
+        )
+        .await?;
+        let native = pick_call(
+            &mgr.client,
+            &element_session,
+            &object_id,
+            "function() { return this.tagName === 'SELECT'; }".to_string(),
+            Vec::new(),
+        )
+        .await?;
+        if native != json!(true) {
+            let pick = json!({ "selector": selector, "option": values[0] });
+            let mut out = handle_pick(&pick, state).await?;
+            out["selected"] = json!(values);
+            out["engine"] = json!("pick");
+            return Ok(out);
+        }
+    }
 
     // Trusted type-ahead keys on web pages; VS Code / Electron webviews
     // reject repeated printable key events, as in `type`.
@@ -32666,6 +32980,20 @@ mod pick_tests {
         assert_eq!(pick_available(&s(&["A", "B", "A"])), "\"A\", \"B\"");
         let many: Vec<String> = (0..20).map(|i| format!("o{i}")).collect();
         assert!(pick_available(&many).ends_with("(+5 more)"));
+    }
+
+    #[test]
+    fn year_options_match_by_prefix_and_covered_clicks_are_recognised() {
+        let texts = s(&["2024年", "2025年", "2026年"]);
+        assert_eq!(pick_best_option("2026", &texts), Some(2));
+        // Both refusal shapes the click path produces for a covered target.
+        assert!(pick_is_occluded(
+            "click refused: @e17 is covered by <div class=\"label\"> \"Year\" at its click point"
+        ));
+        assert!(pick_is_occluded(
+            "Ref e17 is occluded by HEADER at the click point (still occluded after 3 retries / 600ms)"
+        ));
+        assert!(!pick_is_occluded("Element not found: @e17"));
     }
 }
 

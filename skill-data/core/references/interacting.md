@@ -1,6 +1,6 @@
 # Interacting
 
-Custom comboboxes are scrolled into view instantly and opened with trusted pointer input. `pick` reports `verified: false` with a warning when the choice is unconfirmed. Page/container scrolling uses instant movement even with CSS smooth scrolling; an unchanged position returns `scrolled: false` with a warning.
+Custom comboboxes are scrolled into view instantly and opened with trusted pointer input. `pick` clicks the control box when the field's own input is hidden or covered (react-select keeps a 1px input under its placeholder or label), and falls back to the keyboard (ArrowDown to open, arrow keys to the option, Enter) when every pointer route is covered; `dispatch: "keyboard"` says so. The choice is read back from the field or the value the control shows beside it (react-select's singleValue). A prefix names an option: `--option "2026"` matches "2026年". `select` with one value on a custom combobox runs the same `pick`. `pick` reports `verified: false` with a warning when the choice is unconfirmed. Page/container scrolling uses instant movement even with CSS smooth scrolling; an unchanged position returns `scrolled: false` with a warning.
 
 ## Ordinary actions
 

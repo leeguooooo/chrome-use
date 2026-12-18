@@ -235,9 +235,12 @@
         <div class="du-callout-title">ℹ️ Real multi-agent isolation goes through the extension connection</div>
         Real multi-agent isolation needs the <strong>extension connection</strong> path: each
         project gets its own colored Chrome tab group, and by default each <code>--session</code> drives only its own
-        tabs. When its daemon starts and whenever it re-reads its tabs (<code>tab list</code>, for example), a
-        session takes as its own the tabs filed under its project: the group's tabs, and the tabs another
-        session of the project adopted, which stay where they were, in the group or outside it. It leaves out,
+        tabs. When its daemon starts, a session takes the tabs its record names, including those an ended
+        session of the project opened. A tab already filed under the project that no record names (one another
+        session adopted, or one of yours that ended up in the group) is listed but not driven: a session with no
+        tab of its own refuses page commands rather than run them there, and <code>tab adopt</code> takes it. A
+        tab that joins the project's tabs while the daemon runs, such as a pop-up of the session's work, is taken
+        when the session re-reads its tabs (<code>tab list</code>, for example). It leaves out,
         wherever they are, the
         tabs another session still at work opened and those left for the user (with <code>keep</code>, for
         example). A daemon started by <code>chrome-use adopt &lt;spec&gt;</code> takes only the tab that

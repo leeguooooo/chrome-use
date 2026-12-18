@@ -1125,6 +1125,33 @@ struct Engine {
     /// Per conversation: strings browser results carried and what the user
     /// typed, for the pre-exec guard (#781). Memory only.
     taint: HashMap<String, super::injection_guard::Taint>,
+    /// When the last authenticated request arrived or finished. A service
+    /// with nothing running exits after [`IDLE_EXIT`] of quiet (see
+    /// [`idle_exit_due`]); `ensure` starts a new one on the next request.
+    last_activity: std::time::Instant,
+}
+
+/// How long a panel service with no work waits before it exits. Each Chrome
+/// profile id gets its own service, and one whose profile stopped calling
+/// (another Chrome profile, a reinstalled extension, a test browser) used to
+/// stay up for days.
+const IDLE_EXIT: Duration = Duration::from_secs(30 * 60);
+
+/// Whether an idle service should exit: nothing running, no approval waiting,
+/// no enabled schedule to fire, no request in flight, and quiet for
+/// [`IDLE_EXIT`].
+fn idle_exit_due(
+    jobs: usize,
+    pending_requests: usize,
+    enabled_schedules: usize,
+    in_flight: usize,
+    idle_for: Duration,
+) -> bool {
+    jobs == 0
+        && pending_requests == 0
+        && enabled_schedules == 0
+        && in_flight == 0
+        && idle_for >= IDLE_EXIT
 }
 
 impl Engine {
@@ -1162,6 +1189,7 @@ impl Engine {
             session_roots: None,
             tab_grants: HashMap::new(),
             taint: HashMap::new(),
+            last_activity: std::time::Instant::now(),
         }
     }
     /// Answer every waiting approval for a full-access conversation exactly as
@@ -3860,19 +3888,42 @@ pub fn run(args: &[String]) -> Result<(), String> {
                             };
                             let request=tokio::time::timeout(Duration::from_secs(10),read).await.map_err(|_|())??;
                             if request.capability!=capability || request.request_id.len()>100 {return Err(());}
+                            engine.lock().await.last_activity=std::time::Instant::now();
                             // A slow operation gets its own budget; a timeout answers with an
                             // error instead of closing the connection without a reply.
                             let result=match tokio::time::timeout(Duration::from_secs(operation_seconds(&request.operation)),dispatch(&engine,&request.operation,&request.params)).await {Ok(result)=>result,Err(_)=>Err(format!("{} did not finish in time; its outcome is unconfirmed",request.operation))};
                             let reply=match result {Ok(result)=>json!({"requestId":request.request_id,"result":result}),Err(error)=>json!({"requestId":request.request_id,"error":error})};let bytes=reply.to_string().into_bytes();if bytes.len()>MAX_FRAME{return Err(());}
+                            engine.lock().await.last_activity=std::time::Instant::now();
                             stream.write_all(&(bytes.len() as u32).to_le_bytes()).await.map_err(|_|())?;stream.write_all(&bytes).await.map_err(|_|())?;Ok::<(),()>(())
                         };let _=task.await;
                     });
                 }
-                _=tokio::time::sleep(Duration::from_millis(100))=>{let e=engine.lock().await;if e.stop && e.jobs.is_empty() && slots.available_permits()==16 {break;}}
+                _=tokio::time::sleep(Duration::from_millis(100))=>{
+                    let mut e=engine.lock().await;
+                    let enabled=e.schedules.values().filter(|s| s.enabled).count();
+                    if !e.stop && idle_exit_due(e.jobs.len(),e.requests.len(),enabled,16-slots.available_permits(),e.last_activity.elapsed()) {e.stop=true;}
+                    if e.stop && e.jobs.is_empty() && slots.available_permits()==16 {break;}
+                }
             }
         }
         let _=std::fs::remove_file(directory.join("service.json"));Ok::<(),String>(())
     })
+}
+
+#[cfg(test)]
+mod idle_exit_tests {
+    use super::*;
+
+    #[test]
+    fn an_idle_service_exits_only_with_nothing_to_do() {
+        let quiet = IDLE_EXIT;
+        assert!(idle_exit_due(0, 0, 0, 0, quiet));
+        assert!(!idle_exit_due(0, 0, 0, 0, quiet - Duration::from_secs(1)));
+        assert!(!idle_exit_due(1, 0, 0, 0, quiet), "a running agent");
+        assert!(!idle_exit_due(0, 1, 0, 0, quiet), "an approval waiting");
+        assert!(!idle_exit_due(0, 0, 1, 0, quiet), "an enabled schedule");
+        assert!(!idle_exit_due(0, 0, 0, 1, quiet), "a request in flight");
+    }
 }
 
 #[cfg(test)]

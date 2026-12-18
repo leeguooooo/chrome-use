@@ -1009,10 +1009,11 @@ pub async fn auto_connect_cdp() -> Result<String, String> {
     // the extension is set up we must NEVER fall through to the raw :9222 path
     // below: that pops Chrome 136+'s "Allow remote debugging?" dialog, the exact
     // thing the extension exists to avoid.
-    // ~15s of retries (500ms apart) when the extension is installed: long enough
-    // for the MV3 service worker to wake and reconnect on its own (onStartup
-    // after a Chrome restart, or the keepalive alarm) so the relay self-heals
-    // with NO user action. The loop re-checks the relay file every iteration, so
+    // ~15s of retries (500ms apart) when the extension is installed, so a
+    // worker that is already waking (onStartup after a Chrome restart) is
+    // picked up. The keepalive alarm fires only about every 30s, so callers
+    // that can wait longer (the daemon's reconnect, `extension connect`) add
+    // their own 45s window on top. The loop re-checks the relay file every iteration, so
     // a recovery mid-wait is picked up immediately — the full window is only ever
     // spent when the extension is genuinely down.
     let host_installed = crate::connect::host_installed();
@@ -1034,9 +1035,12 @@ pub async fn auto_connect_cdp() -> Result<String, String> {
 
     if host_installed {
         return Err("The chrome-use extension is installed, but its relay \
-             isn't connected right now. Wake it up — click the extension's \
-             toolbar icon, or reload it at chrome://extensions — then retry. \
-             (chrome-use will not attach to a raw --remote-debugging-port \
+             isn't connected right now. Only the extension can open the relay: \
+             Chrome gives a command-line program no way to start an extension's \
+             service worker, and the worker's own keepalive alarm reconnects only \
+             about every 30s. Wake it up — click the extension's toolbar icon, or \
+             reload it at chrome://extensions — then retry; `chrome-use extension \
+             status` shows whether it is disabled in a profile. (chrome-use will not attach to a raw --remote-debugging-port \
              while the extension is set up, because that pops Chrome's \"Allow \
              remote debugging?\" dialog. Use --cdp <port> to force the raw path.)"
             .to_string());

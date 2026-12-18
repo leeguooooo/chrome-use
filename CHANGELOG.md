@@ -1,8 +1,29 @@
 # Changelog
 
-## 1.7.1
+## 1.7.2
 
 <!-- release:start -->
+### Bug Fixes
+
+**pick and select on react-select style comboboxes.** react-select keeps a 1px input under its placeholder or label, so `pick` used to stop with `element_occluded` and `select` only opened the menu. `pick` now clicks the control box around a hidden or covered input. When every pointer route is covered, it opens the list with ArrowDown, walks to the option with the arrow keys (reading which option is highlighted at each step) and presses Enter. The choice is read back from the value the control shows, so a cleared search input no longer counts as a failure. `--option "2026"` matches "2026年". `select` with one value on a custom combobox runs the same `pick`. The error for an option that is not there lists the options and no longer suggests typing into a read-only field.
+
+**A session never drives a tab it has no record of.** A new session whose project group already held a tab it had not opened (one another session adopted, or one of yours in the group) used to take it when its daemon started, and a command could run there; one `eval` read an unrelated site the user had open. Such tabs are now listed but not driven: with no tab of its own the session refuses page commands, `open <url>` starts its own tab and `tab adopt` takes an existing one. Tabs its record names, including those of the project's ended sessions, are taken as before. A tab you adopted is taken again with `tab adopt` after the session's daemon restarts.
+
+**"Daemon failed to start" means it did not start.** A daemon that missed the 5 second startup window could finish starting later and serve the next command. It is now stopped when that error is reported.
+
+### Improvements
+
+**Side panel services exit when idle.** Each Chrome profile id starts its own `__panel-service`, and services for profiles that stopped calling stayed up for days. A service with no running agent, approval, enabled schedule or request now exits after 30 quiet minutes; the next panel request starts it again.
+
+**Relay recovery.** The daemon's relay reconnect wait now re-registers a missing native host and reaps hosts whose Chrome is gone before waiting, as the front end already did. The "relay isn't connected" error says why chrome-use cannot wake the extension itself: Chrome gives a command-line program no way to start an extension's service worker, and its keepalive alarm reconnects only about every 30 seconds.
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.1
+
 ### Improvements
 
 **Answer a site approval from its notification (ab-connect 0.7.1).** When chrome-use holds an action for your approval (a purchase, a payment card field, a sensitive site), the Chrome notification now carries **Allow once** and **Decline** buttons, so one click answers it. Clicking the notification itself opens the approval card in a small window instead of the whole options page in a new tab. **Always allow on this site** stays on the card. On macOS, set Chrome's notification style to Alerts to see the buttons without hovering.
@@ -12,7 +33,6 @@
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.0
 

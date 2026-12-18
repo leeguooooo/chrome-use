@@ -2490,7 +2490,21 @@ pub(crate) fn ensure_daemon_with_lifecycle_lock(
     #[cfg(windows)]
     let endpoint_info = format!("port: 127.0.0.1:{}", resolve_port(session));
 
-    Err(format!("Daemon failed to start ({})", endpoint_info))
+    // Reported as not started, so it must not come up later on its own and
+    // serve this session's next command: a daemon that finished starting after
+    // this error once ran the script's following `eval` while the caller
+    // believed the session was down. Stopped without its shutdown, so a tab it
+    // may already have recorded stays recorded for the next daemon.
+    if let Some(child) = daemon_child.as_mut() {
+        kill_daemon_keeping_tabs(session);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    Err(format!(
+        "Daemon failed to start ({endpoint_info}); it was stopped, so nothing runs in this session \
+         until a later command starts it again"
+    ))
 }
 
 /// Give a concurrently-starting registered daemon its remaining startup grace.

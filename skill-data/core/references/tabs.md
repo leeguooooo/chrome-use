@@ -41,7 +41,11 @@ Close searches, sources, intermediate steps, errors and duplicates. A session
 that ends without `done` has its tabs closed after 30 idle minutes
 (`AGENT_BROWSER_GROUP_CLEANUP_MS`; `0` turns this off), except a
 tab the user is looking at or switched to. A new task in the same project
-takes over the tabs of the project's ended sessions. `tabs cleanup` clears
+takes over the tabs of the project's ended sessions that their records name.
+Any other tab already in the group when your daemon starts is listed but not
+driven: with no tab of your own, `eval`, `snapshot` and clicks are refused
+instead of landing on it. `open <url>` starts your own tab; `tab adopt`
+takes that one only when the user asked you to work in it. `tabs cleanup` clears
 ended sessions' groups now, when the user asks for that.
 Extension 0.5.48 has a separate guarded native-grouping capability for Thermo;
 it does not grant chrome-use sessions ownership of the user's tabs.

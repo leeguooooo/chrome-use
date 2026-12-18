@@ -1554,19 +1554,45 @@ fn tab_ownership(
     }
 }
 
-/// Restores persisted created targets and adopts other relay-scoped targets.
+/// Adopts relay-scoped targets that appeared after this daemon connected (a
+/// pop-up or tab opened from the session's own work).
+///
+/// A scoped target is not ours just because the relay lists it in our group:
+/// the group title is shared by every session of the project and sticks to a
+/// tab after any attach, so it can hold the user's own tab. Tabs that were
+/// already in the group when the daemon connected and that no record says this
+/// session created (`foreign_at_connect`) stay foreign until an explicit
+/// `adopt`. A fresh session that inherited such a group once ran `eval` on
+/// an unrelated tab the user had open.
 fn register_scoped_target_ownership(
     target_ids: &[String],
     created_targets: &HashSet<String>,
     adopted_targets: &mut HashSet<String>,
+    foreign_at_connect: &HashSet<String>,
 ) {
     adopted_targets.extend(
         target_ids
             .iter()
             .filter(|target_id| !created_targets.contains(*target_id))
+            .filter(|target_id| !foreign_at_connect.contains(*target_id))
             .filter(|target_id| !is_disowned(target_id))
             .cloned(),
     );
+}
+
+/// The relay-scoped targets a connecting daemon has no claim on: not in its
+/// creation record and not adopted by this daemon earlier. They are listed,
+/// never driven, until an explicit `adopt`.
+fn unclaimed_scoped_targets(
+    target_ids: &[String],
+    created_targets: &HashSet<String>,
+    adopted_targets: &HashSet<String>,
+) -> HashSet<String> {
+    target_ids
+        .iter()
+        .filter(|id| !created_targets.contains(*id) && !adopted_targets.contains(*id))
+        .cloned()
+        .collect()
 }
 
 /// Tabs this daemon let go of when an `adopt` found nothing (#507): tabs an
@@ -4557,6 +4583,10 @@ pub struct BrowserManager {
     /// NEVER auto-closed on `close()` — they belong to the user. Kept separate so
     /// the "made by us, safe to close" invariant of `created_targets` holds.
     adopted_targets: HashSet<String>,
+    /// Relay-scoped tabs that were already in the session's group when this
+    /// daemon connected and that it has no record of creating. Never adopted
+    /// implicitly (see [`register_scoped_target_ownership`]).
+    foreign_at_connect: HashSet<String>,
     /// Tabs this session took with `--force` that it did not own (the user's,
     /// or another session's), with what they were when taken. Also in
     /// `adopted_targets` (drive rights only): `close` never closes them, and
@@ -4832,6 +4862,7 @@ impl BrowserManager {
                 visited_origins: HashSet::new(),
                 created_targets: HashSet::new(),
                 adopted_targets: HashSet::new(),
+                foreign_at_connect: HashSet::new(),
                 forced_targets: HashMap::new(),
                 dropped_chrome_tabs: HashMap::new(),
                 persisted_chrome_tabs: Default::default(),
@@ -4967,6 +4998,7 @@ impl BrowserManager {
             visited_origins: HashSet::new(),
             created_targets,
             adopted_targets: HashSet::new(),
+            foreign_at_connect: HashSet::new(),
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: recorded_tabs.clone(),
             persisted_chrome_tabs: std::sync::Mutex::new(recorded_tabs),
@@ -6173,10 +6205,12 @@ impl BrowserManager {
                     .iter()
                     .map(|target| target.target_id.clone())
                     .collect();
-                register_scoped_target_ownership(
+                // Only a record makes a tab already in the group ours; the
+                // rest are listed, not driven.
+                self.foreign_at_connect = unclaimed_scoped_targets(
                     &target_ids,
                     &self.created_targets,
-                    &mut self.adopted_targets,
+                    &self.adopted_targets,
                 );
             }
             for target in &page_targets {
@@ -6210,22 +6244,34 @@ impl BrowserManager {
             // Foreign direct-CDP targets are metadata until explicitly adopted.
             // Probing/initializing one here can block the very command that will
             // activate it, and the session is not allowed to drive it yet.
+            // On the relay the same holds for group tabs this session has no
+            // record of: with nothing of its own, it has no current tab, and a
+            // page command is refused instead of landing on one of them.
             if self.browser_process.is_none()
-                && !self.via_relay()
                 && !self
                     .pages
                     .iter()
                     .any(|page| self.owned_targets().contains(&page.target_id))
             {
                 self.active_page_index = 0;
-                self.pin_active_target();
+                if self.via_relay() {
+                    self.active_target_id = None;
+                } else {
+                    self.pin_active_target();
+                }
                 return Ok(());
             }
             // Drive the first tab whose renderer answers. A hung renderer (seen on
             // memory-starved hosts) never replies, so adopting it blindly made the
             // first command wait out a 30s Page.enable and report the tab as gone.
             let mut responsive = None;
+            let owned = self.owned_targets();
             for (index, page) in self.pages.iter().enumerate() {
+                // Never fall through to a tab that is not ours because ours
+                // did not answer (a hung tab is how the incident began).
+                if self.browser_process.is_none() && !owned.contains(&page.target_id) {
+                    continue;
+                }
                 // An explicitly attached target can be waiting for the debugger;
                 // release it first so a healthy tab is not mistaken for a hung one.
                 let _ = tokio::time::timeout(
@@ -10250,6 +10296,7 @@ impl BrowserManager {
             visited_origins: HashSet::new(),
             created_targets: HashSet::new(),
             adopted_targets: HashSet::new(),
+            foreign_at_connect: HashSet::new(),
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
@@ -10881,6 +10928,7 @@ impl BrowserManager {
                 &target_ids,
                 &self.created_targets,
                 &mut self.adopted_targets,
+                &self.foreign_at_connect,
             );
         }
         // When the relay scopes getTargets to our group (#40), `live` is already
@@ -13475,6 +13523,7 @@ async fn initialize_lightpanda_manager(
             visited_origins: HashSet::new(),
             created_targets: HashSet::new(),
             adopted_targets: HashSet::new(),
+            foreign_at_connect: HashSet::new(),
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
@@ -15920,9 +15969,10 @@ mod tests {
     fn scoped_but_unpersisted_target_never_gets_deletion_rights() {
         let created = HashSet::from(["PERSISTED".to_string()]);
         let mut adopted = HashSet::new();
+        // UNKNOWN appeared in the group after this daemon connected.
         let scoped_live = ["PERSISTED".to_string(), "UNKNOWN".to_string()];
 
-        register_scoped_target_ownership(&scoped_live, &created, &mut adopted);
+        register_scoped_target_ownership(&scoped_live, &created, &mut adopted, &HashSet::new());
 
         assert_eq!(
             tab_ownership(true, "PERSISTED", &created, &adopted),
@@ -17064,6 +17114,51 @@ mod first_tab_custody_tests {
         (chrome, url)
     }
 
+    /// A fresh relay session whose group already lists a tab it has no record
+    /// of (the project's shared group can hold the user's own tab) must not
+    /// probe, enable or drive it: page commands are refused, nothing runs in
+    /// that tab. Before the fix the probe adopted it and `eval` ran there.
+    #[tokio::test]
+    async fn fresh_relay_session_never_drives_an_unrecorded_group_tab() {
+        let (chrome, url) = start().await;
+        chrome.0.lock().unwrap().targets = vec!["USER".to_string()];
+        relay_for_test(true);
+        let connected = BrowserManager::connect_cdp(&url).await;
+        relay_for_test(false);
+        let mgr = connected.unwrap();
+        let error = mgr.active_session_id().unwrap_err();
+        assert_eq!(error, NO_OWNED_TAB, "{error}");
+        assert!(!mgr.owned_targets().contains("USER"));
+        let state = chrome.0.lock().unwrap();
+        assert!(
+            !state
+                .methods
+                .iter()
+                .any(|m| m == "Runtime.evaluate" || m == "Page.enable" || m == "Runtime.enable"),
+            "the user's tab was probed or enabled: {:?}",
+            state.methods
+        );
+    }
+
+    /// The same session's own recorded tab is still driven.
+    #[test]
+    fn group_tabs_present_at_connect_without_a_record_stay_foreign() {
+        let created = HashSet::from(["MINE".to_string()]);
+        let mut adopted = HashSet::new();
+        let scoped = ["MINE".to_string(), "USER".to_string()];
+        let foreign = unclaimed_scoped_targets(&scoped, &created, &adopted);
+        assert_eq!(foreign, HashSet::from(["USER".to_string()]));
+        // A later resync adopts a tab that appeared since (a pop-up), never
+        // one that was already there.
+        let live = ["MINE".to_string(), "USER".to_string(), "POPUP".to_string()];
+        register_scoped_target_ownership(&live, &created, &mut adopted, &foreign);
+        assert_eq!(adopted, HashSet::from(["POPUP".to_string()]));
+        assert_eq!(
+            tab_ownership(true, "USER", &created, &adopted),
+            Some("foreign")
+        );
+    }
+
     #[tokio::test]
     async fn fresh_inventory_connection_never_creates_or_attaches_a_page() {
         for targets in [vec![], vec!["T1".to_string(), "T2".to_string()]] {
@@ -17688,6 +17783,7 @@ mod relay_upload_tests {
             visited_origins: HashSet::new(),
             created_targets: HashSet::new(),
             adopted_targets: HashSet::new(),
+            foreign_at_connect: HashSet::new(),
             forced_targets: HashMap::new(),
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
