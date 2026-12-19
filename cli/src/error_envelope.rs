@@ -72,6 +72,15 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
             retryable: false,
         };
     }
+    // `--observe` could not read the page within its deadline. After the
+    // action, repeating it would act twice; before it, the same command
+    // stalls the same way. Either way the message says what to run instead.
+    if lower.starts_with("observe_timeout:") {
+        return ErrorMetadata {
+            code: "observe_timeout",
+            retryable: false,
+        };
+    }
     // These refusals quote page text, which may itself say "timeout",
     // "connection" or "first tab setup failed", so they come before every
     // substring match. The hit-test guard dispatched no click; fix the blocker
@@ -511,6 +520,20 @@ mod tests {
             assert_eq!(value["code"], "action_outcome_unknown");
             assert_eq!(value["retryable"], false);
             assert_eq!(value["error"], message);
+        }
+    }
+
+    #[test]
+    fn an_observe_timeout_is_not_a_retryable_timeout() {
+        for after in [false, true] {
+            let message = crate::native::actions::observe_timeout_message(
+                "click",
+                after,
+                std::time::Duration::from_secs(10),
+            );
+            let value = error_value(&message);
+            assert_eq!(value["code"], "observe_timeout", "{message}");
+            assert_eq!(value["retryable"], false, "{message}");
         }
     }
 

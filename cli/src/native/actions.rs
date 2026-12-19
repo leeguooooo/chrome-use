@@ -1975,9 +1975,15 @@ impl DaemonState {
                             if let Some(rid) =
                                 event.params.get("requestId").and_then(|v| v.as_str())
                             {
-                                // A redirect reuses the requestId; keep the
-                                // original start so the chain ages out together.
-                                if !self.in_flight_requests.iter().any(|r| r.id == rid) {
+                                // A redirect reuses the requestId; refresh the
+                                // target URL and persistent classification on
+                                // each hop while keeping the original start so
+                                // the chain ages out together.
+                                if let Some(existing) =
+                                    self.in_flight_requests.iter_mut().find(|r| r.id == rid)
+                                {
+                                    existing.update_from_redirect(&event.params);
+                                } else {
                                     self.in_flight_requests.push(
                                         super::settle::InFlightRequest::from_event(
                                             rid,
@@ -3272,32 +3278,46 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         enable_request_tracking(state).await;
         let _ = state.drain_cdp_events();
         let req_mark = state.tracked_requests.mark();
-        let mgr = state.browser.as_ref().unwrap();
-        let url = mgr.get_url().await;
-        let resource_mark = Box::pin(mgr.evaluate(super::observation::RESOURCE_MARK_JS, None))
-            .await
-            .ok()
-            .map(|v| super::observation::ResourceMark::from_value(&v))
-            .unwrap_or_default();
-        // With no snapshot taken yet there are no refs the action could be
-        // using, so register the baseline: otherwise the after-tree is numbered
-        // from scratch and the delta reports unchanged links as removed and
-        // re-added under new refs.
-        let snap = if state.ref_map.has_snapshot() {
-            observe_snapshot(state).await
-        } else {
-            observe_snapshot_registering(state).await
+        // The baseline reads run on the page's main thread (and on every
+        // frame's): a page stuck in a long task held them, and the action
+        // with them, for as long as the stall lasted. Bound them. Nothing has
+        // been sent to the page yet, so a baseline that misses the deadline
+        // refuses the action.
+        let deadline = observe_capture_deadline();
+        let baseline = tokio::time::timeout(deadline, async {
+            let mgr = state.browser.as_ref().unwrap();
+            let url = mgr.get_url().await;
+            let resource_mark = Box::pin(mgr.evaluate(super::observation::RESOURCE_MARK_JS, None))
+                .await
+                .ok()
+                .map(|v| super::observation::ResourceMark::from_value(&v))
+                .unwrap_or_default();
+            // With no snapshot taken yet there are no refs the action could be
+            // using, so register the baseline: otherwise the after-tree is numbered
+            // from scratch and the delta reports unchanged links as removed and
+            // re-added under new refs.
+            let snap = if state.ref_map.has_snapshot() {
+                observe_snapshot(state).await
+            } else {
+                observe_snapshot_registering(state).await
+            };
+            // Which documents the live refs belong to, should the capture after
+            // the action fail (then they are kept only against this).
+            state.pre_action_document = Box::pin(read_active_document(state)).await;
+            // The visible text too, in every frame: a receipt that is plain
+            // static text is in no interactive tree.
+            let text = Box::pin(super::observation::capture_text(state)).await;
+            // Last thing before the action: watch for the mutations it makes
+            // while being dispatched, which the settle's own observer, installed
+            // afterwards, cannot see (see `settle::settle_armed`).
+            let arm = super::settle::arm(state).await;
+            (url, snap, text, resource_mark, arm)
+        })
+        .await;
+        let Ok((url, snap, text, resource_mark, arm)) = baseline else {
+            state.pre_action_document = None;
+            return error_response(&id, &observe_timeout_message(action, false, deadline));
         };
-        // Which documents the live refs belong to, should the capture after
-        // the action fail (then they are kept only against this).
-        state.pre_action_document = Box::pin(read_active_document(state)).await;
-        // The visible text too, in every frame: a receipt that is plain
-        // static text is in no interactive tree.
-        let text = Box::pin(super::observation::capture_text(state)).await;
-        // Last thing before the action: watch for the mutations it makes
-        // while being dispatched, which the settle's own observer, installed
-        // afterwards, cannot see (see `settle::settle_armed`).
-        let arm = super::settle::arm(state).await;
         Some((url, (snap, text), (req_mark, resource_mark), arm))
     } else {
         None
@@ -3862,9 +3882,47 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             merge_into_data(&mut resp, extra);
         }
         let _ = state.drain_cdp_events();
-        // Registering: the delta the caller reads names refs it will act on next.
-        let snap1 = observe_snapshot_registering(state).await;
-        let url1 = state.browser.as_ref().unwrap().get_url().await;
+        // The same deadline after the action. The action was sent, so a
+        // capture that misses it fails the command saying so, rather than
+        // holding the reply for as long as the page (or a cross-site frame in
+        // it) stays stuck.
+        let deadline = observe_capture_deadline();
+        let has_pre_action_document = state.pre_action_document.is_some();
+        let mut snapshot_completed = false;
+        let captured = tokio::time::timeout(deadline, async {
+            // Registering: the delta the caller reads names refs it will act on next.
+            let snap1 = observe_snapshot_registering(state).await;
+            snapshot_completed = true;
+            let url1 = state.browser.as_ref().unwrap().get_url().await;
+            let text1 = Box::pin(super::observation::capture_text(state)).await;
+            // What the page fetched during the action, from resource timing: it
+            // works with the Network domain off, where `requests` stays empty (#378).
+            let resources: Vec<Value> = match state.browser.as_ref() {
+                Some(mgr) => Box::pin(
+                    mgr.evaluate(&super::observation::resources_since_js(resource_mark), None),
+                )
+                .await
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            (snap1, url1, text1, resources)
+        })
+        .await;
+        let Ok((snap1, url1, text1, resources)) = captured else {
+            invalidate_refs_after_timed_out_capture(
+                state,
+                snapshot_completed,
+                has_pre_action_document,
+                "post-action capture timed out",
+            );
+            let mut failed = error_response(&id, &observe_timeout_message(action, true, deadline));
+            if let (Some(obj), Some(data)) = (failed.as_object_mut(), resp.get("data").cloned()) {
+                obj.insert("data".to_string(), data);
+            }
+            return failed;
+        };
         let (reqs_after_mark, reqs_evicted) = state.tracked_requests.since(req_mark);
         let new_reqs = super::observation::summarize_requests(
             reqs_after_mark.map(|r| (r.method.as_str(), r.url.as_str())),
@@ -3879,23 +3937,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             .filter(|f| !frames_before.contains(*f))
             .cloned()
             .collect();
-        let text1 = Box::pin(super::observation::capture_text(state)).await;
         let mut observed = super::observation::changes(&snap0, &snap1, &url0, &url1);
         // Static text the interactive tree leaves out: an iframe receipt, a
         // log line, a page counter. A change there is a change.
         super::observation::apply_text(&mut observed, &text0, &text1);
-        // What the page fetched during the action, from resource timing: it
-        // works with the Network domain off, where `requests` stays empty (#378).
-        let resources: Vec<Value> = match state.browser.as_ref() {
-            Some(mgr) => {
-                Box::pin(mgr.evaluate(&super::observation::resources_since_js(resource_mark), None))
-                    .await
-                    .ok()
-                    .and_then(|v| v.as_array().cloned())
-                    .unwrap_or_default()
-            }
-            None => Vec::new(),
-        };
         let (resource_lines, resources_total) = super::observation::resource_lines(&resources, 10);
         if resources_total > 0 {
             observed.insert("resources".into(), json!(resource_lines));
@@ -4116,7 +4161,33 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             false,
         )
         .await;
-        let snap = observe_snapshot_registering(state).await;
+        let deadline = observe_capture_deadline();
+        let has_pre_action_document = state.pre_action_document.is_some();
+        let mut snapshot_completed = false;
+        let snap = match tokio::time::timeout(deadline, async {
+            let snap = observe_snapshot_registering(state).await;
+            snapshot_completed = true;
+            snap
+        })
+        .await
+        {
+            Ok(snap) => snap,
+            Err(_) => {
+                invalidate_refs_after_timed_out_capture(
+                    state,
+                    snapshot_completed,
+                    has_pre_action_document,
+                    "post-action capture timed out",
+                );
+                let mut failed =
+                    error_response(&id, &observe_timeout_message(action, true, deadline));
+                if let (Some(obj), Some(data)) = (failed.as_object_mut(), resp.get("data").cloned())
+                {
+                    obj.insert("data".to_string(), data);
+                }
+                return failed;
+            }
+        };
         if let Some(obj) = resp.as_object_mut() {
             let data = obj
                 .entry("data")
@@ -14884,6 +14955,43 @@ fn mark_refs_before_capture(
     (pre, target_before)
 }
 
+/// On an `--observe` capture timeout: if `observe_snapshot_registering` was
+/// cancelled before completing, its failure handler never ran. Preserve refs
+/// registered by a completed snapshot; keep prior refs unverified when a
+/// pre-action document identity exists (marking them now if the deadline fired
+/// before `mark_refs_before_capture` ran); otherwise drop any prior refs so an
+/// unverifiable ref cannot be re-anchored onto a replacement element.
+fn invalidate_refs_after_timed_out_capture(
+    state: &mut DaemonState,
+    snapshot_completed: bool,
+    has_pre_action_document: bool,
+    cause: &str,
+) {
+    if snapshot_completed {
+        return;
+    }
+    state.unfinished_observation = None;
+    let remaining_pre = state.pre_action_document.take();
+    if !state.ref_map.has_snapshot() {
+        return;
+    }
+    if has_pre_action_document {
+        if state.ref_map.kept().is_none() {
+            if let Some(identity) = remaining_pre {
+                state.ref_map.keep_after_failed_capture(identity, cause);
+            } else {
+                state
+                    .ref_map
+                    .drop_after_failed_capture(cause, "the page's document could not be verified");
+            }
+        }
+    } else {
+        state
+            .ref_map
+            .drop_after_failed_capture(cause, "the page's document could not be verified");
+    }
+}
+
 /// A previous command sent an observed action and was cancelled before its
 /// observation finished (see `DaemonState::unfinished_observation`): mark
 /// the refs unverified now, before anything can use them.
@@ -15222,6 +15330,88 @@ mod capture_failure_tests {
         state.ref_map = form_refs();
         let (pre, _) = mark_refs_before_capture(&mut state);
         assert!(pre.is_none() && state.ref_map.kept().is_none());
+    }
+
+    #[test]
+    fn timeout_cancellation_drops_refs_without_document_identity_and_preserves_completed_snapshot()
+    {
+        // Unknown document + cancelled mid-capture: prior refs must be dropped, not left fresh.
+        let mut state = DaemonState::new();
+        state.ref_map = form_refs();
+        state.unfinished_observation = Some(PendingObservation::UnknownDocument);
+        let has_pre = state.pre_action_document.is_some();
+        let _ = mark_refs_before_capture(&mut state);
+        assert!(state.ref_map.kept().is_none() && state.ref_map.get("e5").is_some());
+        invalidate_refs_after_timed_out_capture(
+            &mut state,
+            false,
+            has_pre,
+            "post-action capture timed out",
+        );
+        assert!(state.ref_map.get("e5").is_none());
+        assert!(state.ref_map.kept().is_none());
+        assert!(state
+            .ref_map
+            .unknown_ref_error("e5")
+            .contains("post-action capture timed out"));
+
+        // Already-kept refs + unknown pre-action document + cancelled: must drop, not keep stale identity.
+        let mut state = DaemonState::new();
+        state.ref_map = form_refs();
+        state
+            .ref_map
+            .keep_after_failed_capture(doc("L0"), "earlier failure");
+        let has_pre = state.pre_action_document.is_some();
+        let _ = mark_refs_before_capture(&mut state);
+        invalidate_refs_after_timed_out_capture(
+            &mut state,
+            false,
+            has_pre,
+            "post-action capture timed out",
+        );
+        assert!(state.ref_map.get("e5").is_none());
+        assert!(state.ref_map.kept().is_none());
+
+        // Known pre-action document + cancelled mid-capture: refs stay kept (unverified).
+        let mut state = DaemonState::new();
+        state.ref_map = form_refs();
+        state.pre_action_document = Some(doc("L1"));
+        let has_pre = state.pre_action_document.is_some();
+        let _ = mark_refs_before_capture(&mut state);
+        invalidate_refs_after_timed_out_capture(
+            &mut state,
+            false,
+            has_pre,
+            "post-action capture timed out",
+        );
+        assert!(state.ref_map.get("e5").is_some());
+        assert_eq!(state.ref_map.kept().unwrap().identity, doc("L1"));
+
+        // Known pre-action document + cancelled before mark_refs_before_capture ran: still kept.
+        let mut state = DaemonState::new();
+        state.ref_map = form_refs();
+        state.pre_action_document = Some(doc("L1"));
+        let has_pre = state.pre_action_document.is_some();
+        invalidate_refs_after_timed_out_capture(
+            &mut state,
+            false,
+            has_pre,
+            "post-action capture timed out",
+        );
+        assert!(state.ref_map.get("e5").is_some());
+        assert_eq!(state.ref_map.kept().unwrap().identity, doc("L1"));
+
+        // Snapshot completed before a later read (e.g. text/url) timed out: preserve fresh refs.
+        let mut state = DaemonState::new();
+        state.ref_map = form_refs();
+        invalidate_refs_after_timed_out_capture(
+            &mut state,
+            true,
+            false,
+            "post-action capture timed out",
+        );
+        assert!(state.ref_map.get("e5").is_some());
+        assert!(state.ref_map.kept().is_none());
     }
 
     /// No browser, so no tab to confirm: a failed capture drops the refs and
@@ -28887,6 +29077,81 @@ fn pinned_tab_note(tab: &str, url: &str) -> String {
          not help."
     };
     format!("\nThis session is driving {tab} ({url}){diagnosis}")
+}
+
+/// How long `--observe` may spend reading the page before or after the
+/// action. `AGENT_BROWSER_OBSERVE_CAPTURE_MS` overrides it.
+const OBSERVE_CAPTURE_MS: u64 = 10_000;
+
+fn observe_capture_deadline() -> Duration {
+    observe_capture_deadline_from(std::env::var("AGENT_BROWSER_OBSERVE_CAPTURE_MS").ok())
+}
+
+fn observe_capture_deadline_from(env: Option<String>) -> Duration {
+    let ms = env
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .unwrap_or(OBSERVE_CAPTURE_MS);
+    Duration::from_millis(ms)
+}
+
+/// The error for an `--observe` capture that missed its deadline. `after`
+/// says whether the action was already sent: then it must not be repeated.
+pub(crate) fn observe_timeout_message(action: &str, after: bool, deadline: Duration) -> String {
+    let secs = deadline.as_secs_f64();
+    if after {
+        format!(
+            "observe_timeout: the {action} was performed (do not repeat it), but reading the \
+             page afterwards did not finish within {secs:.0}s, so there is no delta. Run \
+             `chrome-use snapshot -i` to see the page now"
+        )
+    } else {
+        format!(
+            "observe_timeout: reading the page before the {action} did not finish within \
+             {secs:.0}s, so the {action} was not performed. Retry without `--observe`, then run \
+             `chrome-use snapshot -i`"
+        )
+    }
+}
+
+#[cfg(test)]
+mod observe_deadline_tests {
+    use super::*;
+
+    #[test]
+    fn deadline_defaults_to_ten_seconds_and_env_overrides_it() {
+        assert_eq!(observe_capture_deadline_from(None), Duration::from_secs(10));
+        assert_eq!(
+            observe_capture_deadline_from(Some(" 2500 ".into())),
+            Duration::from_millis(2500)
+        );
+        for bad in ["0", "", "soon", "-1"] {
+            assert_eq!(
+                observe_capture_deadline_from(Some(bad.into())),
+                Duration::from_secs(10),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deadline_before_the_action_says_it_was_not_performed() {
+        let m = observe_timeout_message("click", false, Duration::from_secs(10));
+        assert!(m.starts_with("observe_timeout:"), "{m}");
+        assert!(m.contains("the click was not performed"), "{m}");
+        assert!(m.contains("within 10s"), "{m}");
+    }
+
+    #[test]
+    fn a_deadline_after_the_action_says_not_to_repeat_it() {
+        let m = observe_timeout_message("click", true, Duration::from_secs(10));
+        assert!(m.starts_with("observe_timeout:"), "{m}");
+        assert!(
+            m.contains("the click was performed (do not repeat it)"),
+            "{m}"
+        );
+        assert!(m.contains("snapshot -i"), "{m}");
+    }
 }
 
 fn error_response(id: &str, error: &str) -> Value {
