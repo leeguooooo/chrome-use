@@ -519,6 +519,17 @@
         <code>chrome-tab:</code> handle 需要 ab-connect 0.5.30+。
       </p>
       <p>如果会话里与网址匹配的标签都已被 Chrome 回收，<code>open &lt;url&gt;</code> 会保留原标签，在新后台标签里加载网址，并从新标签读取页面地址。缺少 <code>ABExt.inspectTab</code> 的旧扩展仍可能根据缓存复用已回收的标签。</p>
+      <h3 id="remote-chrome-inventory">列出云端 Chrome 配置中的标签页</h3>
+      <p>如果云端 Chrome 已在运行，把浏览器级 WebSocket 地址设为 <code>CDP_URL</code>。
+        请保留完整路径和查询参数。如果持有该 URL 就能连接，把它当作凭据保管。</p>
+      <pre><code>chrome-use --cdp "$CDP_URL" --json tab list --all</code></pre>
+      <p>按标题或网址找到你提前打开的标签页，JSON 中的 <code>targetId</code> 就是它的标识。
+        直接连接 CDP 时只读取标签页信息，浏览器继续运行，结果里没有活动标签标记。
+        本次查询只读取指定地址。后续命令省略 <code>--cdp</code> 时，仍使用会话原先配置的浏览器。</p>
+      <p>本地连接日志可能保存带查询参数的完整地址。请妥善保管日志、命令输出和标签网址。
+        如果已经共享含访问地址的日志，请在浏览器服务的设置中撤销旧地址并重新生成。</p>
+      <p>例如，<a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser 虚拟浏览器指南</a>说明了如何为已保存的
+        Chrome 配置创建仅适用于该浏览器的 CDP 链接。</p>
       <h3 id="diag-pages">页面诊断：<code>diag pages</code></h3>
       <p>用 <code>chrome-use diag pages --measure --json</code> 按归属查看已测页面的 JavaScript 堆、测量覆盖数和 macOS 内存压力。未测页面显示未知，堆大小只反映渲染进程的一部分内存。</p>
       <p>使用扩展 0.5.119 和 CLI 1.5.318 后，自动维护只休眠可核验且未接手的后台代理标签，默认要求会话已结束且闲置满 30 分钟。返回时 Chrome 会重新加载，页内临时状态可能丢失。启动会话前设置 <code>AGENT_BROWSER_GROUP_CLEANUP_MS=0</code> 可关闭此行为。显式关闭命令和手动 <code>tabs cleanup</code> 仍会关页。</p>
@@ -974,7 +985,7 @@ JS</code></pre>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--json</span> ...              <span class="du-cmt"># JSON 输出，便于解析</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--headed</span> ...            <span class="du-cmt"># 默认且始终开启（隐身）</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--full</span> ...              <span class="du-cmt"># 整页截图（-f）</span>
-<span class="du-prompt">$</span> chrome-use <span class="du-flag">--cdp</span> <span class="du-str">&lt;port&gt;</span> ...        <span class="du-cmt"># 通过 CDP 连接</span>
+<span class="du-prompt">$</span> chrome-use <span class="du-flag">--cdp</span> <span class="du-str">&lt;port|url&gt;</span> ...        <span class="du-cmt"># 通过 CDP 连接</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">-p</span> <span class="du-str">&lt;provider&gt;</span> ...        <span class="du-cmt"># 云浏览器提供商（--provider）</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--proxy</span> <span class="du-str">&lt;url&gt;</span> ...       <span class="du-cmt"># 使用代理服务器</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--proxy-bypass</span> <span class="du-str">&lt;hosts&gt;</span>   <span class="du-cmt"># 绕过代理的主机</span>

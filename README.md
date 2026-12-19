@@ -385,6 +385,8 @@ Free for 7 days, then **US$4.99 one-time for up to 3 Macs**. Notarized `.dmg`; m
 
 For standalone headless tasks, start Moli with `moli serve --host 127.0.0.1 --port 9222 --layout` and connect with `chrome-use --cdp 9222 open <url>`. On macOS arm64, chrome-use 1.5.296 and Moli 1.1.29 passed navigation, interactive snapshots, form input, clicks, screenshots and tab cleanup on two local pages.
 
+For a running hosted Chrome, pass its full browser-level WebSocket URL to `--cdp`. The [remote tab inventory example](https://chrome-use.leeguoo.com/en/commands.html#remote-chrome-inventory) shows how to check the named endpoint for a known tab before using it.
+
 ## Usage
 
 Run `chrome-use diag pages --measure --json` to see measured JavaScript heap by owner, coverage and macOS memory pressure. Untested pages have unknown usage. Heap totals exclude other renderer memory.
