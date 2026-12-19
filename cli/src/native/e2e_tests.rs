@@ -3776,6 +3776,158 @@ async fn e2e_tab_new_with_duplicate_label_errors() {
     assert_success(&resp);
 }
 
+/// `extract` never reads other rows in place of a `rows` selector that
+/// matched nothing: valid CSS that matches nothing returns no rows and the
+/// containers that exist. Only a `rows` that is not CSS falls back, says so,
+/// and never picks <style> tags an extension injected (Dark Reader adds a
+/// dozen `<style class="darkreader …">`, which outnumbered the real rows).
+#[tokio::test]
+#[ignore]
+async fn e2e_extract_never_substitutes_rows_for_a_selector_that_matched_nothing() {
+    let mut state = DaemonState::new();
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let page = "<head><style class=darkreader></style><style class=darkreader></style>\
+                <style class=darkreader></style><style class=darkreader></style></head>\
+                <body><style class=darkreader></style><style class=darkreader></style>\
+                <ul><li class=item>Omar</li><li class=item>Instinct</li>\
+                <li class=item>Third</li></ul></body>";
+    let url = format!("data:text/html;base64,{}", STANDARD.encode(page));
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": url }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    let resp = execute_command(
+        &json!({ "id": "3", "action": "extract",
+                 "schema": { "rows": "[data-urn]", "fields": { "urn": "@data-urn" } } }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let data = get_data(&resp);
+    assert_eq!(data["count"], 0, "{resp}");
+    let diagnostic = data["diagnostic"].as_str().unwrap_or("");
+    assert!(
+        diagnostic.contains("no element on the page matches it"),
+        "{resp}"
+    );
+    assert!(diagnostic.contains("li.item"), "{resp}");
+    assert!(!diagnostic.contains("style"), "{resp}");
+
+    let resp = execute_command(
+        &json!({ "id": "4", "action": "extract",
+                 "schema": { "rows": "items (one per row)", "fields": { "name": "" } } }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let data = get_data(&resp);
+    assert_eq!(data["count"], 3, "{resp}");
+    assert_eq!(data["meta"]["autoDetected"], true, "{resp}");
+    assert_eq!(data["meta"]["used"], "li.item", "{resp}");
+    assert_eq!(data["extracted"][0]["name"], "Omar", "{resp}");
+    let warning = data["warning"].as_str().unwrap_or("");
+    assert!(warning.contains("is not a CSS selector"), "{resp}");
+    assert!(warning.contains("li.item"), "{resp}");
+
+    // Bare words parse as CSS type selectors. Words that name no HTML element
+    // are a description and fall back the same way; words that are all real
+    // elements are a selector that matched nothing.
+    let resp = execute_command(
+        &json!({ "id": "5", "action": "extract",
+                 "schema": { "rows": "each item row", "fields": { "name": "" } } }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let data = get_data(&resp);
+    assert_eq!(data["count"], 3, "{resp}");
+    assert_eq!(data["meta"]["used"], "li.item", "{resp}");
+    let resp = execute_command(
+        &json!({ "id": "6", "action": "extract",
+                 "schema": { "rows": "table tr", "fields": { "name": "" } } }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    assert_eq!(get_data(&resp)["count"], 0, "{resp}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
+
+/// `read` and `extract` right after `open` wait for a client-rendered page:
+/// its content arrives from a request that starts after `load`. They used to
+/// read the empty shell, with exit 0 and "no repeating containers".
+#[tokio::test]
+#[ignore]
+async fn e2e_read_and_extract_wait_for_content_fetched_after_load() {
+    let page = r#"<!doctype html><title>spa</title><body><div id="app"><div class="spinner"></div></div>
+<script>
+window.addEventListener('load', () => {
+  fetch('/api').then((r) => r.text()).then((t) => {
+    app.innerHTML = '<h1>Recent orders</h1><ul>' +
+      t.split(',').map((x) => '<li class="order-row">' + x + '</li>').join('') + '</ul>';
+  });
+});
+</script></body>"#;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = [0_u8; 4096];
+                let n = stream.read(&mut request).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&request[..n]).to_string();
+                let (kind, body) = if head.starts_with("GET /api") {
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                    ("text/plain", "Order 1,Order 2,Order 3".to_string())
+                } else {
+                    ("text/html; charset=utf-8", page.to_string())
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\
+                     Cache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    let mut state = DaemonState::new();
+    launch_on(port, &mut state).await;
+    let resp = execute_command(&json!({ "id": "3", "action": "read" }), &mut state).await;
+    assert_success(&resp);
+    let content = get_data(&resp)["content"].as_str().unwrap_or("");
+    assert!(content.contains("Order 3"), "{resp}");
+
+    let resp = execute_command(
+        &json!({ "id": "4", "action": "navigate", "url": format!("http://127.0.0.1:{port}/") }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(
+        &json!({ "id": "5", "action": "extract",
+                 "schema": { "rows": "li.order-row", "fields": { "title": "" } } }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    assert_eq!(get_data(&resp)["count"], 3, "{resp}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
 /// `tab select 0` (#781): a bare integer is a 0-based position in `tab list`
 /// order. It selects that row's tab and names its stable id; a position past
 /// the end is refused with the ids that exist. `tab close` and `--tab` still

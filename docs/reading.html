@@ -332,6 +332,12 @@ URL: https://example.com/login
       </div>
 
       <p>
+        读活动标签页前会先等页面稳定，和 <code>snapshot</code> 一样，页面仍在变化时给出警告。刚打开、还没有任何文字的页面
+        （X 等客户端渲染的应用在空壳上就触发 <code>load</code>）会在最多 5 秒内反复读取，直到内容出现。仍然为空且仍在忙时，
+        <code>read</code> 报 <code>page_not_rendered</code>，不会输出一个空页面。
+      </p>
+
+      <p>
         <strong>表格保持表格。</strong>页面里的 <code>&lt;table&gt;</code> 输出成 Markdown 表格，单元格文字原样保留：
       </p>
 

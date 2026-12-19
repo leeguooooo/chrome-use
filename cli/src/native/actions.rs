@@ -6814,7 +6814,7 @@ async fn handle_url(state: &DaemonState) -> Result<Value, String> {
 /// `read [url]` — agent-readable text extraction. With a URL it HTTP-fetches
 /// (markdown negotiation / llms.txt / outline / filter); with no URL it reads
 /// the rendered active tab DOM. (Ported from vercel-labs/agent-browser #1480.)
-async fn handle_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+async fn handle_read(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let mut options = crate::read::options_from_command(cmd)?;
     if let Some(allowed_domains) = {
         let df = state.domain_filter.read().await;
@@ -6834,18 +6834,117 @@ async fn handle_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> 
         .get("url")
         .and_then(|v| v.as_str())
         .filter(|url| !url.is_empty())
-        .ok_or_else(|| "Active tab has no URL".to_string())?;
+        .ok_or_else(|| "Active tab has no URL".to_string())?
+        .to_string();
+    let active_url = active_url.as_str();
     crate::read::check_allowed_active_url_for_options(active_url, &options)?;
 
     if options.llms.is_some() || options.require_md {
         return crate::read::run_read(active_url, options).await;
     }
 
-    // Text a person can't see is cut out of the page HTML before it is
-    // converted, unless `--include-hidden` (#781). The scan reads the live
-    // page in the isolated world; a WebDriver-only session has no CDP and is
-    // read unfiltered.
+    // Wait for the page to stop changing before reading it, as `snapshot`
+    // does (#228). Without it `open … && read` on a client-rendered page read
+    // the empty shell the load event fired on and printed it with exit 0,
+    // while the same read a moment later had the whole page.
     let include_hidden = cmd.get("includeHidden").and_then(|v| v.as_bool()) == Some(true);
+    // A WebDriver-only session has no CDP to watch the page with.
+    let max_ms = if state.browser.is_some() {
+        super::settle::max_ms_for(cmd)
+    } else {
+        0
+    };
+    let mut settled = super::settle::settle(state, max_ms, super::settle::lookback(), false).await;
+    let started = std::time::Instant::now();
+    let (mut origin, mut html, mut stats) =
+        read_active_html(state, active_url, include_hidden).await?;
+
+    // A page with no visible text at all, read soon after it loaded, is far
+    // more often a shell still rendering than a page with nothing on it, and
+    // the settle signals cannot always tell: content that renders from a
+    // `setTimeout` looks still until the timer fires. So keep re-reading until
+    // text appears or the document is old enough that an empty page is
+    // believable. A page that already has text never pays for this.
+    let render_ms = if max_ms == 0 {
+        0
+    } else {
+        super::settle::env_ms(READ_RENDER_ENV, READ_RENDER_MS)
+    };
+    let mut blank = crate::read::html_has_no_visible_text(&html);
+    while blank {
+        let age_ms = document_age_ms(state).await;
+        let waited = started.elapsed().as_millis() as u64;
+        // Unknown age (the probe failed): fall back to the time spent here.
+        let young = age_ms.map_or(waited < render_ms, |age| age < render_ms);
+        if !young || waited >= render_ms {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(READ_RENDER_POLL_MS)).await;
+        settled = super::settle::settle(state, max_ms, super::settle::lookback(), false).await;
+        (origin, html, stats) = read_active_html(state, active_url, include_hidden).await?;
+        blank = crate::read::html_has_no_visible_text(&html);
+    }
+    let render_waited_ms = started.elapsed().as_millis() as u64;
+    if blank && !settled.quiet {
+        // Still busy and still nothing to show: refuse rather than report an
+        // empty page that is really a page not drawn yet.
+        return Err(format!(
+            "page_not_rendered: the page has no visible text yet and is still busy after {}ms \
+             ({}). Nothing was read. Wait for the content (`wait <selector>` or `wait --text \
+             <text>`) and read again.",
+            render_waited_ms + settled.waited_ms,
+            super::settle::describe_pending(&settled.pending),
+        ));
+    }
+
+    let mut value = crate::read::read_json_from_active_html(&origin, html, &options);
+    if let Some(stats) = stats {
+        value["hiddenText"] = stats.to_json();
+        if let Some(note) = super::visibility::note(&stats, "read") {
+            value["hiddenNote"] = json!(note);
+        }
+    }
+    value["settle"] = settled.to_json();
+    if let Some(w) = settled.warning() {
+        value["settleWarning"] = json!(w);
+    }
+    if blank {
+        // Settled and still empty: report it as what it is, and say how long
+        // we looked, so "no text" is a finding rather than a race.
+        value["emptyNote"] = json!(format!(
+            "the page shows no visible text (watched it for {render_waited_ms}ms after it \
+             loaded); `read --include-hidden` or `snapshot -i` shows anything a person can't see"
+        ));
+    }
+    Ok(value)
+}
+
+/// How long `read` keeps re-reading a freshly loaded page that shows no text
+/// yet, measured from the document's own navigation start. Overridable with
+/// [`READ_RENDER_ENV`]; `--no-settle` turns it off along with the settle.
+const READ_RENDER_MS: u64 = 5000;
+const READ_RENDER_ENV: &str = "AGENT_BROWSER_READ_RENDER_MS";
+const READ_RENDER_POLL_MS: u64 = 250;
+
+/// Milliseconds since the active document started navigating, read in the
+/// isolated world (nothing page-visible). `None` when the page does not answer.
+async fn document_age_ms(state: &DaemonState) -> Option<u64> {
+    let mgr = state.browser.as_ref()?;
+    mgr.evaluate("Math.round(performance.now())", None)
+        .await
+        .ok()
+        .and_then(|v| v.as_f64())
+        .map(|ms| ms.max(0.0) as u64)
+}
+
+/// The live page's HTML for `read`: text a person can't see is cut out unless
+/// `--include-hidden` (#781). The scan reads the live page in the isolated
+/// world; a WebDriver-only session has no CDP and is read unfiltered.
+async fn read_active_html(
+    state: &DaemonState,
+    active_url: &str,
+    include_hidden: bool,
+) -> Result<(String, String, Option<super::visibility::HiddenStats>), String> {
     let visible = match state.browser.as_ref() {
         Some(mgr) if !include_hidden => {
             let session_id = mgr.active_session_id()?.to_string();
@@ -6856,7 +6955,7 @@ async fn handle_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> 
         _ => None,
     };
     let failed = matches!(visible, Some(Err(_)));
-    let (origin, html, stats) = match visible {
+    Ok(match visible {
         Some(Ok((html, stats))) => (active_url.to_string(), html, Some(stats)),
         Some(Err(_)) | None => {
             let content_data = handle_content(state).await?;
@@ -6877,15 +6976,7 @@ async fn handle_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> 
                 failed.then(super::visibility::HiddenStats::failed),
             )
         }
-    };
-    let mut value = crate::read::read_json_from_active_html(&origin, html, &options);
-    if let Some(stats) = stats {
-        value["hiddenText"] = stats.to_json();
-        if let Some(note) = super::visibility::note(&stats, "read") {
-            value["hiddenNote"] = json!(note);
-        }
-    }
-    Ok(value)
+    })
 }
 
 fn handle_cdp_url(state: &DaemonState) -> Result<Value, String> {
@@ -15754,8 +15845,8 @@ fn is_element_absent_error(e: &str) -> bool {
 /// `extract --schema` — compile the schema to ONE eval that returns structured
 /// JSON. No new CDP plumbing: BrowserManager::evaluate returns the JSON value
 /// directly (returnByValue). (Feature from #65-followup brainstorm.)
-async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
-    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+async fn handle_extract(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.browser.as_ref().ok_or("Browser not launched")?;
     let schema = cmd.get("schema").ok_or("extract: missing schema")?;
     let fields = schema
         .get("fields")
@@ -15770,6 +15861,17 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
     }
     let fields_json = serde_json::to_string(&Value::Object(norm)).unwrap_or_default();
     let rows_json = serde_json::to_string(&rows).unwrap_or_else(|_| "null".to_string());
+
+    // Let the page stop changing first, as `read` and `snapshot` do (#228): a
+    // client-rendered list read right after `open` has no rows yet.
+    let settled = super::settle::settle(
+        state,
+        super::settle::max_ms_for(cmd),
+        super::settle::lookback(),
+        false,
+    )
+    .await;
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
 
     let script = format!(
         r#"(() => {{
@@ -15818,10 +15920,15 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
   // Nearest repeating containers, for the auto-detect fallback + a diagnostic
   // when nothing matched (so `extract` never silently returns []). Signature is
   // tag + first class so it stays a valid selector.
+  // Only rendered content in <body> counts: an extension's injected
+  // <style class="darkreader"> tags (Dark Reader adds a dozen) outnumbered a
+  // page's three list rows and were read as the rows.
+  const NOT_CONTENT = new Set(['style', 'script', 'link', 'meta', 'template', 'noscript', 'head', 'title', 'base']);
   const repeating = () => {{
     const sig = new Map();
-    document.querySelectorAll('li, tr, article, [class]').forEach((el) => {{
+    (document.body || document).querySelectorAll('li, tr, article, [class]').forEach((el) => {{
       const tag = el.tagName.toLowerCase();
+      if (NOT_CONTENT.has(tag)) return;
       let key = tag;
       try {{ if (el.classList && el.classList[0]) key = tag + '.' + CSS.escape(el.classList[0]); }} catch (e) {{}}
       const rec = sig.get(key) || {{ sel: key, count: 0 }};
@@ -15838,10 +15945,21 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
   let nodes = null, used = ROWSEL, autoDetected = false, rowsError = null;
   try {{ nodes = Array.from(document.querySelectorAll(ROWSEL)); }}
   catch (e) {{ rowsError = 'not a valid CSS selector'; }}
-  // `rows` is meant to be a CSS selector; when it's a description (invalid CSS)
-  // or matches nothing, fall back to the dominant repeating container so plain
-  // <li>/<tr> lists just work.
-  if (!nodes || nodes.length === 0) {{
+  // Bare words such as "each product card" parse as CSS (three type
+  // selectors), but when they match nothing and one of them is no HTML
+  // element, they are a description, not a selector. The element is created
+  // detached and never inserted.
+  if (!rowsError && nodes.length === 0
+      && /^[a-z]+(\s+[a-z]+)*$/i.test(ROWSEL.trim())
+      && ROWSEL.trim().split(/\s+/).some((w) => document.createElement(w) instanceof HTMLUnknownElement)) {{
+    rowsError = 'not a CSS selector: it names no HTML element';
+  }}
+  // `rows` is meant to be a CSS selector. Only one that is not CSS at all (a
+  // description) falls back to the dominant repeating container, and the
+  // reply says so. Valid CSS that matched nothing returns nothing: reading
+  // some other container's rows in its place handed back the wrong elements
+  // as if they were the ones asked for.
+  if (rowsError) {{
     const rep = repeating();
     if (rep.length) {{
       try {{
@@ -15854,7 +15972,7 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
     return {{ rows: [], meta: {{ matched: 0, requested: ROWSEL, rowsError: rowsError,
       nearestRepeating: repeating().map((r) => r.sel + '×' + r.count) }} }};
   }}
-  return {{ rows: nodes.map(extractRow), meta: {{ matched: nodes.length, used: used, autoDetected: autoDetected }} }};
+  return {{ rows: nodes.map(extractRow), meta: {{ matched: nodes.length, used: used, autoDetected: autoDetected, requested: ROWSEL }} }};
 }})()"#
     );
 
@@ -15879,6 +15997,28 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
     let count = rows.as_array().map(|a| a.len()).unwrap_or(0);
     let url = mgr.get_url().await.unwrap_or_default();
     let mut out = json!({ "extracted": rows, "count": count, "origin": url, "meta": meta });
+    let requested = meta
+        .get("requested")
+        .and_then(|v| v.as_str())
+        .unwrap_or("(no rows selector)")
+        .to_string();
+    let mut warnings: Vec<String> = Vec::new();
+    if !settled.quiet && settled.waited_ms > 0 {
+        warnings.push(format!(
+            "the page had not settled after {}ms ({}); rows still rendering may be missing.",
+            settled.waited_ms,
+            super::settle::describe_pending(&settled.pending)
+        ));
+    }
+    if meta.get("autoDetected").and_then(Value::as_bool) == Some(true) {
+        let used = meta.get("used").and_then(|v| v.as_str()).unwrap_or("?");
+        warnings.push(format!(
+            "rows {requested:?} is not a CSS selector, so these {count} row(s) are the \
+             auto-detected {used:?}, the page's most repeated container, which may not be the \
+             elements you meant. Pass a CSS selector as \"rows\"."
+        ));
+    }
+    out["settle"] = settled.to_json();
 
     // Never a bare [] with no signal (#96): when nothing matched, say what was
     // asked for and what repeating containers ARE on the page, so the agent can
@@ -15895,15 +16035,15 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
             })
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "none found".to_string());
-        let requested = meta
-            .get("requested")
-            .and_then(|v| v.as_str())
-            .unwrap_or("(no rows selector)");
+        let why = if meta.get("rowsError").and_then(Value::as_str).is_some() {
+            "it is not a CSS selector (\"rows\" and field selectors are CSS, not descriptions), \
+             and auto-detect found no dominant repeating container either"
+        } else {
+            "no element on the page matches it (nothing else was read in its place)"
+        };
         out["diagnostic"] = json!(format!(
-            "extract matched 0 rows for {requested:?}. `extract` \"rows\"/field selectors are CSS \
-             (not descriptions); auto-detect found no dominant repeating container either. \
-             Repeating containers on the page: {nearest}. Retry with one of those as \"rows\", \
-             or use `snapshot -i` / `eval`."
+            "extract matched 0 rows for {requested:?}: {why}. Repeating containers on the page: \
+             {nearest}. Retry with one of those as \"rows\", or use `snapshot -i` / `eval`."
         ));
     } else {
         // A field that is null in every row is almost always a spec that
@@ -15912,14 +16052,17 @@ async fn handle_extract(cmd: &Value, state: &DaemonState) -> Result<Value, Strin
         let empty = fields_empty_in_every_row(&rows);
         if !empty.is_empty() {
             out["meta"]["emptyFields"] = json!(empty);
-            out["warning"] = json!(format!(
-                "extract: field(s) {} came back empty in all {count} row(s): the selector matched \
+            warnings.push(format!(
+                "field(s) {} came back empty in all {count} row(s): the selector matched \
                  nothing there, or the element has no such attribute. A css string reads text; \
                  \"@href\" reads an attribute of the row element itself; \
                  {{\"sel\":\"a\",\"get\":\"@href\"}} reads one of a descendant.",
                 empty.join(", ")
             ));
         }
+    }
+    if !warnings.is_empty() {
+        out["warning"] = json!(format!("extract: {}", warnings.join(" ")));
     }
     Ok(out)
 }

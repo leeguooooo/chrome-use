@@ -99,7 +99,7 @@
         <li>你的标签不受影响：agent 在你 Chrome 里的 <code>✦ 项目名</code> 标签组中开后台标签，不抢焦点，你想看随时点过去。</li>
         <li>需要登录时，agent 用你 Chrome 里现成的登录态。要你做选择的（比如要不要用密码库登录），或者只有你能完成的步骤（扫码、确认），它会停下来问你，等你处理完再继续。</li>
         <li>chrome-use 返回的是 JSON，CSV、表格这些文件由 agent 生成，存到哪里可以直接告诉它。</li>
-        <li>选择器一条都没匹配到时，<code>extract</code> 会列出页面上有哪些重复的容器，不会悄悄返回空数组；某个字段每一行都是空的，也会点名警告。拿到结果先看行数和空字段。</li>
+        <li>选择器一条都没匹配到时，<code>extract</code> 会列出页面上有哪些重复的容器，不会悄悄返回空数组，也不会拿别的行顶替；某个字段每一行都是空的，也会点名警告。拿到结果先看行数和空字段。</li>
         <li>任务结束时 agent 用 <code>done</code> 收尾：中间打开的标签关掉，你要看或要接着用的页面留下。</li>
       </ul>
 
@@ -279,10 +279,11 @@ EOF</code></pre>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ v1.5.73：不再静默返回 []</div>
-        <code>rows</code> 和字段的选择器是 <strong>CSS</strong>。若 <code>rows</code> 不是合法 CSS
-        或没匹配到，会<strong>自动探测页面主导的重复容器</strong>（<code>li</code>/<code>tr</code>/重复 class）兜底；
-        真的一个都没有时，返回 <code>diagnostic</code> 列出页面上有哪些重复容器（<code>li×3, a[href*=pulls]×3</code>），
-        而不是一个没信息的 <code>[]</code>。也接受数组形状的 schema：
+        <code>rows</code> 和字段的选择器是 <strong>CSS</strong>。<code>rows</code> 一个都没匹配到时，不返回任何行，
+        而是返回 <code>diagnostic</code> 列出页面上有哪些重复容器（<code>li×3, a[href*=pulls]×3</code>），
+        不会是一个没信息的 <code>[]</code>，也不会拿别的行顶替。只有 <code>rows</code> 根本不是合法 CSS（写成了描述，或像 <code>each product card</code> 这样不是 HTML 元素名的单词）时，
+        才会改用页面主导的重复容器（<code>li</code>/<code>tr</code>/重复 class），并用 ⚠ 警告说明读的是哪一个。
+        读之前会先等页面稳定，和 <code>read</code> 一样。也接受数组形状的 schema：
         <code>{"items":[{"title":"…","url":"@href"}]}</code>。
       </div>
 
