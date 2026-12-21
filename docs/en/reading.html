@@ -336,6 +336,14 @@ URL: https://example.com/login
       </div>
 
       <p>
+        Reading the active tab waits for the page to settle first, like <code>snapshot</code>, and warns when it was
+        still changing. A page just opened that shows no text yet (X and other client-rendered apps fire
+        <code>load</code> on an empty shell) is re-read for up to 5 seconds until its content appears. If it is
+        still empty and still busy, <code>read</code> fails with <code>page_not_rendered</code> instead of printing an
+        empty page.
+      </p>
+
+      <p>
         <strong>Tables stay tables.</strong> A <code>&lt;table&gt;</code> on the page comes out as a Markdown table, with the cell text unchanged:
       </p>
 

@@ -99,7 +99,7 @@
         <li>Your tabs stay as they are: the agent opens background tabs in a <code>✦ &lt;project&gt;</code> tab group in your Chrome and does not take focus. Click over whenever you want to watch.</li>
         <li>Sign-ins come from your Chrome&#39;s existing sessions. When there is a choice to make (such as whether to sign in from your password vault) or a step only you can do (scanning a QR code, confirming), the agent stops, asks you, and continues after you finish.</li>
         <li>chrome-use returns JSON. The CSV or table file is written by the agent; tell it where to save it.</li>
-        <li>If a selector matches nothing, <code>extract</code> lists the repeating containers it did find instead of quietly returning an empty array, and a field that is empty on every row gets a warning. Check the row count and empty fields first.</li>
+        <li>If a selector matches nothing, <code>extract</code> lists the repeating containers it did find instead of quietly returning an empty array or reading other rows, and a field that is empty on every row gets a warning. Check the row count and empty fields first.</li>
         <li>At the end the agent runs <code>done</code>: tabs it opened along the way close, and pages you need to see or keep using stay open.</li>
       </ul>
 
@@ -286,11 +286,13 @@ EOF</code></pre>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ v1.5.73: no more silent []</div>
-        <code>rows</code> and field selectors are <strong>CSS</strong>. If <code>rows</code> isn't valid CSS or
-        matches nothing, extract <strong>auto-detects the page's dominant repeating container</strong>
-        (<code>li</code>/<code>tr</code>/a repeated class) as a fallback; if there genuinely is none, it returns a
-        <code>diagnostic</code> listing the repeating containers that ARE present
-        (<code>li×3, a[href*=pulls]×3</code>) instead of a signal-less <code>[]</code>. An array-shaped schema
+        <code>rows</code> and field selectors are <strong>CSS</strong>. If <code>rows</code> matches nothing, extract
+        returns no rows and a <code>diagnostic</code> listing the repeating containers that ARE present
+        (<code>li×3, a[href*=pulls]×3</code>) instead of a signal-less <code>[]</code>. It never reads other rows in
+        its place. Only when <code>rows</code> isn't valid CSS at all (a description, or bare words such as
+        <code>each product card</code> that name no HTML element) does it fall back to the page's
+        dominant repeating container (<code>li</code>/<code>tr</code>/a repeated class), and a ⚠ warning names the
+        container it read. It waits for the page to settle first, like <code>read</code>. An array-shaped schema
         works too: <code>{"items":[{"title":"…","url":"@href"}]}</code>.
       </div>
 

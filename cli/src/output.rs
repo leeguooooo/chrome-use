@@ -971,6 +971,15 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
             if let Some(warning) = data.get("warning").and_then(|v| v.as_str()) {
                 eprintln!("{} {}", color::warning_indicator(), warning);
             }
+            // The page was still changing when it was read (#228): the text
+            // above may be mid-render.
+            if let Some(w) = data.get("settleWarning").and_then(|v| v.as_str()) {
+                eprintln!("{} {}", color::warning_indicator(), w);
+            }
+            // An empty page is reported as a finding, with how long we looked.
+            if let Some(note) = data.get("emptyNote").and_then(|v| v.as_str()) {
+                eprintln!("{} {}", color::warning_indicator(), note);
+            }
             return;
         }
 
@@ -3046,6 +3055,13 @@ Usage: chrome-use read [url] [options]
 
 With a URL, prefers Markdown and falls back to extracted page text.
 Without a URL, reads the rendered active tab (`--tab <ref>`: another tab).
+It first waits for the page to settle, as snapshot does, and warns when the
+page was still changing. A freshly loaded page that shows no text yet (a
+client-rendered app's shell) is re-read for up to 5s
+(AGENT_BROWSER_READ_RENDER_MS) until its content appears; if it is still
+empty and still busy, read fails with page_not_rendered instead of printing
+an empty page. An empty page that has settled is reported with a warning.
+HTML comments are never page text.
 Check source, finalUrl, contentType and truncated in JSON before treating the
 result as complete.
 
@@ -4234,6 +4250,13 @@ Schema:
   field selector that is not valid CSS) is an error, never a silent null. A
   field that comes back empty in every row is named in a ⚠ warning
   (`meta.emptyFields` in --json).
+  A `rows` selector that matches nothing returns no rows and a diagnostic
+  listing the repeating containers on the page; nothing else is read in its
+  place. Only a `rows` that is not CSS at all (a description, or bare words
+  such as "each product card" that name no HTML element) falls back to the
+  page's most repeated container (never <style>/<script> tags an extension
+  injected), and the ⚠ warning names the one it read. It waits for the page to
+  settle first, like `read`.
 
 Examples:
   chrome-use extract --schema '{"rows":".product","fields":{"name":".name","price":".price"}}'
