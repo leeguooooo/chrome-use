@@ -4362,6 +4362,12 @@ async fn connect_auto_with_fresh_tab() -> Result<BrowserManager, String> {
         // so attaching to the user's Chrome never steals their foreground tab.
         mgr.tab_new(None, None).await?;
     }
+    // A scoped relay may list only pre-existing foreign tabs. Discovery
+    // succeeded, but no renderer is ours to probe. Keep inventory available
+    // and let the normal ownership checks guard page commands.
+    if mgr.on_relay() && mgr.navigate_opens_own_tab() {
+        return Ok(mgr);
+    }
     let session_id = mgr.active_session_id()?.to_string();
 
     // Liveness probe: confirm the CDP session can actually round-trip

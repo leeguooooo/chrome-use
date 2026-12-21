@@ -70,16 +70,29 @@ struct Browser {
     drop_on_version: bool,
 }
 
-#[derive(Clone)]
-struct Fake(Arc<Mutex<Browser>>);
+// Only the test owns the sender. Dropping it ends the listener and runtime,
+// including all connection tasks and descriptors held by this fixture.
+struct Fake(
+    Arc<Mutex<Browser>>,
+    Option<tokio::sync::oneshot::Sender<()>>,
+);
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        if let Some(stop) = self.1.take() {
+            let _ = stop.send(());
+        }
+    }
+}
 
 impl Fake {
     fn start(relay: bool) -> (Self, String) {
-        let fake = Fake(Arc::new(Mutex::new(Browser {
+        let (stop, mut stopped) = tokio::sync::oneshot::channel();
+        let shared = Arc::new(Mutex::new(Browser {
             relay,
             ..Default::default()
-        })));
-        let shared = fake.clone();
+        }));
+        let fake = Fake(shared.clone(), Some(stop));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_multi_thread()
@@ -93,10 +106,14 @@ impl Fake {
                 tx.send(format!("ws://127.0.0.1:{port}/devtools/browser/fake"))
                     .unwrap();
                 loop {
-                    let Ok((stream, _)) = listener.accept().await else {
+                    let accepted = tokio::select! {
+                        _ = &mut stopped => break,
+                        result = listener.accept() => result,
+                    };
+                    let Ok((stream, _)) = accepted else {
                         continue;
                     };
-                    let shared = shared.clone();
+                    let shared = Fake(shared.clone(), None);
                     tokio::spawn(async move { serve(shared, stream).await });
                 }
             });
