@@ -17565,7 +17565,42 @@ async fn handle_viewport(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         .unwrap_or(1.0);
     let mobile = cmd.get("mobile").and_then(|v| v.as_bool()).unwrap_or(false);
 
+    // CDP reads 0 as "no override": `viewport 0 0` printed ✓ while the page
+    // kept its own size. Refuse before anything is sent.
+    if width <= 0 || height <= 0 {
+        return Err(format!(
+            "viewport_invalid_size: width and height must be above 0, got {width}x{height}. \
+             To drop the override, use `viewport reset`"
+        ));
+    }
+
     mgr.set_viewport(width, height, scale, mobile).await?;
+
+    // Read the size back: with browser zoom at 125% the override still "works",
+    // but the page lays out at 1024x640 for `viewport 1280 800`, and ✓ hid it.
+    // `mgr.evaluate` reads the top-level document of the tab, never a frame
+    // selected with `frame`, whose own size is not the viewport. Layout can
+    // trail the override, so read a few times before calling it a mismatch.
+    let mut observed = None;
+    for attempt in 0..5 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        observed = tokio::time::timeout(
+            Duration::from_secs(2),
+            mgr.evaluate(VIEWPORT_READBACK_JS, None),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .and_then(|v| ViewportReading::from_value(&v));
+        if viewport_mismatch((width, height), scale, mobile, observed).is_none() {
+            break;
+        }
+    }
+    if let Some(error) = viewport_mismatch((width, height), scale, mobile, observed) {
+        return Err(error);
+    }
 
     state.viewport = Some((width, height, scale, mobile));
 
@@ -17575,6 +17610,105 @@ async fn handle_viewport(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     }
 
     Ok(json!({ "width": width, "height": height, "deviceScaleFactor": scale, "mobile": mobile }))
+}
+
+/// What `viewport` reads back after the override: inner size, outer size,
+/// devicePixelRatio and the visual viewport's size in device-independent px.
+const VIEWPORT_READBACK_JS: &str = "[window.innerWidth, window.innerHeight, \
+     window.outerWidth, window.outerHeight, window.devicePixelRatio, \
+     window.visualViewport ? window.visualViewport.width * window.visualViewport.scale : null, \
+     window.visualViewport ? window.visualViewport.height * window.visualViewport.scale : null]";
+
+/// The page's size as [`VIEWPORT_READBACK_JS`] reads it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ViewportReading {
+    /// `innerWidth` x `innerHeight`: the layout viewport, scrollbar included.
+    inner: (i64, i64),
+    /// `outerWidth` x `outerHeight`: the emulated screen under `--mobile`.
+    outer: Option<(i64, i64)>,
+    device_pixel_ratio: Option<f64>,
+    /// `visualViewport` width and height times its scale, rounded.
+    visual: Option<(i64, i64)>,
+}
+
+impl ViewportReading {
+    fn from_value(value: &Value) -> Option<Self> {
+        let number = |i: usize| value.get(i).and_then(Value::as_f64);
+        let pair =
+            |a: usize, b: usize| Some((number(a)?.round() as i64, number(b)?.round() as i64));
+        Some(Self {
+            inner: pair(0, 1)?,
+            outer: pair(2, 3),
+            device_pixel_ratio: number(4),
+            visual: pair(5, 6),
+        })
+    }
+}
+
+/// Why a `viewport` override did not take, or `None` when the page has the
+/// requested size. Desktop needs `innerWidth` x `innerHeight` to match:
+/// `clientWidth` and the visual viewport leave out a classic scrollbar.
+/// Under `--mobile`, a page without `<meta name="viewport">` lays out at
+/// Chrome's 980px fallback zoomed out to fit, so the emulated screen
+/// (`outerWidth` x `outerHeight`) or the scaled visual viewport counts too.
+fn viewport_mismatch(
+    requested: (i32, i32),
+    device_scale_factor: f64,
+    mobile: bool,
+    observed: Option<ViewportReading>,
+) -> Option<String> {
+    let (w, h) = requested;
+    let wanted = (i64::from(w), i64::from(h));
+    let Some(reading) = observed else {
+        return Some(format!(
+            "viewport_unverified: set {w}x{h}, but the page's size could not be read back, so \
+             whether it took is unknown. Check with `eval \"[innerWidth, innerHeight]\"`"
+        ));
+    };
+    if reading.inner == wanted
+        || (mobile && (reading.outer == Some(wanted) || reading.visual == Some(wanted)))
+    {
+        return None;
+    }
+    let (ow, oh) = reading.inner;
+    let mut message = format!(
+        "viewport_not_applied: asked for {w}x{h}, but the page lays out at {ow}x{oh} \
+         (window.innerWidth x innerHeight), so layout, breakpoints and screenshots are at \
+         {ow}x{oh}"
+    );
+    match browser_zoom(requested, device_scale_factor, mobile, reading) {
+        Some(zoom) => message.push_str(&format!(
+            ". Browser zoom on this tab is {:.0}%, and the page gets the requested size divided \
+             by the zoom. Reset the tab's zoom to 100% (Ctrl+0, or Cmd+0 on macOS), then run \
+             `viewport` again",
+            zoom * 100.0
+        )),
+        None => message.push_str(". The override did not take on this tab"),
+    }
+    Some(message)
+}
+
+/// The browser zoom that explains a desktop mismatch, if one does. The
+/// override pins the device scale factor, so `devicePixelRatio` divided by it
+/// is the zoom; the sizes must agree (requested / actual on both axes).
+fn browser_zoom(
+    requested: (i32, i32),
+    device_scale_factor: f64,
+    mobile: bool,
+    reading: ViewportReading,
+) -> Option<f64> {
+    let (ow, oh) = reading.inner;
+    if mobile || ow <= 0 || oh <= 0 {
+        return None;
+    }
+    let by_width = f64::from(requested.0) / ow as f64;
+    let by_height = f64::from(requested.1) / oh as f64;
+    let zoom = match reading.device_pixel_ratio {
+        Some(dpr) if device_scale_factor > 0.0 && dpr > 0.0 => dpr / device_scale_factor,
+        _ => by_width,
+    };
+    let agrees = |ratio: f64| (ratio - zoom).abs() <= 0.03 * zoom;
+    ((zoom - 1.0).abs() > 0.02 && agrees(by_width) && agrees(by_height)).then_some(zoom)
 }
 
 async fn handle_user_agent(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -33695,6 +33829,10 @@ mod clipboard_policy_tests;
 #[cfg(test)]
 #[path = "device_tests.rs"]
 mod device_emulation_tests;
+
+#[cfg(test)]
+#[path = "viewport_tests.rs"]
+mod viewport_tests;
 
 #[cfg(test)]
 #[path = "scroll_deadline_tests.rs"]
