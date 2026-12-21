@@ -771,7 +771,7 @@ const links = document.querySelectorAll('a');
 Array.from(links).map(a =&gt; a.href);
 EOF</code></pre>
       </div>
-      <p>The updated extension allows 25 seconds for an awaited <code>fetch()</code> in <code>eval</code>. Older extensions may stop waiting after 8 seconds. For longer tasks use <code>eval --background</code> from the start. A timeout does not cancel a request.</p>
+      <p>The updated extension allows 25 seconds for a direct, awaited <code>fetch()</code> in <code>eval</code>. Older extensions may stop waiting after 8 seconds. For indirect calls and longer tasks use <code>eval --background</code> from the start. A timeout does not cancel a request.</p>
 
       <h3>Debug forms / hidden state with eval</h3>
       <div class="du-code">

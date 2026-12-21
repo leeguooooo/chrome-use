@@ -351,20 +351,46 @@ impl FrameGeometry {
                         Some(&parent.session),
                     )
                     .await?;
-                // The owner's content quad includes the child's scrollbar area.
-                // Page.getLayoutMetrics excludes it, which incorrectly scales
-                // boxes in a scrolling frame. Read the full viewport dimensions
-                // through CdpClient's required isolated world; add no page state.
-                let viewport = client
+                // Chrome 159 can report half the child innerWidth at DPR 2
+                // while DOM.getBoxModel still uses CSS pixels. Measure the
+                // owner's untransformed content box in its isolated world.
+                // clientWidth includes padding, but not the frame's border.
+                let owner_node = client
                     .send_command(
-                        "Runtime.evaluate",
-                        Some(json!({
-                            "expression": "({width: innerWidth, height: innerHeight})",
-                            "returnByValue": true
-                        })),
-                        Some(&session),
+                        "DOM.resolveNode",
+                        Some(json!({"backendNodeId":backend})),
+                        Some(&parent.session),
                     )
                     .await?;
+                let object = owner_node["object"]["objectId"]
+                    .as_str()
+                    .ok_or("Screenshot: iframe owner detached")?;
+                let viewport = client
+                    .send_command(
+                        "Runtime.callFunctionOn",
+                        Some(json!({
+                            "objectId": object,
+                            "functionDeclaration": r#"function() {
+                                if (!this.isConnected) return null;
+                                const s = getComputedStyle(this);
+                                return {
+                                    width: this.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight),
+                                    height: this.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)
+                                };
+                            }"#,
+                            "returnByValue": true
+                        })),
+                        Some(&parent.session),
+                    )
+                    .await;
+                let _ = client
+                    .send_command(
+                        "Runtime.releaseObject",
+                        Some(json!({"objectId":object})),
+                        Some(&parent.session),
+                    )
+                    .await;
+                let viewport = viewport?;
                 if viewport.get("exceptionDetails").is_some() {
                     return Err("Screenshot: iframe viewport measurement failed".into());
                 }
@@ -578,17 +604,22 @@ mod tests {
                     "Page.getFrameTree" if sid == "hidden-session" => {
                         json!({"frameTree":{"frame":{"id":"hidden","parentId":"top"}}})
                     }
-                    "Page.createIsolatedWorld" if sid == "oop" => {
-                        assert_eq!(request["params"]["frameId"], "cross");
+                    "Page.createIsolatedWorld" if sid == "main" => {
+                        assert_eq!(request["params"]["frameId"], "top");
                         json!({"executionContextId":55})
                     }
-                    "Runtime.evaluate" if sid == "oop" => {
-                        assert_eq!(request["params"]["contextId"], 55);
-                        assert_eq!(
-                            request["params"]["expression"],
-                            "({width: innerWidth, height: innerHeight})"
-                        );
+                    "DOM.resolveNode" if sid == "main" => {
+                        assert_eq!(request["params"]["backendNodeId"], 99);
+                        assert_eq!(request["params"]["executionContextId"], 55);
+                        json!({"object":{"type":"object","subtype":"node","objectId":"owner"}})
+                    }
+                    "Runtime.callFunctionOn" if sid == "main" => {
+                        assert_eq!(request["params"]["objectId"], "owner");
                         json!({"result":{"value":{"width":440,"height":180}}})
+                    }
+                    "Runtime.releaseObject" if sid == "main" => {
+                        assert_eq!(request["params"]["objectId"], "owner");
+                        json!({})
                     }
                     "DOM.getFrameOwner" => {
                         assert_eq!(sid, "main");

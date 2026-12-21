@@ -3366,6 +3366,7 @@ mouse button was sent; pointer/viewport may have moved, so observe before retryi
 When the pre-press guard stops a click only because the target moved away from the
 click point (before any mouse button was sent), chrome-use retries once after a
 short jittered pause while the same document remains loaded.
+If a wheel gesture already moved the page to clear a sticky header, the click stops without retrying. Take a fresh snapshot.
 A hover tooltip (role=tooltip) covering a @ref target, usually opened by the
 control under the pointer, gets one trusted humanized pointer move off it and
 a recheck before the click reports the target occluded.
