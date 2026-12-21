@@ -177,7 +177,7 @@ A session's first connect without `--browser` goes through these in order:
    the path is a prefix or `*` glob);
 2. a ChooseBrowser rule;
 3. `default`;
-4. the most recently used profile.
+4. the only connected profile. With several, stop and choose `--browser` explicitly. Never guess from focus or connection order.
 
 The profile line names the rule that chose.
 

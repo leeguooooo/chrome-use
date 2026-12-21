@@ -175,6 +175,7 @@
         If a site comes back showing logged out, confirm you took over the right profile before concluding the login was lost.
       </p>
 
+      <p>With multiple connected profiles, new sessions require a matching route, ChooseBrowser rule, or default. Run <code>chrome-use browsers</code> and choose <code>--browser &lt;id&gt;</code>. To keep a default, merge <code>{"profiles":{"default":"Leo"}}</code> into <code>~/.chrome-use/config.json</code> using your profile name. Existing sessions keep their bindings.</p>
       <div class="du-code">
         <div class="du-code-head">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
@@ -237,8 +238,7 @@
         profile is connected.
       </p>
       <p>
-        Rules are consulted before the "most recently focused window" guess, because a rule is
-        something you wrote down and the focus is something we infer. Only navigating commands
+        Rules take precedence over the configured default. Only navigating commands
         (<code>open</code> / <code>goto</code> / <code>navigate</code> / <code>tab new &lt;url&gt;</code>) consult them;
         <code>snapshot</code> and <code>click</code> act on what the session already has open.
       </p>

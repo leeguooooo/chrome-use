@@ -2080,3 +2080,39 @@ fn closing_the_pinned_tab_moves_the_session_to_the_remaining_tab() {
 fn closing_the_pinned_tab_moves_the_session_to_the_remaining_tab_over_the_relay() {
     closing_the_pinned_tab_case(true);
 }
+
+/// The generic relay and latest focus both belong to the other account.
+/// Neither authorizes a first command. A configured default is binding.
+#[test]
+fn ambiguous_profiles_require_a_choice_before_connecting() {
+    let (mine, first) = Fake::start(true);
+    let (other, last) = Fake::start(true);
+    let cli = Cli::new("hc990-new", &last, true);
+    for (id, ws, focus) in [("P1", first, 1), ("P2", last, 2)] {
+        let dir = cli.relay.path();
+        std::fs::write(
+            dir.join(format!("relay-ext-profile-{id}")),
+            json!({"id": id, "email": format!("{id}@example.test"), "focusedAt": focus})
+                .to_string(),
+        )
+        .unwrap();
+        std::fs::write(dir.join(format!("relay-cdp-url-{id}")), ws).unwrap();
+    }
+    let result = cli.run(&["open", "https://example.test/"], &[]);
+    assert_eq!(result["success"], false, "{result}");
+    assert!(result["error"]
+        .as_str()
+        .unwrap()
+        .contains("profile_required"));
+    assert_eq!(mine.touched(), NOTHING);
+    assert_eq!(other.touched(), NOTHING);
+
+    std::fs::write(&cli.config, r#"{"profiles":{"default":"P1"}}"#).unwrap();
+    let result = cli.run(&["tab", "list"], &[]);
+    assert_eq!(result["success"], true, "{result}");
+    assert!(mine.touched().connections > 0);
+    assert_eq!(other.touched(), NOTHING);
+    let close = cli.run(&["close"], &[]);
+    assert_eq!(close["success"], true, "{close}");
+    assert_eq!(other.touched(), NOTHING);
+}

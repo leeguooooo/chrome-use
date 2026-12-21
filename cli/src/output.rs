@@ -6323,8 +6323,9 @@ Defaults (~/.chrome-use/config.json):
                {"match": "github.com/acme/*",   "profile": "Davian"}]
   }
   On a session's first connect without --browser: the first route matching the
-  first `open` URL, then a ChooseBrowser rule, then "default", then the most
-  recently used profile. The session stays on that profile afterwards.
+  first `open` URL, then a ChooseBrowser rule, then "default". With multiple
+  connected profiles and no match, choose --browser before starting a session.
+  Existing sessions keep their binding.
   The choice is printed once: `profile: Davian (Profile 14, …) — <rule>`.
 
 ChooseBrowser rules are binding (macOS, when that app is installed):

@@ -3763,8 +3763,7 @@ fn main() {
         //   1. a route in ~/.chrome-use/config.json `profiles.routes` (#437),
         //   2. a ChooseBrowser rule for the site (#244),
         //   3. `profiles.default` from the same config (#437),
-        //   4. the profile the user is actively using (most recently focused),
-        //   5. the legacy last-connected default, with a warning.
+        //   4. only a single connected profile may be chosen implicitly.
         let target_url = nav_urls.first().cloned();
         if let Some((sel, why)) = configured
             .as_ref()
@@ -3838,30 +3837,16 @@ fn main() {
             }
         }
 
-        let relay_profiles = connect::list_relay_profiles();
-        if flags.cdp.is_none() && relay_profiles.len() >= 2 {
-            match connect::most_recently_focused_profile() {
-                Some((_, _, ws)) => {
-                    profile_choice = Some((
-                        ws.clone(),
-                        format!(
-                            "most recently used of {} connected profiles; pick with --browser",
-                            relay_profiles.len()
-                        ),
-                    ));
-                    flags.cdp = Some(ws);
-                    flags.auto_connect = false;
-                }
-                None => {
-                    eprintln!(
-                        "{} {} Chrome profiles connected and none is clearly in focus — driving the last-connected one, which may be logged out. Pick one with --browser <name|email> (see `chrome-use browsers`):",
-                        color::warning_indicator(),
-                        relay_profiles.len(),
-                    );
-                    for (id, email, _) in &relay_profiles {
-                        eprintln!("    {}", connect::profile_label(id, email.as_deref()));
-                    }
-                }
+        // Focus and connection order are not authorization to use an account.
+        if flags.cdp.is_none()
+            && flags.provider.is_none()
+            && !(connection::session_has_ended(&flags.session)
+                && clean.first().is_some_and(|v| v == "tab")
+                && clean.get(1).is_some_and(|v| v == "list")
+                && !clean.iter().any(|v| v == "--all"))
+        {
+            if let Err(message) = connect::require_unambiguous_relay() {
+                fail_command(&flags, &message);
             }
         }
     }

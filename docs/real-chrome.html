@@ -170,6 +170,7 @@
       </p>
       <p><code>browsers --who &lt;域名&gt;</code> 只检查磁盘上的 Cookie 名称，不读取值；存在 Cookie 不代表会话仍有效。 macOS 先使用 PATH 中的 <code>sqlite3</code>，只有工具缺失或可执行格式不支持、无法启动时，才回退到 <code>/usr/bin/sqlite3</code>。执行权限拒绝，以及 SQLite 已启动后返回的查询错误，仍会明确报错； 数据库锁定或损坏不会通过换一个工具重试。</p>
 
+      <p>多个配置同时连接时，新会话需要匹配路由、ChooseBrowser 规则或默认配置。用 <code>chrome-use browsers</code> 查看配置，再用 <code>--browser &lt;id&gt;</code> 指定。要固定默认配置，把 <code>{"profiles":{"default":"Leo"}}</code> 合并到 <code>~/.chrome-use/config.json</code>，将 Leo 换成自己的配置名。已有会话保留原绑定。</p>
       <div class="du-code">
         <div class="du-code-head">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
@@ -226,7 +227,7 @@
         <code>chrome-use doctor</code> 会逐条列出规则，以及它指向的 profile 是否已连接。
       </p>
       <p>
-        规则排在「猜最近聚焦的窗口」之前——规则是你写下的意图，比从你正看着哪个窗口做的推断可信。
+        规则优先于默认配置。
         只有 <code>open</code> / <code>goto</code> / <code>navigate</code> / <code>tab new &lt;url&gt;</code> 这类会导航的命令才查它；
         <code>snapshot</code>、<code>click</code> 作用在会话已经打开的东西上，不查。
       </p>

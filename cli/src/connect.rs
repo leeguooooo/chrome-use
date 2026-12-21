@@ -5681,6 +5681,15 @@ pub fn relay_url_for_browser(selector: &str) -> Result<String, String> {
     relay_profile_for_browser(selector).map(|(_, _, ws)| ws)
 }
 
+/// Never infer the user's identity from a focused window or the last host
+/// to register. Call only for implicit selection, after checking bindings.
+pub fn require_unambiguous_relay() -> Result<(), String> {
+    if list_relay_profiles().len() > 1 {
+        return Err("profile_required: Multiple Chrome profiles are connected. Run `chrome-use browsers`, then use `--browser <name|email|id>` or set `profiles.default` in ~/.chrome-use/config.json. No profile was selected.".into());
+    }
+    Ok(())
+}
+
 /// Resolve a relay endpoint for an optional browser selector (or `AGENT_BROWSER_PROFILE`),
 /// falling back to the generic `relay_url()` when no selector is given.
 pub fn relay_url_for_selector_or_default(selector: Option<&str>) -> Result<Option<String>, String> {
@@ -5693,6 +5702,13 @@ pub fn relay_url_for_selector_or_default(selector: Option<&str>) -> Result<Optio
             return relay_url_for_browser(prof).map(Some);
         }
     }
+    if let Some((selector, _)) = crate::profiles::load_profiles_config()
+        .as_ref()
+        .and_then(crate::profiles::configured_default)
+    {
+        return crate::profiles::resolve_connected(&selector).map(|row| row.ws);
+    }
+    require_unambiguous_relay()?;
     Ok(relay_url())
 }
 

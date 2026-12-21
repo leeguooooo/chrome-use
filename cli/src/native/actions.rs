@@ -4416,7 +4416,8 @@ async fn connect_auto_with_fresh_tab() -> Result<BrowserManager, String> {
 /// on the build box), retries could open another tab, and wrapping it in the
 /// reconnect advice buries the fix.
 fn is_final_relay_refusal(error: &str) -> bool {
-    error.contains("could not open the background agent window")
+    error.starts_with("profile_required:")
+        || error.contains("could not open the background agent window")
         || super::first_tab::is_first_tab_refusal(error)
         || super::browser::is_failed_adopt(error)
 }
@@ -4682,6 +4683,9 @@ async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
                 return Ok(());
             }
             Err(e) => {
+                if e.starts_with("profile_required:") {
+                    return Err(e);
+                }
                 // Disabled by Chrome: that, not a missing install, is why
                 // nothing connected; don't open the Web Store over it.
                 if let Some(blocker) = crate::connect::disabled_extension_blocker(

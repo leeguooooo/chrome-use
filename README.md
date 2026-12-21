@@ -311,6 +311,8 @@ chrome-use teach replay ~/.chrome-use/teach/checkout.json --arg-env password=SHO
 
 ## Setup: connect to your Chrome
 
+With multiple connected profiles, new sessions require a matching route, ChooseBrowser rule, or default. Run `chrome-use browsers` and choose `--browser <id>`. To keep a default, merge `{"profiles":{"default":"Leo"}}` into `~/.chrome-use/config.json` using your profile name. Existing sessions keep their bindings.
+
 Install the [**chrome-use** extension from the Chrome Web Store](https://chromewebstore.google.com/detail/chrome-use/knfcmbamhjmaonkfnjhldjedeobeafmk), then register the local bridge once:
 
 ```bash

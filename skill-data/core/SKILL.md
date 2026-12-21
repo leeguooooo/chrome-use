@@ -1,6 +1,6 @@
 ---
 name: core
-description: Read before any chrome-use command. Workflow for live pages, snapshot refs, forms and logins, extraction, screenshots, tabs and isolated sessions. Load topic references for commands and troubleshooting.
+description: Read before using chrome-use. Browser workflow, account selection and troubleshooting.
 allowed-tools: Bash(chrome-use:*), Bash(npx chrome-use:*)
 ---
 
@@ -27,6 +27,8 @@ When output mentions `siteAdapters` or `siteAdapterSuggestion`, or says
 "daemon still busy", read `core/loop` before acting.
 
 ## The loop
+
+On `profile_required`, check `browsers` and confirm the intended account before using `--browser`.
 
 ```bash
 chrome-use open https://example.com

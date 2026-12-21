@@ -1225,9 +1225,10 @@ fn pad(s: &str, w: usize) -> String {
 /// when it names a connected profile, else the one the CLI drives today.
 fn default_index(rows: &[ProfileRow], cfg: Option<&ProfilesConfig>) -> Option<usize> {
     if let Some(sel) = cfg.and_then(|c| c.default.as_deref()) {
-        if let Ok(i) = resolve_connected_in(rows, sel) {
-            return Some(i);
-        }
+        return resolve_connected_in(rows, sel).ok();
+    }
+    if rows.iter().filter(|row| row.connected()).count() > 1 {
+        return None;
     }
     let (id, _) = connect::driving_profile()?;
     rows.iter()

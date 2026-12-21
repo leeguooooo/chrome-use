@@ -259,6 +259,8 @@ chrome-use teach replay ~/.chrome-use/teach/checkout.json --arg-env password=SHO
 
 ## 连接你的 Chrome
 
+多个配置同时连接时，新会话需要匹配路由、ChooseBrowser 规则或默认配置。用 `chrome-use browsers` 查看配置，再用 `--browser <id>` 指定。要固定默认配置，把 `{"profiles":{"default":"Leo"}}` 合并到 `~/.chrome-use/config.json`，将 Leo 换成自己的配置名。已有会话保留原绑定。
+
 从 Chrome 应用商店安装 [**chrome-use** 扩展](https://chromewebstore.google.com/detail/chrome-use/knfcmbamhjmaonkfnjhldjedeobeafmk)，再注册一次本地桥：
 
 ```bash

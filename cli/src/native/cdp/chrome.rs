@@ -1019,6 +1019,8 @@ pub async fn auto_connect_cdp() -> Result<String, String> {
     let host_installed = crate::connect::host_installed();
     let relay_attempts = if host_installed { 30 } else { 1 };
     for attempt in 0..relay_attempts {
+        // A second worker may have connected since the CLI preflight.
+        crate::connect::require_unambiguous_relay()?;
         if let Some(relay) = crate::connect::relay_url() {
             // The relay is a local CDP-over-WS endpoint we connect to like Chrome.
             // A bare TCP liveness check (no WS upgrade) confirms it is actually
