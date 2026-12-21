@@ -507,6 +507,13 @@ relay it reads `chrome.tabs.query` and `ABExt.state` (ab-connect 0.5.25+); on
 direct CDP, `Target.getTargets` and `Browser.getWindowForTarget`. Nothing is
 attached, activated, focused, moved or reloaded, and no page content is read.
 
+For a running hosted Chrome, pass the full browser-level WebSocket URL:
+`chrome-use --cdp "$CDP_URL" --json tab list --all`. Keep the URL's path
+and query intact. Use a known title or URL to confirm the profile. Direct CDP
+returns tab metadata without an active-tab marker. The one-off check leaves the
+session's configured browser in place. Local connection logs can store the full
+URL. Keep logs and tab output private, and revoke any access URLs that were shared.
+
 ab-connect 0.5.48 also exposes a guarded native grouping capability to Thermo.
 It is not a general chrome-use command and does not loosen foreign-tab rules:
 Thermo must submit an explicit reviewed plan, and the extension rechecks
@@ -930,7 +937,7 @@ chrome-use --json ...              # JSON output for parsing
 chrome-use --headed ...            # Default & always-on (stealth). Headless is FORBIDDEN
                                       #   (bot tell); display-less servers: AGENT_BROWSER_ALLOW_HEADLESS=1
 chrome-use --full ...              # Full page screenshot (-f)
-chrome-use --cdp <port> ...        # Connect via Chrome DevTools Protocol
+chrome-use --cdp <port|url> ...    # Connect via Chrome DevTools Protocol
 chrome-use -p <provider> ...       # Cloud browser provider (--provider)
 chrome-use --proxy <url> ...       # Use proxy server
 chrome-use --proxy-bypass <hosts>  # Hosts to bypass proxy
