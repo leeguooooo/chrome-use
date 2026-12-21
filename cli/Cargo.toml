@@ -50,7 +50,7 @@ aes-gcm = "0.10"
 async-trait = "0.1"
 socket2 = "0.6"
 similar = "2"
-zip = { version = "8.2.0", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 time = { version = "0.3", features = ["formatting"] }
 hmac = "0.12"
 # Terminal QR code for `chrome-use mobile pair`; rendering only, no image backend.
