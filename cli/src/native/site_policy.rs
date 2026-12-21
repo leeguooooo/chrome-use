@@ -191,6 +191,14 @@ fn classify_field_text(
     parts: &[(&'static str, String)],
     prompt_textarea: bool,
 ) -> Option<SiteActionKind> {
+    // Passport expiry is a document date. Never suppress a card-specific
+    // marker, cc-* autocomplete or a generic expiry without document evidence.
+    let passport = parts.iter().any(|(source, t)| {
+        matches!(*source, "id" | "name")
+            && (t.contains("passport") || t.contains("护照") || t == "basic_hcgiatridenstr")
+    }) && !parts.iter().any(|(_, t)| {
+        t.contains("card") || t.contains("cc-") || t.contains("cc_") || t.contains("信用卡")
+    });
     let one_time_code = parts
         .iter()
         .any(|(_, t)| ONE_TIME_CODE_MARKERS.iter().any(|p| t.contains(p)));
@@ -201,6 +209,7 @@ fn classify_field_text(
         if let Some((source, _)) = parts.iter().find(|(source, text)| {
             markers.iter().any(|&marker| {
                 text.contains(marker)
+                    && !(passport && rule == "card expiration marker")
                     && !(prompt_textarea
                         && *source == "placeholder"
                         && marker == "security code"
@@ -883,6 +892,26 @@ mod tests {
             p.decide("a.test", "typing", Some("payment_input")),
             SiteGate::Allow
         );
+    }
+
+    #[test]
+    fn passport_expiry_needs_independent_card_evidence() {
+        let label = ("snapshot label", "Expiry date *");
+        let id = ["id".into(), "basic_hcGiaTriDenStr".into()];
+        assert!(field_kind("input", &id, "@e2", label).is_none());
+        assert_eq!(
+            field_kind_from_text("passport expiry card number"),
+            Some("payment_input")
+        );
+        assert_eq!(
+            field_kind_from_text("passport expiry"),
+            Some("payment_input")
+        );
+        let cc = ["autocomplete".into(), "cc-exp".into()];
+        for attrs in [&cc[..], &id[..]] {
+            let field = field_kind("input", attrs, "#card-expiry", label).unwrap();
+            assert_eq!(field.name, "payment_input");
+        }
     }
 
     #[test]

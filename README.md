@@ -391,6 +391,10 @@ For a running hosted Chrome, pass its full browser-level WebSocket URL to `--cdp
 
 ## Usage
 
+For Element Plus and Ant Design Vue, use `pick @e4 --option "Tourist"` with the visible label. Check `verified` before continuing. For a read-only link, `click @e4 --new-tab` skips its click handler and reports the observed URL and any navigation warning.
+
+The updated extension allows 25 seconds for an awaited `fetch()` in `eval`. Older extensions may stop waiting after 8 seconds. For longer tasks use `eval --background` from the start. A timeout does not cancel a request.
+
 Use `wait --fn "document.readyState === 'complete'" --timeout 60000` for a one-minute condition wait. With `--observe`, each capture has its own deadline (`AGENT_BROWSER_OBSERVE_CAPTURE_MS`, default 10000). If capture times out after an action, inspect the page before repeating it. On a new page with no text, `read` waits for rendering (`AGENT_BROWSER_READ_RENDER_MS`, default 5000). Both settings use milliseconds.
 
 Check `tab list --all` for ownership. After `done`, plain `tab list` can report an ended session without opening a tab. A failed `viewport` read-back can mean browser zoom changed the CSS size. For `extract`, a CSS selector with no matches returns zero rows.

@@ -222,3 +222,101 @@ async fn e2e_pick_react_select_style_comboboxes() {
     close_state(&mut state).await;
     server.abort();
 }
+
+/// Minimal versions of the portal structures in #985 and #987. Only real
+/// pointer events commit the label, and a second open closes the menu.
+#[tokio::test]
+#[ignore]
+async fn e2e_pick_vue_portals_and_snapshot_options() {
+    let html = r##"<!doctype html><style>
+      .el-select__wrapper,.ant-select-selector {display:block;width:240px;height:40px;border:1px solid}
+      input {width:1px;opacity:0;pointer-events:none}
+      li,.ant-select-item-option {padding:10px;cursor:pointer}
+    </style>
+    <div role="dialog"><div class="el-select"><div id="wrap" class="el-select__wrapper">
+      <input id="el" role="combobox" aria-controls="choices" aria-expanded="false" readonly>
+      <span class="el-select__placeholder">Red</span></div></div></div>
+    <div class="ant-select"><div id="antwrap" class="ant-select-selector">
+      <input id="ant" role="combobox" aria-controls="codes" aria-expanded="false" readonly>
+      <span class="ant-select-selection-item">Choose</span></div></div>
+    <div aria-hidden="true"><ul id="choices" class="el-select-dropdown" hidden>
+      <li class="el-select-dropdown__item" role="option">Blue</li></ul></div>
+    <div id="menu" class="ant-select-dropdown" hidden>
+      <div role="listbox" id="codes" style="height:0;overflow:hidden"><div role="option">M</div></div>
+      <div class="ant-select-item-option">Male</div></div>
+    <script>
+    function bind(id, menu, option) {
+      const input=document.getElementById(id), wrap=input.parentElement;
+      const popup=document.getElementById(menu);
+      const toggle=()=>{popup.hidden=!popup.hidden;input.setAttribute('aria-expanded',String(!popup.hidden))};
+      wrap.onclick=e=>{if(e.isTrusted)toggle()};
+      popup.querySelector(option).onclick=e=>{if(e.isTrusted){wrap.querySelector('span').textContent=e.currentTarget.textContent;toggle()}};
+    }
+    bind('el','choices','li');bind('ant','menu','.ant-select-item-option');
+    </script>"##;
+    let (port, server) = spawn_html_server(html.to_string()).await;
+    let mut state = DaemonState::new();
+    launch_on(port, &mut state).await;
+    for (selector, option) in [("#ant", "Male"), ("#el", "Blue")] {
+        let answer = run_cmd(
+            &mut state,
+            json!({"id":"p","action":"pick","selector":selector,"option":option}),
+        )
+        .await;
+        assert_success(&answer);
+        assert_eq!(answer["data"]["verified"], true, "{answer}");
+    }
+    // A search input returns no suggestions until typing. Its typed text
+    // alone must not be mistaken for the committed selection.
+    eval_in(
+        &mut state,
+        r#"(() => {
+        const el=document.querySelector('#ant');
+        el.readOnly=false;
+        el.style.cssText='width:100px;opacity:1;pointer-events:auto';
+        const item=document.querySelector('.ant-select-item-option');
+        item.hidden=true;
+        el.oninput=()=>{item.textContent='Tourist';item.hidden=false};
+    })()"#,
+    )
+    .await;
+    let search = run_cmd(
+        &mut state,
+        json!({"id":"q","action":"pick","selector":"#ant","option":"Tourist"}),
+    )
+    .await;
+    assert_success(&search);
+    assert_eq!(search["data"]["verified"], true, "{search}");
+    assert_eq!(search["data"]["via"], "typed", "{search}");
+    assert_success(
+        &run_cmd(
+            &mut state,
+            json!({"id":"c","action":"click","selector":"#wrap"}),
+        )
+        .await,
+    );
+    let snap = run_cmd(
+        &mut state,
+        json!({"id":"s","action":"snapshot","interactive":true}),
+    )
+    .await;
+    let text = snap["data"]["snapshot"].as_str().unwrap();
+    let row = text
+        .lines()
+        .find(|l| l.contains("option \"Blue\""))
+        .expect(text);
+    let key = row.split("ref=").nth(1).unwrap().split(']').next().unwrap();
+    assert_success(
+        &run_cmd(
+            &mut state,
+            json!({"id":"r","action":"click","selector":format!("@{key}")}),
+        )
+        .await,
+    );
+    assert_eq!(
+        eval_in(&mut state, "document.getElementById('choices').hidden").await,
+        true
+    );
+    close_state(&mut state).await;
+    server.abort();
+}

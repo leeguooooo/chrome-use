@@ -927,8 +927,10 @@ pub fn chrome_raised_note(reason: Option<&str>, mode: LinkMode) -> String {
              cookies (see `click --help`)"
         ),
         LinkMode::CrossSite if same_site => format!(
-            ". {BACKGROUND_LINKS_ENV}=all also opens same-site links in a background tab, but \
-             they then lose their SameSite=Strict cookies (see `click --help`)"
+            ". For a future read-only link, `click @ref --new-tab` opens its href directly \
+             and skips the page handler. {BACKGROUND_LINKS_ENV}=all also opens same-site \
+             links in a background tab, but they then lose their SameSite=Strict cookies \
+             (see `click --help`)"
         ),
         _ => String::new(),
     };
@@ -1522,6 +1524,7 @@ mod tests {
             LinkMode::CrossSite,
         );
         assert!(same.contains(&format!("{BACKGROUND_LINKS_ENV}=all")));
+        assert!(same.contains("--new-tab"));
         let opener = chrome_raised_note(Some("the link has rel=opener"), LinkMode::CrossSite);
         assert!(opener.contains("(the link has rel=opener)"));
         assert!(!opener.contains(BACKGROUND_LINKS_ENV));

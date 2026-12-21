@@ -278,3 +278,19 @@ test('underlying operations remain counted after wrapper expiry until they settl
   await Promise.resolve()
   assert.equal(relayUnresolvedOperations().count, before)
 })
+
+test('an awaited fetch can finish past 8s without a second dispatch', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const params = { expression: 'fetch ("/replies").then(r => r.json())', awaitPromise: true }
+  assert.equal(relayCommandBudgetMs('Runtime.evaluate', params), 25000)
+  assert.equal(relayCommandBudgetMs('Runtime.evaluate', { ...params, awaitPromise: false }), 8000)
+  assert.equal(relayCommandBudgetMs('Runtime.evaluate', { expression: 'document.title', awaitPromise: true }), 8000)
+  let calls = 0
+  const result = sendTabCommand(7, 'Runtime.evaluate', params, undefined, {
+    sendCommand() { calls++; return new Promise(resolve => setTimeout(() => resolve('replies'), 12000)) },
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(12000)
+  assert.equal(await result, 'replies')
+  assert.equal(calls, 1)
+})

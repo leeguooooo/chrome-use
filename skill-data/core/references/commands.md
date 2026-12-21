@@ -876,14 +876,12 @@ chrome-use eval "document.title"          # Simple expressions only
 chrome-use eval -b "<base64>"             # Any JavaScript (base64 encoded)
 chrome-use eval --stdin                   # Read script from stdin
 chrome-use eval --background "<expr>"     # Start a slow expression in the page and poll for it
-                                          # (past the extension relay's ~8s limit per evaluation)
+                                          # (up to 120s, main frame only)
 ```
 
 Use `-b`/`--base64` or `--stdin` for reliable execution. Shell escaping with nested quotes and special characters is error-prone.
 
-Long-running scripts: one plain `eval` must finish within the relay's ~8s per command, so an
-async loop (say, fetching 70 same-origin URLs) times out. Use `eval --background` instead: it
-starts the expression, polls it, and prints its value, for up to 120s. There is no timeout flag.
+The updated extension allows 25 seconds for an awaited `fetch()` in `eval`. Older extensions may stop waiting after 8 seconds. For longer tasks use `eval --background` from the start. A timeout does not cancel a request. It polls for up to 120 seconds. There is no timeout flag.
 `--background` comes first (`eval --background --stdin`), runs in the main frame only (no
 `--frame`), and takes an expression, so wrap statements in an async IIFE. Past 120s, split the
 work into batches over several calls. Do not park results on `window` and poll them: the page

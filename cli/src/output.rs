@@ -3418,7 +3418,8 @@ focusRestoredAfterMs, or false with focusNote saying why, also printed as
 tab list from a completed check that found no new tab. If the relay's first
 list has no attributable tab, a second check after 150 ms requires the clicked
 tab as opener, within the same 1.5 s window. For a plain href, click @ref
---new-tab opens the URL directly and skips the page's click handler. In a
+--new-tab opens the URL directly and skips the page's click handler. Check
+requestedUrl, url and any navigation warning in the JSON reply. In a
 Chrome 155 same-origin loopback test its first request sent a SameSite=Strict
 session cookie and the source tab stayed selected. Focus restoration is macOS
 only. AGENT_BROWSER_RESTORE_FOCUS=0 turns it off (read when the daemon
@@ -3769,6 +3770,7 @@ chrome-use pick - Choose an option in any combobox, including autocomplete field
 Usage: chrome-use pick <selector|@ref> --option "<text>"
        chrome-use pick <selector|@ref> "<text>"
 
+Element Plus and Ant Design Vue use visible labels, including portal menus.
 Custom controls scroll instantly into view and open with trusted pointer input.
 An unconfirmed choice reports verified: false with a warning.
 
@@ -4749,8 +4751,8 @@ Options:
                        frames run in an isolated world (DOM visible, page globals
                        not).
   --background         Must come first. Start the expression in the page and poll
-                       for its value, up to 120s, past the relay's ~8s limit on
-                       one evaluation (async loops of fetches). Main frame only;
+                       for its value, up to 120s. Ordinary awaited fetch() gets
+                       25s with the updated relay (8s on older ones). Main frame only;
                        wrap statements in an async IIFE.
 
 Global Options:

@@ -1,6 +1,6 @@
 ---
 name: core
-description: Read before using chrome-use. Browser workflow, account selection and troubleshooting.
+description: Chrome workflow, profiles, Vue picks and async eval.
 allowed-tools: Bash(chrome-use:*), Bash(npx chrome-use:*)
 ---
 

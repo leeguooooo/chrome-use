@@ -10605,9 +10605,13 @@ async fn handle_click(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
         // stealth, and the session's setup before the link's first request.
         let opened = handle_tab_new(&json!({ "url": href }), state).await?;
 
-        let mut out = json!({ "clicked": selector, "newTab": true, "url": href });
-        if let Some(tab_id) = opened.get("tabId") {
-            out["tabId"] = tab_id.clone();
+        // A direct href open avoids the page's pop-up handler (#908).
+        // Report the observed tab and keep an unconfirmed navigation warning.
+        let mut out = json!({ "clicked": selector, "newTab": true, "requestedUrl": href });
+        for key in ["tabId", "targetId", "url", "title", "warning"] {
+            if let Some(value) = opened.get(key) {
+                out[key] = value.clone();
+            }
         }
         return Ok(out);
     }
@@ -11590,13 +11594,31 @@ const PICK_JS_PRELUDE: &str = r#"
         .trim();
     const doc = el.ownerDocument || document;
     const visible = o => !!(o.offsetParent !== null || (o.getClientRects && o.getClientRects().length));
+    // Both libraries portal their lists to body. Ant's ARIA options can be
+    // zero-size internal codes, alongside the actual clickable labels.
+    const widget = el.closest('.ant-select, .el-select, .el-select__wrapper');
+    const field = widget && widget.querySelector('[role=combobox]') || el;
     const linked = () => ['aria-controls', 'aria-owns']
-        .flatMap(a => (el.getAttribute(a) || '').split(/\s+/))
+        .flatMap(a => (field.getAttribute(a) || '').split(/\s+/))
         .filter(Boolean)
         .map(id => doc.getElementById(id))
         .filter(Boolean);
     const collect = () => {
         let opts = [];
+        if (widget) {
+            const ant = !!el.closest('.ant-select');
+            const menu = ant ? '.ant-select-dropdown' : '.el-select-dropdown';
+            const item = ant ? '.ant-select-item-option' : '.el-select-dropdown__item';
+            let menus = linked().map(n => n.closest(menu) || n).filter(Boolean);
+            if (!menus.length && field.getAttribute('aria-expanded') === 'true') {
+                menus = [...doc.querySelectorAll(menu)].filter(visible);
+                if (menus.length !== 1) return [];
+            }
+            for (const m of menus) opts.push(...m.querySelectorAll(item));
+            return [...new Set(opts)].filter(o => visible(o) && norm(o.textContent)
+                && !o.matches('[aria-disabled=true],.is-disabled,.ant-select-item-option-disabled')
+                && getComputedStyle(o).visibility === 'visible').slice(0, 200);
+        }
         for (const scope of linked()) {
             if (scope.getAttribute('role') === 'option') opts.push(scope);
             opts.push(...scope.querySelectorAll('[role=option]'));
@@ -11710,13 +11732,17 @@ fn pick_verify_function() -> String {
             // made and shows the choice beside it (singleValue / multiValue),
             // inside its own control box, never a neighbouring select's.
             const shown = () => {{
+                if (widget) {{
+                    const label = widget.querySelector('.ant-select-selection-item, .el-select__selected-item:not(.el-select__input-wrapper):not(.is-transparent), .el-select__placeholder:not(.is-transparent)');
+                    return label && visible(label) ? norm(label.textContent) : '';
+                }}
                 const box = control();
                 const v = box && box.querySelector('[class*=singleValue], [class*=single-value], [class*=multiValue], [class*=multi-value]');
                 return v ? norm(v.textContent) : '';
             }};
             for (;;) {{
                 const own = norm(el.value !== undefined ? el.value : el.textContent);
-                const value = own || shown();
+                const value = widget ? shown() : own || shown();
                 const lv = value.toLowerCase();
                 const opt = opts && opts[idx];
                 const closed = !opt || !opt.isConnected || !visible(opt)
@@ -11725,7 +11751,7 @@ fn pick_verify_function() -> String {
                 const hiddenChanged = Object.keys(after)
                     .filter(k => after[k] !== (hiddenBefore || {{}})[k])
                     .map(k => k + '=' + after[k]);
-                const valueOk = !!lv && (lv === lc || lv.includes(lc) || lc.includes(lv));
+                const valueOk = !!lv && (widget ? lv === lc : (lv === lc || lv.includes(lc) || lc.includes(lv)));
                 r = {{ value, closed, hiddenChanged, verified: valueOk && closed }};
                 if (r.verified || Date.now() > deadline) break;
                 await new Promise(res => setTimeout(res, 100));
@@ -11969,6 +11995,12 @@ const PICK_CONTROL_JS: &str = r#"function(want) {
     const r = el.getBoundingClientRect();
     const style = getComputedStyle(el);
     const tiny = r.width < 4 || r.height < 4 || parseFloat(style.opacity) < 0.05;
+    const shell = el.closest('.el-select__wrapper, .ant-select-selector');
+    if (shell) {
+        if (want === 'control') return [shell];
+        const field = shell.querySelector('[role=combobox]') || el;
+        return { tiny: true, control: true, expanded: field.getAttribute('aria-expanded') === 'true' };
+    }
     let control = null;
     for (let n = el.parentElement, depth = 0; n && depth < 6; n = n.parentElement, depth++) {
         if (n.tagName === 'FORM' || n === el.ownerDocument.body) break;
@@ -12024,6 +12056,9 @@ async fn pick_open_control(
         vec![pick_val(json!("facts"))],
     )
     .await?;
+    if facts["expanded"] == true {
+        return Ok("already-open");
+    }
     let has_control = facts["control"].as_bool().unwrap_or(false);
     let tiny = facts["tiny"].as_bool().unwrap_or(false);
     let click_control = || async {
@@ -12297,7 +12332,7 @@ async fn pick_inner(
         vec![json!(option), json!(true), json!(2500)],
     )
     .await?;
-    if opened_by != "keyboard" && pick_texts(&opened).is_empty() {
+    if !matches!(opened_by, "keyboard" | "already-open") && pick_texts(&opened).is_empty() {
         // The pointer landed but no list showed up. ArrowDown on the focused
         // field is how a keyboard user opens an ARIA combobox.
         pick_press(&mgr.client, &effective_session_id, &object_id, "ArrowDown").await?;

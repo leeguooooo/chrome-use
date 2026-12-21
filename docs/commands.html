@@ -715,7 +715,7 @@
 <pre><code><span class="du-prompt">$</span> chrome-use eval <span class="du-str">"document.title"</span>          <span class="du-cmt"># 仅限简单表达式</span>
 <span class="du-prompt">$</span> chrome-use eval <span class="du-flag">-b</span> <span class="du-str">"&lt;base64&gt;"</span>             <span class="du-cmt"># 任意 JS（base64 编码）</span>
 <span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--stdin</span>                   <span class="du-cmt"># 从 stdin 读取脚本</span>
-<span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--background --stdin</span>      <span class="du-cmt"># 超过 relay 单次约 8 秒的限制，最长 120 秒（异步循环）</span>
+<span class="du-prompt">$</span> chrome-use eval <span class="du-flag">--background --stdin</span>      <span class="du-cmt"># 最长 120 秒（异步循环）</span>
 
 <span class="du-cmt"># 多行脚本用 stdin + heredoc：</span>
 <span class="du-prompt">$</span> cat &lt;&lt;<span class="du-str">'EOF'</span> | chrome-use eval <span class="du-flag">--stdin</span>
@@ -723,6 +723,7 @@ const links = document.querySelectorAll('a');
 Array.from(links).map(a =&gt; a.href);
 EOF</code></pre>
       </div>
+      <p>新版扩展对 <code>eval</code> 中等待返回的 <code>fetch()</code> 允许 25 秒，旧版可能在 8 秒后停止等待。更长的任务从一开始就用 <code>eval --background</code>。超时不会取消请求。</p>
 
       <h3>用 eval 调试表单 / 隐藏状态</h3>
       <div class="du-code">

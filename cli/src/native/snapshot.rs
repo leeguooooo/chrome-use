@@ -1134,6 +1134,27 @@ async fn take_snapshot_at_depth(
         }
     }
 
+    // Supplement only an unscoped top-level snapshot and reuse the live
+    // backend id. Never add an option already represented by an AX ref.
+    if depth == 0 && options.selector.is_none() && frame_id.is_none() {
+        let mut missing: Vec<_> = cursor_elements
+            .iter()
+            .filter(|(id, info)| info.kind == "portal-option" && !already_reffed.contains(*id))
+            .collect();
+        missing.sort_by_key(|(id, _)| **id);
+        for (&id, info) in missing {
+            let label = visible_text(&info.text);
+            if label.is_empty() {
+                continue;
+            }
+            let key = ref_map.snapshot_ref(Some(id), None, "option", &label);
+            ref_map.add_with_frame(key.clone(), Some(id), "option", &label, None, None);
+            ref_map.mark_dom_sourced(&key);
+            let quoted = serde_json::to_string(&label).unwrap_or_default();
+            output.push_str(&format!("\n- option {quoted} [ref={key}]\n"));
+        }
+    }
+
     // Append inline validation/error messages as top-level `alert` lines (issue
     // #57). Done after iframe recursion so the byte-offset insertion above isn't
     // disturbed, and before compaction so the `[ref=...]` markers survive `-c`.
@@ -1326,6 +1347,19 @@ async fn find_cursor_interactive_elements(
     for (var i = 0; i < allElements.length; i++) {
         var el = allElements[i];
 
+        // A teleported Element Plus menu can be painted above a dialog
+        // while an aria-hidden ancestor keeps it out of Chrome's AX tree.
+        if (el.classList.contains('el-select-dropdown__item') && !el.matches('.is-disabled,[aria-disabled=true]')) {
+            var box = el.getBoundingClientRect();
+            var hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            if (box.width && box.height && hit && el.contains(hit)
+                && (!el.checkVisibility || el.checkVisibility({opacityProperty:true,visibilityProperty:true}))) {
+                nodes.push(el);
+                results.push({ portalOption: true, text: el.innerText.trim().slice(0, 200) });
+            }
+            continue;
+        }
+
         if (el.closest && el.closest('[hidden], [aria-hidden="true"]')) continue;
 
         var tagName = el.tagName.toLowerCase();
@@ -1456,7 +1490,9 @@ async fn find_cursor_interactive_elements(
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
 
-        let kind = if matches!(cursor, "grab" | "grabbing") {
+        let kind = if elem["portalOption"] == true {
+            "portal-option"
+        } else if matches!(cursor, "grab" | "grabbing") {
             "draggable"
         } else if has_cursor_pointer || has_on_click {
             "clickable"

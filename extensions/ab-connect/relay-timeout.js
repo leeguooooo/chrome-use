@@ -71,9 +71,13 @@ export function isScriptEvaluation(method) {
  * Budget for one CDP command. Pure: takes the method and its params, returns
  * milliseconds. Input dispatch gets a longer flat budget; insertText keeps its
  * payload scaling. Screenshot capture gets its own bounded completion budget.
- * Everything else keeps the ordinary flat budget.
+ * Awaited fetches have a bounded network wait. Synchronous reads stay short.
  */
 export function relayCommandBudgetMs(method, params) {
+  // A fetch may outlive the ordinary 8 s while the renderer stays responsive.
+  // Leave room for the CLI's 30 s deadline and never replay the expression.
+  if (method === 'Runtime.evaluate' && params?.awaitPromise === true &&
+      typeof params.expression === 'string' && /\bfetch\s*\(/.test(params.expression)) return 25000
   if (INPUT_COMMANDS.has(method)) return INPUT_COMMAND_TIMEOUT_MS
   if (method === 'Page.captureScreenshot') return SCREENSHOT_COMMAND_TIMEOUT_MS
   const text = method === 'Input.insertText' ? params?.text : null

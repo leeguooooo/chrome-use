@@ -12661,6 +12661,39 @@ async fn e2e_click_new_tab_inherits_user_agent_and_headers() {
     close_state(&mut state).await;
 }
 
+/// The direct href path for a read-only same-origin link (#908). Verify the
+/// first request at the server and whether the source handler was bypassed.
+#[tokio::test]
+#[ignore]
+async fn e2e_click_new_tab_keeps_same_origin_strict_cookie() {
+    let (url, server) = start_echo_server().await;
+    let mut state = DaemonState::new();
+    launch_headless(&mut state, json!({})).await;
+    assert_success(&run_cmd(&mut state, json!({"id":"n","action":"navigate","url":url})).await);
+    eval_in(
+        &mut state,
+        r#"(() => {
+        document.cookie='cu908=yes; Path=/; SameSite=Strict';
+        const a=document.createElement('a');
+        a.id='author'; a.href='/author'; a.target='_blank'; a.textContent='author';
+        a.onclick=()=>{document.cookie='handler=ran; Path=/'};
+        document.body.appendChild(a);
+    })()"#,
+    )
+    .await;
+    let reply = run_cmd(
+        &mut state,
+        json!({"id":"c","action":"click","selector":"#author","newTab":true}),
+    )
+    .await;
+    assert_success(&reply);
+    assert_eq!(reply["data"]["url"], format!("{url}/author"));
+    let headers = eval_in(&mut state, "JSON.parse(document.body.innerText).headers").await;
+    assert_eq!(headers["Cookie"], "cu908=yes", "{headers}");
+    close_state(&mut state).await;
+    server.abort();
+}
+
 /// Clearing headers and offline mode restores the default setup, so future
 /// tabs keep the direct `createTarget(url)` path.
 #[tokio::test]
