@@ -723,7 +723,7 @@ const links = document.querySelectorAll('a');
 Array.from(links).map(a =&gt; a.href);
 EOF</code></pre>
       </div>
-      <p>新版扩展对 <code>eval</code> 中等待返回的 <code>fetch()</code> 允许 25 秒，旧版可能在 8 秒后停止等待。更长的任务从一开始就用 <code>eval --background</code>。超时不会取消请求。</p>
+      <p>新版扩展对 <code>eval</code> 中直接调用并等待返回的 <code>fetch()</code> 允许 25 秒，旧版可能在 8 秒后停止等待。间接调用或更长的任务从一开始就用 <code>eval --background</code>。超时不会取消请求。</p>
 
       <h3>用 eval 调试表单 / 隐藏状态</h3>
       <div class="du-code">

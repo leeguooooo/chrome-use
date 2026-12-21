@@ -337,7 +337,7 @@ $ chrome-use open https://github.com/my-org/repo
 
 Element Plus 和 Ant Design Vue 下拉框用可见文本选择，例如 `pick @e4 --option "Tourist"`。继续前检查 `verified`。只读链接可用 `click @e4 --new-tab` 跳过网页点击处理器，查看实际网址和导航警告。
 
-新版扩展对 `eval` 中等待返回的 `fetch()` 允许 25 秒，旧版可能在 8 秒后停止等待。更长的任务从一开始就用 `eval --background`。超时不会取消请求。
+新版扩展对 `eval` 中直接调用并等待返回的 `fetch()` 允许 25 秒，旧版可能在 8 秒后停止等待。间接调用或更长的任务从一开始就用 `eval --background`。超时不会取消请求。
 
 用 `wait --fn "document.readyState === 'complete'" --timeout 60000` 等待条件成立，最长一分钟。`--observe` 在动作前后分别计时（`AGENT_BROWSER_OBSERVE_CAPTURE_MS`，默认 10000 毫秒）。动作后的采集超时，先检查页面再决定是否重试。新页面没有文字时，`read` 会等待渲染（`AGENT_BROWSER_READ_RENDER_MS`，默认 5000 毫秒）。
 
