@@ -12138,6 +12138,13 @@ impl BrowserManager {
         }
         self.pages.remove(target_index);
         self.update_active_page_after_removal(target_index);
+        // Closing the pinned tab moves the pin to the page that is now active.
+        // Left on the closed tab, the pin is a tombstone: strict routing
+        // refuses every later command until a manual `tab select`. A pin on
+        // another tab stays where it is.
+        if self.active_target_id.as_deref() == Some(target_id.as_str()) {
+            self.pin_active_target();
+        }
         self.dropped_chrome_tabs.remove(&target_id);
         self.forget_created_target(&target_id)?;
 
@@ -13401,9 +13408,23 @@ impl BrowserManager {
         self.pages.len()
     }
 
-    /// Returns the stable `tab_id` of the currently active page, if any.
+    /// The `t<N>` of the tab commands are routed to: the pinned tab when there
+    /// is a pin, else the page at `active_page_index`.
+    ///
+    /// A pin whose tab is gone answers `None`, not the page the index happens
+    /// to point at. `--tab <ref>` compares against this to decide whether it
+    /// must switch, so reading the index there left a session pinned to a
+    /// closed tab unable to recover: every command to the tab it named failed
+    /// with "the tab this command was driving is gone".
     pub fn active_tab_id(&self) -> Option<u32> {
-        self.pages.get(self.active_page_index).map(|p| p.tab_id)
+        match self.active_target_id.as_deref() {
+            Some(pin) => self
+                .pages
+                .iter()
+                .find(|p| p.target_id == pin)
+                .map(|p| p.tab_id),
+            None => self.pages.get(self.active_page_index).map(|p| p.tab_id),
+        }
     }
 
     /// Returns the stable `target_id` for a given `tab_id`, if open.

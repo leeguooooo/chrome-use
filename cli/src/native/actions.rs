@@ -828,9 +828,30 @@ fn left_vanished_frame(active_frame_id: &mut Option<String>, error: String) -> S
 }
 
 /// Whether a snapshot error says the selected frame no longer exists.
+///
+/// On the relay a cross-origin frame is driven through its own child CDP
+/// session. When that iframe is removed, the relay drops the child session
+/// and can answer `unknown sessionId <child id> for <method>` before the CLI
+/// sees the frame detach. The page's own session is always `cb-tab-<tabId>`,
+/// so an unknown session that is not one names the frame, not the tab.
 fn selected_frame_gone(error: &str) -> bool {
     error.contains("Frame with the given frameId is not found")
         || error.contains("Frame with the given id was not found")
+        || unknown_child_session(error)
+}
+
+/// Whether `error` is the relay's `unknown sessionId <id>` for a child (frame
+/// or worker) session rather than for a page's `cb-tab-*` session.
+fn unknown_child_session(error: &str) -> bool {
+    const MARK: &str = "unknown sessionId ";
+    let Some(at) = error.find(MARK) else {
+        return false;
+    };
+    let id = error[at + MARK.len()..]
+        .split_whitespace()
+        .next()
+        .unwrap_or("");
+    !id.is_empty() && !id.starts_with("cb-tab-")
 }
 
 /// The `(frameId, sessionId)` pairs of an `ABRelay.iframeSessions` reply that
@@ -33358,6 +33379,16 @@ mod frame_session_recovery_tests {
             r#"CDP error (Accessibility.getFullAXTree): {"code":-32602,"message":"Frame with the given frameId is not found."}"#
         ));
         assert!(!selected_frame_gone("CDP error: Target closed"));
+        // The relay's answer once the selected iframe's child session is
+        // gone: the frame, not the tab.
+        assert!(selected_frame_gone(
+            "CDP error (Accessibility.getFullAXTree): unknown sessionId 55B9EFD7CCCFD0E565EF3909EF64F22D for Accessibility.getFullAXTree"
+        ));
+        // A page session the relay no longer knows is a lost tab, not a frame.
+        assert!(!selected_frame_gone(
+            "CDP error (Page.navigate): unknown sessionId cb-tab-7 for Page.navigate"
+        ));
+        assert!(!selected_frame_gone("unknown sessionId "));
         let gone = r#"CDP error: {"message":"Frame with the given frameId is not found."}"#;
         let mut frame = Some("F1".to_string());
         assert!(left_vanished_frame(&mut frame, gone.to_string()).contains("frame is gone"));

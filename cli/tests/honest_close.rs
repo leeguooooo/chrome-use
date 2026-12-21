@@ -1886,3 +1886,82 @@ fn done_drops_an_inherited_record_chrome_no_longer_lists() {
 fn done_in_a_new_daemon_drops_an_inherited_record_chrome_no_longer_lists() {
     inherited_tab_closed_by_hand_case("ih937-later", true, true);
 }
+
+/// Closing a sibling tab must leave the session able to drive the tab it
+/// names next. The session drove t2 with `--tab t2`, so its pin was t2;
+/// `tab close t2` removed the page but left the pin on it. `--tab t1` then saw
+/// the page index already on t1, skipped the re-pin, and every command failed
+/// with "the tab this command was driving is gone" until a manual
+/// `tab select`.
+fn closing_the_driven_sibling_case(relay: bool) {
+    let (_fake, url) = Fake::start(relay);
+    let session = if relay { "hc-sibling-r" } else { "hc-sibling" };
+    let d = Daemon::start(session, &url, relay);
+    one_tab(&d);
+    let r = d.send(json!({"id": "n", "action": "tab_new"}));
+    assert_eq!(r["success"], true, "{r}");
+    let tabs = d.tabs();
+    assert_eq!(tabs.len(), 2, "{tabs:?}");
+    let eval = |id: &str, tab: Option<&str>| {
+        let mut cmd = json!({"id": id, "action": "evaluate", "script": "1"});
+        if let Some(tab) = tab {
+            cmd["tab"] = json!(tab);
+        }
+        d.send(cmd)
+    };
+    let r = eval("e2", Some("t2"));
+    assert_eq!(r["success"], true, "{r}");
+    let r = d.send(json!({"id": "c", "action": "tab_close", "tabId": "t2"}));
+    assert_eq!(r["success"], true, "{r}");
+    assert_eq!(r["data"]["verifiedAbsent"], true, "{r}");
+    let r = eval("e1", Some("t1"));
+    assert_eq!(r["success"], true, "--tab t1 after closing t2: {r}");
+    let r = eval("e0", None);
+    assert_eq!(r["success"], true, "a command without --tab: {r}");
+    let r = d.send(json!({"id": "l", "action": "tab_list"}));
+    let rows = r["data"]["tabs"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{r}");
+    assert_eq!(rows[0]["tabId"], "t1", "{r}");
+    assert_eq!(rows[0]["active"], true, "t1 is not the session's tab: {r}");
+}
+
+#[test]
+fn closing_the_driven_sibling_leaves_the_named_tab_drivable() {
+    closing_the_driven_sibling_case(false);
+}
+
+#[test]
+fn closing_the_driven_sibling_leaves_the_named_tab_drivable_over_the_relay() {
+    closing_the_driven_sibling_case(true);
+}
+
+/// Closing the pinned tab itself moves the session to the tab that remains,
+/// instead of leaving it pinned to the closed one.
+fn closing_the_pinned_tab_case(relay: bool) {
+    let (_fake, url) = Fake::start(relay);
+    let session = if relay { "hc-pinned-r" } else { "hc-pinned" };
+    let d = Daemon::start(session, &url, relay);
+    one_tab(&d);
+    let r = d.send(json!({"id": "n", "action": "tab_new"}));
+    assert_eq!(r["success"], true, "{r}");
+    let r = d.send(json!({"id": "c", "action": "tab_close"}));
+    assert_eq!(r["success"], true, "{r}");
+    assert_eq!(r["data"]["tabId"], "t2", "{r}");
+    let r = d.send(json!({"id": "e", "action": "evaluate", "script": "1"}));
+    assert_eq!(
+        r["success"], true,
+        "a command after closing the pinned tab: {r}"
+    );
+    let r = d.send(json!({"id": "l", "action": "tab_list"}));
+    assert_eq!(r["data"]["tabs"][0]["active"], true, "{r}");
+}
+
+#[test]
+fn closing_the_pinned_tab_moves_the_session_to_the_remaining_tab() {
+    closing_the_pinned_tab_case(false);
+}
+
+#[test]
+fn closing_the_pinned_tab_moves_the_session_to_the_remaining_tab_over_the_relay() {
+    closing_the_pinned_tab_case(true);
+}
