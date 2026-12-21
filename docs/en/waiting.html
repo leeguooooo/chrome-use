@@ -197,7 +197,11 @@
       <p>
         <code>AGENT_BROWSER_SETTLE_MS</code> sets the ceiling globally (0 disables
         the wait) and <code>AGENT_BROWSER_SETTLE_QUIET_MS</code> sets the quiet
-        window. Waiting for something <strong>specific</strong> is still
+        window. Server-sent events, WebSockets, media, recognized long-poll endpoints and analytics beacons never
+        finish on their own, so the network signal ignores them. <code>--observe</code> gives its
+        reads of the page 10 seconds before and 10 after the action
+        (<code>AGENT_BROWSER_OBSERVE_CAPTURE_MS</code>); a page stuck in a long task fails the
+        command with <code>observe_timeout</code>, which says whether the action was performed. Waiting for something <strong>specific</strong> is still
         <code>wait</code>'s job: the settle knows the page stopped, not that what
         you wanted appeared.
       </p>
