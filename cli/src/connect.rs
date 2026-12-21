@@ -8559,8 +8559,12 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
             None
         );
         drop(listener);
+        // On Windows the TCP stack can take over a second to report a
+        // loopback refusal. Keep the production deadline and the separate
+        // timeout assertion above. This check needs a conclusive refusal.
+        let seconds = if cfg!(windows) { 5 } else { 1 };
         assert_eq!(
-            relay_endpoint_accepts_within(&url, std::time::Duration::from_secs(1)),
+            relay_endpoint_accepts_within(&url, std::time::Duration::from_secs(seconds)),
             Some(false)
         );
         // Port 1 (outside the ephemeral range, so no self-connect): refused.
