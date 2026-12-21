@@ -47,6 +47,7 @@ driven: with no tab of your own, `eval`, `snapshot` and clicks are refused
 instead of landing on it. `open <url>` starts your own tab; `tab adopt`
 takes that one only when the user asked you to work in it. `tabs cleanup` clears
 ended sessions' groups now, when the user asks for that.
+After `done` or `close`, `tab list` says the session ended and opens nothing.
 Extension 0.5.48 has a separate guarded native-grouping capability for Thermo;
 it does not grant chrome-use sessions ownership of the user's tabs.
 
@@ -66,6 +67,12 @@ The user is working in the same Chrome. Never use `--activate`, `--front` or
 in front of a window and can bring Chrome over whatever the user is doing.
 Never `tab adopt` a tab the user opened unless they asked you to work in it;
 your own tabs are the ones in your group, and that is where you work.
+A popup or OAuth window your own tab opened is yours, also when it appeared
+after the click returned and `tab adopt` or `tab list` picks it up later —
+on the relay once Chrome attributes it to this session and the extension
+confirms it as an agent popup — so `tab close` and `done` close it like a tab
+you opened; unconfirmed popups keep their existing ownership and are not
+closed by `done`.
 When the user asks which tabs they have open, or to find one of their tabs,
 run `tab list --all`: every tab of the connected profile, across windows, by
 observation only (nothing is attached or activated, no page is read). Each

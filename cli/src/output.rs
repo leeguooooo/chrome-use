@@ -1788,6 +1788,13 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
         }
         // Tabs
         if let Some(tabs) = data.get("tabs").and_then(|v| v.as_array()) {
+            // The session ended (`done`/`close`): no tabs, and why.
+            if tabs.is_empty() && data.get("ended").and_then(|v| v.as_bool()) == Some(true) {
+                if let Some(note) = data.get("note").and_then(|v| v.as_str()) {
+                    println!("{} {}", color::dim("·"), note);
+                    return;
+                }
+            }
             // `tab list --full` prints untruncated URLs so a long SSO/redirect
             // URL can actually be re-opened after a stale session (issue #19).
             let full = data.get("full").and_then(|v| v.as_bool()).unwrap_or(false);

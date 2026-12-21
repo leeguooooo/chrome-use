@@ -35,6 +35,12 @@ struct Tab {
     other_session: bool,
     /// The extension created it (an agent tab).
     agent: bool,
+    /// Chrome's `openerTabId`: the tab whose page opened this one.
+    opener: Option<i64>,
+    /// The extension recorded it as an agent pop-up (`agentPopup`).
+    agent_popup: bool,
+    /// Chrome's `groupId` (`-1` when ungrouped).
+    group_id: i64,
 }
 
 #[derive(Default)]
@@ -66,6 +72,9 @@ fn tab(target: &str, chrome_id: i64, window: i64, index: i64, url: &str) -> Tab 
         attached: false,
         other_session: false,
         agent: false,
+        opener: None,
+        agent_popup: false,
+        group_id: -1,
     }
 }
 
@@ -159,9 +168,22 @@ impl Fake {
     }
 
     fn chrome_tab_json(t: &Tab) -> Value {
-        json!({"id": t.chrome_id, "windowId": t.window, "index": t.index, "active": t.active,
-               "pinned": t.pinned, "incognito": false, "discarded": false, "audible": false,
-               "groupId": -1, "title": t.title, "url": t.url})
+        let mut v = json!({"id": t.chrome_id, "windowId": t.window, "index": t.index,
+               "active": t.active, "pinned": t.pinned, "incognito": false, "discarded": false,
+               "audible": false, "groupId": t.group_id, "title": t.title, "url": t.url});
+        if let Some(opener) = t.opener {
+            v["openerTabId"] = json!(opener);
+        }
+        v
+    }
+
+    /// Chrome's CDP `openerId` for `t`: its opener tab's targetId.
+    fn opener_target(b: &Browser, t: &Tab) -> Option<String> {
+        let opener = t.opener?;
+        b.tabs
+            .iter()
+            .find(|o| o.chrome_id == opener)
+            .map(|o| o.target.clone())
     }
 
     fn session_of(relay: bool, t: &Tab) -> String {
@@ -223,7 +245,7 @@ impl Fake {
                 };
                 t.attached = true;
                 json!({"attached": true, "chromeTabId": id, "targetId": t.target,
-                       "url": t.url, "title": t.title, "agentPopup": false})
+                       "url": t.url, "title": t.title, "agentPopup": t.agent_popup})
             }
             "ABExt.releaseTab" if relay => {
                 if !b.caps.iter().any(|c| c == "releaseTab") {
@@ -259,9 +281,15 @@ impl Fake {
                     .iter()
                     .filter(|t| !relay || (t.attached && !t.other_session))
                     .map(|t| {
-                        json!({"targetId": t.target, "type": "page", "title": t.title,
-                                    "url": t.url, "attached": t.attached,
-                                    "browserContextId": "C1"})
+                        let mut info = json!({"targetId": t.target, "type": "page",
+                                    "title": t.title, "url": t.url, "attached": t.attached,
+                                    "browserContextId": "C1"});
+                        // Chrome's own endpoint names the opener; the relay's
+                        // synthesized list does not.
+                        if let Some(opener) = Self::opener_target(&b, t).filter(|_| !relay) {
+                            info["openerId"] = json!(opener);
+                        }
+                        info
                     })
                     .collect();
                 json!({"targetInfos": list})
@@ -1127,4 +1155,495 @@ fn mcp_lists_all_tabs_and_forces_only_on_request() {
     assert_eq!(data["forced"], true, "{data}");
     assert_eq!(data["forcedTab"]["owner"]["kind"], "user");
     no_activation(&fake.since(mark), "MCP eval force");
+}
+
+/// `ownership` of each target in a `tab list` reply.
+fn ownership_of(list: &Value, target: &str) -> String {
+    list["data"]["tabs"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{list}"))
+        .iter()
+        .find(|t| t["targetId"] == target)
+        .map(|t| t["ownership"].as_str().unwrap_or("").to_string())
+        .unwrap_or_else(|| panic!("no {target}: {list}"))
+}
+
+/// The `t<N>` of `target` in a `tab list` reply.
+fn tab_ref_of(list: &Value, target: &str) -> String {
+    list["data"]["tabs"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{list}"))
+        .iter()
+        .find(|t| t["targetId"] == target)
+        .and_then(|t| t["tabId"].as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| panic!("no {target}: {list}"))
+}
+
+/// A sign-in pop-up the session's own tab opened only after the click
+/// returned (an OAuth button that waits on its backend first), adopted later
+/// with `tab adopt chrome-tab:<id>`, is the session's own: `tab close` closes
+/// it without `--force`. A user's tab adopted the same way stays the user's,
+/// and so does a pop-up the extension did not confirm as an agent pop-up.
+#[test]
+fn a_late_popup_from_the_sessions_own_tab_is_its_own_after_adopt() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-own-popup", &url, true);
+    d.ok(&["tab", "list"]);
+    {
+        let mut b = fake.0.lock().unwrap();
+        let mine = b
+            .tabs
+            .iter()
+            .find(|t| t.target == "MINE1")
+            .unwrap()
+            .chrome_id;
+        let mut popup = tab("POP1", 601, 3, 0, "https://sso.example/authorize");
+        popup.opener = Some(mine);
+        popup.agent_popup = true;
+        b.tabs.push(popup);
+        let mut unconfirmed = tab("POP2", 602, 3, 1, "https://pay.example/");
+        unconfirmed.opener = Some(mine);
+        b.tabs.push(unconfirmed);
+    }
+
+    d.ok(&["tab", "adopt", "chrome-tab:601"]);
+    d.ok(&["tab", "adopt", "chrome-tab:602"]);
+    d.ok(&["tab", "adopt", "chrome-tab:102"]);
+    let list = d.ok(&["tab", "list"]);
+    assert_eq!(ownership_of(&list, "POP1"), "created", "{list}");
+    assert_eq!(ownership_of(&list, "POP2"), "adopted", "{list}");
+    assert_eq!(ownership_of(&list, "UB"), "adopted", "{list}");
+
+    let v = d.ok(&["tab", "close", &tab_ref_of(&list, "POP1")]);
+    assert_eq!(v["data"]["verifiedAbsent"], true, "{v}");
+    assert!(!fake.open("POP1"), "the session's own pop-up is still open");
+    let v = d.json(&["tab", "close", &tab_ref_of(&list, "UB")]);
+    assert_eq!(v["success"], false, "{v}");
+    assert!(fake.open("UB"));
+    d.ok(&["done"]);
+    assert!(!fake.open("MINE1"));
+    assert!(fake.open("POP2"), "an unconfirmed pop-up was closed");
+    assert!(fake.open("UB"), "the user's tab was closed");
+}
+
+/// The same pop-up, attached by the extension and picked up by a plain `tab
+/// list` instead of `tab adopt`, is the session's own too, and `done` closes it.
+#[test]
+fn a_late_popup_picked_up_by_tab_list_is_closed_by_done() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-list-popup", &url, true);
+    d.ok(&["tab", "list"]);
+    {
+        let mut b = fake.0.lock().unwrap();
+        let mine = b
+            .tabs
+            .iter()
+            .find(|t| t.target == "MINE1")
+            .unwrap()
+            .chrome_id;
+        let mut popup = tab("POP1", 601, 3, 0, "https://sso.example/authorize");
+        popup.opener = Some(mine);
+        popup.agent_popup = true;
+        popup.attached = true;
+        b.tabs.push(popup);
+    }
+
+    let list = d.ok(&["tab", "list"]);
+    assert_eq!(ownership_of(&list, "POP1"), "created", "{list}");
+    d.ok(&["done"]);
+    assert!(!fake.open("POP1"), "`done` left the session's pop-up open");
+    assert!(fake.open("UA") && fake.open("UB") && fake.open("UC"));
+}
+
+/// Direct CDP: Chrome's `openerId` names the session's own tab, so a pop-up
+/// it opened is the session's own whether `tab adopt` or `tab list` attaches
+/// it. The user's tabs stay the user's.
+#[test]
+fn direct_cdp_popup_opened_by_the_sessions_tab_is_its_own() {
+    let a = tab("UA", 1, 1, 0, "https://mail.example/inbox");
+    let (fake, url) = Fake::start(false, vec![a], &[]);
+    let d = Daemon::start("at-cdp-popup", &url, false);
+    d.ok(&["tab", "new", "https://app.example/login"]);
+    let mine = {
+        let mut b = fake.0.lock().unwrap();
+        let mine = b
+            .tabs
+            .iter()
+            .find(|t| t.target == "MINE1")
+            .unwrap()
+            .chrome_id;
+        let mut popup = tab("POP1", 601, 2, 0, "https://sso.example/authorize");
+        popup.opener = Some(mine);
+        b.tabs.push(popup);
+        let mut users = tab("UPOP", 602, 1, 1, "https://mail.example/compose");
+        users.opener = Some(1);
+        b.tabs.push(users);
+        mine
+    };
+
+    d.ok(&["tab", "adopt", "POP1"]);
+    d.ok(&["tab", "adopt", "UPOP"]);
+    let list = d.ok(&["tab", "list"]);
+    assert_eq!(ownership_of(&list, "POP1"), "created", "{list}");
+    assert_eq!(ownership_of(&list, "UPOP"), "adopted", "{list}");
+    let v = d.ok(&["tab", "close", &tab_ref_of(&list, "POP1")]);
+    assert_eq!(v["data"]["verifiedAbsent"], true, "{v}");
+    assert!(!fake.open("POP1"));
+
+    {
+        let mut popup = tab("POP2", 603, 2, 0, "https://sso.example/again");
+        popup.opener = Some(mine);
+        fake.0.lock().unwrap().tabs.push(popup);
+    }
+    let list = d.ok(&["tab", "list"]);
+    assert_eq!(ownership_of(&list, "POP2"), "created", "{list}");
+    assert_eq!(ownership_of(&list, "UA"), "foreign", "{list}");
+    d.ok(&["done"]);
+    assert!(!fake.open("POP2"), "`done` left the session's pop-up open");
+    assert!(fake.open("UA") && fake.open("UPOP"));
+}
+
+/// `tab list` after `done` answers "no tabs" and connects to nothing: over
+/// the relay, connecting opened a blank tab only to list it, and left it.
+#[test]
+fn tab_list_after_done_opens_nothing() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-after-done", &url, true);
+    d.ok(&["tab", "new", "https://mine.example/work"]);
+    d.ok(&["done"]);
+    let created = fake.0.lock().unwrap().created;
+    let v = d.ok(&["tab", "list"]);
+    assert_eq!(v["data"]["ended"], true, "{v}");
+    assert_eq!(v["data"]["tabs"], json!([]), "{v}");
+    let out = d.cli(&["tab", "list"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("This session has ended"), "{text}");
+    assert_eq!(
+        fake.0.lock().unwrap().created,
+        created,
+        "tab list opened a tab: {v}"
+    );
+    // Starting work again clears the mark.
+    d.ok(&["tab", "new", "https://mine.example/again"]);
+    let v = d.ok(&["tab", "list"]);
+    assert!(v["data"].get("ended").is_none(), "{v}");
+}
+
+/// Explicit `connect` (dispatched as `launch`) clears the ended marker on
+/// success so a subsequent `tab list` after the daemon exits does not report
+/// the session as ended; a failed `connect` leaves the marker intact.
+#[test]
+fn connect_after_done_clears_ended_marker() {
+    let a = tab("UA", 1, 1, 0, "https://mail.example/inbox");
+    let (fake, url) = Fake::start(false, vec![a], &[]);
+    let d = Daemon::start("at-connect-ended", &url, false);
+    d.ok(&["tab", "new", "https://app.example/work"]);
+    d.ok(&["done"]);
+
+    let ended_path = d.sock.path().join("at-connect-ended.ended");
+    assert!(ended_path.exists(), "done should write the ended marker");
+
+    // Failed connect must not clear the ended marker.
+    let failed = d.json(&["connect", "ws://127.0.0.1:1/devtools/browser/nope"]);
+    assert_eq!(failed["success"], false, "{failed}");
+    assert!(
+        ended_path.exists(),
+        "failed connect must preserve the ended marker"
+    );
+
+    // Successful explicit connect clears the ended marker.
+    d.ok(&["connect", &url]);
+    assert!(
+        !ended_path.exists(),
+        "successful connect must clear the ended marker"
+    );
+
+    // Even after the daemon exits without `done`/`close`, `tab list` must not
+    // report the session as ended.
+    let _ = fake.open("UA");
+    let v = d.ok(&["tab", "list"]);
+    assert!(v["data"].get("ended").is_none(), "{v}");
+}
+
+/// When another session runs `close --all`, the affected session's first
+/// `tab list` reports the external close reason without opening any tab, and
+/// preserves the marker so a later reconnecting command still warns too.
+#[test]
+fn tab_list_after_close_all_from_other_session_reports_reason() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-victim", &url, true);
+    d.ok(&["tab", "new", "https://mine.example/work"]);
+    // Write a pid file so `close --all` discovers `at-victim` as a live session.
+    std::fs::write(
+        d.sock.path().join("at-victim.pid"),
+        d.child.id().to_string(),
+    )
+    .unwrap();
+
+    // Another session runs `close --all --force`.
+    let mut killer = Command::new(BIN);
+    d.env(&mut killer)
+        .env_remove("AGENT_BROWSER_SESSION")
+        .args(["--session", "at-killer", "close", "--all", "--force"]);
+    let kout = killer.output().expect("run close --all");
+    assert!(
+        kout.status.success(),
+        "close --all failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&kout.stdout),
+        String::from_utf8_lossy(&kout.stderr)
+    );
+
+    // Wait for victim daemon to finish exiting.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while d.sock_path().exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let created = fake.0.lock().unwrap().created;
+    let v = d.ok(&["tab", "list"]);
+    assert_eq!(v["data"]["ended"], true, "{v}");
+    assert_eq!(v["data"]["tabs"], json!([]), "{v}");
+    let reason = v["data"]["reason"].as_str().unwrap_or("");
+    assert!(
+        reason.contains("at-killer") && reason.contains("close --all"),
+        "expected external close reason in JSON: {v}"
+    );
+    let note = v["data"]["note"].as_str().unwrap_or("");
+    assert!(
+        note.contains("at-killer") && note.contains("close --all"),
+        "expected external close reason in note: {v}"
+    );
+    let out = d.cli(&["tab", "list"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.contains("at-killer") && text.contains("close --all"),
+        "{text}"
+    );
+    assert_eq!(
+        fake.0.lock().unwrap().created,
+        created,
+        "tab list after close --all opened a tab: {v}"
+    );
+    assert!(
+        d.sock.path().join("at-victim.reaped").exists(),
+        "tab list must peek, not consume, the external close reason"
+    );
+}
+
+/// Re-adopting a pop-up after `keep` must not restore deletion rights; only
+/// `keep --release` may do so. Tested on both relay and direct CDP.
+#[test]
+fn re_adopting_a_kept_popup_preserves_keep_protection() {
+    // Relay: `tab adopt chrome-tab:<id>`
+    {
+        let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+        let d = Daemon::start("at-keep-relay", &url, true);
+        d.ok(&["tab", "list"]);
+        {
+            let mut b = fake.0.lock().unwrap();
+            let mine = b
+                .tabs
+                .iter()
+                .find(|t| t.target == "MINE1")
+                .unwrap()
+                .chrome_id;
+            let mut popup = tab("POP1", 601, 3, 0, "https://sso.example/deliverable");
+            popup.opener = Some(mine);
+            popup.agent_popup = true;
+            b.tabs.push(popup);
+        }
+
+        d.ok(&["tab", "adopt", "chrome-tab:601"]);
+        let list = d.ok(&["tab", "list"]);
+        assert_eq!(ownership_of(&list, "POP1"), "created", "{list}");
+
+        d.ok(&["keep"]);
+        // Re-adopting POP1 grants drive access only; it must stay exempt from close.
+        d.ok(&["tab", "adopt", "chrome-tab:601"]);
+        let list = d.ok(&["tab", "list"]);
+        assert_eq!(ownership_of(&list, "POP1"), "adopted", "{list}");
+        let close_refused = d.json(&["tab", "close", &tab_ref_of(&list, "POP1")]);
+        assert_eq!(close_refused["success"], false, "{close_refused}");
+        assert!(fake.open("POP1"));
+
+        d.ok(&["done"]);
+        assert!(!fake.open("MINE1"));
+        assert!(
+            fake.open("POP1"),
+            "`done` closed a kept pop-up after re-adopt"
+        );
+    }
+
+    // Direct CDP: `tab adopt <targetId>`
+    {
+        let a = tab("UA", 1, 1, 0, "https://mail.example/inbox");
+        let (fake, url) = Fake::start(false, vec![a], &[]);
+        let d = Daemon::start("at-keep-cdp", &url, false);
+        d.ok(&["tab", "new", "https://app.example/login"]);
+        {
+            let mut b = fake.0.lock().unwrap();
+            let mine = b
+                .tabs
+                .iter()
+                .find(|t| t.target == "MINE1")
+                .unwrap()
+                .chrome_id;
+            let mut popup = tab("POP1", 601, 2, 0, "https://sso.example/deliverable");
+            popup.opener = Some(mine);
+            b.tabs.push(popup);
+        }
+
+        d.ok(&["tab", "adopt", "POP1"]);
+        let list = d.ok(&["tab", "list"]);
+        assert_eq!(ownership_of(&list, "POP1"), "created", "{list}");
+
+        d.ok(&["keep"]);
+        d.ok(&["tab", "adopt", "POP1"]);
+        let list = d.ok(&["tab", "list"]);
+        assert_eq!(ownership_of(&list, "POP1"), "adopted", "{list}");
+
+        d.ok(&["done"]);
+        assert!(!fake.open("MINE1"));
+        assert!(fake.open("POP1"), "`done` closed a kept direct-CDP pop-up");
+    }
+}
+
+/// Two sessions sharing a project tab group: adopting the other session's
+/// confirmed pop-up grants drive access only (never deletion rights), while
+/// adopting this session's own pop-up still claims it.
+#[test]
+fn shared_project_group_adopt_does_not_claim_other_sessions_popup() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let mut d = Daemon::start("at-proj-a", &url, true);
+    d.ok(&["tab", "list"]);
+    // Put at-proj-a and at-proj-b in the same project group.
+    std::fs::write(d.sock.path().join("at-proj-a.group"), "proj-shared").unwrap();
+    std::fs::write(d.sock.path().join("at-proj-b.group"), "proj-shared").unwrap();
+    d.other_session("at-proj-b", &["OTHER1"], true);
+
+    {
+        let mut b = fake.0.lock().unwrap();
+        let mine = b.tabs.iter_mut().find(|t| t.target == "MINE1").unwrap();
+        mine.group_id = 7;
+        let mine_id = mine.chrome_id;
+
+        let mut other = tab("OTHER1", 700, 1, 20, "https://b.example/app");
+        other.group_id = 7;
+        other.other_session = true;
+        other.agent = true;
+        b.tabs.push(other);
+
+        // Session B's pop-up in the shared group, confirmed globally by the extension.
+        let mut b_popup = tab("BPOP", 701, 1, 21, "https://sso.example/b");
+        b_popup.group_id = 7;
+        b_popup.opener = Some(700);
+        b_popup.agent_popup = true;
+        b.tabs.push(b_popup);
+
+        // Session A's own pop-up in the shared group (opener is A's tab).
+        let mut a_popup = tab("APOP", 702, 1, 22, "https://sso.example/a");
+        a_popup.group_id = 7;
+        a_popup.opener = Some(mine_id);
+        a_popup.agent_popup = true;
+        b.tabs.push(a_popup);
+    }
+
+    d.ok(&["tab", "adopt", "chrome-tab:701"]);
+    d.ok(&["tab", "adopt", "chrome-tab:702"]);
+    let list = d.ok(&["tab", "list"]);
+    assert_eq!(
+        ownership_of(&list, "BPOP"),
+        "adopted",
+        "adopting B's pop-up in a shared group must not grant deletion rights: {list}"
+    );
+    assert_eq!(ownership_of(&list, "APOP"), "created", "{list}");
+
+    d.ok(&["done"]);
+    assert!(!fake.open("MINE1"));
+    assert!(!fake.open("APOP"));
+    assert!(
+        fake.open("BPOP"),
+        "Session A's `done` closed Session B's pop-up"
+    );
+    assert!(fake.open("OTHER1"));
+}
+
+/// Multi-hop pop-ups (created A -> pop-up B -> pop-up C) are both claimed
+/// even when Chrome enumerates `[C, B]` (child before parent).
+#[test]
+fn popup_ancestry_is_claimed_regardless_of_enumeration_order() {
+    // Direct CDP: Target.getTargets returns `[UA, MINE1, POP_C, POP_B]`.
+    {
+        let a = tab("UA", 1, 1, 0, "https://mail.example/inbox");
+        let (fake, url) = Fake::start(false, vec![a], &[]);
+        let d = Daemon::start("at-chain-cdp", &url, false);
+        d.ok(&["tab", "new", "https://app.example/login"]);
+        {
+            let mut b = fake.0.lock().unwrap();
+            let mine = b
+                .tabs
+                .iter()
+                .find(|t| t.target == "MINE1")
+                .unwrap()
+                .chrome_id;
+            let mut pop_c = tab("POP_C", 612, 2, 1, "https://mfa.example/verify");
+            pop_c.opener = Some(611);
+            let mut pop_b = tab("POP_B", 611, 2, 0, "https://sso.example/authorize");
+            pop_b.opener = Some(mine);
+            // Push C before B so Target.getTargets enumerates C first.
+            b.tabs.push(pop_c);
+            b.tabs.push(pop_b);
+        }
+
+        let list = d.ok(&["tab", "list"]);
+        assert_eq!(ownership_of(&list, "POP_B"), "created", "{list}");
+        assert_eq!(
+            ownership_of(&list, "POP_C"),
+            "created",
+            "child pop-up enumerated before parent was left unclaimed: {list}"
+        );
+        d.ok(&["done"]);
+        assert!(!fake.open("POP_B"));
+        assert!(!fake.open("POP_C"));
+        assert!(fake.open("UA"));
+    }
+
+    // Relay: Target.getTargets returns `[..., POP_C, POP_B]`.
+    {
+        let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+        let d = Daemon::start("at-chain-relay", &url, true);
+        d.ok(&["tab", "list"]);
+        {
+            let mut b = fake.0.lock().unwrap();
+            let mine = b
+                .tabs
+                .iter()
+                .find(|t| t.target == "MINE1")
+                .unwrap()
+                .chrome_id;
+            let mut pop_c = tab("POP_C", 612, 3, 1, "https://mfa.example/verify");
+            pop_c.opener = Some(611);
+            pop_c.agent_popup = true;
+            pop_c.attached = true;
+            let mut pop_b = tab("POP_B", 611, 3, 0, "https://sso.example/authorize");
+            pop_b.opener = Some(mine);
+            pop_b.agent_popup = true;
+            pop_b.attached = true;
+            b.tabs.push(pop_c);
+            b.tabs.push(pop_b);
+        }
+
+        let list = d.ok(&["tab", "list"]);
+        assert_eq!(ownership_of(&list, "POP_B"), "created", "{list}");
+        assert_eq!(
+            ownership_of(&list, "POP_C"),
+            "created",
+            "relay child pop-up enumerated before parent was left unclaimed: {list}"
+        );
+        d.ok(&["done"]);
+        assert!(!fake.open("POP_B"));
+        assert!(!fake.open("POP_C"));
+        assert!(fake.open("UA") && fake.open("UB") && fake.open("UC"));
+    }
 }

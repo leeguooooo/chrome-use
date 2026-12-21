@@ -79,6 +79,19 @@ pub fn mark_session_closed(session: &str, reason: &str) {
     }
 }
 
+/// Read the marker without removing it, if a previous daemon or external close
+/// left one (used by `tab list` on an ended session so the first reply still
+/// names the external close, while a later reconnect still reports replacement).
+pub fn peek_reaped_marker(session: &str) -> Option<String> {
+    let path = reaped_marker_path(session);
+    let reason = fs::read_to_string(&path).ok()?;
+    let reason = reason.trim();
+    if reason.is_empty() {
+        return None;
+    }
+    Some(reason.to_string())
+}
+
 /// Read and clear the marker, if the previous daemon left one.
 pub fn take_reaped_marker(session: &str) -> Option<String> {
     let path = reaped_marker_path(session);
