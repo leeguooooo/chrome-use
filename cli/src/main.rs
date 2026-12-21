@@ -2576,6 +2576,17 @@ fn main() {
         );
     }
 
+    // Refused before any daemon is reached: as the global flag it would be
+    // "ignored" on a running session, or restart a launched browser.
+    if let Some(refusal) = flags::wait_state_flag_misuse(&args) {
+        if flags.json {
+            print_json_error(refusal);
+        } else {
+            eprintln!("{} {refusal}", color::error_indicator());
+        }
+        exit(1);
+    }
+
     // `chrome-use help [command]` is what agents type for help.
     if clean.first().map(String::as_str) == Some("help") {
         clean.remove(0);

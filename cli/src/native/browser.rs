@@ -7281,7 +7281,12 @@ impl BrowserManager {
         if nav_result.loader_id.is_some() && wait_until != WaitUntil::None {
             let wait_started = std::time::Instant::now();
             if let Err(e) = self
-                .wait_for_lifecycle(wait_until, &session_id, &mut lifecycle_rx)
+                .wait_for_lifecycle(
+                    wait_until,
+                    &session_id,
+                    &mut lifecycle_rx,
+                    self.default_timeout_ms,
+                )
                 .await
             {
                 if is_debugger_access_denied(&e) {
@@ -7434,7 +7439,7 @@ impl BrowserManager {
             .to_string();
         let mut unfinished = None;
         if let Err(error) = self
-            .wait_for_lifecycle_external(wait_until, &session_id)
+            .wait_for_lifecycle_external(wait_until, &session_id, self.default_timeout_ms)
             .await
         {
             let continued = self
@@ -7678,8 +7683,13 @@ impl BrowserManager {
         if kind == JumpEvent::Started && wait_until != WaitUntil::None {
             let waited = match wait_until {
                 WaitUntil::NetworkIdle => {
-                    self.wait_for_lifecycle(wait_until, &session_id, &mut rx)
-                        .await
+                    self.wait_for_lifecycle(
+                        wait_until,
+                        &session_id,
+                        &mut rx,
+                        self.default_timeout_ms,
+                    )
+                    .await
                 }
                 _ => {
                     let event_name = if wait_until == WaitUntil::Load {
@@ -7747,8 +7757,9 @@ impl BrowserManager {
         wait_until: WaitUntil,
         session_id: &str,
         rx: &mut broadcast::Receiver<CdpEvent>,
+        timeout_ms: u64,
     ) -> Result<(), String> {
-        let wait = self.wait_for_lifecycle_event(wait_until, session_id, rx);
+        let wait = self.wait_for_lifecycle_event(wait_until, session_id, rx, timeout_ms);
         if self.on_relay() && wait_until != WaitUntil::None {
             wait_with_access_checks(
                 wait,
@@ -7771,15 +7782,18 @@ impl BrowserManager {
         wait_until: WaitUntil,
         session_id: &str,
         rx: &mut broadcast::Receiver<CdpEvent>,
+        timeout_ms: u64,
     ) -> Result<(), String> {
         let event_name = match wait_until {
             WaitUntil::Load => "Page.loadEventFired",
             WaitUntil::DomContentLoaded => "Page.domContentEventFired",
-            WaitUntil::NetworkIdle => return self.wait_for_network_idle(session_id, rx).await,
+            WaitUntil::NetworkIdle => {
+                return self.wait_for_network_idle(session_id, rx, timeout_ms).await
+            }
             WaitUntil::None => return Ok(()),
         };
 
-        let timeout = tokio::time::Duration::from_millis(self.default_timeout_ms);
+        let timeout = tokio::time::Duration::from_millis(timeout_ms);
 
         tokio::time::timeout(timeout, async {
             loop {
@@ -7805,8 +7819,9 @@ impl BrowserManager {
         &self,
         session_id: &str,
         rx: &mut broadcast::Receiver<CdpEvent>,
+        timeout_ms: u64,
     ) -> Result<(), String> {
-        let timeout = tokio::time::Duration::from_millis(self.default_timeout_ms);
+        let timeout = tokio::time::Duration::from_millis(timeout_ms);
         poll_network_idle(session_id, rx, timeout).await
     }
 
@@ -8041,10 +8056,13 @@ impl BrowserManager {
         self.evaluate(expression, None).await
     }
 
+    /// Wait for `wait_until` on `session_id`, giving the lifecycle event
+    /// `timeout_ms` to arrive.
     pub async fn wait_for_lifecycle_external(
         &self,
         wait_until: WaitUntil,
         session_id: &str,
+        timeout_ms: u64,
     ) -> Result<(), String> {
         // Subscribe before probing so a lifecycle event that fires between
         // the probe and the wait cannot be missed.
@@ -8093,7 +8111,7 @@ impl BrowserManager {
             }
         }
 
-        self.wait_for_lifecycle(wait_until, session_id, &mut rx)
+        self.wait_for_lifecycle(wait_until, session_id, &mut rx, timeout_ms)
             .await
     }
 

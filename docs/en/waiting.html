@@ -120,6 +120,7 @@
         <div class="du-callout-title">⚠️ Avoid bare wait 2000</div>
         Outside of debugging, don't use a fixed-millisecond <code>wait 2000</code> — it makes scripts slow and brittle.
         The timeout defaults to 25 seconds, so waiting on a real condition never costs much, and it continues the <strong>instant</strong> the condition is met.
+        <code>--timeout &lt;ms&gt;</code> sets another timeout for any condition-based <code>wait</code> (numeric <code>wait &lt;ms&gt;</code> always sleeps for its positional duration).
       </div>
 
       <hr class="du-divider" />
