@@ -71,7 +71,7 @@ These fail loudly instead of reporting a success that did not happen:
 
 A click stopped before the press because the target no longer owned the click
 point ("no mouse button was sent") is retried once by itself while the same
-document remains loaded.
+document remains loaded. If a wheel gesture already moved the page to clear a sticky header, the click stops without retrying. Take a fresh snapshot.
 
 ## Before you write `eval`
 

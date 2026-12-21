@@ -580,7 +580,13 @@ async fn click_reporting_once(
             )
             .await
             {
-                let retry_epoch = target.and_then(|t| t.epoch.map(|e| (t.session_id, e)));
+                // A wheel recovery has already acted on the page. Do not
+                // replay that gesture or chase a target that moved after it.
+                let retry_epoch = if scroll.header_recovered {
+                    None
+                } else {
+                    target.and_then(|t| t.epoch.map(|e| (t.session_id, e)))
+                };
                 return Err(ClickAttemptError {
                     message,
                     retry_epoch,
@@ -1071,13 +1077,7 @@ async fn scroll_into_view_if_needed(
         )
         .await?;
         wait_for_paint_settled(client, &target.session_id).await;
-        if let Err(message) = verify_live_click_target(client, &target, None).await {
-            let retry_epoch = target.epoch.map(|e| (target.session_id, e));
-            return Err(ClickAttemptError {
-                message,
-                retry_epoch,
-            });
-        }
+        verify_live_click_target(client, &target, None).await?;
         true
     } else {
         // Keep the existing optional disabled probe for ordinary clicks.
