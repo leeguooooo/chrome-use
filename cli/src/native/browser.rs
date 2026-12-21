@@ -2988,6 +2988,30 @@ fn replace_connect_blank(relay: bool, scratch: bool, url: &str) -> bool {
     relay && scratch && !crate::group_lifecycle::is_blank_url(url)
 }
 
+/// `tab new <url>`'s ready probe answers `"<readyState> <href>"`. A new tab's
+/// first document is the initial `about:blank`, which is already `complete`
+/// before the requested page commits: ready means the requested page has
+/// replaced it.
+fn new_tab_document_ready(probe: &str, requested: &str) -> bool {
+    let (state, href) = probe.split_once(' ').unwrap_or((probe, ""));
+    matches!(state, "complete" | "interactive")
+        && (crate::group_lifecycle::is_blank_url(requested)
+            || !crate::group_lifecycle::is_blank_url(href))
+}
+
+/// `tab new <url>` still on a blank page after its wait says so, instead of
+/// reporting `about:blank` as if it were the page.
+fn new_tab_still_blank_warning(requested: &str, page_url: &str) -> Option<String> {
+    (!crate::group_lifecycle::is_blank_url(requested)
+        && crate::group_lifecycle::is_blank_url(page_url))
+    .then(|| {
+        format!(
+            "the new tab has not left about:blank yet; {requested} may still be loading. \
+             Check with `chrome-use get url` before acting on it"
+        )
+    })
+}
+
 /// A tab address that is no page: none, an `about:` document (blank,
 /// srcdoc) or Chrome's error page (`chrome-error://chromewebdata/`).
 fn is_blank_or_error_url(url: &str) -> bool {
@@ -4713,6 +4737,10 @@ pub struct BrowserManager {
     /// daemon connected and that it has no record of creating. Never adopted
     /// implicitly (see [`register_scoped_target_ownership`]).
     foreign_at_connect: HashSet<String>,
+    /// Created tabs that `tab new <url>` opened for a page. They are never
+    /// the leftover blank scratch, even while a slow first load still shows
+    /// the tab's initial `about:blank`.
+    requested_page_targets: HashSet<String>,
     /// Tabs this session took with `--force` that it did not own (the user's,
     /// or another session's), with what they were when taken. Also in
     /// `adopted_targets` (drive rights only): `close` never closes them, and
@@ -4996,6 +5024,7 @@ impl BrowserManager {
                 created_targets: HashSet::new(),
                 adopted_targets: HashSet::new(),
                 foreign_at_connect: HashSet::new(),
+                requested_page_targets: HashSet::new(),
                 forced_targets: HashMap::new(),
                 kept_targets: HashSet::new(),
                 dropped_chrome_tabs: HashMap::new(),
@@ -5134,6 +5163,7 @@ impl BrowserManager {
             created_targets,
             adopted_targets: HashSet::new(),
             foreign_at_connect: HashSet::new(),
+            requested_page_targets: HashSet::new(),
             forced_targets: HashMap::new(),
             kept_targets: HashSet::new(),
             dropped_chrome_tabs: recorded_tabs.clone(),
@@ -10750,6 +10780,7 @@ impl BrowserManager {
             created_targets: HashSet::new(),
             adopted_targets: HashSet::new(),
             foreign_at_connect: HashSet::new(),
+            requested_page_targets: HashSet::new(),
             forced_targets: HashMap::new(),
             kept_targets: HashSet::new(),
             dropped_chrome_tabs: HashMap::new(),
@@ -11922,6 +11953,7 @@ impl BrowserManager {
             .filter(|p| {
                 p.target_id != keep
                     && self.created_targets.contains(&p.target_id)
+                    && !self.requested_page_targets.contains(&p.target_id)
                     && crate::group_lifecycle::is_blank_url(&p.url)
             })
             .map(|p| p.target_id.clone())
@@ -12046,6 +12078,9 @@ impl BrowserManager {
         let result = created?;
         // We created this tab — own it so close() can clean it up.
         self.remember_created_target(&result.target_id);
+        if !crate::group_lifecycle::is_blank_url(target_url) {
+            self.requested_page_targets.insert(result.target_id.clone());
+        }
 
         let attach: AttachToTargetResult = self
             .client
@@ -12115,10 +12150,15 @@ impl BrowserManager {
             let ready_check = async {
                 let mut fallback = Duration::from_millis(100);
                 loop {
-                    if let Ok(val) = self.evaluate_simple("document.readyState").await {
+                    // The tab's first document is the initial about:blank,
+                    // already "complete": wait for the requested page.
+                    if let Ok(val) = self
+                        .evaluate_simple("document.readyState + ' ' + location.href")
+                        .await
+                    {
                         if val
                             .as_str()
-                            .is_some_and(|s| s == "complete" || s == "interactive")
+                            .is_some_and(|probe| new_tab_document_ready(probe, target_url))
                         {
                             break;
                         }
@@ -12174,16 +12214,13 @@ impl BrowserManager {
             }
         }
 
-        let page_url = self
-            .pages
-            .get(index)
+        // By target, not `index`: closing the leftover scratch above removes
+        // an earlier page and shifts `pages`.
+        let page = self.pages.iter().find(|p| p.target_id == result.target_id);
+        let page_url = page
             .map(|p| p.url.clone())
             .unwrap_or_else(|| target_url.to_string());
-        let page_title = self
-            .pages
-            .get(index)
-            .map(|p| p.title.clone())
-            .unwrap_or_default();
+        let page_title = page.map(|p| p.title.clone()).unwrap_or_default();
         let mut resp = json!({
             "tabId": format_tab_id(tab_id),
             "targetId": result.target_id,
@@ -12193,6 +12230,9 @@ impl BrowserManager {
         });
         if !page_title.is_empty() {
             resp["title"] = json!(page_title);
+        }
+        if let Some(warning) = new_tab_still_blank_warning(target_url, &page_url) {
+            resp["warning"] = json!(warning);
         }
         Ok(resp)
     }
@@ -14014,6 +14054,7 @@ async fn initialize_lightpanda_manager(
             created_targets: HashSet::new(),
             adopted_targets: HashSet::new(),
             foreign_at_connect: HashSet::new(),
+            requested_page_targets: HashSet::new(),
             forced_targets: HashMap::new(),
             kept_targets: HashSet::new(),
             dropped_chrome_tabs: HashMap::new(),
@@ -18327,6 +18368,7 @@ mod relay_upload_tests {
             created_targets: HashSet::new(),
             adopted_targets: HashSet::new(),
             foreign_at_connect: HashSet::new(),
+            requested_page_targets: HashSet::new(),
             forced_targets: HashMap::new(),
             kept_targets: HashSet::new(),
             dropped_chrome_tabs: HashMap::new(),
@@ -20297,3 +20339,7 @@ mod truthful_open_close_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "tab_new_ready_tests.rs"]
+mod tab_new_ready_tests;
