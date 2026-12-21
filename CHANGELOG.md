@@ -1,8 +1,31 @@
 # Changelog
 
-## 1.7.2
+## 1.7.3
 
 <!-- release:start -->
+### Bug Fixes
+
+- **Chrome profile selection.** A new session with several connected profiles and no matching rule or default stops before opening a page. Run `chrome-use browsers` and choose `--browser <id>`, or set `profiles.default` in `~/.chrome-use/config.json`. Existing sessions keep their binding (#990).
+- **Tabs and navigation.** Failed loads, incomplete closes and tabs left open after adoption are reported explicitly. A new tab waits for its requested page, closing a tab keeps the remaining tabs usable, and listing tabs after `done` opens nothing. Late sign-in pop-ups are checked for ownership (#971, #974, #976, #978).
+- **Forms.** Uploads reject missing files. Clicks reject hidden targets and check the document before retrying. Native selects check their fallback result, and `pick` reads visible options in Element Plus and Ant Design Vue. Passport expiry fields no longer trigger a card prompt on the date label alone (#977, #985, #987).
+- **Waiting and reading.** `wait --fn` and `wait --load` honor `--timeout`. Live streams no longer hold up every observation. If capture times out after an action, inspect the page before repeating it. Reading skips HTML comments and waits for newly rendered text. An unmatched CSS selector returns zero rows (#975, #980, #981, #988).
+- **Browser controls.** Viewport changes check the actual page size. Editing only response headers or status no longer transfers the body through the relay. Linux recognizes alternate Chrome and Chromium launcher names (#972, #973, #982).
+
+### Improvements
+
+- **Extension 0.7.2.** An awaited `fetch()` in `eval` gets up to 25 seconds on the updated relay. Use `eval --background` for longer work. The Web Store update is distributed separately (#989).
+- **Connection diagnostics.** Hosted Chrome inventory is documented and connection logs omit WebSocket credentials. Direct link opens report the observed URL. A delayed first-tab receipt can recover a lost reply without creating a second tab (#969, #908, #934).
+- **Dependencies.** Updated Rust dependencies including `url` and `zip`, retaining checks against symbolic links in imported archives (#979).
+
+### Contributors
+
+- @leeguooooo
+- @zmievsa
+- @laotoutou
+<!-- release:end -->
+
+## 1.7.2
+
 ### Bug Fixes
 
 **pick and select on react-select style comboboxes.** react-select keeps a 1px input under its placeholder or label, so `pick` used to stop with `element_occluded` and `select` only opened the menu. `pick` now clicks the control box around a hidden or covered input. When every pointer route is covered, it opens the list with ArrowDown, walks to the option with the arrow keys (reading which option is highlighted at each step) and presses Enter. The choice is read back from the value the control shows, so a cleared search input no longer counts as a failure. `--option "2026"` matches "2026年". `select` with one value on a custom combobox runs the same `pick`. The error for an option that is not there lists the options and no longer suggests typing into a read-only field.
@@ -20,7 +43,6 @@
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.1
 
