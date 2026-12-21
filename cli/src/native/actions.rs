@@ -6988,7 +6988,8 @@ async fn handle_read(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         if !young || waited >= render_ms {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(READ_RENDER_POLL_MS)).await;
+        let poll_ms = READ_RENDER_POLL_MS + super::humanize::next_seed() % 50;
+        tokio::time::sleep(Duration::from_millis(poll_ms.min(render_ms - waited))).await;
         settled = super::settle::settle(state, max_ms, super::settle::lookback(), false).await;
         (origin, html, stats) = read_active_html(state, active_url, include_hidden).await?;
         blank = crate::read::html_has_no_visible_text(&html);
@@ -17681,7 +17682,8 @@ async fn handle_viewport(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     let mut observed = None;
     for attempt in 0..5 {
         if attempt > 0 {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            let delay = 125 + super::humanize::next_seed() % 51;
+            tokio::time::sleep(Duration::from_millis(delay)).await;
         }
         observed = tokio::time::timeout(
             Duration::from_secs(2),
@@ -24164,9 +24166,23 @@ async fn apply_response_edit(
     edit: &ResponseEdit,
 ) {
     if let Some(params) = header_only_continue_response_params(paused, edit) {
-        let _ = client
+        if let Err(error) = client
             .send_command("Fetch.continueResponse", Some(params), Some(session_id))
-            .await;
+            .await
+        {
+            // Unsupported or rejected edits must not leave the request paused.
+            eprintln!("Response edit failed: {error}. Attempting to resume unchanged.");
+            if let Err(resume) = client
+                .send_command(
+                    "Fetch.continueRequest",
+                    Some(json!({ "requestId": paused.request_id })),
+                    Some(session_id),
+                )
+                .await
+            {
+                eprintln!("Could not resume the paused response: {resume}");
+            }
+        }
         return;
     }
 

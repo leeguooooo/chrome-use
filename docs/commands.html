@@ -526,10 +526,8 @@
       <p>按标题或网址找到你提前打开的标签页，JSON 中的 <code>targetId</code> 就是它的标识。
         直接连接 CDP 时只读取标签页信息，浏览器继续运行，结果里没有活动标签标记。
         本次查询只读取指定地址。后续命令省略 <code>--cdp</code> 时，仍使用会话原先配置的浏览器。</p>
-      <p>本地连接日志可能保存带查询参数的完整地址。请妥善保管日志、命令输出和标签网址。
+      <p>旧版连接日志可能保存带查询参数的完整地址。请妥善保管日志、命令输出和标签网址。
         如果已经共享含访问地址的日志，请在浏览器服务的设置中撤销旧地址并重新生成。</p>
-      <p>例如，<a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser 虚拟浏览器指南</a>说明了如何为已保存的
-        Chrome 配置创建仅适用于该浏览器的 CDP 链接。</p>
       <h3 id="diag-pages">页面诊断：<code>diag pages</code></h3>
       <p>用 <code>chrome-use diag pages --measure --json</code> 按归属查看已测页面的 JavaScript 堆、测量覆盖数和 macOS 内存压力。未测页面显示未知，堆大小只反映渲染进程的一部分内存。</p>
       <p>使用扩展 0.5.119 和 CLI 1.5.318 后，自动维护只休眠可核验且未接手的后台代理标签，默认要求会话已结束且闲置满 30 分钟。返回时 Chrome 会重新加载，页内临时状态可能丢失。启动会话前设置 <code>AGENT_BROWSER_GROUP_CLEANUP_MS=0</code> 可关闭此行为。显式关闭命令和手动 <code>tabs cleanup</code> 仍会关页。</p>

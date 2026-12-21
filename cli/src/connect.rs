@@ -3240,7 +3240,7 @@ fn linux_browser_launcher(root_name: &str) -> Option<&'static str> {
     linux_browser_launcher_on(root_name, std::env::var_os("PATH").as_deref())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
 fn linux_launcher_search_dirs(path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
     path.map(|p| {
         std::env::split_paths(p)
@@ -3250,7 +3250,7 @@ fn linux_launcher_search_dirs(path: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
     .unwrap_or_default()
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
 fn linux_browser_launcher_on(
     root_name: &str,
     path: Option<&std::ffi::OsStr>,
@@ -5055,6 +5055,12 @@ fn connect_mode_line(
     spawned_by: Option<&str>,
     headless: Option<bool>,
 ) -> String {
+    // Hosted browser URLs can carry credentials in userinfo, path and query.
+    let ws_url = url::Url::parse(ws_url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "ws" | "wss"))
+        .map(|u| u.origin().ascii_serialization())
+        .unwrap_or_else(|| "[redacted]".to_string());
     let mut line = format!(
         "session={session} mode={mode} relay_up={relay_up}{} ws={ws_url} ts={ts} pid={pid} proc={}",
         if suspect { " CONSENT-MODAL-RISK" } else { "" },
@@ -6378,7 +6384,7 @@ where
 }
 #[cfg(test)]
 mod tests {
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     fn path_with_executables(names_per_dir: &[&[&str]]) -> (tempfile::TempDir, std::ffi::OsString) {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
@@ -6397,7 +6403,7 @@ mod tests {
         (temp, path)
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn linux_browser_launcher_when_only_alternate_name_is_on_path_picks_it() {
         let (_temp, path) = path_with_executables(&[&["unrelated"], &["google-chrome-stable"]]);
@@ -6412,7 +6418,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn linux_browser_launcher_when_usual_name_is_on_path_prefers_it() {
         let (_temp, path) = path_with_executables(&[
@@ -6429,7 +6435,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn linux_browser_launcher_when_no_name_is_runnable_keeps_usual_name() {
         let (temp, path) = path_with_executables(&[&[]]);
@@ -6444,7 +6450,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn linux_browser_launcher_when_path_is_unset_keeps_usual_name_without_searching_cwd() {
         assert!(super::linux_launcher_search_dirs(None).is_empty());
@@ -6462,7 +6468,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn linux_browser_launcher_ignores_empty_path_segments() {
         assert!(super::linux_launcher_search_dirs(Some(std::ffi::OsStr::new(""))).is_empty());
@@ -6484,7 +6490,7 @@ mod tests {
         );
     }
 
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(unix)]
     #[test]
     fn linux_browser_launcher_when_root_is_unknown_returns_none() {
         let (_temp, path) = path_with_executables(&[&["microsoft-edge", "google-chrome"]]);
@@ -7146,6 +7152,24 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
     use super::*;
     use serde_json::json;
     use std::path::Path;
+
+    #[test]
+    fn connection_log_omits_endpoint_credentials() {
+        let line = connect_mode_line(
+            "s",
+            "direct",
+            false,
+            false,
+            "wss://user:secret@host.example:9443/secret?token=secret#secret",
+            "t",
+            1,
+            "",
+            None,
+            None,
+        );
+        assert!(line.contains(" ws=wss://host.example:9443 "));
+        assert!(!line.contains("secret"));
+    }
 
     #[test]
     fn connect_mode_line_keeps_the_old_prefix_and_names_the_caller() {

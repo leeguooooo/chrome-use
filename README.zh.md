@@ -333,6 +333,10 @@ $ chrome-use open https://github.com/my-org/repo
 
 ## 用法
 
+用 `wait --fn "document.readyState === 'complete'" --timeout 60000` 等待条件成立，最长一分钟。`--observe` 在动作前后分别计时（`AGENT_BROWSER_OBSERVE_CAPTURE_MS`，默认 10000 毫秒）。动作后的采集超时，先检查页面再决定是否重试。新页面没有文字时，`read` 会等待渲染（`AGENT_BROWSER_READ_RENDER_MS`，默认 5000 毫秒）。
+
+用 `tab list --all` 查看标签页归属。`done` 后直接执行 `tab list` 可以查看会话结束状态，不会新开标签页。`viewport` 回读尺寸不符时可检查浏览器缩放比例。`extract` 的 CSS 选择器没有匹配项时返回零行。
+
 用 `chrome-use diag pages --measure --json` 按归属查看已测页面的 JavaScript 堆、测量覆盖数和 macOS 内存压力。未测页面显示未知，堆大小只反映渲染进程的一部分内存。
 
 使用扩展 0.5.119 和 CLI 1.5.318 后，自动维护只休眠可核验且未接手的后台代理标签，默认要求会话已结束且闲置满 30 分钟。返回时 Chrome 会重新加载，页内临时状态可能丢失。启动会话前设置 `AGENT_BROWSER_GROUP_CLEANUP_MS=0` 可关闭此行为。显式关闭命令和手动 `tabs cleanup` 仍会关页。

@@ -5190,7 +5190,8 @@ pub async fn select_option(
     // evaluation, after such a re-render, and fail unless it shows the option
     // asked for.
     if let (Some(_), Some(want)) = (&fallback, &planned) {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let delay = 300 + humanize::next_seed() % 51;
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
         const SHOWN: &str = r#"function() {
             if (!this.isConnected) return null;
             const norm = s => String(s ?? '')

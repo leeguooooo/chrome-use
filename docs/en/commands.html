@@ -545,11 +545,9 @@
         Direct CDP inventory leaves the browser running and reports tab metadata without an active-tab marker.
         This one-off check reads the endpoint you supplied. Later commands without <code>--cdp</code> still use
         the session's configured browser.</p>
-      <p>Local connection diagnostics can record the full endpoint, including its query string. Keep the log,
+      <p>Older connection logs can contain the full endpoint, including its query string. Keep the log,
         command output and tab URLs private. If you shared a log that contains an access URL, revoke the URL
         in your browser provider's settings and issue a new one.</p>
-      <p>For example, the <a href="https://cloudbrowser.tv/virtual-browser#virtual-browser-automation">Cloudbrowser virtual browser guide</a>
-        explains how to create a browser-scoped CDP link for a saved Chrome profile.</p>
       <h3 id="diag-pages">Page diagnostics: <code>diag pages</code></h3>
       <p>Run <code>chrome-use diag pages --measure --json</code> to see measured JavaScript heap by owner, coverage and macOS memory pressure. Untested pages have unknown usage. Heap totals exclude other renderer memory.</p>
       <p>With ab-connect 0.5.119 and CLI 1.5.318, idle maintenance sleeps verified, untouched agent tabs after the session ends and 30 minutes of inactivity. Chrome keeps the tab and reloads it on return. In-page state can be lost. Set <code>AGENT_BROWSER_GROUP_CLEANUP_MS=0</code> before starting the daemon to opt out. Explicit close commands and manual <code>tabs cleanup</code> remain destructive.</p>

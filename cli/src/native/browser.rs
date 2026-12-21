@@ -1616,9 +1616,7 @@ fn is_chrome_error_url(url: &str) -> bool {
 
 /// Whether the code Chrome's error page shows names a page that never
 /// loaded. `HTTP ERROR 404` (an empty error response) means the server
-/// answered: that page did load and is not a failed navigation. A code that
-/// could not be read is treated as a failure, since the page is still
-/// Chrome's error page.
+/// answered: that page did load and is not a failed navigation. An unreadable code needs a separate status check.
 fn error_page_code_is_failed_load(code: Option<&str>) -> bool {
     !code.is_some_and(|c| {
         c.trim_start()
@@ -1636,7 +1634,12 @@ pub(crate) fn failed_load_message(
 ) -> String {
     let why = match code {
         Some(code) => format!("Chrome shows its error page: {code}"),
-        None => "Chrome shows its error page; the network error code was not readable".to_string(),
+        None => {
+            return format!(
+                "navigation_incomplete: Chrome shows its error page for {requested}, but the \
+                 code was not readable. The HTTP outcome is unknown. Inspect the tab before retrying."
+            )
+        }
     };
     let which = match unreachable {
         Some(u) if u != requested => format!(" (it was loading {u})"),
@@ -5575,6 +5578,7 @@ impl BrowserManager {
     pub(crate) async fn claim_if_opened_by_own_tab(&mut self, target: &TargetInfo) -> bool {
         let id = target.target_id.as_str();
         if self.created_targets.contains(id)
+            || self.foreign_at_connect.contains(id)
             || self.forced_targets.contains_key(id)
             || is_disowned(id)
             || self.is_kept_target(id)
@@ -7888,6 +7892,22 @@ impl BrowserManager {
         .filter(|s| !s.is_empty());
         if !error_page_code_is_failed_load(code.as_deref()) {
             return None;
+        }
+        if code.is_none() {
+            // A missing DOM label alone cannot establish a failed navigation.
+            let status = tokio::time::timeout(
+                Duration::from_secs(2),
+                self.evaluate_simple(
+                    "performance.getEntriesByType('navigation')[0]?.responseStatus",
+                ),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .and_then(|v| v.as_u64());
+            if matches!(status, Some(400..=599)) {
+                return None;
+            }
         }
         Some(failed_load_message(
             requested,
@@ -20087,6 +20107,7 @@ mod truthful_open_close_tests {
         assert!(m.contains("ERR_CONNECTION_REFUSED"), "{m}");
         let m = failed_load_message("https://a.invalid/", None, None);
         assert!(m.contains("not readable"), "{m}");
+        assert!(!is_failed_load_error(&m));
     }
 
     #[test]
@@ -20142,6 +20163,30 @@ mod truthful_open_close_tests {
             "{:?}",
             log.lock().unwrap()
         );
+    }
+
+    #[tokio::test]
+    async fn an_http_status_survives_an_unreadable_error_label() {
+        let (endpoint, _) = fake_cdp::start_with(|req| match req["method"].as_str() {
+            Some("Page.createIsolatedWorld") => json!({"executionContextId": 7}),
+            Some("Runtime.evaluate") => {
+                if req["params"]["expression"]
+                    .to_string()
+                    .contains("responseStatus")
+                {
+                    json!({"result": {"type": "number", "value": 404}})
+                } else {
+                    json!({"result": {"type": "string", "value": ""}})
+                }
+            }
+            _ => json!({}),
+        })
+        .await;
+        let mgr = BrowserManager::for_test(&endpoint, vec![page(1, "T1", ERROR_PAGE)]).await;
+        assert!(mgr
+            .failed_load_error("https://example.test/", ERROR_PAGE)
+            .await
+            .is_none());
     }
 
     /// An empty 404 shows Chrome's "HTTP ERROR 404" page, but the server
@@ -20316,6 +20361,22 @@ mod truthful_open_close_tests {
             .expect("same-origin in-page jump should run");
         assert_eq!(done["navigation"], "in-page");
         assert_eq!(done["url"], "http://127.0.0.1:8765/next");
+    }
+
+    #[tokio::test]
+    async fn a_preexisting_foreign_tab_cannot_be_promoted_to_a_late_popup() {
+        let (endpoint, _) = fake_cdp::start().await;
+        let mut mgr =
+            BrowserManager::for_test(&endpoint, vec![page(1, "FOREIGN", "https://user.example/")])
+                .await;
+        mgr.created_targets.insert("MINE".into());
+        mgr.foreign_at_connect.insert("FOREIGN".into());
+        let target = serde_json::from_value(json!({
+            "type": "page", "targetId": "FOREIGN", "openerId": "MINE"
+        }))
+        .unwrap();
+        assert!(!mgr.claim_if_opened_by_own_tab(&target).await);
+        assert!(!mgr.created_targets.contains("FOREIGN"));
     }
 
     /// `close` names the adopted tabs it leaves open; a tab the session

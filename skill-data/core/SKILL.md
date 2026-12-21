@@ -28,6 +28,10 @@ When output mentions `siteAdapters` or `siteAdapterSuggestion`, or says
 
 ## The loop
 
+Use `wait --fn "document.readyState === 'complete'" --timeout 60000` for a one-minute condition wait. With `--observe`, each capture has its own deadline (`AGENT_BROWSER_OBSERVE_CAPTURE_MS`, default 10000). If capture times out after an action, inspect the page before repeating it. On a new page with no text, `read` waits for rendering (`AGENT_BROWSER_READ_RENDER_MS`, default 5000). Both settings use milliseconds.
+
+Check `tab list --all` for ownership. After `done`, plain `tab list` can report an ended session without opening a tab. A failed `viewport` read-back can mean browser zoom changed the CSS size. For `extract`, a CSS selector with no matches returns zero rows.
+
 ```bash
 chrome-use open https://example.com
 chrome-use snapshot -i              # -c for compact

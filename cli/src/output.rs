@@ -3740,11 +3740,12 @@ chrome-use select - Select a dropdown option
 Usage: chrome-use select <selector> <value...>
 
 Selects one or more options by value or visible label. Native <select>
-controls use platform setters plus input/change events so React and Vue
+controls try trusted type-ahead when enabled and fall back to platform
+setters plus input/change events so React and Vue
 controlled forms commit the selection. One value on a custom ARIA or
 react-select control runs `pick` (trusted open, match by visible text,
 read-back); several values there are matched through the visible list.
-After setting a native select, select reads the field back and fails with
+After a type-ahead fallback, select reads the field back and fails with
 `select_wrong_option` if another option is selected (including another option
 with the same value) or `select_unconfirmed` if the <select> was replaced.
 
@@ -7890,6 +7891,8 @@ Environment:
   AGENT_BROWSER_COLOR_SCHEME     Color scheme preference (dark, light, no-preference)
   AGENT_BROWSER_DOWNLOAD_PATH    Default download directory for browser downloads
   AGENT_BROWSER_DEFAULT_TIMEOUT  Default action timeout in ms (default: 25000)
+  AGENT_BROWSER_OBSERVE_CAPTURE_MS  Per-capture deadline before and after an action (default: 10000)
+  AGENT_BROWSER_READ_RENDER_MS   Wait for text on a new empty page (default: 5000)
   AGENT_BROWSER_SETTLE_MS        Ceiling on the pre-observation wait in ms (default: 1000; 0 disables)
   AGENT_BROWSER_SPARSE_SCREENSHOT  0 = don't auto-attach a screenshot to a near-empty canvas snapshot
   AGENT_BROWSER_SETTLE_QUIET_MS  DOM-quiet window that ends the wait early in ms (default: 100)

@@ -1283,7 +1283,7 @@ mod tests {
                 Some("ERR_CONNECTION_REFUSED"),
             )
         ));
-        assert!(navigation_failure_is_known(
+        assert!(!navigation_failure_is_known(
             &super::super::browser::failed_load_message("https://a.invalid/", None, None)
         ));
         // Faults where the tab may already have navigated: unknown.
