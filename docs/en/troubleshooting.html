@@ -255,6 +255,12 @@
         <code>navigation_commit_unknown</code> when the commit is unknown, else <code>navigation_incomplete</code>; both are
         <code>retryable: false</code>, even though the message quotes a timeout.
       </p>
+      <p>
+        A page Chrome could not load at all (DNS, connection refused, TLS) ends on Chrome's own error page, which loads
+        like any page. <code>open</code> checks for it and fails with <code>navigation_incomplete: Navigation to &lt;url&gt;
+        failed. Chrome shows its error page: &lt;ERR_CODE&gt;</code>, exit 1, keeping the tab. An HTTP 404 or 500 response
+        did load and is a success, even when an empty one makes Chrome show its own <code>HTTP ERROR &lt;status&gt;</code> page.
+      </p>
       <div class="du-callout tip">
         <div class="du-callout-title">✅ What to do</div>
         Don't repeat the <code>open</code>. Check <code>get url</code> and <code>snapshot</code> a little later; to

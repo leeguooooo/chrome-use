@@ -290,6 +290,13 @@
         on that stranded tab <strong>without reloading</strong> it, so the half-filled form survives.
       </p>
       <p>
+        Adopting gives control, not permission to close: <code>close</code> ends session B and leaves the adopted tab
+        open, saying so on a <code>Not closed: adopted tab …</code> line (<code>adoptedTabsLeftOpen</code> in JSON).
+        On your own Chrome it prints <code>Session ended</code>, since Chrome keeps running; <code>Browser closed</code>
+        is only for a browser chrome-use launched. Close an adopted tab only if the user asked, with
+        <code>tab close &lt;targetId&gt; --force</code>.
+      </p>
+      <p>
         <code>tab list --all</code> shows every tab in the profile with its owner: this session, <code>session
         &lt;name&gt;</code> (with whether that session is live) or the user, other sessions grouped by name. It only
         observes. Acting on another session's or the user's tab needs <code>--tab &lt;handle&gt; --force</code>, only

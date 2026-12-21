@@ -1003,6 +1003,44 @@ fn relay_force_acts_in_place_and_close_leaves_forced_tabs_open() {
     );
 }
 
+/// `tab select` of a `chrome-tab:<id>` handle the session does not own is
+/// refused naming whose tab it is, as `--tab <handle>` is. It used to fall
+/// through to label parsing and print "Invalid tab label" for the very
+/// handle `tab list --all` printed.
+#[test]
+fn relay_tab_select_of_a_tab_the_session_does_not_own_names_its_owner() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let mut d = Daemon::start("at-select-r", &url, true);
+    d.other_session("alpha", &["OTHER1"], true);
+    d.ok(&["tab", "list"]);
+
+    let mark = fake.mark();
+    for (handle, owner) in [
+        ("chrome-tab:301", "session alpha (live)"),
+        ("chrome-tab:102", "the user"),
+    ] {
+        let v = d.json(&["tab", "select", handle]);
+        assert_eq!(v["success"], false, "{v}");
+        let e = v["error"].as_str().unwrap();
+        assert!(!e.contains("Invalid tab label"), "{e}");
+        assert!(
+            e.starts_with(&format!("Refusing to select `{handle}`")),
+            "{e}"
+        );
+        assert!(e.contains(&format!("belongs to {owner}")), "{e}");
+        assert!(e.contains(&format!("--tab {handle} --force")), "{e}");
+    }
+    let log = fake.since(mark);
+    no_touch(&log, "refused tab select");
+    no_activation(&log, "refused tab select");
+
+    // The session's own handle still selects its own tab.
+    let v = d.ok(&["tab", "list", "--all"]);
+    let own = handles(&v)[0].clone();
+    assert_eq!(row(&rows(&v), &own)["owner"], json!({"kind": "self"}));
+    d.ok(&["tab", "select", &own]);
+}
+
 #[test]
 fn an_0533_extension_keeps_forced_tabs_attached_and_says_so() {
     let (fake, url) = Fake::start(true, relay_profile(), CAPS_0533);
