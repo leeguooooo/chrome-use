@@ -849,6 +849,9 @@ async fn take_snapshot_at_depth(
         if let Some(ax) = derived_ax_identity(&tree_nodes[*idx]) {
             ref_map.set_ax_identity(&ref_id, ax);
         }
+        if tree_nodes[*idx].hidden {
+            ref_map.mark_hidden(&ref_id);
+        }
 
         tree_nodes[*idx].has_ref = true;
         tree_nodes[*idx].ref_id = Some(ref_id);

@@ -995,7 +995,7 @@ fn run_session_ownership(
         // `session done`: the human says the handed-off step is finished.
         Some("done") => {
             if owner_of(session) != Owner::User {
-                let msg = format!("session '{session}' is not handed off — nothing to finish");
+                let msg = ownership::session_done_not_handed_off(session);
                 if json_mode {
                     print_json_error(msg);
                 } else {

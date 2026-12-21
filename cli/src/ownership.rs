@@ -132,19 +132,79 @@ fn guard_with(
     }
 }
 
+/// `session done` on a session that is not handed off. Agents type it meaning
+/// `chrome-use done` (end the task, close its tabs); `session done` is the
+/// user's "I finished the step you handed me", so it closes nothing and points
+/// to the right command instead.
+///
+/// Always passes `--session <name>` explicitly (including `default`), because
+/// omitting it would let `AGENT_BROWSER_SESSION` or an auto-derived session
+/// name close a different session's tabs.
+pub fn session_done_not_handed_off(session: &str) -> String {
+    let flag = if session.is_empty() {
+        String::new()
+    } else {
+        format!(" --session {}", shell_quote_session(session))
+    };
+    format!(
+        "session '{session}' is not handed off, so `session done` has nothing to finish (it is \
+         the user's reply to `session handoff`). Did you mean `chrome-use{flag} done`? That ends \
+         this task and closes the tabs it opened; nothing was closed now",
+    )
+}
+
 /// `""` for the default session, ` --session <name>` otherwise — so the error /
 /// hint prints a command the agent can copy verbatim.
 pub fn session_flag_suffix(session: &str) -> String {
     if session == "default" || session.is_empty() {
         String::new()
     } else {
-        format!(" --session {session}")
+        format!(" --session {}", shell_quote_session(session))
+    }
+}
+
+/// Format a session name as a single shell argument: unquoted when it only
+/// contains safe token characters, POSIX single-quoted otherwise.
+fn shell_quote_session(session: &str) -> String {
+    if !session.is_empty()
+        && session
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        session.to_string()
+    } else {
+        format!("'{}'", session.replace('\'', "'\\''"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_done_on_an_agent_session_points_to_done() {
+        let m = session_done_not_handed_off("w66");
+        assert!(
+            m.contains("Did you mean `chrome-use --session w66 done`?"),
+            "{m}"
+        );
+        assert!(m.contains("nothing was closed"), "{m}");
+        let m = session_done_not_handed_off("default");
+        assert!(
+            m.contains("Did you mean `chrome-use --session default done`?"),
+            "{m}"
+        );
+        let m = session_done_not_handed_off("a b");
+        assert!(
+            m.contains("Did you mean `chrome-use --session 'a b' done`?"),
+            "{m}"
+        );
+        let m = session_done_not_handed_off("a'b;id");
+        assert!(
+            m.contains("Did you mean `chrome-use --session 'a'\\''b;id' done`?"),
+            "{m}"
+        );
+    }
 
     #[test]
     fn owner_parse_defaults_to_agent() {
@@ -208,5 +268,7 @@ mod tests {
         assert_eq!(session_flag_suffix("default"), "");
         assert_eq!(session_flag_suffix(""), "");
         assert_eq!(session_flag_suffix("work"), " --session work");
+        assert_eq!(session_flag_suffix("a b"), " --session 'a b'");
+        assert_eq!(session_flag_suffix("a'b"), " --session 'a'\\''b'");
     }
 }

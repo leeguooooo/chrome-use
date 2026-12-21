@@ -15005,8 +15005,38 @@ const UNIQUE_TARGET_ACTIONS: &[(&str, &[&str])] = &[
     ("drag", &["source", "target"]),
 ];
 
+/// Activating actions refused on a ref the snapshot marked `[hidden]`.
+const HIDDEN_REF_REFUSED_ACTIONS: &[&str] = &["click", "dblclick", "press", "focus", "tap"];
+
+/// Roles whose native control is commonly drawn invisible (opacity 0) under
+/// a custom-styled replacement and still takes the click: not refused.
+const HIDDEN_REF_ALLOWED_ROLES: &[&str] = &["checkbox", "radio", "switch"];
+
+/// Why an activating action on `selector` is refused: the ref names an
+/// element the snapshot marked `[hidden]`, which a person can't see. A hidden
+/// twin of a visible "Save Changes" button took `focus` + `press Enter`, both
+/// printed ✓, and nothing was saved.
+fn hidden_ref_refusal(action: &str, selector: &str, ref_map: &RefMap) -> Option<String> {
+    if !HIDDEN_REF_REFUSED_ACTIONS.contains(&action) {
+        return None;
+    }
+    let ref_id = super::element::parse_ref(selector)?;
+    let entry = ref_map.get(&ref_id)?;
+    if !entry.hidden || HIDDEN_REF_ALLOWED_ROLES.contains(&entry.role.as_str()) {
+        return None;
+    }
+    Some(format!(
+        "hidden_target: refusing to {action} @{ref_id} ({} \"{}\"): the snapshot marked it \
+         [hidden], so a person can't see it (opacity 0, off the page, clipped or a 1px box). \
+         Acting on it can report success while nothing visible happens. Use the visible \
+         element from the snapshot, or run `snapshot` again if it has appeared since",
+        entry.role, entry.name
+    ))
+}
+
 /// Refuse the command when a selector it acts on matches several elements
-/// (see [`super::element::refuse_ambiguous_selector`]).
+/// (see [`super::element::refuse_ambiguous_selector`]), or names a `[hidden]`
+/// ref (see [`hidden_ref_refusal`]).
 async fn refuse_ambiguous_selectors(
     action: &str,
     cmd: &Value,
@@ -15015,6 +15045,11 @@ async fn refuse_ambiguous_selectors(
     let Some((_, fields)) = UNIQUE_TARGET_ACTIONS.iter().find(|(a, _)| *a == action) else {
         return Ok(());
     };
+    if let Some(selector) = cmd.get("selector").and_then(Value::as_str) {
+        if let Some(refusal) = hidden_ref_refusal(action, selector, &state.ref_map) {
+            return Err(refusal);
+        }
+    }
     let Some(mgr) = state.browser.as_ref() else {
         return Ok(());
     };
@@ -20531,6 +20566,7 @@ async fn handle_upload(cmd: &Value, state: &DaemonState) -> Result<Value, String
                 .map(|s| vec![s.to_string()])
         })
         .unwrap_or_default();
+    let files = check_upload_files(&files)?;
 
     let outcome = mgr
         .upload_files(selector, &files, &state.ref_map, &state.iframe_sessions)
@@ -34146,5 +34182,105 @@ mod response_edit_continue_tests {
         assert_eq!(merged[0]["name"], "X-Keep");
         assert_eq!(merged[1]["name"], "Permissions-Policy");
         assert_eq!(merged[1]["value"], "new");
+    }
+}
+
+/// The files `upload` hands to Chrome, as absolute paths, or why nothing may be
+/// uploaded: no file named, or a path that is not a regular file on this
+/// machine. Chrome takes any path without complaint and the page gets a
+/// 0-byte file it cannot read, so `upload` used to print `✓ Done` for a path
+/// that did not exist. A relative path (the CLI already resolved its own) is
+/// resolved against the daemon's directory: Chrome given a relative path
+/// stopped answering the tab.
+fn check_upload_files(files: &[String]) -> Result<Vec<String>, String> {
+    if files.is_empty() {
+        return Err("upload_file_missing: name at least one file to upload".to_string());
+    }
+    let cwd = std::env::current_dir().ok();
+    let resolved: Vec<String> = files
+        .iter()
+        .map(|f| crate::commands::resolve_upload_path(f, cwd.as_deref()))
+        .collect();
+    let missing: Vec<&str> = files
+        .iter()
+        .zip(&resolved)
+        .filter(|(_, path)| !std::path::Path::new(path.as_str()).is_file())
+        .map(|(f, _)| f.as_str())
+        .collect();
+    if missing.is_empty() {
+        return Ok(resolved);
+    }
+    Err(format!(
+        "upload_file_missing: nothing was uploaded: {} {} not a file on this machine: {}",
+        missing.len(),
+        if missing.len() == 1 {
+            "path is"
+        } else {
+            "paths are"
+        },
+        missing.join(", ")
+    ))
+}
+
+#[cfg(test)]
+mod upload_file_tests {
+    use super::check_upload_files;
+
+    #[test]
+    fn upload_refuses_a_path_that_is_not_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let present = dir.path().join("a.txt");
+        std::fs::write(&present, "x").unwrap();
+        let present = present.to_string_lossy().into_owned();
+        let absent = dir.path().join("gone.mp4").to_string_lossy().into_owned();
+        let folder = dir.path().to_string_lossy().into_owned();
+        assert_eq!(
+            check_upload_files(std::slice::from_ref(&present)),
+            Ok(vec![present.clone()])
+        );
+        let e = check_upload_files(&[present.clone(), absent.clone()]).unwrap_err();
+        assert!(
+            e.starts_with("upload_file_missing:") && e.contains(&absent),
+            "{e}"
+        );
+        assert!(!e.contains(&present), "{e}");
+        assert!(check_upload_files(&[folder]).is_err());
+        assert!(check_upload_files(&[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod hidden_ref_tests {
+    use super::{hidden_ref_refusal, RefMap};
+
+    fn map() -> RefMap {
+        let mut map = RefMap::new();
+        map.add("e1".into(), Some(1), "button", "Save Changes", Some(0));
+        map.add("e2".into(), Some(2), "button", "Save Changes", Some(1));
+        map.add("e3".into(), Some(3), "checkbox", "Remember me", None);
+        map.mark_hidden("e1");
+        map.mark_hidden("e3");
+        map
+    }
+
+    #[test]
+    fn activating_a_hidden_ref_is_refused_with_its_role_and_name() {
+        let map = map();
+        for action in ["click", "dblclick", "press", "focus", "tap"] {
+            let refusal = hidden_ref_refusal(action, "@e1", &map).expect(action);
+            assert!(refusal.starts_with("hidden_target:"), "{refusal}");
+            assert!(refusal.contains("button \"Save Changes\""), "{refusal}");
+        }
+        assert!(hidden_ref_refusal("click", "ref=e1", &map).is_some());
+    }
+
+    #[test]
+    fn visible_refs_checkboxes_css_and_reads_are_not_refused() {
+        let map = map();
+        assert_eq!(hidden_ref_refusal("click", "@e2", &map), None);
+        assert_eq!(hidden_ref_refusal("click", "@e3", &map), None);
+        assert_eq!(hidden_ref_refusal("click", "#save", &map), None);
+        assert_eq!(hidden_ref_refusal("hover", "@e1", &map), None);
+        assert_eq!(hidden_ref_refusal("click", "@e99", &map), None);
     }
 }
