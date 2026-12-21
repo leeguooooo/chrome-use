@@ -18,6 +18,7 @@ struct Fixture {
     page_error: Option<String>,
     network_error: Option<String>,
     update_error: Option<String>,
+    lose_create_reply: bool,
     retry_fails: bool,
     late_original_reply: bool,
     original_request: Option<Value>,
@@ -40,6 +41,7 @@ impl Default for Fixture {
             page_error: Some(PAGE_TIMEOUT.into()),
             network_error: None,
             update_error: None,
+            lose_create_reply: false,
             retry_fails: false,
             late_original_reply: false,
             original_request: None,
@@ -83,6 +85,20 @@ impl Fixture {
         let mut error = None;
         let mut replies = Vec::new();
         let result = match method {
+            "Target.createTarget" if self.lose_create_reply => {
+                error = Some("lost create reply".into());
+                json!({})
+            }
+            "ABExt.firstTabReceipt" if self.lose_create_reply => {
+                let original = self
+                    .requests
+                    .iter()
+                    .find(|r| r["method"] == "Target.createTarget")
+                    .unwrap();
+                assert!(params["creationId"].is_string());
+                assert_eq!(params["creationId"], original["params"]["creationId"]);
+                json!({"targetId":"fresh-target"})
+            }
             "Target.createTarget" => json!({"targetId":"fresh-target"}),
             "Target.attachToTarget" => json!({"sessionId":"cb-tab-11"}),
             "Page.enable" => {
@@ -564,5 +580,28 @@ async fn blank_bootstrap_deadline_never_recovers_an_unowned_or_expired_target() 
     assert!(result.is_err());
     assert_eq!(state.lock().unwrap().count("ABExt.state"), 0);
     browser.adopted_targets.clear();
+    server.abort();
+}
+
+#[tokio::test]
+async fn blank_bootstrap_accepts_a_slow_single_use_receipt_without_recreating() {
+    let (mut browser, state, server) = fixture().await;
+    let _guard = RelayGuard;
+    let (reached, release) = {
+        let mut f = state.lock().unwrap();
+        f.lose_create_reply = true;
+        f.pause_method = Some("ABExt.firstTabReceipt".into());
+        (f.reached.clone(), f.release.clone())
+    };
+    let delayed = tokio::spawn(async move {
+        reached.notified().await;
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        release.notify_one();
+    });
+    browser.open_first_tab().await.unwrap();
+    delayed.await.unwrap();
+    let f = state.lock().unwrap();
+    assert_eq!(f.count("ABExt.firstTabReceipt"), 1);
+    assert_recovered(&browser, &f);
     server.abort();
 }

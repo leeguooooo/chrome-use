@@ -9233,46 +9233,61 @@ impl BrowserManager {
         )
         .await
         .unwrap_or_else(|_| Err("no answer within the first-tab budget".into()));
-        let target_id = match created {
-            Ok(result) => result.target_id,
-            Err(error) => {
-                let opened = first_tab::window_opened_after(&error);
-                let mut recovered = None;
-                if let (Some(id), None) = (creation_id, opened) {
-                    for delay in [0, 200, 400] {
-                        tokio::time::sleep(Duration::from_millis(delay)).await;
-                        let check = self.client.send_command(
-                            "ABExt.firstTabReceipt",
-                            Some(json!({"creationId": id})),
-                            None,
-                        );
-                        match tokio::time::timeout(Duration::from_millis(300), check).await {
-                            Ok(Ok(reply)) => {
-                                if let Some(tid) =
-                                    reply["targetId"].as_str().filter(|t| !t.is_empty())
-                                {
-                                    recovered = Some(tid.to_owned());
-                                    break;
-                                }
+        let target_id =
+            match created {
+                Ok(result) => result.target_id,
+                Err(error) => {
+                    let opened = first_tab::window_opened_after(&error);
+                    let mut recovered = None;
+                    if let (Some(id), None) = (creation_id, opened) {
+                        // The extension consumes a receipt before checking the tab.
+                        // A 300 ms per-read timeout lost valid, slower answers. Keep
+                        // time for setup and never send a second create request.
+                        let receipt_by = (work - Duration::from_secs(1))
+                            .min(tokio::time::Instant::now() + Duration::from_secs(2));
+                        for attempt in 0..5 {
+                            if attempt > 0 {
+                                let delay = 180 + super::humanize::next_seed() % 120;
+                                tokio::time::sleep_until(receipt_by.min(
+                                    tokio::time::Instant::now() + Duration::from_millis(delay),
+                                ))
+                                .await;
                             }
-                            _ => break,
+                            if tokio::time::Instant::now() >= receipt_by {
+                                break;
+                            }
+                            let check = self.client.send_command(
+                                "ABExt.firstTabReceipt",
+                                Some(json!({"creationId": id})),
+                                None,
+                            );
+                            match tokio::time::timeout_at(receipt_by, check).await {
+                                Ok(Ok(reply)) => {
+                                    if let Some(tid) =
+                                        reply["targetId"].as_str().filter(|t| !t.is_empty())
+                                    {
+                                        recovered = Some(tid.to_owned());
+                                        break;
+                                    }
+                                }
+                                _ => break,
+                            }
                         }
                     }
-                }
-                if let Some(tid) = recovered {
-                    tid
-                } else {
-                    if opens_window {
-                        if let Some(value) = opened {
-                            first_tab::note_recovery(Some(value), &error);
-                        } else {
-                            self.first_tab_readback(&error).await;
+                    if let Some(tid) = recovered {
+                        tid
+                    } else {
+                        if opens_window {
+                            if let Some(value) = opened {
+                                first_tab::note_recovery(Some(value), &error);
+                            } else {
+                                self.first_tab_readback(&error).await;
+                            }
                         }
+                        return Err(first_tab::create_failure(&error));
                     }
-                    return Err(first_tab::create_failure(&error));
                 }
-            }
-        };
+            };
         if opens_window {
             first_tab::note_recovery(Some(true), "opened a background window in this profile");
         }
