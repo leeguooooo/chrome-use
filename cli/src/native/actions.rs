@@ -19395,6 +19395,8 @@ fn write_carried_tabs(
         file.write_all(body.as_bytes())?;
         file.sync_all()?;
         fs::rename(&tmp, &path)?;
+        // Windows cannot open a directory as a file, so there is none to sync.
+        #[cfg(unix)]
         if let Some(dir) = path.parent() {
             fs::File::open(dir)?.sync_all()?;
         }
@@ -31631,6 +31633,38 @@ mod tests {
             describe_located(&t),
             "<div role=button> \"请求编入索引\" at (812,344) 120x36"
         );
+    }
+
+    /// A failed write holds every later command of the session, so it must not
+    /// report one where the record is safe. Written twice, because a session can
+    /// lose its connection again.
+    #[test]
+    fn the_carried_tabs_record_is_written_replaced_and_read_back() {
+        use super::super::browser::TabRefSnapshot;
+        let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let socket_dir = unique_socket_dir("carried-tabs");
+        fs::create_dir_all(&socket_dir).expect("socket dir should be created");
+        guard.set(
+            "AGENT_BROWSER_SOCKET_DIR",
+            socket_dir.to_str().expect("socket dir should be utf-8"),
+        );
+        for tab_id in [1, 2] {
+            let snapshot = TabRefSnapshot {
+                tabs: vec![carried(tab_id, "T1")],
+                next_tab_id: tab_id + 1,
+                active_target_id: Some("T1".to_string()),
+            };
+            let written = write_carried_tabs("s", &("it was dead".to_string(), snapshot.clone()));
+            assert_eq!(written, Ok(()));
+            match read_carried_tabs("s") {
+                CarriedRecord::Found((why, read)) => {
+                    assert_eq!((why.as_str(), read), ("it was dead", snapshot));
+                }
+                CarriedRecord::Missing => panic!("no record"),
+                CarriedRecord::Unreadable(e) => panic!("{e}"),
+            }
+        }
+        let _ = fs::remove_dir_all(&socket_dir);
     }
 
     fn unique_socket_dir(label: &str) -> PathBuf {
