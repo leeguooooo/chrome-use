@@ -1,5 +1,7 @@
 # chrome-use
 
+**Give your agent a tab in the Chrome profile you already use.**
+
 **English** · [简体中文](README.zh.md)
 
 <p align="center">
@@ -11,7 +13,9 @@
   <a href="https://glama.ai/mcp/servers/leeguooooo/chrome-use"><img alt="leeguooooo/chrome-use MCP server" src="https://glama.ai/mcp/servers/leeguooooo/chrome-use/badges/score.svg"></a>
 </p>
 
-<p align="center"><i>⭐ If it saves you a re-login, a star helps other devs find it.</i></p>
+<p align="center">
+  <a href="#install">Install</a> · <a href="#setup-connect-to-your-chrome">Connect Chrome</a> · <a href="#usage">Usage</a> · <a href="#permissions--safety">Permissions</a> · <a href="https://chrome-use.leeguoo.com/en/">Docs</a>
+</p>
 
 ![chrome-use](assets/hero.webp)
 
@@ -21,11 +25,18 @@
   <sub>Point it at a page in your <b>real</b> Chrome → get structured data in one command. <a href="assets/demo.tape">(regenerate: <code>vhs assets/demo.tape</code>)</a></sub>
 </p>
 
+<details>
+<summary>Watch the five-minute walkthrough</summary>
+
 <p align="center">
   <a href="https://github.com/leeguooooo/chrome-use/releases/download/film-why-chrome-use/why-chrome-use-en.mp4"><img src="assets/video-poster-en.webp" alt="Watch: Why chrome-use, a 5-minute video" width="820"></a>
   <br>
   <sub><b>Why chrome-use, in 5 minutes:</b> <a href="https://github.com/leeguooooo/chrome-use/releases/download/film-why-chrome-use/why-chrome-use-en.mp4">English (MP4)</a> · <a href="https://github.com/leeguooooo/chrome-use/releases/download/film-why-chrome-use/why-chrome-use-zh.mp4">中文 (MP4)</a></sub>
 </p>
+
+</details>
+
+<p align="center"><i>⭐ If it saves you a re-login, a star helps other devs find it.</i></p>
 
 **chrome-use** drives your real, logged-in Chrome from any AI agent. It shares your existing login sessions and uses your existing browser profile; public detector results are documented, not a guarantee for every website. Part of the `*-use` family ([iphone-use](https://github.com/leeguooooo/iphone-use) drives your real iPhone; [bitwarden-use](https://github.com/leeguooooo/bitwarden-use) pulls passwords/2FA/passkeys from your Bitwarden vault so an agent can log in with credentials; chrome-use drives your real Chrome).
 
@@ -390,6 +401,15 @@ For standalone headless tasks, start Moli with `moli serve --host 127.0.0.1 --po
 For a running hosted Chrome, pass its full browser-level WebSocket URL to `--cdp`. The [remote tab inventory example](https://chrome-use.leeguoo.com/en/commands.html#remote-chrome-inventory) shows how to check the named endpoint for a known tab before using it.
 
 ## Usage
+
+Try a public page first. Check that the snapshot lists a link before opening a work page.
+
+```sh
+chrome-use open https://example.com
+chrome-use snapshot -i
+chrome-use done
+```
+
 
 For Element Plus and Ant Design Vue, use `pick @e4 --option "Tourist"` with the visible label. Check `verified` before continuing. For a read-only link, `click @e4 --new-tab` skips its click handler and reports the observed URL and any navigation warning.
 

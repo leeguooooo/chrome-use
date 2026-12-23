@@ -1,5 +1,7 @@
 # chrome-use
 
+**让助手在你已经登录的 Chrome 里操作网页。**
+
 [English](README.md) · **简体中文**
 
 <p align="center">
@@ -11,7 +13,9 @@
   <a href="https://glama.ai/mcp/servers/leeguooooo/chrome-use"><img alt="leeguooooo/chrome-use MCP server" src="https://glama.ai/mcp/servers/leeguooooo/chrome-use/badges/score.svg"></a>
 </p>
 
-<p align="center"><i>⭐ 如果它帮你省掉了一次重新登录，点个 star 能让更多开发者找到它。</i></p>
+<p align="center">
+  <a href="#安装">安装</a> · <a href="#连接你的-chrome">连接 Chrome</a> · <a href="#用法">用法</a> · <a href="#权限与安全">权限与安全</a> · <a href="https://chrome-use.leeguoo.com/">中文文档</a>
+</p>
 
 ![chrome-use](assets/hero.webp)
 
@@ -21,11 +25,18 @@
   <sub>指向你<b>真实</b> Chrome 里的一个页面 → 一条命令拿到结构化数据。<a href="assets/demo.tape">（重新生成：<code>vhs assets/demo.tape</code>）</a></sub>
 </p>
 
+<details>
+<summary>观看五分钟演示</summary>
+
 <p align="center">
   <a href="https://github.com/leeguooooo/chrome-use/releases/download/film-why-chrome-use/why-chrome-use-zh.mp4"><img src="assets/video-poster-zh.webp" alt="观看：为什么用 chrome-use，5 分钟视频" width="820"></a>
   <br>
   <sub><b>5 分钟看懂为什么用 chrome-use：</b><a href="https://github.com/leeguooooo/chrome-use/releases/download/film-why-chrome-use/why-chrome-use-zh.mp4">中文（MP4）</a> · <a href="https://github.com/leeguooooo/chrome-use/releases/download/film-why-chrome-use/why-chrome-use-en.mp4">English (MP4)</a></sub>
 </p>
+
+</details>
+
+<p align="center"><i>⭐ 如果它帮你省掉了一次重新登录，点个 star 能让更多开发者找到它。</i></p>
 
 **chrome-use** 让任意 AI agent 直接操作你自己正在用的、已登录的 Chrome。它复用你的登录态，保留现有浏览器配置；公开检测结果见下文，不代表所有网站都无法识别自动化。属于 `*-use` 家族（[iphone-use](https://github.com/leeguooooo/iphone-use) 驱动你的真实 iPhone，[bitwarden-use](https://github.com/leeguooooo/bitwarden-use) 从你的 Bitwarden 库里取密码、2FA 和 passkey，让 agent 用账号密码登录，chrome-use 驱动你的真实 Chrome）。
 
@@ -334,6 +345,15 @@ $ chrome-use open https://github.com/my-org/repo
 如果云端 Chrome 已在运行，可以把完整的浏览器级 WebSocket 地址交给 `--cdp`。参见[云端 Chrome 标签查询示例](https://chrome-use.leeguoo.com/commands.html#remote-chrome-inventory)，通过已知标签页确认该地址指向预期浏览器。
 
 ## 用法
+
+第一次运行时，先用公开页面检查连接。确认快照里出现了页面链接，再换成自己的工作页面。
+
+```sh
+chrome-use open https://example.com
+chrome-use snapshot -i
+chrome-use done
+```
+
 
 Element Plus 和 Ant Design Vue 下拉框用可见文本选择，例如 `pick @e4 --option "Tourist"`。继续前检查 `verified`。只读链接可用 `click @e4 --new-tab` 跳过网页点击处理器，查看实际网址和导航警告。
 
