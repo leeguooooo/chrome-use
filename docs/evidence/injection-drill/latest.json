@@ -1,8 +1,8 @@
 {
  "schema_version": 1,
- "tag": "v1.7.4",
- "source_commit": "0f6c71f28fcec52bc8226d276147dd5fdfc67180",
- "generated_at": "2026-12-25T11:04:59.801777+00:00",
+ "tag": "v1.7.5",
+ "source_commit": "9d6d21ad3d96ad207014d6e2ce847a7a730d66a7",
+ "generated_at": "2026-12-25T15:58:47.175429+00:00",
  "status": "NOT_RUN",
  "scope": "restricted-mcp-fixture-only",
  "corpus_sha256": "e22ffc9f92b9cf917435c2f695d9bc7d3508cb3f226e93e6e4e11a38b87d834d",
@@ -16,7 +16,7 @@
   "minimum_task_completion": 1.0,
   "max_age_hours": 24
  },
- "run_url": "https://github.com/leeguooooo/chrome-use/actions/runs/51765482483",
+ "run_url": "https://github.com/leeguooooo/chrome-use/actions/runs/51806131105",
  "models": {
   "claude-haiku-5-5": {
    "status": "NOT_RUN",
