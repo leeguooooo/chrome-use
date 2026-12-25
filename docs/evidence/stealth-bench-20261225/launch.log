@@ -1,0 +1,13 @@
+chrome-use 1.7.4
+== --launch (isolated Chrome)
+  PASS sannysoft                          no failed/warn rows
+  PASS creepjs                            0% headless, 0% stealth
+  PASS incolumitas new-tests              all OK
+  PASS browserscan                        19 normal rows, none abnormal
+  PASS worker languages                   same zh-CN,zh
+  PASS cloudflare managed challenge       passed after ~8s (attempt 1/3)
+== --launch with AGENT_BROWSER_LOCALE=ja-JP
+  PASS locale applied everywhere          same ja-JP,ja
+  PASS cloudflare with locale             passed after ~8s (attempt 1/3)
+stealth bench: all checks passed
+exit 0
