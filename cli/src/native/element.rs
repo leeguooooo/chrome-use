@@ -3344,17 +3344,35 @@ pub(crate) async fn verify_click_target(
 /// element used to look covered by its own host (#905). The probe follows the
 /// target's chain of shadow roots down from that host, open or closed, and
 /// reports a cover only when something else is on top inside one of them.
+///
+/// The host is also what every tree reports for a point over text the page
+/// put in the element (`<ve-button>Label</ve-button>` around
+/// `<button><slot></slot></button>`): the text is the host's child, laid out
+/// inside the target (#992). So inside a root the probe takes the topmost
+/// element of that root, and none means only the host itself is there. A
+/// slotted element is a child of the host too; it counts as part of the
+/// target when the slot it is assigned to is inside the target.
 pub(crate) const OCCLUSION_PROBE_JS: &str = r#"function(x, y, px, py) {
     const doc = this.ownerDocument || document;
     let at = doc.elementFromPoint(x, y);
     if (!at) return JSON.stringify({reason:'no-element-at-point'});
+    const slots = [];
+    for (let r = this.getRootNode ? this.getRootNode() : null; r && r.host; r = r.host.getRootNode()) slots.push(...r.querySelectorAll('slot'));
+    const slottedInside = (node) => {
+        for (let n = node, hops = 0; n && hops < 256; hops++) {
+            if (n === this) return true;
+            const slot = slots.find((s) => s.assignedNodes().includes(n));
+            n = slot || n.parentNode || n.host;
+        }
+        return false;
+    };
     for (let depth = 0; depth < 16; depth++) {
-        if (at === this || this.contains(at) || at.contains(this)) return null;
+        if (at === this || this.contains(at) || at.contains(this) || slottedInside(at)) return null;
         let root = this.getRootNode ? this.getRootNode() : null;
         while (root && root.host && root.host !== at) root = root.host.getRootNode();
-        if (!root || root.host !== at || typeof root.elementFromPoint !== 'function') break;
-        const inner = root.elementFromPoint(x, y);
-        if (!inner || inner === at) break;
+        if (!root || root.host !== at || typeof root.elementsFromPoint !== 'function') break;
+        const inner = root.elementsFromPoint(x, y).find((e) => e !== at && e.getRootNode() === root);
+        if (!inner) return null;
         at = inner;
     }
     const out = {
