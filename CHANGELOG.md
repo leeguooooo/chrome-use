@@ -5,7 +5,7 @@
 <!-- release:start -->
 ### Bug Fixes
 
-- **`--version` for site adapters.** `chrome-use site appstoreconnect/app-create ... --version 1.1` printed chrome-use's own version and exited 0 without running the adapter. The flag now goes to the adapter, and anything after `--` is taken literally. `chrome-use --version` and `--version` on built-in commands such as `site remove` still print the version (#1000).
+- **`--version` for site adapters.** `chrome-use site appstoreconnect/app-create ... --version 1.1` printed chrome-use's own version and exited 0 without running the adapter. The flag now goes to the adapter, also under `site verify`, and a `--version` after `--` is taken literally. `chrome-use --version` and `--version` on built-in commands such as `site remove` still print the version (#1000).
 
 ### Contributors
 

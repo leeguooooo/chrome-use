@@ -1731,8 +1731,9 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
 /// there exited 0 without running the command. Built-in `site` verbs
 /// (`site remove <source>`) take no version, so there it is still ours.
 pub fn wants_version(args: &[String], clean: &[String]) -> bool {
-    let runs_adapter =
-        clean.first().is_some_and(|s| s == "site") && clean.get(1).is_some_and(|s| s.contains('/'));
+    let at = 1 + usize::from(clean.get(1).is_some_and(|s| s == "verify"));
+    let runs_adapter = clean.first().is_some_and(|s| s == "site")
+        && clean.get(at).is_some_and(|s| s.contains('/'));
     !runs_adapter
         && args
             .iter()
@@ -1787,6 +1788,7 @@ mod tests {
             "--browser Leo site appstoreconnect/app-create --version 1.1 --json",
             "site demo/release -V 2",
             "site demo/release -- --version 1.1",
+            "site verify demo/release --version 1.1",
             "fill @e1 -- --version",
             "open https://x.test",
         ] {
@@ -1800,6 +1802,7 @@ mod tests {
             "site --version",
             "open --version",
             "site list --version",
+            "site verify --version",
             "site remove someone/pack --version",
         ] {
             let a = args(line);
