@@ -1,8 +1,8 @@
-//! Open cross-site `target=_blank` links an agent clicks in a background
-//! tab, so Chrome does not come to the front (#468) or take the front of the
-//! user's window. On by default while agent tabs share the user's window
-//! (1.5.237); off with the dedicated agent window, where every page-opened
-//! tab is Chrome's own (which raises Chrome) and the click says so. What is
+//! Open `target=_blank` links an agent clicks in a background tab, so Chrome
+//! does not come to the front (#468) or take the front of the user's window.
+//! On by default while agent tabs share the user's window (cross-site links
+//! since 1.5.237, same-site links too since #908); off with the dedicated
+//! agent window, where every page-opened tab is Chrome's own (which raises Chrome) and the click says so. What is
 //! on by default either way is undoing
 //! the raise: on macOS `focus_restore` puts the app that was in front before
 //! the click back in front once Chrome has raised itself with a new tab
@@ -29,29 +29,26 @@
 //! or off-screen window, and before any extension or CDP event about the
 //! new tab. A tab chrome-use creates itself does not activate anything.
 //!
-//! Opening the link ourselves is not identical to Chrome's click. Measured
-//! on the build host against the same links clicked natively:
-//! - the new tab has an extra `about:blank` history entry
-//!   (`history.length` 2, not 1);
-//! - over the relay the navigation is attributed to the extension:
-//!   `Sec-Fetch-Site: cross-site` for same-site and same-origin links, so
-//!   `SameSite=Strict` cookies are not sent, including after a cross-site
-//!   redirect back to the page's site;
-//! - a `Referrer-Policy` the page set by HTTP header is used only when the
-//!   daemon saw that document's response.
+//! A navigation chrome-use starts in a tab of its own has no page behind it:
+//! over the relay it counts as cross-site, so `SameSite=Strict` cookies are
+//! not sent. The link is therefore followed from a local stand-in for the
+//! clicked page ([`super::link_opener`]), which makes the request the one
+//! Chrome's click sends, redirects back to the page's site included. What
+//! still differs:
+//! - `history.length` is 2, not 1, and a same-origin destination can see the
+//!   stand-in as `navigation.activation.from`;
+//! - a `Referrer-Policy` the page set by HTTP header is known only when the
+//!   daemon saw that document's response or could probe it
+//!   ([`probe_document_policy`]).
 //!
-//! So when turned on ([`LinkMode::CrossSite`]) only links to another
-//! registrable domain are taken over: the daemon classifies, before the
-//! click, the clicking frame's URL and each link the click may follow, and
-//! both must have a registrable domain (eTLD+1 by the Public Suffix List)
-//! and differ. For those the request matches Chrome's own click except for
-//! `history.length`, and a link that redirects back to the page's site,
-//! which arrives there without `SameSite=Strict` cookies (the reason this is
-//! not the default). Same registrable domain (subdomains, another scheme),
-//! IP addresses, `localhost`, hosts outside the list, a link the page
-//! changes during the click to a host not classified, a link a ChooseBrowser
-//! rule applies to, and a page whose header referrer policy the daemon did
-//! not see keep Chrome's click, which raises Chrome; the click says so.
+//! The daemon classifies, before the click, the clicking frame's URL and each
+//! link the click may follow; both must have a registrable domain (eTLD+1 by
+//! the Public Suffix List). [`LinkMode::CrossSite`] takes over only links
+//! between two different ones, [`LinkMode::All`] same-site links too. IP
+//! addresses, `localhost`, hosts outside the list, a link the page changes
+//! during the click to a host not classified, a link a ChooseBrowser rule
+//! applies to, and a page whose header referrer policy the daemon does not
+//! know keep Chrome's click, which raises Chrome; the click says so.
 //! [`BACKGROUND_LINKS_ENV`]: unset follows the window mode (see
 //! [`LinkMode::from_env`]), `off`/`0` none, `cross-site`/`1`/`on` as above,
 //! `all` same-site links too.
@@ -106,20 +103,18 @@ pub enum LinkMode {
     /// `0` / `off` (unset with the dedicated agent window): every
     /// page-opened tab goes through Chrome, which raises its window (#468).
     Off,
-    /// `cross-site` / `1` / `on` (unset in the user's window): links to
-    /// another registrable domain. Cost:
-    /// one extra history entry, and a cross-site link that redirects back to
-    /// the page's site arrives there without `SameSite=Strict` cookies.
+    /// `cross-site` / `1` / `on`: links to another registrable domain. Cost:
+    /// one extra history entry.
     CrossSite,
-    /// `all`: same-site links too (they lose `SameSite=Strict` cookies).
+    /// `all` (unset in the user's window): same-site links too (#908).
     All,
 }
 
 impl LinkMode {
     /// Parse the env value. Off unless explicitly turned on: Chrome's own
     /// background-tab clicks (Cmd/Ctrl or middle click) keep the request
-    /// identical but still activate the window, and opening the link
-    /// ourselves is not identical, so neither can be the default.
+    /// identical but still activate the window. An unset value follows the
+    /// window mode ([`Self::from_env`]).
     pub fn parse(value: Option<&str>) -> Self {
         match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
             Some("cross-site" | "1" | "on" | "true" | "yes") => Self::CrossSite,
@@ -131,18 +126,23 @@ impl LinkMode {
     /// The mode this daemon runs with. Unset, it depends on where agent
     /// tabs live: in the user's own window (the default since 1.5.236) a
     /// pop-up Chrome opens takes the front of the window the user is reading,
-    /// so cross-site links are opened in the background there; in the
+    /// so links are opened in the background there; in the
     /// dedicated agent window that costs only a raise, and it stays off.
     pub fn from_env() -> Self {
         let value = std::env::var(BACKGROUND_LINKS_ENV).ok();
         Self::parse_or(
             value.as_deref(),
-            if super::browser::dedicated_window_enabled() {
-                Self::Off
-            } else {
-                Self::CrossSite
-            },
+            Self::default_for(super::browser::dedicated_window_enabled()),
         )
+    }
+
+    /// The mode for an unset value.
+    fn default_for(dedicated_window: bool) -> Self {
+        if dedicated_window {
+            Self::Off
+        } else {
+            Self::All
+        }
     }
 
     /// [`Self::parse`], with `default` for an unset or empty value.
@@ -538,7 +538,7 @@ pub fn classify_link(
 
 /// Why a same-site link keeps Chrome's click (unless the mode is `all`).
 pub const SAME_SITE_REASON: &str =
-    "the link stays on the same site, so it keeps Chrome's own click and its SameSite cookies";
+    "the link stays on the same site, which this session leaves to Chrome's own click";
 
 /// [`page_site`] for a bare host.
 fn page_site_of_host(host: &str) -> Option<String> {
@@ -601,9 +601,146 @@ pub const CANDIDATE_LINKS_FUNCTION: &str = r#"function() {
   return out;
 }"#;
 
+/// The policy probe's image: this URL with a numbered fragment.
+const PROBE_IMAGE: &str =
+    "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const PROBE_FRAGMENT: &str = "#chrome-use-policy-";
+
+/// Whether a `Network.requestWillBeSent` event is a policy probe's, which
+/// `network requests` leaves out: the page did not make it.
+pub fn is_policy_probe(params: &Value) -> bool {
+    params
+        .pointer("/request/url")
+        .and_then(Value::as_str)
+        .is_some_and(|u| {
+            let fragment = params
+                .pointer("/request/urlFragment")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            u.starts_with(PROBE_IMAGE)
+                && (fragment.starts_with(PROBE_FRAGMENT) || u.contains(PROBE_FRAGMENT))
+        })
+}
+
+/// How long the policy probe's own event may take.
+const PROBE_LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Whether an `<img src="data:...">` in the document passes every policy in
+/// a `Network.getSecurityIsolationStatus` reply, report-only ones included:
+/// a refused one would raise a `securitypolicyviolation` the page can see.
+/// `false` when the reply cannot be read.
+pub fn csp_allows_data_images(reply: &Value) -> bool {
+    let Some(status) = reply.get("status").filter(|s| s.is_object()) else {
+        return false;
+    };
+    // Left out when the document has no policy.
+    let Some(csp) = status.get("csp") else {
+        return true;
+    };
+    let Some(csp) = csp.as_array() else {
+        return false;
+    };
+    csp.iter().all(|policy| {
+        let Some(directives) = policy.get("effectiveDirectives").and_then(Value::as_str) else {
+            return false;
+        };
+        let sources = |name: &str| {
+            directives.split(';').find_map(|d| {
+                let mut words = d.split_ascii_whitespace();
+                words
+                    .next()
+                    .is_some_and(|n| n.eq_ignore_ascii_case(name))
+                    .then(|| words.any(|w| w.eq_ignore_ascii_case("data:")))
+            })
+        };
+        sources("img-src")
+            .or_else(|| sources("default-src"))
+            .unwrap_or(true)
+    })
+}
+
+/// The referrer policy in effect in a document whose response the daemon did
+/// not see (a tab opened at its URL can load before the debugger is attached).
+/// An image with a `data:` URL, created in the guard's isolated world and
+/// never added to the document, makes Chrome report the request it would send
+/// with the document's policy on it. Nothing is sent, and the page sees
+/// neither the image, a resource timing entry nor, thanks to
+/// [`csp_allows_data_images`], a violation. `None` when it cannot be told.
+async fn probe_document_policy(
+    client: &CdpClient,
+    session_id: &str,
+    frame_id: &str,
+    context_id: i64,
+) -> Option<String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let csp = client
+        .send_command(
+            "Network.getSecurityIsolationStatus",
+            Some(json!({ "frameId": frame_id })),
+            Some(session_id),
+        )
+        .await
+        .ok()?;
+    if !csp_allows_data_images(&csp) {
+        return None;
+    }
+    let url = format!(
+        "{PROBE_IMAGE}{PROBE_FRAGMENT}{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
+    let mut events = client.subscribe();
+    client
+        .send_command(
+            "Runtime.evaluate",
+            Some(json!({
+                "expression": format!("new Image().src = {}; true", json!(url)),
+                "contextId": context_id,
+                "returnByValue": true,
+            })),
+            Some(session_id),
+        )
+        .await
+        .ok()?;
+    let reported = tokio::time::timeout(PROBE_LIMIT, async {
+        loop {
+            match events.recv().await {
+                Ok(ev)
+                    if ev.method == "Network.requestWillBeSent"
+                        && ev.session_id.as_deref() == Some(session_id) =>
+                {
+                    if let Some(policy) = probed_policy(&ev.params, &url) {
+                        return Some(policy);
+                    }
+                }
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => return None,
+            }
+        }
+    });
+    reported.await.ok().flatten()
+}
+
+/// The policy a `Network.requestWillBeSent` event carries, if it is the
+/// probe's own.
+fn probed_policy(params: &Value, url: &str) -> Option<String> {
+    let request = params.get("request")?;
+    // Chrome may report the URL without its fragment, which it puts apart.
+    let reported = request.get("url")?.as_str()?;
+    let fragment = request
+        .get("urlFragment")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if format!("{reported}{fragment}") != url {
+        return None;
+    }
+    let policy = request.get("referrerPolicy")?.as_str()?;
+    POLICIES.contains(&policy).then(|| policy.to_string())
+}
+
 /// Arm the guard in `frame_id` (the top frame when `None`) of `session_id`.
 /// `header_policies` maps frame ids to the policy their document's response
-/// header set, as seen by the daemon. `link_urls` are the links the click may
+/// header set, as seen by the daemon; for a document it did not see, the
+/// policy is probed ([`probe_document_policy`]). `link_urls` are the links the click may
 /// follow ([`CANDIDATE_LINKS_FUNCTION`]); `refuse` is the ChooseBrowser check.
 /// `None` when it could not be armed; the click then goes ahead as before
 /// (once — it is never repeated).
@@ -650,14 +787,18 @@ pub async fn arm(
         .ok()?
         .get("executionContextId")?
         .as_i64()?;
+    let policy = match header_policies.get(&frame_id) {
+        Some(p) => Some(p.clone()),
+        None if hosts.values().any(|v| v == "cross") => {
+            probe_document_policy(client, session_id, &frame_id, ctx).await
+        }
+        None => None,
+    };
     let armed = client
         .send_command(
             "Runtime.evaluate",
             Some(json!({
-                "expression": arm_script(
-                    header_policies.get(&frame_id).map(String::as_str),
-                    &hosts,
-                ),
+                "expression": arm_script(policy.as_deref(), &hosts),
                 "contextId": ctx,
                 "returnByValue": true,
             })),
@@ -921,16 +1062,13 @@ pub fn chrome_raised_note(reason: Option<&str>, mode: LinkMode) -> String {
     let same_site = reason.is_some_and(|r| r.contains("same site"));
     let hint = match mode {
         LinkMode::Off => format!(
-            ". {BACKGROUND_LINKS_ENV}=cross-site (opt-in, read when the session starts) makes \
-             chrome-use open cross-site target=_blank links in a background tab instead, at a \
-             cost: a link that redirects back to this site arrives without its SameSite=Strict \
-             cookies (see `click --help`)"
+            ". {BACKGROUND_LINKS_ENV}=all (read when the session starts) makes chrome-use open \
+             target=_blank links in a background tab instead (see `click --help`)"
         ),
         LinkMode::CrossSite if same_site => format!(
-            ". For a future read-only link, `click @ref --new-tab` opens its href directly \
-             and skips the page handler. {BACKGROUND_LINKS_ENV}=all also opens same-site \
-             links in a background tab, but they then lose their SameSite=Strict cookies \
-             (see `click --help`)"
+            ". `click @ref --background-link` opens this one in a background tab, and \
+             {BACKGROUND_LINKS_ENV}=all (read when the session starts) opens every such link \
+             that way (see `click --help`)"
         ),
         _ => String::new(),
     };
@@ -982,6 +1120,48 @@ mod tests {
         );
         link.referrer = String::new();
         assert_eq!(link.referrer(), None);
+    }
+
+    #[test]
+    fn the_policy_probe_runs_only_where_the_page_cannot_notice() {
+        let status = |csp: &[&str]| {
+            json!({ "status": { "csp": csp.iter().map(|d| json!({
+                "effectiveDirectives": d, "isEnforced": false, "source": "HTTP",
+            })).collect::<Vec<_>>() } })
+        };
+        assert!(csp_allows_data_images(&json!({ "status": {} })));
+        assert!(csp_allows_data_images(&status(&["script-src 'self'"])));
+        assert!(csp_allows_data_images(&status(&[
+            "default-src 'none'; IMG-SRC 'self' data:"
+        ])));
+        assert!(!csp_allows_data_images(&status(&["default-src 'self'"])));
+        assert!(!csp_allows_data_images(&status(&[
+            "img-src data:",
+            "img-src https:"
+        ])));
+        assert!(!csp_allows_data_images(&json!({})));
+    }
+
+    #[test]
+    fn a_probed_policy_is_read_only_from_the_probes_own_request() {
+        let ev = |url: &str, policy: &str| json!({ "request": { "url": url, "urlFragment": "#7", "referrerPolicy": policy } });
+        let probe = "data:image/gif;base64,AA==#7";
+        assert_eq!(
+            probed_policy(&ev("data:image/gif;base64,AA==", "no-referrer"), probe).as_deref(),
+            Some("no-referrer")
+        );
+        assert_eq!(
+            probed_policy(&ev("https://example.com/a.png", "no-referrer"), probe),
+            None
+        );
+        assert_eq!(
+            probed_policy(&ev("data:image/gif;base64,AA==", "x"), probe),
+            None
+        );
+
+        let own = |url: &str, fragment: &str| json!({ "request": { "url": url, "urlFragment": fragment } });
+        assert!(is_policy_probe(&own(PROBE_IMAGE, "#chrome-use-policy-3")));
+        assert!(!is_policy_probe(&own(PROBE_IMAGE, "")));
     }
 
     #[test]
@@ -1226,6 +1406,12 @@ mod tests {
             LinkMode::parse_or(Some("all"), LinkMode::Off),
             LinkMode::All
         );
+    }
+
+    #[test]
+    fn a_shared_window_opens_same_site_links_in_the_background_by_default() {
+        assert_eq!(LinkMode::default_for(false), LinkMode::All);
+        assert_eq!(LinkMode::default_for(true), LinkMode::Off);
     }
 
     #[test]
@@ -1517,14 +1703,10 @@ mod tests {
     fn the_note_names_the_switch_where_it_helps() {
         let off = chrome_raised_note(None, LinkMode::Off);
         assert!(off.contains("#468"));
-        assert!(off.contains(&format!("{BACKGROUND_LINKS_ENV}=cross-site")));
-        assert!(off.contains("SameSite=Strict"));
-        let same = chrome_raised_note(
-            Some("the link stays on the same site, so it keeps Chrome's own click"),
-            LinkMode::CrossSite,
-        );
+        assert!(off.contains(&format!("{BACKGROUND_LINKS_ENV}=all")));
+        let same = chrome_raised_note(Some(SAME_SITE_REASON), LinkMode::CrossSite);
         assert!(same.contains(&format!("{BACKGROUND_LINKS_ENV}=all")));
-        assert!(same.contains("--new-tab"));
+        assert!(same.contains("--background-link"));
         let opener = chrome_raised_note(Some("the link has rel=opener"), LinkMode::CrossSite);
         assert!(opener.contains("(the link has rel=opener)"));
         assert!(!opener.contains(BACKGROUND_LINKS_ENV));

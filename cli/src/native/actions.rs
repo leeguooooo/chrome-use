@@ -1125,6 +1125,9 @@ pub struct DaemonState {
     /// Proxy authentication credentials (username, password) for handling
     /// Fetch.authRequired events from authenticated proxies.
     pub proxy_credentials: Arc<RwLock<Option<(String, String)>>>,
+    /// The clicked page's local stand-in a link's background tab is loading
+    /// (#908), answered by the fetch handler.
+    link_opener: super::link_opener::Slot,
     /// Background task that processes Fetch.requestPaused events in real-time,
     /// handling domain filtering, route interception, and origin-scoped headers
     /// without deadlocking navigation/evaluate.
@@ -1257,6 +1260,7 @@ impl DaemonState {
             iframe_sessions: HashMap::new(),
             origin_headers: Arc::new(RwLock::new(HashMap::new())),
             proxy_credentials: Arc::new(RwLock::new(None)),
+            link_opener: Default::default(),
             fetch_handler_task: None,
             dialog_handler_task: None,
             dialogs_handled: Arc::new(std::sync::Mutex::new(HandledDialogs::default())),
@@ -1398,6 +1402,7 @@ impl DaemonState {
         let routes = self.routes.clone();
         let origin_headers = self.origin_headers.clone();
         let proxy_credentials = self.proxy_credentials.clone();
+        let link_opener = self.link_opener.clone();
 
         self.fetch_handler_task = Some(tokio::spawn(async move {
             loop {
@@ -1410,6 +1415,18 @@ impl DaemonState {
                             .unwrap_or("")
                             .to_string();
                         let sid = event.session_id.clone().unwrap_or_default();
+                        if !client.intercepts_requests_of(&sid) {
+                            release_unanswered(
+                                &client,
+                                "Fetch.continueWithAuth",
+                                json!({
+                                    "requestId": request_id,
+                                    "authChallengeResponse": { "response": "Default" },
+                                }),
+                                sid,
+                            );
+                            continue;
+                        }
                         let creds = proxy_credentials.read().await;
                         if let Some((ref user, ref pass)) = *creds {
                             let _ = client
@@ -1468,6 +1485,15 @@ impl DaemonState {
                             .and_then(|h| h.as_object())
                             .cloned();
                         let sid = event.session_id.clone().unwrap_or_default();
+                        if !client.intercepts_requests_of(&sid) {
+                            release_unanswered(
+                                &client,
+                                "Fetch.continueRequest",
+                                json!({ "requestId": request_id }),
+                                sid,
+                            );
+                            continue;
+                        }
                         // Present only at the response stage (requestStage: Response).
                         let response_status = event
                             .params
@@ -1484,6 +1510,20 @@ impl DaemonState {
                             response_status,
                             response_headers,
                         };
+
+                        if !paused.is_response_stage()
+                            && super::link_opener::serve(
+                                &client,
+                                &link_opener,
+                                &paused.session_id,
+                                &paused.request_id,
+                                &paused.url,
+                                &paused.resource_type,
+                            )
+                            .await
+                        {
+                            continue;
+                        }
 
                         let df = domain_filter.read().await;
                         let rt = routes.read().await;
@@ -2089,7 +2129,8 @@ impl DaemonState {
                             }
                         }
                         "Network.requestWillBeSent"
-                            if self.har_recording || self.request_tracking =>
+                            if (self.har_recording || self.request_tracking)
+                                && !popup_guard::is_policy_probe(&event.params) =>
                         {
                             if let Some(request) = event.params.get("request") {
                                 let method = request
@@ -10924,10 +10965,12 @@ async fn click_candidate_links(
 
 /// Open a `target=_blank` link the click's guard took over (#468) the way
 /// `tab new` opens a tab — in the background, owned by the session, with its
-/// setup — then load the link with the clicked page as referrer. Reported
-/// like a pop-up the page opened: `openedTab`, and `followed` with
+/// setup — then follow the link from a local stand-in for the clicked page
+/// ([`super::link_opener`]), so its request is the one Chrome's click sends.
+/// Without the stand-in it is loaded with the clicked page as referrer only,
+/// and the click says what that costs. Reported like a pop-up the page opened: `openedTab`, and `followed` with
 /// `--follow`; without it the session goes back to the clicked tab.
-async fn open_link_in_background(
+pub(super) async fn open_link_in_background(
     state: &mut DaemonState,
     link: &popup_guard::InterceptedLink,
     follow: bool,
@@ -10992,9 +11035,30 @@ async fn open_link_in_background(
     } else {
         WaitUntil::None
     };
-    let nav = match state.browser.as_mut() {
-        Some(mgr) => mgr.navigate_from(&link.url, wait, link.referrer()).await,
-        None => Err("Browser not launched".to_string()),
+    let from_page = match load_link_opener(state, link).await {
+        Ok(()) => match state.browser.as_mut() {
+            Some(mgr) => match mgr.jump_from_page(&link.url, wait, true).await {
+                Ok(Some(nav)) => Ok(Ok(nav)),
+                Ok(None) => Err("no navigation started from it".to_string()),
+                Err(e) => Ok(Err(e)),
+            },
+            None => Ok(Err("Browser not launched".to_string())),
+        },
+        Err(e) => Err(e),
+    };
+    let nav = match from_page {
+        Ok(nav) => nav,
+        Err(why) => {
+            out["openedTabWarning"] = json!(format!(
+                "the link was opened without the clicked page as its origin ({why}), so its \
+                 request may have gone without the site's SameSite=Strict cookies; a page \
+                 that looks signed out may not be"
+            ));
+            match state.browser.as_mut() {
+                Some(mgr) => mgr.navigate_from(&link.url, wait, link.referrer()).await,
+                None => Err("Browser not launched".to_string()),
+            }
+        }
     };
     match nav {
         Ok(nav) => {
@@ -11065,6 +11129,23 @@ async fn open_link_in_background(
         out["sessionWarning"] = json!(w);
     }
     out
+}
+
+/// Load the clicked page's stand-in in the link's new tab, the session's
+/// active one. The session's own interception (routes, headers) is put back.
+async fn load_link_opener(
+    state: &DaemonState,
+    link: &popup_guard::InterceptedLink,
+) -> Result<(), String> {
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let session_id = mgr.active_session_id()?.to_string();
+    let patterns = build_fetch_patterns(state).await;
+    let restore = if patterns.is_empty() {
+        None
+    } else {
+        Some(build_fetch_enable_params(state, patterns).await)
+    };
+    super::link_opener::load(&mgr.client, &state.link_opener, &session_id, link, restore).await
 }
 
 /// Put the session back on the tab that was clicked after `tab new` moved it
@@ -24350,6 +24431,34 @@ async fn apply_response_edit(
         .await;
 }
 
+/// How long another session has to answer a request paused in its tab.
+#[cfg(not(test))]
+const UNANSWERED_REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+#[cfg(test)]
+const UNANSWERED_REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Let a paused request go that this daemon did not ask to intercept, after
+/// a wait. The relay sends every tab's events to every daemon, so the request
+/// is normally another session's: answering it at once raced that session's
+/// `route`. If nobody answers (the daemon that turned interception on is
+/// gone) the page must not hang on it. An answered request rejects this.
+fn release_unanswered(
+    client: &std::sync::Arc<CdpClient>,
+    method: &'static str,
+    params: Value,
+    session_id: String,
+) {
+    let client = std::sync::Arc::downgrade(client);
+    tokio::spawn(async move {
+        tokio::time::sleep(UNANSWERED_REQUEST_LIMIT).await;
+        if let Some(client) = client.upgrade() {
+            let _ = client
+                .send_command(method, Some(params), Some(&session_id))
+                .await;
+        }
+    });
+}
+
 async fn resolve_fetch_paused(
     client: &CdpClient,
     domain_filter: Option<&DomainFilter>,
@@ -30861,6 +30970,49 @@ mod tests {
         assert_eq!(result["pressed"], "d");
         assert_eq!(result["heldMs"], 800);
         assert_eq!(result["target"], "body");
+    }
+
+    /// The relay sends every tab's events to every daemon (#908): a request
+    /// paused in another session's tab is left to that session, and let go
+    /// only when nobody answered it.
+    #[tokio::test]
+    async fn a_request_paused_in_another_sessions_tab_is_left_to_it() {
+        use std::sync::{Arc, Mutex};
+        let answers: Arc<Mutex<Vec<String>>> = Arc::default();
+        let log = answers.clone();
+        let (endpoint, _) = crate::native::browser::fake_cdp::start_with_events(move |req| {
+            let paused = |session: &str, id: &str| {
+                json!({ "method": "Fetch.requestPaused", "sessionId": session, "params": {
+                    "requestId": id, "resourceType": "Document",
+                    "request": { "url": "https://example.com/", "headers": {} },
+                }})
+            };
+            match req["method"].as_str() {
+                Some("Fetch.enable") => (
+                    Ok(json!({})),
+                    vec![paused("THEIRS", "theirs"), paused("OURS", "ours")],
+                ),
+                Some("Fetch.continueRequest") => {
+                    let id = req["params"]["requestId"].as_str().unwrap().to_string();
+                    log.lock().unwrap().push(id);
+                    (Ok(json!({})), Vec::new())
+                }
+                _ => (Ok(json!({})), Vec::new()),
+            }
+        })
+        .await;
+        let mut state = DaemonState::new();
+        state.browser = Some(BrowserManager::for_test(&endpoint, vec![]).await);
+        state.start_fetch_handler();
+        let client = state.browser.as_ref().unwrap().client.clone();
+        client
+            .send_command("Fetch.enable", None, Some("OURS"))
+            .await
+            .unwrap();
+        tokio::time::sleep(UNANSWERED_REQUEST_LIMIT / 2).await;
+        assert_eq!(*answers.lock().unwrap(), ["ours"]);
+        tokio::time::sleep(UNANSWERED_REQUEST_LIMIT * 2).await;
+        assert_eq!(*answers.lock().unwrap(), ["ours", "theirs"]);
     }
 
     #[tokio::test]

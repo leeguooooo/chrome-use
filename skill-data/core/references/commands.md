@@ -140,7 +140,7 @@ Place the opt-in after the required text/selector, as the last option; `--` ends
 
 ```bash
 chrome-use click @e1           # Click
-chrome-use click @e1 --background-link --follow # per-click same-site background handling, can change sign-in behavior
+chrome-use click @e1 --background-link --follow # per-click background handling when the setting is off or cross-site
 chrome-use click @e1 --new-tab # Click and open in new tab
 chrome-use dblclick @e1        # Double-click
 chrome-use focus @e1           # Focus element
@@ -760,31 +760,32 @@ tab. It does not launch anything or open windows. Windows and Linux: not done
 (`focusNote` says so). `AGENT_BROWSER_RESTORE_FOCUS=0` turns it off; read when
 the session's daemon starts.
 
-`AGENT_BROWSER_BACKGROUND_LINKS=cross-site` (also `1` / `on`; the default while
-agent tabs share the user's window, off with `--window dedicated`) makes
-chrome-use open **cross-site** `target=_blank` links itself, in a tab the
-session created: a left click without modifiers on an `<a>`/`<area>` with an
-http(s) href to another registrable domain (eTLD+1 by the Public Suffix List,
-worked out from the clicking frame's URL and the link's) and no `rel=opener`,
-`download` or `ping`. The click is delivered as usual and the page's click
+`AGENT_BROWSER_BACKGROUND_LINKS=all` (the default while agent tabs share the
+user's window, off with `--window dedicated`) makes chrome-use open
+`target=_blank` links itself, in a tab the session created: a left click
+without modifiers on an `<a>`/`<area>` with an http(s) href, no `rel=opener`,
+`download` or `ping`, and a registrable domain (eTLD+1 by the Public Suffix
+List) on both ends. The click is delivered as usual and the page's click
 handlers all run; chrome-use decides at the very end of the click's dispatch,
 after every page listener (including ones a handler adds while the click is in
 flight), with the link as the page left it, so a page that cancels the click at
 any point gets no tab. If nothing cancelled it, chrome-use cancels Chrome's own
 navigation and opens the link in a background tab of the session
-(`openedTabMode: "background"`), with the page as referrer under its referrer
-policy (ab-connect 0.5.31+). The cost, measured against Chrome's own click:
-- the new tab has one extra `about:blank` history entry;
-- a link that redirects back to the page's own site arrives there **without its
-  `SameSite=Strict` cookies**, so the user can appear signed out.
+(`openedTabMode: "background"`).
 
-`AGENT_BROWSER_BACKGROUND_LINKS=all` also takes same-site links, which then
-count as cross-site (`Sec-Fetch-Site: cross-site`) and always lose their
-`SameSite=Strict` cookies. `0` or `off`: never. Unset: `cross-site` in the
-user's window, never in the dedicated agent window.
+The link is followed from a local stand-in for the clicked page: an empty
+document at the page's URL with its referrer policy, answered inside Chrome
+without a request to the site. The site then gets the request Chrome's own
+click sends, including `SameSite=Strict` cookies, `Referer` and
+`Sec-Fetch-Site`, also when a link redirects back to the page's site. The new
+tab has one extra history entry. If the stand-in cannot load, the link is
+opened without it and `openedTabWarning` says the cookies may be missing.
+
+`AGENT_BROWSER_BACKGROUND_LINKS=cross-site` (also `1` / `on`) takes only links
+to another registrable domain. `0` or `off`: never.
 
 Even when turned on, these always go through Chrome, which comes to the front,
-and the click says so in `openedTabWarning`: same-site links (unless `all`), IP
+and the click says so in `openedTabWarning`: IP
 addresses, `localhost` and hosts outside the Public Suffix List (on either end),
 links a page handler changes to another host during the click, links a
 ChooseBrowser rule applies to, pages whose header referrer policy chrome-use
@@ -1196,11 +1197,10 @@ AGENT_BROWSER_DASHBOARD_ALLOWED_HOSTS="ws.example.com"  # Extra hostnames the da
 AGENT_BROWSER_CLICK_MODE="dom"               # Click strategy: "" (default: scroll-in + coordinate
                                              #   click, DOM-dispatch fallback), "coord" (strict
                                              #   coordinate only), "dom" (always element.click())
-AGENT_BROWSER_BACKGROUND_LINKS="cross-site"  # (#468) open cross-site target=_blank links in a
-                                             #   background tab. Unset = this in the user's window,
-                                             #   never with --window dedicated; "off"/"0" = never;
-                                             #   "cross-site"/"1"/"on"; "all" = same-site too. Cost:
-                                             #   redirect-back links lose SameSite=Strict cookies.
+AGENT_BROWSER_BACKGROUND_LINKS="all"         # (#468) open target=_blank links in a background
+                                             #   tab. Unset = this in the user's window, never
+                                             #   with --window dedicated; "off"/"0" = never;
+                                             #   "cross-site"/"1"/"on" = other sites only.
                                              #   Read at daemon start
 AGENT_BROWSER_RESTORE_FOCUS="0"              # Turn off (#468, macOS, on by default): putting the app the
                                              #   user was in back in front when a tab a click opened
