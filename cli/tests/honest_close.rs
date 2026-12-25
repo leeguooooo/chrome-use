@@ -242,7 +242,7 @@ impl Fake {
             "ABExt.call" if params["namespace"] == "windows" && params["method"] == "getAll" => {
                 json!({"result": [{"id": 1, "type": "normal"}]})
             }
-            "Target.getTargets" => {
+            "Target.getTargets" | "ABRelay.getAllTargets" => {
                 let list: Vec<Value> = b
                     .tabs
                     .iter()
@@ -580,9 +580,18 @@ impl Drop for Daemon {
 }
 
 fn closed_targets(r: &Value) -> Vec<String> {
-    let mut ids: Vec<String> = r["data"]["tabsClosed"]
+    targets_in(r, "tabsClosed")
+}
+
+/// The tabs a close reports were gone before it.
+fn already_gone_targets(r: &Value) -> Vec<String> {
+    targets_in(r, "tabsAlreadyGone")
+}
+
+fn targets_in(r: &Value, field: &str) -> Vec<String> {
+    let mut ids: Vec<String> = r["data"][field]
         .as_array()
-        .unwrap_or_else(|| panic!("no tabsClosed: {r}"))
+        .unwrap_or_else(|| panic!("no {field}: {r}"))
         .iter()
         .map(|t| t["targetId"].as_str().unwrap().to_string())
         .collect();
@@ -701,6 +710,91 @@ fn last_tab_close_ends_the_session_in_one_round() {
 #[test]
 fn last_tab_close_ends_the_session_over_the_relay() {
     last_tab_case(true);
+}
+
+/// #993: the session's record can hold more tabs than `tab list` shows (tabs
+/// it opened that the user has closed since). Ending the session on its last
+/// listed tab must name each one, and tell the tab it closed from those that
+/// were already gone: a bare "4 tab(s) closed" sent an agent looking for four
+/// tabs it had closed, the user's own among them.
+fn last_tab_close_names_each_tab_case(relay: bool, as_text: bool) {
+    let (fake, url) = Fake::start(relay);
+    let name = format!("hc993-{}{}", relay as u8, as_text as u8);
+    let d = Daemon::start(&name, &url, relay);
+    let first = one_tab(&d);
+    // Over the relay a new tab with a URL replaces the blank first one.
+    let mut new = json!({"id": "n", "action": "tab_new"});
+    if !relay {
+        new["url"] = json!("https://example.test/kept");
+    }
+    let r = d.send(new);
+    assert_eq!(r["success"], true, "{r}");
+    let kept = d.tabs().iter().find(|(_, t)| *t != first).unwrap().clone();
+    // Over the relay a listing asks the extension about the missing tab and
+    // drops it from the record, so there the session ends (`close`) before one.
+    let action = if relay {
+        fake.0.lock().unwrap().tabs.retain(|(t, _, _)| *t != first);
+        "close"
+    } else {
+        fake.remove(&first);
+        let started = Instant::now();
+        while d.tabs().len() > 1 {
+            assert!(started.elapsed() < Duration::from_secs(30), "still listed");
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        "tab_close"
+    };
+    assert!(record(&d).contains(&first), "the record dropped the tab");
+
+    if as_text {
+        let out = d.cli_text(&["tab", "close"]);
+        let all = text(&out);
+        assert!(out.status.success(), "{all}");
+        assert!(
+            all.contains("1 tab(s) closed, verified absent; 1 already gone"),
+            "{all}"
+        );
+        assert!(
+            all.contains(&format!("Closed: [{}] [created]", kept.0))
+                && all.contains("https://example.test/kept"),
+            "{all}"
+        );
+        assert!(
+            all.contains("Already gone before this command: ") && all.contains(&first),
+            "{all}"
+        );
+        return;
+    }
+    let r = d.send(json!({"id": "c", "action": action}));
+    assert_eq!(r["success"], true, "{r}");
+    if !relay {
+        assert_eq!(r["data"]["sessionClosed"], true, "{r}");
+    }
+    assert_eq!(closed_targets(&r), vec![kept.1.clone()], "{r}");
+    assert_eq!(already_gone_targets(&r), vec![first], "{r}");
+    let closed = &r["data"]["tabsClosed"][0];
+    assert_eq!(closed["tabId"], json!(kept.0), "{r}");
+    assert_eq!(closed["ownership"], "created", "{r}");
+    assert_eq!(closed["title"], json!(kept.1), "{r}");
+    if !relay {
+        assert_eq!(closed["url"], "https://example.test/kept", "{r}");
+    }
+    assert_eq!(r["data"]["tabsAlreadyGone"][0]["tabId"], "t1", "{r}");
+}
+
+#[test]
+fn last_tab_close_names_each_tab() {
+    last_tab_close_names_each_tab_case(false, false);
+}
+
+#[test]
+fn close_names_each_tab_over_the_relay() {
+    last_tab_close_names_each_tab_case(true, false);
+}
+
+#[test]
+fn last_tab_close_text_names_each_tab() {
+    last_tab_close_names_each_tab_case(false, true);
 }
 
 fn verified_close_case(relay: bool) {
@@ -1862,7 +1956,9 @@ fn hand_closed_after_idle_case(name: &str, extra_tabs: usize, command_first: boo
     }
     assert_eq!(r["success"], true, "{r}");
     assert_eq!(r["data"]["verifiedAbsent"], true, "{r}");
-    assert_eq!(closed_targets(&r), owned, "{r}");
+    // Confirmed gone, but not closed by `done` (#993).
+    assert_eq!(already_gone_targets(&r), vec![gone], "{r}");
+    assert_eq!(closed_targets(&r), owned[1..].to_vec(), "{r}");
     assert!(fake.open_targets().is_empty(), "{:?}", fake.open_targets());
     assert!(
         !cli.record_path().exists(),
@@ -1980,7 +2076,8 @@ fn inherited_tab_closed_by_hand_case(name: &str, legacy: bool, b_idles_out: bool
     } else {
         assert_eq!(r["data"]["verifiedAbsent"], true, "{r}");
         assert!(r["data"].get("ownershipDropped").is_none(), "{r}");
-        assert!(closed.contains(&gone) && closed.contains(&owned[1]), "{r}");
+        assert_eq!(already_gone_targets(&r), vec![gone], "{r}");
+        assert_eq!(closed, vec![owned[1].clone()], "{r}");
     }
     assert!(fake.open_targets().is_empty(), "{:?}", fake.open_targets());
     assert!(!cli.record_path().exists(), "record left after done");
@@ -2000,6 +2097,66 @@ fn done_drops_an_inherited_record_chrome_no_longer_lists() {
 #[test]
 fn done_in_a_new_daemon_drops_an_inherited_record_chrome_no_longer_lists() {
     inherited_tab_closed_by_hand_case("ih937-later", true, true);
+}
+
+/// #993: session B adopts a tab that session A of its project opened. A ends,
+/// and B's next daemon takes A's record over. The tab B adopted must stay
+/// adopted: it was counted as B's own from then on, and B's `done` closed it.
+#[test]
+fn an_adopted_tab_is_not_closed_after_its_opener_session_ends() {
+    let (fake, url) = Fake::start(true);
+    fake.load_pages();
+    let mut cli = Cli::new("ad993-a", &url, true);
+    let project = tempfile::tempdir().unwrap();
+    let project_dir = project.path().to_str().unwrap().to_string();
+    let env = [
+        ("AGENT_BROWSER_IDLE_TIMEOUT_MS", "2500"),
+        ("CHROME_USE_PROJECT_DIR", project_dir.as_str()),
+    ];
+    let r = cli.run(&["tab", "list"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    let adopted = fake.open_targets()[0].clone();
+    let a_record = cli.record_path();
+
+    cli.session = "ad993-b".to_string();
+    let r = cli.run(&["tab", "list"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    let own = fake
+        .open_targets()
+        .into_iter()
+        .find(|t| *t != adopted)
+        .expect("B's own tab");
+    let r = cli.run(&["tab", "adopt", &adopted], &env);
+    assert_eq!(r["success"], true, "{r}");
+    assert!(
+        cli.wait_no_daemon(Duration::from_secs(30)),
+        "B's daemon did not idle out"
+    );
+
+    // A's lease has run out, so B's next daemon takes its record over.
+    age(&a_record);
+    age(&cli.sock.path().join("ad993-a.activity"));
+    let r = cli.run(&["tab", "list"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    assert!(!a_record.exists(), "A's record was not taken over");
+    let row = r["data"]["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["targetId"] == json!(adopted))
+        .unwrap_or_else(|| panic!("the adopted tab is not listed: {r}"))
+        .clone();
+    assert_eq!(row["ownership"], "adopted", "{r}");
+
+    let r = cli.run(&["done"], &env);
+    assert_eq!(r["success"], true, "{r}");
+    assert_eq!(closed_targets(&r), vec![own], "{r}");
+    assert_eq!(fake.open_targets(), vec![adopted.clone()]);
+    assert_eq!(
+        r["data"]["adoptedTabsLeftOpen"][0]["targetId"],
+        json!(adopted),
+        "{r}"
+    );
 }
 
 /// Closing a sibling tab must leave the session able to drive the tab it

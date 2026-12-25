@@ -59,7 +59,9 @@ sessions you did not create or adopt. `done` (or `close`) only your own session;
 `close incomplete` means a tab is still open or unconfirmed, and the session is
 kept: read the error and retry `close`, do not trust a chained `; close` exit
 code. `tab close` on your session's last tab ends the session
-(`sessionClosed: true`), so no separate `close` is needed.
+(`sessionClosed: true`), so no separate `close` is needed. Only the
+`tabsClosed` rows were closed by the command; `tabsAlreadyGone` tabs were gone
+before it. A tab you adopted by name is never closed this way.
 Your tab need not be in front: a click on a background tab still lands and its
 result arrives later, so `wait --text` for it instead of `tab select --activate`.
 The user is working in the same Chrome. Never use `--activate`, `--front` or

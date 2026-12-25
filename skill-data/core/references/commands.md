@@ -633,7 +633,10 @@ exact tab id), or from Chrome's target list on a direct CDP connection. An
 older extension cannot confirm a tab is gone, so its tabs stay `unverified`.
 The whole close has one 15 s budget; a tab not confirmed by then stays
 `unverified` and keeps its ownership. It returns `tabsClosed` (the tabs
-confirmed gone) and `verifiedAbsent: true`. If any tab the session created is
+confirmed gone) and `verifiedAbsent: true`. A session can own tabs `tab list`
+no longer shows, so each row gives the tab's ref, title, URL and `ownership`;
+tabs gone before the command are in `tabsAlreadyGone`: this command did not
+close them. If any tab the session created is
 still open, or cannot be confirmed gone (`unverified`), it fails with
 `close incomplete` and names those tabs; the session, its daemon and its tab
 ownership are kept, so retry `close`. A tab Chrome replaced (a discarded tab

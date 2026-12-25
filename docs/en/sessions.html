@@ -292,6 +292,8 @@
       <p>
         Adopting gives control, not permission to close: <code>close</code> ends session B and leaves the adopted tab
         open, saying so on a <code>Not closed: adopted tab …</code> line (<code>adoptedTabsLeftOpen</code> in JSON).
+        A tab adopted by name stays adopted after the session that opened it ends; it never becomes this session's to
+        close. Adopted tabs that had left the tab list earlier are in <code>adoptedTabsGoneEarlier</code>.
         On your own Chrome it prints <code>Session ended</code>, since Chrome keeps running; <code>Browser closed</code>
         is only for a browser chrome-use launched. Close an adopted tab only if the user asked, with
         <code>tab close &lt;targetId&gt; --force</code>.

@@ -781,20 +781,30 @@ pub(crate) fn created_targets_path(session: &str) -> PathBuf {
 /// (or become it), keeping the endpoint and browser identity they were
 /// recorded under, so they grant `to` exactly what they granted `from` and
 /// nothing on another browser. Records of two different browsers are not
-/// merged. The caller holds `from`'s lifecycle lock and has checked its
+/// merged. A tab `to` adopted by name stays adopted: it leaves `from`'s record
+/// without joining `to`'s, so nothing closes it (#993). The caller holds `from`'s lifecycle lock and has checked its
 /// daemon is gone.
 pub(crate) fn merge_created_targets(from: &str, to: &str) -> Result<(), String> {
     let source = get_created_targets_path(from);
     let destination = get_created_targets_path(to);
-    let Some(theirs) = read_created_target_registry(from) else {
+    let Some(mut theirs) = read_created_target_registry(from) else {
         return Err(format!("session {from} has no readable tab record"));
+    };
+    let adopted = named_adopted_targets(to);
+    let without_adopted = |theirs: &mut CreatedTargetRegistry| {
+        theirs.target_ids.retain(|t| !adopted.contains(t));
+        theirs.chrome_tab_ids.retain(|t, _| !adopted.contains(t));
+        theirs.inherited_target_ids.retain(|t| !adopted.contains(t));
     };
     let Some(mut ours) = read_created_target_registry(to) else {
         if destination.exists() {
             return Err(format!("session {to}'s tab record is unreadable"));
         }
+        without_adopted(&mut theirs);
+        if theirs.target_ids.is_empty() {
+            return fs::remove_file(&source).map_err(|e| e.to_string());
+        }
         // Every target is now an inherited one (#937).
-        let mut theirs = theirs;
         theirs.inherited_target_ids = theirs.target_ids.iter().cloned().collect();
         let encoded = serde_json::to_vec(&theirs).map_err(|e| e.to_string())?;
         let temporary = destination.with_extension(format!("json.{}.tmp", std::process::id()));
@@ -809,6 +819,7 @@ pub(crate) fn merge_created_targets(from: &str, to: &str) -> Result<(), String> 
             "sessions {from} and {to} recorded tabs in different browsers"
         ));
     }
+    without_adopted(&mut theirs);
     for target in theirs.target_ids {
         if !ours.target_ids.contains(&target) {
             ours.inherited_target_ids.insert(target.clone());
@@ -971,13 +982,22 @@ struct AdoptedTargetRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     browser_sha256: Option<String>,
     target_ids: Vec<String>,
+    /// The targets in `target_ids` taken by name (`tab adopt`, `--force`),
+    /// not picked up from the project's group. The session never gains the
+    /// right to close one, also when it takes over the record of the session
+    /// that opened it (#993). `None` in records written before this field:
+    /// every target then counts as taken by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    named_target_ids: Option<Vec<String>>,
 }
 
-/// Replace the session's adoption record; an empty set removes it.
+/// Replace the session's adoption record; an empty set removes it. `named`
+/// are the targets taken by name, a subset of `targets`.
 pub fn write_adopted_targets(
     session: &str,
     endpoint: &str,
     targets: &HashSet<String>,
+    named: &HashSet<String>,
 ) -> Result<(), String> {
     let path = get_adopted_targets_path(session);
     if targets.is_empty() {
@@ -989,10 +1009,13 @@ pub fn write_adopted_targets(
     }
     let mut target_ids: Vec<String> = targets.iter().cloned().collect();
     target_ids.sort_unstable();
+    let mut named_target_ids: Vec<String> = named.intersection(targets).cloned().collect();
+    named_target_ids.sort_unstable();
     let record = AdoptedTargetRecord {
         endpoint_sha256: endpoint_sha256(endpoint),
         browser_sha256: browser_sha256(endpoint),
         target_ids,
+        named_target_ids: Some(named_target_ids),
     };
     fs::create_dir_all(get_socket_dir()).map_err(|error| error.to_string())?;
     let encoded = serde_json::to_vec(&record).map_err(|error| error.to_string())?;
@@ -1006,6 +1029,18 @@ pub fn write_adopted_targets(
 /// or no record: none.
 pub fn read_adopted_targets(session: &str, endpoint: &str) -> HashSet<String> {
     read_adopted_targets_in(session, endpoint, browser_sha256(endpoint).as_deref())
+}
+
+/// Every target the session's adoption record says it took by name, whatever
+/// browser it was on. Only ever used to withhold closing rights.
+pub fn named_adopted_targets(session: &str) -> HashSet<String> {
+    fs::read_to_string(get_adopted_targets_path(session))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<AdoptedTargetRecord>(&raw).ok())
+        .map(|record| record.named_target_ids.unwrap_or(record.target_ids))
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
 }
 
 fn read_adopted_targets_in(
@@ -4341,7 +4376,8 @@ mod tests {
     #[test]
     fn adopted_targets_return_only_to_their_session_and_browser() {
         let (_guard, _dir) = socket_dir_for_test();
-        write_adopted_targets("mine", "ws://relay/first", &ids(&["u1"])).expect("write");
+        write_adopted_targets("mine", "ws://relay/first", &ids(&["u1"]), &ids(&["u1"]))
+            .expect("write");
         assert_eq!(
             read_adopted_targets("mine", "ws://relay/first"),
             ids(&["u1"])
@@ -4362,7 +4398,7 @@ mod tests {
         );
         assert!(read_adopted_targets_in("mine", "ws://relay/second", Some("profile-b")).is_empty());
 
-        write_adopted_targets("mine", "ws://relay/first", &HashSet::new()).expect("clear");
+        write_adopted_targets("mine", "ws://relay/first", &ids(&[]), &ids(&[])).expect("clear");
         assert!(!get_adopted_targets_path("mine").exists());
     }
 
@@ -4471,6 +4507,50 @@ mod tests {
             created_target_chrome_tabs_in("to", "ws://relay/first", profile),
             tabs(&[("t1", 11), ("t2", 12)])
         );
+    }
+
+    /// #993: a tab the taking session adopted by name never becomes its own to
+    /// close; one it only picked up from the project's group still does. A
+    /// record from before the two were told apart counts all as named.
+    #[test]
+    fn taking_over_a_record_leaves_tabs_adopted_by_name_adopted() {
+        let (_guard, _dir) = socket_dir_for_test();
+        let endpoint = "ws://relay/first";
+        let ended = || {
+            write_created_targets_with_tabs_in(
+                "ended",
+                endpoint,
+                None,
+                &ids(&["named", "picked"]),
+                &tabs(&[("named", 11), ("picked", 12)]),
+            )
+            .expect("ended")
+        };
+        ended();
+        write_adopted_targets("b", endpoint, &ids(&["named", "picked"]), &ids(&["named"]))
+            .expect("adopted");
+        merge_created_targets("ended", "b").expect("merge into nothing");
+        assert_eq!(created_target_ids("b"), ids(&["picked"]));
+        assert!(!get_created_targets_path("ended").exists());
+
+        ended();
+        write_created_targets_in("b", endpoint, None, &ids(&["own"])).expect("own");
+        merge_created_targets("ended", "b").expect("merge");
+        assert_eq!(created_target_ids("b"), ids(&["own", "picked"]));
+        assert_eq!(
+            created_target_chrome_tabs_in("b", endpoint, None),
+            tabs(&[("picked", 12)])
+        );
+
+        ended();
+        let legacy = serde_json::json!({
+            "endpoint_sha256": endpoint_sha256(endpoint),
+            "target_ids": ["named", "picked"],
+        });
+        fs::write(get_adopted_targets_path("c"), legacy.to_string()).expect("legacy");
+        merge_created_targets("ended", "c").expect("merge into nothing");
+        assert!(!get_created_targets_path("c").exists());
+        assert!(!get_created_targets_path("ended").exists());
     }
 
     /// #937: the targets a session takes over are marked inherited, whether

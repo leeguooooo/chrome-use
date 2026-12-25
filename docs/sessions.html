@@ -261,6 +261,7 @@
       <p>
         收养只给控制权，不给关闭权：<code>close</code> 结束 B 会话，但被收养的标签保持打开，
         并用一行 <code>Not closed: adopted tab …</code> 说明（JSON 里是 <code>adoptedTabsLeftOpen</code>）。
+        打开这个标签的会话结束后，按名字接管来的标签仍算接管，不会变成本会话可以关闭的标签。更早就离开标签列表的接管标签列在 <code>adoptedTabsGoneEarlier</code>。
         在你自己的 Chrome 上它显示 <code>Session ended</code>，因为 Chrome 还在运行；<code>Browser closed</code> 只用于 chrome-use 自己启动的浏览器。
         只有用户要求时才用 <code>tab close &lt;targetId&gt; --force</code> 关闭被收养的标签。
       </p>

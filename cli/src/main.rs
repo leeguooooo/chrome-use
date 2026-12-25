@@ -1379,7 +1379,7 @@ fn run_session_lifecycle(args: &[String], session: &str, json_mode: bool) {
                                 std::time::Duration::from_secs(20),
                                 native::browser::close_persisted_session_tabs(
                                     target,
-                                    &mut Vec::new(),
+                                    &mut native::browser::CloseNotes::default(),
                                 ),
                             )
                             .await
