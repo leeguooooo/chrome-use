@@ -384,6 +384,23 @@ fn report_nudge_line(data: Option<&serde_json::Value>) -> Option<String> {
         .map(String::from)
 }
 
+/// `[t2] title url (target)` for a tab a close reports; what is unknown is
+/// left out.
+fn describe_reported_tab(tab: &serde_json::Value) -> String {
+    let field = |name: &str| {
+        tab.get(name)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+    };
+    let mut parts = Vec::new();
+    parts.extend(field("tabId").map(|id| format!("[{id}]")));
+    parts.extend(field("ownership").map(|o| format!("[{o}]")));
+    parts.extend(field("title").map(str::to_string));
+    parts.extend(field("url").map(str::to_string));
+    parts.extend(field("targetId").map(|t| format!("({t})")));
+    parts.join(" ")
+}
+
 pub fn print_response_with_opts(resp: &Response, action: Option<&str>, opts: &OutputOptions) {
     print_response_body(resp, action, opts);
     // `--force` acted on a tab this session did not own: say which, always,
@@ -2165,14 +2182,28 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
         if data.get("closed").is_some() {
             // `close` (and a `tab close` that ended the session) reads the
             // tabs back before reporting them closed.
-            let verified = match (
-                data.get("tabsClosed").and_then(|v| v.as_array()),
-                data.get("verifiedAbsent").and_then(|v| v.as_bool()),
-            ) {
-                (Some(tabs), Some(true)) if !tabs.is_empty() => {
-                    format!(" ({} tab(s) closed, verified absent)", tabs.len())
-                }
-                _ => String::new(),
+            let rows = |field: &str| {
+                data.get(field)
+                    .and_then(|v| v.as_array())
+                    .map(Vec::as_slice)
+                    .unwrap_or_default()
+            };
+            let closed_tabs = rows("tabsClosed");
+            // Tabs the record still named that were gone before the close are
+            // counted apart: this command did not close them (#993).
+            let gone_tabs = rows("tabsAlreadyGone");
+            let closed_now = closed_tabs.len();
+            let already = if gone_tabs.is_empty() {
+                String::new()
+            } else {
+                format!("; {} already gone", gone_tabs.len())
+            };
+            let verified = if closed_now + gone_tabs.len() > 0
+                && data.get("verifiedAbsent").and_then(|v| v.as_bool()) == Some(true)
+            {
+                format!(" ({closed_now} tab(s) closed, verified absent{already})")
+            } else {
+                String::new()
             };
             let session_closed = data.get("sessionClosed").and_then(|v| v.as_bool()) == Some(true);
             let label = match action {
@@ -2191,11 +2222,7 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                     }
                 }
                 Some("done") => {
-                    let closed = data
-                        .get("tabsClosed")
-                        .and_then(|v| v.as_array())
-                        .map(Vec::len)
-                        .unwrap_or(0);
+                    let closed = closed_now;
                     let kept = data
                         .get("kept")
                         .and_then(|v| v.as_array())
@@ -2207,8 +2234,8 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                         .map(Vec::len)
                         .unwrap_or(0);
                     format!(
-                        "Done: closed {closed} tab(s) this session opened{}, left {kept} for the \
-                         user outside the tab group{}",
+                        "Done: closed {closed} tab(s) this session opened{}{already}, left {kept} \
+                         for the user outside the tab group{}",
                         // Dropped records make `verifiedAbsent` false; the tabs
                         // it closed were still read back absent.
                         if closed > 0
@@ -2244,12 +2271,7 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                 // Over the relay or `--cdp` nothing closes the browser itself:
                 // what ended is the session, with the tabs it opened.
                 _ => {
-                    let closed = data
-                        .get("tabsClosed")
-                        .and_then(|v| v.as_array())
-                        .map(Vec::len)
-                        .unwrap_or(0);
-                    if closed == 0 {
+                    if closed_tabs.is_empty() && gone_tabs.is_empty() {
                         "Session ended: no tab this session opened was left to close".to_string()
                     } else {
                         format!("Session ended{verified}")
@@ -2257,6 +2279,32 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                 }
             };
             println!("{} {}", color::success_indicator(), label);
+            for tab in closed_tabs {
+                let line = format!("Closed: {}", describe_reported_tab(tab));
+                println!("  {}", color::dim(&line));
+            }
+            for tab in gone_tabs {
+                let line = format!(
+                    "Already gone before this command: {}",
+                    describe_reported_tab(tab)
+                );
+                println!("  {}", color::dim(&line));
+            }
+            for tab in data
+                .get("adoptedTabsGoneEarlier")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+            {
+                println!(
+                    "  {}",
+                    color::dim(&format!(
+                        "Not closed by this command: adopted tab {} had already left this \
+                         session's tab list",
+                        describe_reported_tab(tab)
+                    ))
+                );
+            }
             for tab in data
                 .get("adoptedTabsLeftOpen")
                 .and_then(|v| v.as_array())
@@ -4793,11 +4841,16 @@ A tab Chrome replaced (a discarded tab gets a new id and target) is followed
 first, within the same budget: the extension reloads it in the background,
 and it is closed under its ref. One that cannot be followed is reported
 unverified, unless the extension reports its tab gone.
+Each tab is named on its own line and in `tabsClosed` (tabId, title, url,
+`ownership`). The session can own tabs `tab list` no longer shows; one that was
+gone before the command is in `tabsAlreadyGone`, not among the closed.
 On your own Chrome it prints `Session ended`: Chrome keeps running, and
 `Browser closed` (JSON `browserClosed: true`) is only for a browser this
 session launched. Tabs the session adopted stay open, listed in
 `adoptedTabsLeftOpen` with a `Not closed: adopted tab …` line each; close one
-only if the user asked, with `tab close <targetId> --force`.
+only if the user asked, with `tab close <targetId> --force`. Adopted tabs that
+left the tab list before the command are in `adoptedTabsGoneEarlier`. A tab
+adopted by name stays adopted when the session that opened it has ended.
 
 Aliases: quit, exit
 
@@ -5377,7 +5430,8 @@ A tab Chrome replaced (discarded) is followed to its replacement first, as
 with `close`.
 A tab still open, or not confirmed gone, fails and stays one of the session's
 tabs, with its close right: retry, or run `close`. On the session's last tab,
-`tab close` ends the session like `close` (`sessionClosed: true`). With no
+`tab close` ends the session like `close` (`sessionClosed: true`) and names
+every tab it closed; owned tabs gone before it are in `tabsAlreadyGone`. With no
 <ref>, it closes the active tab only when that resolves; if the tab the session
 was driving is gone it refuses. Confirming over the relay needs ab-connect
 0.5.33 or newer.

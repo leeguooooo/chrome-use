@@ -595,7 +595,9 @@
         extension cannot confirm a tab is gone, so its tabs stay <code>unverified</code>. The whole close has one 15 s
         budget; a tab not confirmed by then stays <code>unverified</code> and keeps its ownership. Closing one of several
         tabs (<code>tab close t2</code>) is read back too: a tab not confirmed gone fails and keeps its close right. It returns
-        <code>tabsClosed</code> (the tabs confirmed gone) and <code>verifiedAbsent: true</code>. If a tab the session
+        <code>tabsClosed</code> (the tabs confirmed gone) and <code>verifiedAbsent: true</code>. A session can own tabs
+        <code>tab list</code> no longer shows, so each row gives the tab's ref, title, URL and <code>ownership</code>; one
+        that was gone before the command is in <code>tabsAlreadyGone</code> and is not counted as closed. If a tab the session
         created is still open, or cannot be confirmed gone (<code>unverified</code>), it fails with
         <code>close incomplete</code> and names those tabs; the session, its daemon and its tab ownership are kept, so
         retry <code>close</code>. A tab Chrome replaced (a discarded tab gets a new id and target) is followed first,

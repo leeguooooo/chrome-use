@@ -153,12 +153,39 @@ pub enum TabPresence {
     Unsupported(String),
 }
 
+/// The adopted targets and, of them, those taken by name, as last written to
+/// the session's adoption record.
+type PersistedAdoptions = (HashSet<String>, HashSet<String>);
+
+/// A tab that left the session's list, as it was last seen there.
+#[derive(Debug, Clone)]
+struct DroppedTab {
+    tab_id: u32,
+    label: Option<String>,
+    url: String,
+    title: String,
+    adopted: bool,
+}
+
+/// What a close over a saved record found out besides the closed ids.
+#[derive(Debug, Default)]
+pub struct CloseNotes {
+    /// Records taken over from an ended session that Chrome no longer lists
+    /// (#937): dropped, not closed.
+    pub dropped: Vec<String>,
+    /// Per closed target: `title` and `url` as Chrome listed it right before
+    /// the close, or `alreadyGone` when it was gone by then (#993).
+    pub details: HashMap<String, Value>,
+}
+
 /// What `close` did to the tabs the session created, as read back afterwards.
 #[derive(Debug, Clone, Default)]
 pub struct CloseReport {
     /// A browser this session launched was shut down (and its process reaped).
     pub browser_closed: bool,
-    /// The tabs confirmed gone.
+    /// The tabs confirmed gone. One with `alreadyGone` was gone before the
+    /// close started (the session's record still named it); `to_json` lists
+    /// those apart, as `tabsAlreadyGone`.
     pub tabs_closed: Vec<Value>,
     /// Tabs confirmed still open.
     pub still_open: Vec<Value>,
@@ -184,17 +211,57 @@ impl CloseReport {
         if !ids.is_empty() && self.verified_by.is_none() {
             self.verified_by = Some(verified_by);
         }
-        self.tabs_closed
-            .extend(ids.into_iter().map(|id| json!({ "targetId": id })));
+        self.tabs_closed.extend(
+            ids.into_iter()
+                .map(|id| json!({ "targetId": id, "ownership": "created" })),
+        );
         self
     }
 
+    /// Fill in what is known about the closed tabs, by target id, without
+    /// replacing a field a row already has a value for.
+    pub fn with_details(mut self, details: &HashMap<String, Value>) -> Self {
+        for row in &mut self.tabs_closed {
+            let known = row
+                .get("targetId")
+                .and_then(Value::as_str)
+                .and_then(|t| details.get(t))
+                .and_then(Value::as_object);
+            if let (Some(known), Some(row)) = (known, row.as_object_mut()) {
+                for (key, value) in known {
+                    let field = row.entry(key.clone()).or_insert(Value::Null);
+                    if field.is_null() || field == "" {
+                        *field = value.clone();
+                    }
+                }
+            }
+        }
+        self
+    }
+
+    /// `tabs_closed` as (the ones this close closed, the ones gone before it).
+    fn closed_and_already_gone(&self) -> (Vec<Value>, Vec<Value>) {
+        let (mut gone, closed): (Vec<Value>, Vec<Value>) = self
+            .tabs_closed
+            .iter()
+            .cloned()
+            .partition(|t| t.get("alreadyGone").and_then(Value::as_bool) == Some(true));
+        for tab in gone.iter_mut().filter_map(Value::as_object_mut) {
+            tab.remove("alreadyGone");
+        }
+        (closed, gone)
+    }
+
     pub fn to_json(&self) -> Value {
+        let (closed, already_gone) = self.closed_and_already_gone();
         let mut out = json!({
             "closed": true,
-            "tabsClosed": self.tabs_closed,
+            "tabsClosed": closed,
             "verifiedAbsent": self.is_complete(),
         });
+        if !already_gone.is_empty() {
+            out["tabsAlreadyGone"] = json!(already_gone);
+        }
         if let Some(by) = self.verified_by {
             out["verifiedBy"] = json!(by);
         }
@@ -218,6 +285,7 @@ impl CloseReport {
     /// the next step; the session and its ownership record are kept, so the
     /// retry has everything the first attempt had.
     pub fn incomplete_error(&self) -> String {
+        let closed_now = self.closed_and_already_gone().0.len();
         let total = self.tabs_closed.len() + self.still_open.len() + self.unverified.len();
         let mut parts = Vec::new();
         if !self.still_open.is_empty() {
@@ -279,7 +347,7 @@ impl CloseReport {
                  finishes the close. {}. {} closed and verified absent. \
                  The session and its tab ownership were kept.",
                 parts.join("; "),
-                self.tabs_closed.len()
+                closed_now
             );
         }
         let next = "The session and its tab ownership were kept: retry `chrome-use close`; run \
@@ -288,7 +356,7 @@ impl CloseReport {
         format!(
             "close incomplete: {}. {} closed and verified absent. {next}",
             parts.join("; "),
-            self.tabs_closed.len()
+            closed_now
         )
     }
 }
@@ -485,12 +553,54 @@ async fn close_and_verify_targets(
 ) -> HashMap<String, TabPresence> {
     close_and_verify_targets_tracking(client, targets, chrome_tabs, on_relay, budget, &|_, _| {})
         .await
-        .0
+        .verdicts
 }
 
-/// [`close_and_verify_targets`], also returning the Chrome tab id each target
-/// was last seen in, so a caller that cannot confirm a close yet can pass the
-/// same ids to a later read-back (#486). `learned` hears each target → tab id
+/// What [`close_and_verify_targets_tracking`] read.
+struct CloseOutcome {
+    /// Each target's presence after the close.
+    verdicts: HashMap<String, TabPresence>,
+    /// The Chrome tab id each target was last seen in.
+    chrome_tabs: HashMap<String, i64>,
+    /// The targets that read absent before any close was sent. A read that
+    /// could not tell leaves its target out.
+    already_gone: HashSet<String>,
+}
+
+/// Title and url of every tab Chrome lists, by target id, for naming tabs a
+/// record holds without a page. Empty when the list cannot be read.
+async fn describe_listed_tabs(
+    client: &Arc<CdpClient>,
+    on_relay: bool,
+    deadline: tokio::time::Instant,
+) -> HashMap<String, Value> {
+    let method = if on_relay {
+        "ABRelay.getAllTargets"
+    } else {
+        "Target.getTargets"
+    };
+    match within_deadline(
+        deadline,
+        client.send_command_typed::<_, GetTargetsResult>(method, &json!({}), None),
+    )
+    .await
+    {
+        Some(Ok(list)) => list
+            .target_infos
+            .into_iter()
+            .map(|t| {
+                let row = json!({ "title": sanitize_title(&t.title), "url": t.url });
+                (t.target_id, row)
+            })
+            .collect(),
+        _ => HashMap::new(),
+    }
+}
+
+/// [`close_and_verify_targets`], also returning which targets were gone before
+/// the close and the Chrome tab id each target was last seen in, so a caller
+/// that cannot confirm a close yet can pass the same ids to a later read-back
+/// (#486). `learned` hears each target → tab id
 /// mapping the pre-close lookup confirms, before any close or read-back is
 /// awaited, so a caller whose future is dropped mid-way still has it.
 async fn close_and_verify_targets_tracking(
@@ -500,7 +610,8 @@ async fn close_and_verify_targets_tracking(
     on_relay: bool,
     budget: Duration,
     learned: &(dyn Fn(&str, i64) + Sync),
-) -> (HashMap<String, TabPresence>, HashMap<String, i64>) {
+) -> CloseOutcome {
+    let mut already_gone = HashSet::new();
     let deadline = tokio::time::Instant::now() + budget;
     let ordered: Vec<String> = targets.iter().cloned().collect();
     if on_relay {
@@ -517,11 +628,29 @@ async fn close_and_verify_targets_tracking(
                 .collect()
                 .await;
         for (target, (presence, tab)) in lookups {
-            if let (TabPresence::Present, Some(tab)) = (presence, tab) {
-                learned(&target, tab);
-                chrome_tabs.insert(target, tab);
+            match (presence, tab) {
+                (TabPresence::Present, Some(tab)) => {
+                    learned(&target, tab);
+                    chrome_tabs.insert(target, tab);
+                }
+                (TabPresence::Absent, _) => {
+                    already_gone.insert(target);
+                }
+                _ => {}
             }
         }
+    } else if let Some(read) = within_deadline(
+        deadline,
+        client.send_command_typed::<_, GetTargetsResult>("Target.getTargets", &json!({}), None),
+    )
+    .await
+    {
+        already_gone.extend(
+            ordered
+                .iter()
+                .filter(|t| presence_from_targets(&read, t) == TabPresence::Absent)
+                .cloned(),
+        );
     }
     // The acknowledgement decides nothing: the read-back below does, in both
     // directions (an acknowledged tab that is still there, or a refused close
@@ -596,7 +725,11 @@ async fn close_and_verify_targets_tracking(
             TabPresence::Unverified("not read back within the close budget".to_string())
         });
     }
-    (verdicts, chrome_tabs)
+    CloseOutcome {
+        verdicts,
+        chrome_tabs,
+        already_gone,
+    }
 }
 
 /// How much of [`CLOSE_TOTAL_BUDGET`] `close` gives the extension to follow
@@ -725,16 +858,18 @@ fn keep_unfollowed_unverified(
 /// Close the targets of a persisted ownership record over `client` and keep in
 /// the record only those not confirmed gone. Returns the closed ones' ids, or
 /// an error naming how many were left (still open or unverified). With
-/// `dropped`, an unverified record this session took over from an ended one
-/// (#937), with no tab id, whose target Chrome's registry omits twice, leaves
-/// the record too and is named there, not among the closed.
+/// `drop_inherited`, an unverified record this session took over from an ended
+/// one (#937), with no tab id, whose target Chrome's registry omits twice,
+/// leaves the record too and is named in `notes.dropped`, not among the
+/// closed. `notes.details` describes the closed ones.
 async fn close_recorded_targets(
     session: &str,
     endpoint: &str,
     client: &Arc<CdpClient>,
     targets: &mut HashSet<String>,
     known_tabs: &HashMap<String, i64>,
-    mut dropped: Option<&mut Vec<String>>,
+    drop_inherited: bool,
+    notes: &mut CloseNotes,
 ) -> Result<Vec<String>, String> {
     let on_relay = crate::connect::is_relay_url(endpoint);
     // The ids the record kept (#899), then the caller's, which are newer.
@@ -762,12 +897,17 @@ async fn close_recorded_targets(
             }
         }
     }
-    let inherited = if on_relay && dropped.is_some() {
+    let mut listed = describe_listed_tabs(client, on_relay, started + FOLLOW_REPLACED_BUDGET).await;
+    let inherited = if on_relay && drop_inherited {
         crate::connection::created_target_inherited(session, endpoint)
     } else {
         HashSet::new()
     };
-    let (mut verdicts, chrome_tabs) = close_and_verify_targets_tracking(
+    let CloseOutcome {
+        mut verdicts,
+        chrome_tabs,
+        already_gone,
+    } = close_and_verify_targets_tracking(
         client,
         targets,
         chrome_tabs,
@@ -786,6 +926,11 @@ async fn close_recorded_targets(
         match verdict {
             TabPresence::Absent => {
                 targets.remove(target);
+                let mut row = listed.remove(target).unwrap_or_else(|| json!({}));
+                if already_gone.contains(target) {
+                    row["alreadyGone"] = json!(true);
+                }
+                notes.details.insert(target.clone(), row);
                 closed.push(target.clone());
             }
             TabPresence::Present => open += 1,
@@ -817,9 +962,7 @@ async fn close_recorded_targets(
             }
         }
         gone_records.sort();
-        if let Some(out) = dropped.as_mut() {
-            out.extend(gone_records);
-        }
+        notes.dropped.extend(gone_records);
     }
     // What is kept is kept with the tab ids the read-back ended on, so a
     // later close can confirm those tabs gone by id (#899).
@@ -842,16 +985,16 @@ pub async fn close_persisted_session_tabs_at(
     session: &str,
     endpoint: &str,
 ) -> Result<Vec<String>, String> {
-    close_persisted_session_tabs_reporting(session, endpoint, &mut Vec::new()).await
+    close_persisted_session_tabs_reporting(session, endpoint, &mut CloseNotes::default()).await
 }
 
 /// [`close_persisted_session_tabs_at`], also dropping the records taken over
 /// from an ended session that Chrome no longer lists (#937), named in
-/// `dropped`; they are not among the closed.
+/// `notes.dropped`; they are not among the closed.
 pub async fn close_persisted_session_tabs_reporting(
     session: &str,
     endpoint: &str,
-    dropped: &mut Vec<String>,
+    notes: &mut CloseNotes,
 ) -> Result<Vec<String>, String> {
     let mut targets = crate::connection::read_created_targets(session, endpoint);
     if targets.is_empty() {
@@ -868,7 +1011,8 @@ pub async fn close_persisted_session_tabs_reporting(
         &client,
         &mut targets,
         &known,
-        Some(dropped),
+        true,
+        notes,
     )
     .await;
     if let Ok(ids) = &closed {
@@ -880,13 +1024,13 @@ pub async fn close_persisted_session_tabs_reporting(
 /// Rediscover the original external browser rather than storing its possibly
 /// credential-bearing CDP URL. A mismatch fails closed and keeps deletion rights.
 /// Records taken over from an ended session that Chrome no longer lists
-/// (#937) are dropped and named in `dropped`.
+/// (#937) are dropped and named in `notes.dropped`.
 pub async fn close_persisted_session_tabs(
     session: &str,
-    dropped: &mut Vec<String>,
+    notes: &mut CloseNotes,
 ) -> Result<Vec<String>, String> {
     let endpoint = auto_connect_cdp().await?;
-    close_persisted_session_tabs_reporting(session, &endpoint, dropped).await
+    close_persisted_session_tabs_reporting(session, &endpoint, notes).await
 }
 
 /// Close the tabs this session created, over a new connection to `endpoint`,
@@ -903,6 +1047,7 @@ pub async fn close_owned_tabs_at(
     dead_endpoint: &str,
     held: &HashSet<String>,
     known_tabs: &HashMap<String, i64>,
+    notes: &mut CloseNotes,
 ) -> Result<Vec<String>, String> {
     let mut targets = crate::connection::read_created_targets(session, endpoint);
     if targets.is_empty() && crate::connection::has_created_targets(session) {
@@ -927,7 +1072,16 @@ pub async fn close_owned_tabs_at(
         return Ok(Vec::new());
     }
     let client = Arc::new(CdpClient::connect(endpoint).await?);
-    close_recorded_targets(session, endpoint, &client, &mut targets, known_tabs, None).await
+    close_recorded_targets(
+        session,
+        endpoint,
+        &client,
+        &mut targets,
+        known_tabs,
+        false,
+        notes,
+    )
+    .await
 }
 
 async fn close_created_targets(
@@ -4764,7 +4918,18 @@ pub struct BrowserManager {
     /// when what the session knows has changed.
     persisted_chrome_tabs: std::sync::Mutex<HashMap<String, i64>>,
     /// The adoptions last written to the session's adoption record.
-    persisted_adopted: std::sync::Mutex<HashSet<String>>,
+    persisted_adopted: std::sync::Mutex<PersistedAdoptions>,
+    /// The `adopted_targets` taken by name (`tab adopt`, `--force`). They
+    /// stay adopted even when the session later takes over the record of the
+    /// session that opened them (#993).
+    named_adoptions: HashSet<String>,
+    /// Tabs that left `pages` while the session still owned or drove them, as
+    /// last seen, so `close` can say which they were (#993).
+    dropped_tabs: HashMap<String, DroppedTab>,
+    /// Tabs an earlier close of this session asked Chrome to close without
+    /// getting it confirmed. Found gone by the retry, they count as closed by
+    /// the session, not as gone before it (#993).
+    close_sent: HashSet<String>,
     /// The session's *intended* active tab, pinned by stable target_id rather
     /// than the fragile `active_page_index`. Set on every explicit open / tab new
     /// / tab switch. `active_session_id` resolves through this so a foreign tab
@@ -5033,6 +5198,9 @@ impl BrowserManager {
                 dropped_chrome_tabs: HashMap::new(),
                 persisted_chrome_tabs: Default::default(),
                 persisted_adopted: Default::default(),
+                named_adoptions: HashSet::new(),
+                dropped_tabs: HashMap::new(),
+                close_sent: HashSet::new(),
                 active_target_id: None,
                 relay_target_misses: HashMap::new(),
                 listing_aliases: HashMap::new(),
@@ -5172,6 +5340,9 @@ impl BrowserManager {
             dropped_chrome_tabs: recorded_tabs.clone(),
             persisted_chrome_tabs: std::sync::Mutex::new(recorded_tabs),
             persisted_adopted: Default::default(),
+            named_adoptions: HashSet::new(),
+            dropped_tabs: HashMap::new(),
+            close_sent: HashSet::new(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
@@ -5498,6 +5669,8 @@ impl BrowserManager {
     }
 
     /// Attach `target`, track it as adopted (never created) and pin it.
+    /// Every caller was given the tab by name, so it is one of
+    /// `named_adoptions` unless the session created it.
     async fn adopt_target_info(&mut self, target: TargetInfo) -> Result<(), String> {
         let attach: AttachToTargetResult = self
             .client
@@ -5521,6 +5694,7 @@ impl BrowserManager {
                 page.title = sanitize_title(&target.title);
             }
             if !self.created_targets.contains(&target.target_id) {
+                self.named_adoptions.insert(target.target_id.clone());
                 self.adopted_targets.insert(target.target_id);
             }
             self.active_page_index = index;
@@ -5542,6 +5716,9 @@ impl BrowserManager {
         // Mark as owned-for-resolution so the pinned tab resolves in
         // strict_session_index — but via adopted_targets (NOT created_targets),
         // so close() never auto-closes the user's tab.
+        if !self.created_targets.contains(&target.target_id) {
+            self.named_adoptions.insert(target.target_id.clone());
+        }
         self.adopted_targets.insert(target.target_id.clone());
         self.active_page_index = self.pages.len() - 1;
         self.pin_active_target();
@@ -5589,6 +5766,7 @@ impl BrowserManager {
         }
         if self.opened_by_own_tab(target).await {
             self.adopted_targets.remove(id);
+            self.named_adoptions.remove(id);
             self.remember_created_target(id);
             return true;
         }
@@ -6532,8 +6710,13 @@ impl BrowserManager {
                             self.adopted_targets.insert(id.clone());
                         }
                     }
+                    let named: HashSet<String> = crate::connection::named_adopted_targets(&session)
+                        .intersection(&recorded)
+                        .cloned()
+                        .collect();
+                    self.named_adoptions.extend(named.iter().cloned());
                     if let Ok(mut persisted) = self.persisted_adopted.lock() {
-                        *persisted = recorded;
+                        *persisted = (recorded, named);
                     }
                 }
                 self.foreign_at_connect = unclaimed_scoped_targets(
@@ -6875,6 +7058,40 @@ impl BrowserManager {
             .collect()
     }
 
+    /// The adopted tabs that left the session's list earlier and did not come
+    /// back (the user closed them, or the browser stopped listing them).
+    /// `close` names them, so an agent that finds one missing afterwards does
+    /// not take it for a tab the close took (#993).
+    pub fn adopted_tabs_gone_earlier(&self) -> Vec<Value> {
+        let mut gone: Vec<(&String, &DroppedTab)> = self
+            .dropped_tabs
+            .iter()
+            .filter(|(target, tab)| {
+                tab.adopted && !self.pages.iter().any(|p| p.target_id == **target)
+            })
+            .collect();
+        gone.sort_by_key(|(_, tab)| tab.tab_id);
+        gone.into_iter()
+            .map(|(target, tab)| {
+                json!({
+                    "tabId": format_tab_id(tab.tab_id),
+                    "targetId": target,
+                    "title": tab.title,
+                    "url": tab.url,
+                })
+            })
+            .collect()
+    }
+
+    /// What the session knows of each tab it created, by target id: for a
+    /// close that runs over another connection and learns only target ids.
+    pub fn created_tab_details(&self) -> HashMap<String, Value> {
+        self.created_targets
+            .iter()
+            .map(|t| (t.clone(), self.tab_descriptor(t)))
+            .collect()
+    }
+
     /// Targets this session owns for command resolution: tabs it created PLUS
     /// tabs it explicitly adopted. (Adopted tabs are owned-for-driving but, unlike
     /// created ones, never auto-closed — see `adopted_targets`.)
@@ -6928,15 +7145,21 @@ impl BrowserManager {
         let Ok(mut persisted) = self.persisted_adopted.lock() else {
             return;
         };
-        if *persisted == self.adopted_targets {
+        let named: HashSet<String> = self
+            .named_adoptions
+            .intersection(&self.adopted_targets)
+            .cloned()
+            .collect();
+        if persisted.0 == self.adopted_targets && persisted.1 == named {
             return;
         }
         match crate::connection::write_adopted_targets(
             &session,
             &self.ws_url,
             &self.adopted_targets,
+            &named,
         ) {
-            Ok(()) => *persisted = self.adopted_targets.clone(),
+            Ok(()) => *persisted = (self.adopted_targets.clone(), named),
             Err(error) => eprintln!("Failed to record adopted tabs for session {session}: {error}"),
         }
     }
@@ -6978,11 +7201,25 @@ impl BrowserManager {
         Ok(removed)
     }
 
-    /// A created tab is leaving `pages` while the session still owns it: keep
-    /// its relay Chrome tab id, so `close` can read it back by exact id.
-    fn remember_dropped_chrome_tab(&mut self, pos: usize) {
+    /// A tab is leaving `pages` while the session still owns or drives it: keep
+    /// what it was, for `close` to name, and a created one's relay Chrome tab
+    /// id, so `close` can read it back by exact id.
+    fn remember_dropped_tab(&mut self, pos: usize) {
         let page = &self.pages[pos];
-        if self.created_targets.contains(&page.target_id) {
+        let created = self.created_targets.contains(&page.target_id);
+        if created || self.adopted_targets.contains(&page.target_id) {
+            self.dropped_tabs.insert(
+                page.target_id.clone(),
+                DroppedTab {
+                    tab_id: page.tab_id,
+                    label: page.label.clone(),
+                    url: page.url.clone(),
+                    title: page.title.clone(),
+                    adopted: !created,
+                },
+            );
+        }
+        if created {
             if let Some(tab) = relay_chrome_tab_id(&page.session_id) {
                 self.dropped_chrome_tabs.insert(page.target_id.clone(), tab);
             }
@@ -6998,7 +7235,7 @@ impl BrowserManager {
             return;
         };
         let target_id = self.pages[pos].target_id.clone();
-        self.remember_dropped_chrome_tab(pos);
+        self.remember_dropped_tab(pos);
         self.pages.remove(pos);
         self.adopted_targets.remove(&target_id);
         if self.active_target_id.as_deref() == Some(target_id.as_str()) {
@@ -8627,9 +8864,21 @@ impl BrowserManager {
             .follow_replaced_targets(&created, started + FOLLOW_REPLACED_BUDGET)
             .await;
         let targets = self.created_targets.clone();
+        // Chrome's own list describes a tab the record names that never had a
+        // page here (taken over from an ended session), and has the title of
+        // one that was still loading when the session last looked.
+        let listed = describe_listed_tabs(
+            &self.client,
+            self.on_relay(),
+            started + FOLLOW_REPLACED_BUDGET,
+        )
+        .await;
         let budget = CLOSE_TOTAL_BUDGET.saturating_sub(started.elapsed());
-        let mut verdicts = self.close_and_verify(&targets, budget).await;
+        let (mut verdicts, already_gone) = self.close_and_verify(&targets, budget).await;
         keep_unfollowed_unverified(&mut verdicts, &unsure);
+        let closed_before = std::mem::take(&mut self.close_sent);
+        self.close_sent = targets.difference(&already_gone).cloned().collect();
+        self.close_sent.extend(closed_before.iter().cloned());
 
         let mut report = CloseReport {
             verified_by: Some(self.verification_source()),
@@ -8649,6 +8898,9 @@ impl BrowserManager {
             match verdicts.get(target) {
                 Some(TabPresence::Absent) => {
                     gone.push(target.clone());
+                    if already_gone.contains(target) && !closed_before.contains(target) {
+                        tab["alreadyGone"] = json!(true);
+                    }
                     report.tabs_closed.push(tab);
                 }
                 Some(TabPresence::Present) => report.still_open.push(tab),
@@ -8681,7 +8933,7 @@ impl BrowserManager {
             gone.extend(dropped);
         }
         self.forget_closed_targets(&gone);
-        Ok(report)
+        Ok(report.with_details(&listed))
     }
 
     /// Of the `unverified` tabs, the records this session took over from an
@@ -8787,18 +9039,28 @@ impl BrowserManager {
     /// Close `targets` (the caller has checked they are this session's to
     /// close) and read each back, under `budget` (what is left of
     /// [`CLOSE_TOTAL_BUDGET`]). Seeds the read-back with every Chrome tab id
-    /// the session knows for them.
+    /// the session knows for them. Also returns the targets that were gone
+    /// before the close.
     async fn close_and_verify(
         &self,
         targets: &HashSet<String>,
         budget: Duration,
-    ) -> HashMap<String, TabPresence> {
+    ) -> (HashMap<String, TabPresence>, HashSet<String>) {
         let chrome_tabs: HashMap<String, i64> = self
             .known_chrome_tabs()
             .into_iter()
             .filter(|(t, _)| targets.contains(t))
             .collect();
-        close_and_verify_targets(&self.client, targets, chrome_tabs, self.on_relay(), budget).await
+        let outcome = close_and_verify_targets_tracking(
+            &self.client,
+            targets,
+            chrome_tabs,
+            self.on_relay(),
+            budget,
+            &|_, _| {},
+        )
+        .await;
+        (outcome.verdicts, outcome.already_gone)
     }
 
     /// The relay Chrome tab id (`cb-tab-<id>`) each created tab was last seen
@@ -8877,17 +9139,29 @@ impl BrowserManager {
         Ok(candidates)
     }
 
-    /// `{tabId, label, targetId, url}` of a target, as far as the session
-    /// knows it.
+    /// `{tabId, label, targetId, ownership, title, url}` of a tab the session
+    /// created, as far as it knows it.
     fn tab_descriptor(&self, target: &str) -> Value {
-        match self.pages.iter().find(|p| p.target_id == target) {
-            Some(p) => json!({
-                "tabId": format_tab_id(p.tab_id),
-                "label": p.label,
-                "targetId": p.target_id,
-                "url": p.url,
+        let known = self
+            .pages
+            .iter()
+            .find(|p| p.target_id == target)
+            .map(|p| (p.tab_id, &p.label, &p.title, &p.url))
+            .or_else(|| {
+                self.dropped_tabs
+                    .get(target)
+                    .map(|d| (d.tab_id, &d.label, &d.title, &d.url))
+            });
+        match known {
+            Some((tab_id, label, title, url)) => json!({
+                "tabId": format_tab_id(tab_id),
+                "label": label,
+                "targetId": target,
+                "ownership": "created",
+                "title": title,
+                "url": url,
             }),
-            None => json!({ "targetId": target }),
+            None => json!({ "targetId": target, "ownership": "created" }),
         }
     }
 
@@ -8899,6 +9173,8 @@ impl BrowserManager {
         for target in gone {
             self.created_targets.remove(target);
             self.dropped_chrome_tabs.remove(target);
+            self.dropped_tabs.remove(target);
+            self.close_sent.remove(target);
             if let Some(pos) = self.pages.iter().position(|p| &p.target_id == target) {
                 self.pages.remove(pos);
                 self.update_active_page_after_removal(pos);
@@ -9415,7 +9691,11 @@ impl BrowserManager {
         // target only: if this future is dropped during the close or the
         // read-back, a later `close` can still read the tab back by id.
         let keep = move |target: &str, tab: i64| first_tab::remember_tab_id(&endpoint, target, tab);
-        let (verdicts, tabs) = close_and_verify_targets_tracking(
+        let CloseOutcome {
+            verdicts,
+            chrome_tabs: tabs,
+            ..
+        } = close_and_verify_targets_tracking(
             &self.client,
             &targets,
             HashMap::new(),
@@ -10821,6 +11101,9 @@ impl BrowserManager {
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
             persisted_adopted: Default::default(),
+            named_adoptions: HashSet::new(),
+            dropped_tabs: HashMap::new(),
+            close_sent: HashSet::new(),
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
             relay_scoped: false,
@@ -11411,6 +11694,9 @@ impl BrowserManager {
             self.relay_target_misses.remove(&old);
             self.dropped_chrome_tabs.remove(&old);
             self.adopted_targets.remove(&old);
+            if self.named_adoptions.remove(&old) {
+                self.named_adoptions.insert(next.to_owned());
+            }
             if self.created_targets.remove(&old) {
                 self.adopted_targets.remove(next);
                 self.created_targets.insert(next.to_owned());
@@ -11527,8 +11813,8 @@ impl BrowserManager {
         };
         for tid in &gone {
             self.relay_target_misses.remove(tid);
-            self.adopted_targets.remove(tid);
             self.remove_page_by_target_id(tid);
+            self.adopted_targets.remove(tid);
         }
 
         // Refresh url/title from each live tab on direct CDP. The extension relay
@@ -12597,9 +12883,12 @@ impl BrowserManager {
         let closed_label = page.label.clone();
         let target_id = page.target_id.clone();
         let budget = CLOSE_TOTAL_BUDGET.saturating_sub(started.elapsed());
-        let mut verdicts = self
+        let (mut verdicts, already_gone) = self
             .close_and_verify(&HashSet::from([target_id.clone()]), budget)
             .await;
+        if !already_gone.contains(&target_id) {
+            self.close_sent.insert(target_id.clone());
+        }
         keep_unfollowed_unverified(&mut verdicts, &unsure);
         let kept = |what: String| {
             format!(
@@ -13876,7 +14165,7 @@ impl BrowserManager {
         if let Some(pos) = self.pages.iter().position(|p| p.target_id == target_id) {
             let previous_pin = self.active_target_id.clone();
             let on_relay = self.agent_group().is_some();
-            self.remember_dropped_chrome_tab(pos);
+            self.remember_dropped_tab(pos);
             self.pages.remove(pos);
             self.update_active_page_after_removal(pos);
             self.active_target_id = active_target_after_removal(
@@ -14095,6 +14384,9 @@ async fn initialize_lightpanda_manager(
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
             persisted_adopted: Default::default(),
+            named_adoptions: HashSet::new(),
+            dropped_tabs: HashMap::new(),
+            close_sent: HashSet::new(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
@@ -14431,7 +14723,10 @@ mod honest_close_tests {
     #[test]
     fn earlier_closes_over_another_connection_are_reported() {
         let report = CloseReport::default().with_closed_ids(vec!["A".into()], "reconnect");
-        assert_eq!(report.to_json()["tabsClosed"], json!([{"targetId": "A"}]));
+        assert_eq!(
+            report.to_json()["tabsClosed"],
+            json!([{"targetId": "A", "ownership": "created"}])
+        );
         assert_eq!(report.to_json()["verifiedBy"], "reconnect");
         let none = CloseReport::default().with_closed_ids(Vec::new(), "reconnect");
         assert!(none.verified_by.is_none());
@@ -18409,6 +18704,9 @@ mod relay_upload_tests {
             dropped_chrome_tabs: HashMap::new(),
             persisted_chrome_tabs: Default::default(),
             persisted_adopted: Default::default(),
+            named_adoptions: HashSet::new(),
+            dropped_tabs: HashMap::new(),
+            close_sent: HashSet::new(),
             active_target_id: None,
             relay_target_misses: HashMap::new(),
             listing_aliases: HashMap::new(),
