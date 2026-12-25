@@ -18149,6 +18149,133 @@ dl.onclick=e=>{out.dl++;out.trusted=out.trusted&&e.isTrusted};calc.onclick=e=>{o
     run_cmd(&mut state, json!({"id":"close","action":"close"})).await;
 }
 
+/// #992: a control whose label the page puts in the element and the shadow
+/// root shows through a slot (`<ve-button>Label</ve-button>` around
+/// `<button><slot></slot></button>`). A point over that text belongs to the
+/// host, and one over a slotted element to that element, in every tree; the
+/// button was reported as covered by its own host. A layer that really is on
+/// top, also one inside the shadow root holding the slotted text, is still
+/// refused.
+#[tokio::test]
+#[ignore]
+async fn e2e_click_ref_with_a_slotted_label_lands_and_real_covers_are_refused() {
+    let page = |mode: &str, shadow: &str, light: &str, nested: bool| {
+        let body = if nested {
+            "<outer-bar></outer-bar>".to_string()
+        } else {
+            format!("<ve-button>{light}</ve-button>")
+        };
+        format!(
+            r##"<!doctype html><meta charset="utf-8"><style>
+body{{margin:0;font:14px sans-serif}}ve-button{{display:inline-block;margin:120px 0 0 80px}}
+#cover{{position:fixed;inset:0;background:rgba(0,0,0,.2)}}
+</style>{body}
+<script>
+window.out={{events:[]}};
+customElements.define('ve-button', class extends HTMLElement{{constructor(){{super();
+const s=this.attachShadow({{mode:'{mode}'}});
+s.innerHTML='<style>.w{{position:relative}}button{{width:140px;height:40px}}.veil{{position:absolute;inset:0;background:#eee;text-align:center;line-height:40px}}</style><div class="w">{shadow}</div>';
+for(const t of ['mousedown','click'])s.querySelector('button').addEventListener(t,e=>out.events.push({{t,trusted:e.isTrusted}}));}}}});
+customElements.define('outer-bar', class extends HTMLElement{{constructor(){{super();
+this.attachShadow({{mode:'{mode}'}}).innerHTML='<ve-button>{light}</ve-button>';}}}});
+</script>"##
+        )
+    };
+    let button = "<button><slot></slot></button>";
+    let span = "<span>开通模型</span>";
+    let mut cases = Vec::new();
+    for mode in ["open", "closed"] {
+        cases.push((
+            format!("{mode}, slotted text"),
+            page(mode, button, "开通模型", false),
+            None,
+        ));
+        cases.push((
+            format!("{mode}, slotted element"),
+            page(mode, button, span, false),
+            None,
+        ));
+        cases.push((
+            format!("{mode}, nested host, slotted text"),
+            page(mode, button, "开通模型", true),
+            None,
+        ));
+        cases.push((
+            format!("{mode}, nested host, slotted element"),
+            page(mode, button, span, true),
+            None,
+        ));
+        cases.push((
+            format!("{mode}, a page overlay"),
+            page(mode, button, "开通模型", false) + r#"<div id="cover"></div>"#,
+            Some("DIV"),
+        ));
+        let veil =
+            r#"<button aria-label="开通模型"></button><div class="veil"><slot></slot></div>"#;
+        cases.push((
+            format!("{mode}, slotted text in a layer over the button"),
+            page(mode, veil, "加载中", false),
+            Some("DIV"),
+        ));
+        cases.push((
+            format!("{mode}, a slotted element in a layer over the button"),
+            page(mode, veil, "<span>加载中</span>", false),
+            Some("SPAN"),
+        ));
+    }
+    for (name, html, cover) in cases {
+        let (port, server) = spawn_html_server(html).await;
+        let mut state = DaemonState::new();
+        launch_on(port, &mut state).await;
+        assert_success(
+            &run_cmd(
+                &mut state,
+                json!({"id":"snapshot","action":"snapshot","interactive":true,"settleMs":0}),
+            )
+            .await,
+        );
+        let target = state
+            .ref_map
+            .entries_sorted()
+            .into_iter()
+            .find(|(_, e)| e.role == "button" && e.name == "开通模型")
+            .map(|(r, _)| r)
+            .unwrap_or_else(|| panic!("{name}: no button ref"));
+        let response = run_cmd(
+            &mut state,
+            json!({"id":"click","action":"click","selector":format!("@{target}")}),
+        )
+        .await;
+        let events = eval_in(&mut state, "out.events").await;
+        match cover {
+            None => {
+                assert_success(&response);
+                assert_eq!(
+                    response["data"]["dispatch"], "pointer",
+                    "{name}: {response}"
+                );
+                assert_eq!(
+                    events,
+                    json!([{"t":"mousedown","trusted":true},{"t":"click","trusted":true}]),
+                    "{name}: one real click on the button: {response}"
+                );
+            }
+            Some(by) => {
+                assert_eq!(response["success"], false, "{name}: {response}");
+                assert_eq!(response["code"], "element_occluded", "{name}: {response}");
+                let error = response["error"].as_str().unwrap_or_default();
+                assert!(
+                    error.contains(&format!("is occluded by {by}")),
+                    "{name}: {error}"
+                );
+                assert_eq!(events, json!([]), "{name}: a refused click presses nothing");
+            }
+        }
+        server.abort();
+        run_cmd(&mut state, json!({"id":"close","action":"close"})).await;
+    }
+}
+
 /// #905: a button inside a custom element's shadow root (closed, as on the
 /// Xiaohongshu publish bar) is not covered by its own host: `click @ref` lands
 /// one real pointer click on it. A custom element, or anything else, that
