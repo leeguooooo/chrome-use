@@ -3474,22 +3474,21 @@ session cookie and the source tab stayed selected. Focus restoration is macOS
 only. AGENT_BROWSER_RESTORE_FOCUS=0 turns it off (read when the daemon
 starts).
 
-AGENT_BROWSER_BACKGROUND_LINKS=cross-site (also `1`/`on`; the default while
-agent tabs share your window, off with --window dedicated): in a tab
-the session created, a plain left click on a CROSS-SITE target=_blank link
-(another registrable domain by the Public Suffix List on both ends; http/https;
-no rel=opener, download or ping) is taken over after the page's own click
-handlers ran, and chrome-use opens it in a background tab of the session
-(openedTabMode: `background`), with the page as referrer under its referrer
-policy. Cost compared with Chrome's click: the new tab has one extra
-about:blank history entry, and a link that redirects back to the page's own
-site arrives there WITHOUT its SameSite=Strict cookies (the user can appear
-signed out). `all` also takes same-site links, which then always lose their
-SameSite=Strict cookies. Unset, `0` or `off`: never (the default).
-Everything else always goes through Chrome: same-site links (unless `all`),
-IP addresses, localhost and hosts outside the Public Suffix List, links a
-handler changes to another host during the click, links a ChooseBrowser rule
-applies to, pages whose header referrer policy chrome-use did not see,
+AGENT_BROWSER_BACKGROUND_LINKS=all (the default while agent tabs share your
+window, off with --window dedicated): in a tab the session created, a plain
+left click on a target=_blank link (http/https, a registrable domain by the
+Public Suffix List on both ends; no rel=opener, download or ping) is taken over
+after the page's own click handlers ran, and chrome-use opens it in a
+background tab of the session (openedTabMode: `background`). The link is
+followed from a local stand-in for the clicked page, so the site gets the
+request Chrome's click sends, SameSite=Strict cookies and referrer included.
+The new tab has one extra history entry. If the stand-in cannot load, the link
+is opened without it and openedTabWarning says that those cookies may be
+missing. `cross-site` (also `1`/`on`) takes only links to another
+registrable domain. `0` or `off`: never.
+Everything else always goes through Chrome: IP addresses, localhost and hosts
+outside the Public Suffix List, links a handler changes to another host during
+the click, links a ChooseBrowser rule applies to, pages whose header referrer policy chrome-use did not see,
 window.open, rel=opener, named targets, forms, handlers that stop the click,
 and pop-ups opened later. The daemon reads the variable when it starts: set
 it before the session's first command, or `close` and start again.

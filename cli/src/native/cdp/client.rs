@@ -131,6 +131,8 @@ pub struct CdpClient {
     /// The optional action-position marker (#849–#851); off unless enabled.
     marker: crate::native::position_marker::Marker,
     pub(crate) quiet_worlds: Arc<crate::native::quiet_dom::WorldCache>,
+    /// Sessions this connection sent `Fetch.enable` for.
+    fetch_sessions: std::sync::Mutex<std::collections::HashSet<String>>,
     // Only the reader owns strong senders: a dead transport must close event
     // subscriptions even while a BrowserManager or inspector holds this client.
     event_tx: broadcast::WeakSender<CdpEvent>,
@@ -463,6 +465,7 @@ impl CdpClient {
             pending,
             marker,
             quiet_worlds,
+            fetch_sessions: Default::default(),
             event_tx: event_tx.downgrade(),
             raw_tx: raw_tx.downgrade(),
             _reader_handle: reader_handle,
@@ -681,12 +684,40 @@ impl CdpClient {
         format!("isolation_unavailable: {method} requires an isolated execution context; no main-world fallback was attempted. Observe again after navigation settles, or use a supported frame target. Cause: {error}")
     }
 
+    /// Remember which sessions this connection turned request interception on
+    /// for. Noted before the command is sent: a request can pause before the
+    /// reply arrives.
+    fn note_fetch_domain(&self, method: &str, session_id: Option<&str>) {
+        let Ok(mut sessions) = self.fetch_sessions.lock() else {
+            return;
+        };
+        match method {
+            "Fetch.enable" => {
+                sessions.insert(session_id.unwrap_or_default().to_string());
+            }
+            "Fetch.disable" => {
+                sessions.remove(session_id.unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether this connection turned request interception on for `session_id`.
+    /// The relay sends every tab's events to every daemon, so a paused request
+    /// may be another session's to answer.
+    pub fn intercepts_requests_of(&self, session_id: &str) -> bool {
+        self.fetch_sessions
+            .lock()
+            .is_ok_and(|s| s.contains(session_id))
+    }
+
     async fn send_command_untimed(
         &self,
         method: &str,
         params: Option<Value>,
         session_id: Option<&str>,
     ) -> Result<Value, String> {
+        self.note_fetch_domain(method, session_id);
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
 
         // Computed before `params` moves into the command: the budget for a

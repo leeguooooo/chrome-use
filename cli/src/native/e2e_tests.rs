@@ -12792,6 +12792,117 @@ async fn e2e_tab_new_inherits_routes_and_emulation_on_first_load() {
     close_state(&mut state).await;
 }
 
+/// A `target=_blank` link chrome-use opens in a background tab is followed
+/// from a local stand-in for the clicked page (#908): the request looks like
+/// the click's, the page itself is not requested again, and the session's
+/// routes still work in the new tab afterwards.
+#[tokio::test]
+#[ignore]
+async fn e2e_background_link_is_requested_from_the_clicked_page() {
+    use std::sync::{Arc, Mutex};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let log = seen.clone();
+    let _server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let log = log.clone();
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).to_string();
+                log.lock().unwrap().push(request);
+                let _ = stream
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
+                          Set-Cookie: strict=1; SameSite=Strict\r\n\
+                          Content-Length: 2\r\nConnection: close\r\n\r\nok",
+                    )
+                    .await;
+            });
+        }
+    });
+    let requests = |path: &str| -> Vec<String> {
+        let line = format!("GET {path} ");
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.starts_with(&line))
+            .map(|r| r.to_ascii_lowercase())
+            .collect()
+    };
+
+    let mut state = DaemonState::new();
+    launch_headless(&mut state, json!({})).await;
+    let page = format!("{base}/page?id=1");
+    assert_success(
+        &run_cmd(
+            &mut state,
+            json!({ "id": "2", "action": "navigate", "url": page }),
+        )
+        .await,
+    );
+    assert_success(
+        &run_cmd(
+            &mut state,
+            json!({
+                "id": "3", "action": "route", "url": format!("{base}/routed*"),
+                "response": { "status": 200, "contentType": "text/html", "body": "routed" },
+            }),
+        )
+        .await,
+    );
+
+    let link = super::popup_guard::InterceptedLink {
+        url: format!("{base}/next"),
+        referrer: page.clone(),
+        policy: String::new(),
+        policy_source: "header".into(),
+    };
+    let out = super::actions::open_link_in_background(&mut state, &link, true).await;
+    assert_eq!(out["followed"], true, "{out}");
+    assert_eq!(out["openedTab"]["url"], link.url, "{out}");
+    assert!(out.get("openedTabWarning").is_none(), "{out}");
+
+    let next = requests("/next");
+    assert_eq!(next.len(), 1, "{next:?}");
+    for header in [
+        "sec-fetch-site: same-origin".to_string(),
+        "sec-fetch-user: ?1".to_string(),
+        "cookie: strict=1".to_string(),
+        format!("referer: {page}"),
+    ] {
+        assert!(next[0].contains(&header), "no {header} in {}", next[0]);
+    }
+    assert_eq!(
+        requests("/page?id=1").len(),
+        1,
+        "the page was requested again"
+    );
+    assert_eq!(
+        eval_in(
+            &mut state,
+            "document.body.innerText + '|' + document.referrer"
+        )
+        .await,
+        format!("ok|{page}")
+    );
+
+    assert_success(
+        &run_cmd(
+            &mut state,
+            json!({ "id": "4", "action": "navigate", "url": format!("{base}/routed") }),
+        )
+        .await,
+    );
+    assert_eq!(
+        eval_in(&mut state, "document.body.innerText").await,
+        "routed"
+    );
+
+    close_state(&mut state).await;
+}
+
 /// Not in upstream's set: a popup the page opens is attached after its first
 /// document has loaded, so the setup cannot cover that one — but it must
 /// cover the popup from then on rather than leaving it on the real user agent

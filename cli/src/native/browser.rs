@@ -8247,6 +8247,19 @@ impl BrowserManager {
         if !in_page_jump_eligible(&current, url) {
             return Ok(None);
         }
+        self.jump_from_page(url, wait_until, false).await
+    }
+
+    /// Navigate the active tab from the document it holds, whatever the
+    /// destination's origin. `replace` leaves no history entry for that
+    /// document (a link's stand-in opener, see `link_opener`). `Ok(None)`
+    /// when no navigation started.
+    pub(crate) async fn jump_from_page(
+        &mut self,
+        url: &str,
+        wait_until: WaitUntil,
+        replace: bool,
+    ) -> Result<Option<Value>, String> {
         let session_id = self.active_session_id()?.to_string();
         let short = Duration::from_secs(3);
         let tree = match tokio::time::timeout(
@@ -8285,10 +8298,12 @@ impl BrowserManager {
             return Ok(None);
         };
         let mut rx = self.client.subscribe();
-        let expression = format!(
-            "location.href = {};",
-            serde_json::to_string(url).map_err(|e| e.to_string())?
-        );
+        let target = serde_json::to_string(url).map_err(|e| e.to_string())?;
+        let expression = if replace {
+            format!("location.replace({target});")
+        } else {
+            format!("location.href = {target};")
+        };
         // The answer may be lost to the navigation it starts; whether one
         // started is read from the page's events below, never from it.
         if let Ok(Err(e)) = tokio::time::timeout(
@@ -18979,7 +18994,7 @@ pub(crate) mod fake_cdp {
     /// endpoint leaves unanswered, as a relay that has stalled.
     pub(super) const NO_REPLY: &str = "(no reply)";
 
-    pub(super) async fn start_with_events(
+    pub(crate) async fn start_with_events(
         reply: impl Fn(&Value) -> (Result<Value, &'static str>, Vec<Value>) + Send + Sync + 'static,
     ) -> (String, Log) {
         let reply = Arc::new(reply);

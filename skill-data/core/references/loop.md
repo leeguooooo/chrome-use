@@ -49,10 +49,9 @@ reread. Keep its baseline; omit it when a complete current tree is needed.
    opens brings Chrome to the front over the user's app, and
    `openedTabWarning` says so; on macOS chrome-use puts the user's app back
    in front (`focusRestored`; `AGENT_BROWSER_RESTORE_FOCUS=0` turns it
-   off). Cross-site `target=_blank` links open in a background tab instead
-   (`AGENT_BROWSER_BACKGROUND_LINKS`, default `cross-site` in the user's
-   window, read when the session's daemon starts); cost: a link that
-   redirects back to the page's site loses its SameSite=Strict cookies (see
+   off). Plain `target=_blank` links open in a background tab instead, with
+   the same cookies and referrer (`AGENT_BROWSER_BACKGROUND_LINKS`, default
+   `all` in the user's window, read when the session's daemon starts; see
    `click --help`).
 3. Follow the error's instructions: its last line says what to do next.
    Do not pipe output through `tail` or drop stderr.
