@@ -98,6 +98,7 @@
 
       <h2>v1.5.x</h2>
       <ul class="du-changelog">
+        <li><strong>v1.7.6</strong>（未发布）。点击同站的新标签链接（target=_blank）不再把 Chrome 带到前台：链接在后台标签里打开，cookie 和来源页与正常点击一致。设置 AGENT_BROWSER_BACKGROUND_LINKS=cross-site 可恢复以前的默认行为，--window dedicated 仍由 Chrome 自己打开。修复同时开多个会话时，一个会话可能放行另一个会话正在拦截的请求，导致 network route 漏掉请求。贡献者：@leeguooooo.</li>
         <li><strong>v1.7.5</strong>（2026-12-26）。写在站点适配器名字后面的 --version 现在会传给适配器；以前 chrome-use 只打印自己的版本号就报成功，适配器没有运行。site verify 同样如此，写在 -- 后面的 --version 也按原文处理。chrome-use --version 和内置命令（如 site remove）后面的 --version 仍然打印版本号。贡献者：@leeguooooo.</li>
         <li><strong>v1.7.4</strong>（2026-12-25）。用 tab adopt 或 --force 接管的标签，在原会话结束后仍保持打开，不会被 close、done 或关最后一个标签时一起关掉。close 逐个列出关掉的标签，命令执行前就没了的标签改列在 tabsAlreadyGone。文字由外层页面插入的自定义元素按钮不再误报遮挡。修复 Windows 上重启 Chrome 后会话无法使用的问题，感谢 @DeMonkeyCoder。贡献者：@leeguooooo, @DeMonkeyCoder.</li>
         <li><strong>v1.7.3</strong>（2026-12-21）。多个配置同时连接且没有匹配的规则或默认配置时，新会话需明确选择账号。修复标签页归属、下拉选择、上传、等待超时、页面读取、视口校验和高分屏跨域框架截图标注。扩展 0.7.2 将直接调用 fetch() 的异步求值等待上限延长到 25 秒。贡献者：@leeguooooo, @zmievsa, @laotoutou.</li>

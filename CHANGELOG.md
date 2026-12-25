@@ -1,8 +1,20 @@
 # Changelog
 
-## 1.7.5
+## 1.7.6
 
 <!-- release:start -->
+### Bug Fixes
+
+- **Same-site links no longer bring Chrome to the front.** Clicking a plain `target=_blank` link to the same site used to go through Chrome's own click, which raises the window. It now opens in a background tab with the cookies and referrer of a normal click. `AGENT_BROWSER_BACKGROUND_LINKS=cross-site` restores the previous default, and `--window dedicated` still leaves links to Chrome (#908, #1001).
+- **`network route` with several sessions open.** One session could release a request that another was intercepting, so a route sometimes missed it. A session now answers only for the tabs it intercepts (#1001).
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.5
+
 ### Bug Fixes
 
 - **`--version` for site adapters.** `chrome-use site appstoreconnect/app-create ... --version 1.1` printed chrome-use's own version and exited 0 without running the adapter. The flag now goes to the adapter, also under `site verify`, and a `--version` after `--` is taken literally. `chrome-use --version` and `--version` on built-in commands such as `site remove` still print the version (#1000).
@@ -10,7 +22,6 @@
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.4
 
