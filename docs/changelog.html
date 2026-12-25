@@ -98,6 +98,7 @@
 
       <h2>v1.5.x</h2>
       <ul class="du-changelog">
+        <li><strong>v1.7.4</strong>（未发布）。用 tab adopt 或 --force 接管的标签，在原会话结束后仍保持打开，不会被 close、done 或关最后一个标签时一起关掉。close 逐个列出关掉的标签，命令执行前就没了的标签改列在 tabsAlreadyGone。文字由外层页面插入的自定义元素按钮不再误报遮挡。修复 Windows 上重启 Chrome 后会话无法使用的问题，感谢 @DeMonkeyCoder。贡献者：@leeguooooo, @DeMonkeyCoder.</li>
         <li><strong>v1.7.3</strong>（2026-12-21）。多个配置同时连接且没有匹配的规则或默认配置时，新会话需明确选择账号。修复标签页归属、下拉选择、上传、等待超时、页面读取、视口校验和高分屏跨域框架截图标注。扩展 0.7.2 将直接调用 fetch() 的异步求值等待上限延长到 25 秒。贡献者：@leeguooooo, @zmievsa, @laotoutou.</li>
         <li><strong>v1.7.2</strong>（2026-12-18）。pick 和 select 能选中 react-select 这类下拉框，输入框被遮住时改点控件框或用键盘。新会话不会在没有记录的组内标签上执行页面命令。侧栏后台服务空闲 30 分钟后自动退出。</li>
         <li><strong>v1.7.1</strong>（2026-12-17）。需要你授权的操作（下单、填支付卡、敏感站点），通知上直接带“仅允许这一次”和“拒绝”按钮，点一下就答复；点通知正文在小窗口里打开授权卡片。</li>
