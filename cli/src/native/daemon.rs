@@ -1099,6 +1099,8 @@ mod idle_tests {
     /// is gone instead of describing a fresh `about:blank` as the page.
     #[test]
     fn the_reaped_marker_survives_the_daemon_and_is_read_once() {
+        // Other tests point the directory the marker lies in somewhere else.
+        let _guard = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
         let session = format!("cu-test-reaped-{}", std::process::id());
         let _ = fs::remove_file(reaped_marker_path(&session));
 
@@ -1118,6 +1120,7 @@ mod idle_tests {
     /// closed it, for the victim's next command to report.
     #[test]
     fn a_close_from_another_session_leaves_a_marker_naming_it() {
+        let _guard = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
         let session = format!("cu-test-closed-by-{}", std::process::id());
         let _ = fs::remove_file(reaped_marker_path(&session));
 
