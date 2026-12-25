@@ -1,8 +1,19 @@
 # Changelog
 
-## 1.7.4
+## 1.7.5
 
 <!-- release:start -->
+### Bug Fixes
+
+- **`--version` for site adapters.** `chrome-use site appstoreconnect/app-create ... --version 1.1` printed chrome-use's own version and exited 0 without running the adapter. The flag now goes to the adapter, and anything after `--` is taken literally. `chrome-use --version` and `--version` on built-in commands such as `site remove` still print the version (#1000).
+
+### Contributors
+
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.4
+
 ### Bug Fixes
 
 - **Adopted tabs stay open.** A tab taken with `tab adopt` or `--force` could later be closed as if the session had opened it: when the session that opened it ended and the adopting session's daemon restarted, the tab changed from adopted to created, and `close`, `done` or `tab close` on the last tab closed it. It now stays adopted and is left open (#993, #996).
@@ -14,7 +25,6 @@
 
 - @leeguooooo
 - @DeMonkeyCoder
-<!-- release:end -->
 
 ## 1.7.3
 

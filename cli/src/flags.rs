@@ -1728,10 +1728,11 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
 /// Whether `--version` / `-V` asks for chrome-use's own version. After a site
 /// adapter's name it is that adapter's argument (`site appstoreconnect/app-create
 /// --version 1.1`), and after `--` it is literal text. Printing our version
-/// there exited 0 without running the command.
+/// there exited 0 without running the command. Built-in `site` verbs
+/// (`site remove <source>`) take no version, so there it is still ours.
 pub fn wants_version(args: &[String], clean: &[String]) -> bool {
-    let runs_adapter = clean.first().is_some_and(|s| s == "site")
-        && clean.get(1).is_some_and(|s| !s.starts_with('-'));
+    let runs_adapter =
+        clean.first().is_some_and(|s| s == "site") && clean.get(1).is_some_and(|s| s.contains('/'));
     !runs_adapter
         && args
             .iter()
@@ -1798,6 +1799,8 @@ mod tests {
             "--json --version",
             "site --version",
             "open --version",
+            "site list --version",
+            "site remove someone/pack --version",
         ] {
             let a = args(line);
             assert!(wants_version(&a, &clean_args(&a)), "{line}");
