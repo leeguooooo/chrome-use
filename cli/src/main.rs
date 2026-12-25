@@ -2600,7 +2600,7 @@ fn main() {
         return;
     }
     let has_help = args.iter().any(|a| a == "--help" || a == "-h");
-    let has_version = args.iter().any(|a| a == "--version" || a == "-V");
+    let has_version = flags::wants_version(&args, &clean);
 
     if has_help {
         if let Some(cmd) = clean.first() {
