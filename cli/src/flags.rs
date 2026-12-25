@@ -1725,6 +1725,20 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
     result
 }
 
+/// Whether `--version` / `-V` asks for chrome-use's own version. After a site
+/// adapter's name it is that adapter's argument (`site appstoreconnect/app-create
+/// --version 1.1`), and after `--` it is literal text. Printing our version
+/// there exited 0 without running the command.
+pub fn wants_version(args: &[String], clean: &[String]) -> bool {
+    let runs_adapter = clean.first().is_some_and(|s| s == "site")
+        && clean.get(1).is_some_and(|s| !s.starts_with('-'));
+    !runs_adapter
+        && args
+            .iter()
+            .take_while(|a| *a != "--")
+            .any(|a| a == "--version" || a == "-V")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1763,6 +1777,33 @@ mod tests {
         ] {
             assert_eq!(wait_state_flag_misuse(&args(line)), None, "{line}");
         }
+    }
+
+    #[test]
+    fn version_after_a_site_adapter_or_a_double_dash_is_not_ours() {
+        for line in [
+            "site appstoreconnect/app-create --name x --version 1.1",
+            "--browser Leo site appstoreconnect/app-create --version 1.1 --json",
+            "site demo/release -V 2",
+            "site demo/release -- --version 1.1",
+            "fill @e1 -- --version",
+            "open https://x.test",
+        ] {
+            let a = args(line);
+            assert!(!wants_version(&a, &clean_args(&a)), "{line}");
+        }
+        for line in [
+            "--version",
+            "-V",
+            "--json --version",
+            "site --version",
+            "open --version",
+        ] {
+            let a = args(line);
+            assert!(wants_version(&a, &clean_args(&a)), "{line}");
+        }
+        let a = args("site appstoreconnect/app-create --version 1.1");
+        assert_eq!(clean_args(&a), a);
     }
 
     #[test]

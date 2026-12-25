@@ -18,6 +18,7 @@ chrome-use site github/issues owner/repo --json   # run it → JSON (navigates t
   If a `--key` name collides with a reserved global flag (`--state`, `--profile`, `--session`, …)
   it is consumed globally and never reaches the adapter — the CLI warns, and you should pass it
   **positionally** or after `--`: `chrome-use site demo/pr-list -- --state closed`.
+  `--version` after the adapter name goes to the adapter; it needs no `--`.
 - It navigates to the adapter's domain (reusing the current tab if you're already on it), so
   login-gated feeds (`bilibili/feed`, `twitter/...`) work because they run as *you*.
 - If the current tab URL cannot be read, `site_domain_unverified` stops domain navigation
