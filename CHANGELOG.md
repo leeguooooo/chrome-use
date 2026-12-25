@@ -1,8 +1,23 @@
 # Changelog
 
-## 1.7.3
+## 1.7.4
 
 <!-- release:start -->
+### Bug Fixes
+
+- **Adopted tabs stay open.** A tab taken with `tab adopt` or `--force` could later be closed as if the session had opened it: when the session that opened it ended and the adopting session's daemon restarted, the tab changed from adopted to created, and `close`, `done` or `tab close` on the last tab closed it. It now stays adopted and is left open (#993, #996).
+- **A close names every tab.** `close`, `done` and `tab close` on the last tab print one line per tab. In JSON, `tabsClosed` holds only tabs the session closed, with title, URL and `ownership`. The session's tabs that were gone before the command are in the new `tabsAlreadyGone`; scripts that counted them in `tabsClosed` need to read both. Adopted tabs that had left the tab list are in `adoptedTabsGoneEarlier` (#993, #996).
+- **Buttons with a slotted label.** `click @ref` no longer reports a custom element as covering its own button when the page passes the button's text in from outside, as in `<ve-button>Label</ve-button>`. Real overlays, on the page or inside the component, are still refused, and the click is still a trusted pointer click (#992, #995).
+- **Windows: sessions after a Chrome restart.** A session with open tabs could not be used again once Chrome had been closed and reopened: every command failed with "Access is denied" and `close` timed out. Thanks to @DeMonkeyCoder for finding and fixing it (#994).
+
+### Contributors
+
+- @leeguooooo
+- @DeMonkeyCoder
+<!-- release:end -->
+
+## 1.7.3
+
 ### Bug Fixes
 
 - **Chrome profile selection.** A new session with several connected profiles and no matching rule or default stops before opening a page. Run `chrome-use browsers` and choose `--browser <id>`, or set `profiles.default` in `~/.chrome-use/config.json`. Existing sessions keep their binding (#990).
@@ -22,7 +37,6 @@
 - @leeguooooo
 - @zmievsa
 - @laotoutou
-<!-- release:end -->
 
 ## 1.7.2
 
