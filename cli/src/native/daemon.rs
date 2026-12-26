@@ -323,9 +323,9 @@ pub async fn run_daemon(session: &str) {
 /// the daemon may exit: `false` while the user holds the session.
 ///
 /// `arrived` is set by the accept loop when a command arrives meanwhile. The
-/// daemon then stays, so the group is left alone and a closed browser is
-/// dropped from the state, as when its process has exited: the waiting
-/// command starts from "no browser" exactly like a fresh daemon's first one.
+/// daemon then stays, so the group is left alone. A closed browser is always
+/// dropped from the state, as when its process has exited: a waiting command
+/// starts from "no browser" exactly like a fresh daemon's first one.
 #[cfg(unix)]
 async fn idle_cleanup(
     state: &std::sync::Arc<tokio::sync::Mutex<DaemonState>>,
@@ -367,7 +367,10 @@ async fn idle_cleanup(
             let _ = tokio::time::timeout(Duration::from_secs(5), mgr.ungroup_own_group()).await;
         }
     }
-    if closed && arrived() {
+    // Also when nothing arrived yet: a command first seen after this returns
+    // keeps the daemon too, and `close` took the child process out of the
+    // manager, so `has_process_exited` can no longer tell it is gone.
+    if closed {
         s.browser = None;
         s.screencasting = false;
         s.update_stream_client().await;
