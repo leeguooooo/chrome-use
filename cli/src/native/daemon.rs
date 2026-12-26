@@ -470,6 +470,13 @@ async fn run_socket_server(
                 // its group) connect and send nothing. `handle_connection`
                 // signals `reset_rx` once it has read a command line, before
                 // it waits for the session lock, and that signal decides.
+                // A command still running is no idle daemon (see
+                // `COMMANDS_IN_FLIGHT`); its reply restarts the period.
+                if commands_in_flight() {
+                    idle_sleep_pin = idle_timeout_ms
+                        .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
+                    continue;
+                }
                 use std::sync::atomic::Ordering::Relaxed;
                 const READ_GRACE: Duration = Duration::from_millis(300);
                 let serve = |stream| {
@@ -632,6 +639,11 @@ async fn run_socket_server(
                     None => std::future::pending::<()>().await,
                 }
             }, if idle_timeout_ms.is_some() => {
+                if commands_in_flight() {
+                    idle_sleep_pin = idle_timeout_ms
+                        .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
+                    continue;
+                }
                 let mut s = state.lock().await;
                 let session_id = s.session_id.clone();
                 let handed_off =
@@ -826,6 +838,7 @@ async fn handle_connection<S>(
                 if let Some(ref tx) = idle_reset_tx {
                     let _ = tx.try_send(());
                 }
+                let _in_flight = InFlight::start(&idle_reset_tx);
                 if let Some(session) = super::browser::DAEMON_SESSION.get() {
                     crate::group_lifecycle::touch_activity(session);
                 }
@@ -981,6 +994,37 @@ async fn handle_connection<S>(
                 }
             }
             Err(_) => break,
+        }
+    }
+}
+
+/// Commands read but not yet answered. The idle timer restarts when a command
+/// is read, so one that runs longer than the idle timeout (a slow first
+/// connect) let the daemon idle out and exit between releasing the session
+/// lock and writing the reply: the client was told its command "may have
+/// run". The idle branch waits another period while any command is in flight.
+static COMMANDS_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn commands_in_flight() -> bool {
+    COMMANDS_IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+/// Counts one command in [`COMMANDS_IN_FLIGHT`] until it is dropped, after
+/// its reply was written; then the idle period starts over.
+struct InFlight(Option<Arc<mpsc::Sender<()>>>);
+
+impl InFlight {
+    fn start(idle_reset_tx: &Option<Arc<mpsc::Sender<()>>>) -> Self {
+        COMMANDS_IN_FLIGHT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        InFlight(idle_reset_tx.clone())
+    }
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        COMMANDS_IN_FLIGHT.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        if let Some(ref tx) = self.0 {
+            let _ = tx.try_send(());
         }
     }
 }
