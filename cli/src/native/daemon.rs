@@ -470,6 +470,15 @@ async fn run_socket_server(
                 // its group) connect and send nothing. `handle_connection`
                 // signals `reset_rx` once it has read a command line, before
                 // it waits for the session lock, and that signal decides.
+                // A command still running is no idle daemon (see
+                // `COMMANDS_IN_FLIGHT`); its reply restarts the period.
+                // Drain any queued resets too: if a command just finished,
+                // an unbiased `select!` can wake this arm before `reset_rx`.
+                if idle_deferred(&mut reset_rx) {
+                    idle_sleep_pin = idle_timeout_ms
+                        .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
+                    continue;
+                }
                 use std::sync::atomic::Ordering::Relaxed;
                 const READ_GRACE: Duration = Duration::from_millis(300);
                 let serve = |stream| {
@@ -531,7 +540,9 @@ async fn run_socket_server(
                         arrived.store(true, Relaxed);
                     }
                 }
-                if !may_exit || arrived.load(Relaxed) {
+                // The cleanup may have finished in the same poll that a command
+                // from an older connection was read in: its reset is unread.
+                if !may_exit || arrived.load(Relaxed) || idle_deferred(&mut reset_rx) {
                     idle_sleep_pin = idle_timeout_ms
                         .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
                     continue;
@@ -632,6 +643,11 @@ async fn run_socket_server(
                     None => std::future::pending::<()>().await,
                 }
             }, if idle_timeout_ms.is_some() => {
+                if idle_deferred(&mut reset_rx) {
+                    idle_sleep_pin = idle_timeout_ms
+                        .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
+                    continue;
+                }
                 let mut s = state.lock().await;
                 let session_id = s.session_id.clone();
                 let handed_off =
@@ -682,6 +698,17 @@ async fn run_socket_server(
 }
 
 const KEEPALIVE_PERIOD: Duration = Duration::from_secs(10);
+const REPLY_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+async fn write_reply<W>(writer: &mut W, payload: &[u8], timeout: Duration) -> bool
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    matches!(
+        tokio::time::timeout(timeout, writer.write_all(payload)).await,
+        Ok(Ok(()))
+    )
+}
 
 // A second command for a busy session waits here for the session lock, which
 // the running command holds until it finishes. Without keepalives during that
@@ -826,6 +853,7 @@ async fn handle_connection<S>(
                 if let Some(ref tx) = idle_reset_tx {
                     let _ = tx.try_send(());
                 }
+                let _in_flight = InFlight::start(&idle_reset_tx);
                 if let Some(session) = super::browser::DAEMON_SESSION.get() {
                     crate::group_lifecycle::touch_activity(session);
                 }
@@ -948,10 +976,11 @@ async fn handle_connection<S>(
                 }
                 let mut resp = serde_json::to_string(&response).unwrap_or_default();
                 resp.push('\n');
-                if writer.write_all(resp.as_bytes()).await.is_err() {
-                    break;
-                }
+                let replied = write_reply(&mut writer, resp.as_bytes(), REPLY_WRITE_TIMEOUT).await;
 
+                // Also when the reply did not get through: the session is
+                // closed, and with the idle timeout off nothing else would
+                // ever stop this daemon.
                 if is_close {
                     if let Some(ref path) = stream_file_cleanup {
                         let _ = fs::remove_file(path);
@@ -974,6 +1003,9 @@ async fn handle_connection<S>(
                     close_notify.notify_one();
                     return;
                 }
+                if !replied {
+                    break;
+                }
                 if close_after_final {
                     // One root reply only: never consume a duplicate/late ACK
                     // as a fresh generic command on this socket.
@@ -982,6 +1014,72 @@ async fn handle_connection<S>(
             }
             Err(_) => break,
         }
+    }
+}
+
+/// Commands read but not yet answered. The idle timer restarts when a command
+/// is read, so one that runs longer than the idle timeout (a slow first
+/// connect) let the daemon idle out and exit between releasing the session
+/// lock and writing the reply: the client was told its command "may have
+/// run". The idle branch waits another period while any command is in flight.
+static COMMANDS_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether the idle timer should defer cleanup/exit: either a command is still
+/// in flight or one just finished and queued a reset in `reset_rx` that an
+/// unbiased `select!` did not pick before the timer arm.
+///
+/// Check the counter *before* draining `reset_rx`: `InFlight::drop` enqueues
+/// the reset before decrementing the counter, so observing zero here guarantees
+/// that any just-finished command's reset is already visible in `reset_rx`.
+fn idle_deferred(reset_rx: &mut mpsc::Receiver<()>) -> bool {
+    idle_deferred_with(&COMMANDS_IN_FLIGHT, reset_rx)
+}
+
+fn idle_deferred_with(
+    counter: &std::sync::atomic::AtomicUsize,
+    reset_rx: &mut mpsc::Receiver<()>,
+) -> bool {
+    let in_flight = counter.load(std::sync::atomic::Ordering::SeqCst) > 0;
+    let mut pending_reset = false;
+    while reset_rx.try_recv().is_ok() {
+        pending_reset = true;
+    }
+    in_flight || pending_reset
+}
+
+/// Counts one command in `counter` until it is dropped, after its reply was
+/// written; then the idle period starts over.
+struct InFlight<'a> {
+    counter: &'a std::sync::atomic::AtomicUsize,
+    idle_reset_tx: Option<Arc<mpsc::Sender<()>>>,
+}
+
+impl InFlight<'static> {
+    fn start(idle_reset_tx: &Option<Arc<mpsc::Sender<()>>>) -> Self {
+        Self::start_with(&COMMANDS_IN_FLIGHT, idle_reset_tx)
+    }
+}
+
+impl<'a> InFlight<'a> {
+    fn start_with(
+        counter: &'a std::sync::atomic::AtomicUsize,
+        idle_reset_tx: &Option<Arc<mpsc::Sender<()>>>,
+    ) -> Self {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        InFlight {
+            counter,
+            idle_reset_tx: idle_reset_tx.clone(),
+        }
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        if let Some(ref tx) = self.idle_reset_tx {
+            let _ = tx.try_send(());
+        }
+        self.counter
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -1334,6 +1432,111 @@ mod tests {
         )
         .await;
         assert!(output.is_empty());
+    }
+
+    #[test]
+    fn idle_check_defers_while_command_in_flight_or_reset_pending() {
+        let counter = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, mut rx) = mpsc::channel::<()>(8);
+        let tx = Some(Arc::new(tx));
+
+        assert!(!idle_deferred_with(&counter, &mut rx));
+
+        let in_flight = InFlight::start_with(&counter, &tx);
+        assert!(
+            idle_deferred_with(&counter, &mut rx),
+            "idle check must defer while a command is in flight"
+        );
+
+        drop(in_flight);
+        assert_eq!(counter.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(
+            idle_deferred_with(&counter, &mut rx),
+            "idle check must drain and honor the reset queued by InFlight::drop"
+        );
+        assert!(
+            !idle_deferred_with(&counter, &mut rx),
+            "once pending resets are drained, the next idle expiry may proceed"
+        );
+
+        // Multiple queued resets are all drained in one check.
+        let raw_tx = tx.as_ref().unwrap();
+        let _ = raw_tx.try_send(());
+        let _ = raw_tx.try_send(());
+        assert!(idle_deferred_with(&counter, &mut rx));
+        assert!(!idle_deferred_with(&counter, &mut rx));
+    }
+
+    #[tokio::test]
+    async fn stalled_reply_write_times_out_and_releases_in_flight() {
+        let counter = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, mut rx) = mpsc::channel::<()>(4);
+        let tx = Some(Arc::new(tx));
+
+        // Healthy client receives the full reply.
+        let (mut ok_writer, mut ok_reader) = tokio::io::duplex(64);
+        let write_ok = write_reply(
+            &mut ok_writer,
+            b"{\"success\":true}\n",
+            Duration::from_millis(50),
+        )
+        .await;
+        assert!(write_ok);
+        drop(ok_writer);
+        let mut received = String::new();
+        tokio::io::AsyncReadExt::read_to_string(&mut ok_reader, &mut received)
+            .await
+            .unwrap();
+        assert_eq!(received, "{\"success\":true}\n");
+
+        // Stalled client (1-byte buffer, never read) times out so `_in_flight` drops.
+        let (mut stalled_writer, _stalled_reader) = tokio::io::duplex(1);
+        {
+            let _in_flight = InFlight::start_with(&counter, &tx);
+            let wrote = write_reply(
+                &mut stalled_writer,
+                b"{\"success\":true}\n",
+                Duration::from_millis(50),
+            )
+            .await;
+            assert!(!wrote, "stalled reply write must time out");
+        }
+        assert_eq!(
+            counter.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "dropping _in_flight after timeout must release the in-flight count"
+        );
+        assert!(idle_deferred_with(&counter, &mut rx));
+        assert!(!idle_deferred_with(&counter, &mut rx));
+    }
+
+    /// A `close` whose reply cannot be delivered still ends the daemon: the
+    /// session is closed, and with the idle timeout off nothing else would.
+    #[cfg(unix)]
+    #[test]
+    fn a_completed_close_stops_the_daemon_when_its_reply_is_lost() {
+        let env = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let dir = tempfile::tempdir().unwrap();
+        env.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let state = Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
+            let close_notify = Arc::new(Notify::new());
+            let (mut client, server) = tokio::io::duplex(1024);
+            client
+                .write_all(b"{\"id\":\"1\",\"action\":\"close\"}\n")
+                .await
+                .unwrap();
+            // The command stays readable; writing the reply fails.
+            drop(client);
+            handle_connection(server, state, None, None, close_notify.clone()).await;
+            tokio::time::timeout(Duration::from_secs(1), close_notify.notified())
+                .await
+                .expect("a completed close must stop the daemon");
+        });
     }
 
     /// #472: a daemon deregistered by a relay recovery must not delete the
