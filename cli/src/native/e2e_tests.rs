@@ -18513,14 +18513,12 @@ for(const b of document.querySelectorAll('button'))for(const t of ['mousedown','
     }
 }
 
-/// The idle cleanup can close the launched browser and still keep the daemon,
-/// for a command it saw only then. The manager stays in the state, without its
-/// child process; the next command must find its connection dead and replace
-/// it through the usual teardown: the caller is told, the old browser's dialog
-/// is dropped, and the old tab id never names a tab of the new browser.
+/// A command that finds its browser's connection dead replaces it: the caller
+/// is told, the old browser's dialog is dropped, and the old tab id never names
+/// a tab of the new browser.
 #[tokio::test]
 #[ignore]
-async fn e2e_command_after_idle_close_replaces_the_closed_browser() {
+async fn e2e_command_after_the_browser_died_replaces_it() {
     let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
     let dir = tempfile::tempdir().unwrap();
     guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
@@ -18552,4 +18550,59 @@ async fn e2e_command_after_idle_close_replaces_the_closed_browser() {
 
     let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
     assert_success(&resp);
+}
+
+/// A command that arrives while the idle daemon closes its browser, or just
+/// after, is served by that daemon (#895) as a new daemon would serve it: the
+/// reply warns that the old browser is gone, once. A dialog left open in the
+/// old browser must not hide that, and neither must the `launch` the CLI sends
+/// before the agent's own command.
+#[tokio::test]
+#[ignore]
+async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone() {
+    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+    for (during_cleanup, launch_first) in
+        [(true, false), (true, true), (false, false), (false, true)]
+    {
+        let case = format!("during_cleanup={during_cleanup} launch_first={launch_first}");
+        let dir = tempfile::tempdir().unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        let state = std::sync::Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
+        let launch = json!({ "id": "1", "action": "launch", "headless": true });
+        let tabs = json!({ "id": "3", "action": "tab_list" });
+        {
+            let mut s = state.lock().await;
+            let dialog = json!({ "id": "2", "action": "evaluate",
+                "script": "setTimeout(() => confirm('Delete everything?'), 100); 1" });
+            assert_success(&execute_command(&launch, &mut s).await);
+            assert_success(&execute_command(&dialog, &mut s).await);
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let resp = execute_command(&tabs, &mut s).await;
+            assert!(
+                resp.to_string().contains("Delete everything?"),
+                "{case}: {resp}"
+            );
+        }
+
+        let arrived = std::sync::atomic::AtomicBool::new(during_cleanup);
+        assert!(super::daemon::idle_cleanup(&state, Some(1), &arrived).await);
+
+        let mut s = state.lock().await;
+        if launch_first {
+            assert_success(&execute_command(&launch, &mut s).await);
+        }
+        let resp = execute_command(&tabs, &mut s).await;
+        assert_success(&resp);
+        let warning = resp["warning"].as_str().unwrap_or_default();
+        assert!(!warning.contains("Delete everything?"), "{case}: {resp}");
+        assert!(
+            warning.contains("previous browser is gone"),
+            "{case}: {resp}"
+        );
+        let resp = execute_command(&tabs, &mut s).await;
+        assert!(resp["warning"].is_null(), "{case}: {resp}");
+
+        let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut s).await;
+        assert_success(&resp);
+    }
 }
