@@ -382,7 +382,7 @@ pub(super) async fn idle_cleanup(
 /// A connection gets a moment to send its first line (`unread`: one accepted
 /// earlier has not). New ones are accepted all the while: the CLI probes with
 /// a bare connection before it opens the one that carries its command. Probes
-/// alone cannot stretch the wait beyond `MAX_WAIT`.
+/// alone cannot stretch the wait: past `MAX_WAIT` they no longer extend it.
 async fn command_waiting<S>(
     reset_rx: &mut mpsc::Receiver<()>,
     accept: &impl AsyncFn() -> std::io::Result<S>,
@@ -401,7 +401,9 @@ async fn command_waiting<S>(
             accepted = accept() => match accepted {
                 Ok(stream) => {
                     serve(stream);
-                    until = latest.min(now() + READ_GRACE);
+                    if now() < latest {
+                        until = now() + READ_GRACE;
+                    }
                 }
                 // Accepting fails at once every time: only wait for the
                 // connections already here.
