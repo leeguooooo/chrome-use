@@ -18512,3 +18512,121 @@ for(const b of document.querySelectorAll('button'))for(const t of ['mousedown','
         run_cmd(&mut state, json!({"id":"close","action":"close"})).await;
     }
 }
+
+/// A command that finds its browser's connection dead replaces it: the caller
+/// is told, the old browser's dialog is dropped, and the old tab id never names
+/// a tab of the new browser.
+#[tokio::test]
+#[ignore]
+async fn e2e_command_after_the_browser_died_replaces_it() {
+    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+    let dir = tempfile::tempdir().unwrap();
+    guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+    let mut state = DaemonState::new();
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(&json!({ "id": "2", "action": "tab_list" }), &mut state).await;
+    assert_success(&resp);
+    let old = get_data(&resp)["tabs"][0]["tabId"].clone();
+    assert!(old.is_string(), "{resp}");
+
+    state.browser.as_mut().unwrap().close().await.unwrap();
+    state.pending_dialog = Some(super::actions::PendingDialog {
+        message: "gone".into(),
+        ..Default::default()
+    });
+
+    let resp = execute_command(&json!({ "id": "3", "action": "tab_list" }), &mut state).await;
+    assert_success(&resp);
+    assert!(state.pending_dialog.is_none(), "{resp}");
+    assert!(resp.to_string().contains("connection was dead"), "{resp}");
+    let tabs = get_data(&resp)["tabs"].as_array().unwrap();
+    assert!(!tabs.is_empty(), "{resp}");
+    assert!(tabs.iter().all(|t| t["tabId"] != old), "{resp}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
+
+/// A command that arrives while the idle daemon closes its browser, or just
+/// after, is served by that daemon (#895) as a new daemon would serve it: the
+/// reply warns that the old browser is gone, once. A dialog left open in the
+/// old browser must not hide that, and neither must the `launch` the CLI sends
+/// before the agent's own command.
+#[tokio::test]
+#[ignore]
+async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone() {
+    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+    for (during_cleanup, launch_first) in
+        [(true, false), (true, true), (false, false), (false, true)]
+    {
+        let case = format!("during_cleanup={during_cleanup} launch_first={launch_first}");
+        let dir = tempfile::tempdir().unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        let state = std::sync::Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
+        let launch = json!({ "id": "1", "action": "launch", "headless": true });
+        let tabs = json!({ "id": "3", "action": "tab_list" });
+        let inspect_port;
+        {
+            let mut s = state.lock().await;
+            let dialog = json!({ "id": "2", "action": "evaluate",
+                "script": "setTimeout(() => confirm('Delete everything?'), 100); 1" });
+            assert_success(&execute_command(&launch, &mut s).await);
+            // Not the `inspect` command: it opens a tab in the default browser.
+            let mgr = s.browser.as_ref().unwrap();
+            let inspect = super::inspect_server::InspectServer::start(
+                mgr.client.inspect_handle(),
+                mgr.active_target_id().unwrap().to_string(),
+                mgr.chrome_host_port().to_string(),
+            )
+            .await
+            .unwrap();
+            inspect_port = inspect.port();
+            s.inspect_server = Some(inspect);
+            assert_success(&execute_command(&dialog, &mut s).await);
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            let resp = execute_command(&tabs, &mut s).await;
+            assert!(
+                resp.to_string().contains("Delete everything?"),
+                "{case}: {resp}"
+            );
+            let headers = [("x-old".to_string(), "1".to_string())].into();
+            s.origin_headers
+                .write()
+                .await
+                .insert("http://127.0.0.1:1".into(), headers);
+            s.last_snapshot = Some(("about:blank".into(), String::new(), "old".into()));
+        }
+
+        let arrived = std::sync::atomic::AtomicBool::new(during_cleanup);
+        assert!(super::daemon::idle_cleanup(&state, Some(1), &arrived).await);
+
+        let mut s = state.lock().await;
+        if launch_first {
+            assert_success(&execute_command(&launch, &mut s).await);
+        }
+        let resp = execute_command(&tabs, &mut s).await;
+        assert_success(&resp);
+        let warning = resp["warning"].as_str().unwrap_or_default();
+        assert!(!warning.contains("Delete everything?"), "{case}: {resp}");
+        assert!(
+            warning.contains("previous browser is gone"),
+            "{case}: {resp}"
+        );
+        let resp = execute_command(&tabs, &mut s).await;
+        assert!(resp["warning"].is_null(), "{case}: {resp}");
+        // Nothing of the old browser is left: its inspect server is stopped, and
+        // its settings and observations do not reach the new one.
+        let inspect = tokio::net::TcpStream::connect(("127.0.0.1", inspect_port)).await;
+        assert!(inspect.is_err(), "{case}: the inspect server still listens");
+        assert!(s.origin_headers.read().await.is_empty(), "{case}");
+        assert!(s.last_snapshot.is_none(), "{case}");
+
+        let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut s).await;
+        assert_success(&resp);
+    }
+}

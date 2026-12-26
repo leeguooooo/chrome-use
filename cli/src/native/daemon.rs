@@ -7,8 +7,6 @@ use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 
-#[cfg(unix)]
-use futures_util::FutureExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::signal;
 use tokio::sync::{mpsc, Notify, RwLock};
@@ -323,11 +321,12 @@ pub async fn run_daemon(session: &str) {
 /// the daemon may exit: `false` while the user holds the session.
 ///
 /// `arrived` is set by the accept loop when a command arrives meanwhile. The
-/// daemon then stays, so the group is left alone and a closed browser is
-/// dropped from the state, as when its process has exited: the waiting
-/// command starts from "no browser" exactly like a fresh daemon's first one.
-#[cfg(unix)]
-async fn idle_cleanup(
+/// daemon then stays, so the group is left alone. Closing a browser resets the
+/// state whether or not one has arrived yet: it still can, right after this
+/// returns, and it must run like a fresh daemon's first one. That one reads the
+/// reaped marker and warns, and knows nothing of the old browser: no dialog, no
+/// headers, no snapshot to compare with.
+pub(super) async fn idle_cleanup(
     state: &std::sync::Arc<tokio::sync::Mutex<DaemonState>>,
     idle_timeout_ms: Option<u64>,
     arrived: &std::sync::atomic::AtomicBool,
@@ -356,7 +355,9 @@ async fn idle_cleanup(
             mark_browser_reaped(&session_id, idle_timeout_ms.unwrap_or_default());
             closed = true;
         }
-        if !arrived()
+        // Unix only: the Windows daemon leaves its group as it is.
+        if cfg!(unix)
+            && !arrived()
             && mgr.is_cdp_connection()
             && !crate::group_lifecycle::group_has_other_live_session(&session_id)
         {
@@ -367,12 +368,113 @@ async fn idle_cleanup(
             let _ = tokio::time::timeout(Duration::from_secs(5), mgr.ungroup_own_group()).await;
         }
     }
-    if closed && arrived() {
-        s.browser = None;
-        s.screencasting = false;
+    if closed {
+        // Dropping it would leave it listening, with nothing left to stop it.
+        if let Some(inspect) = s.inspect_server.take() {
+            inspect.shutdown();
+        }
+        let (client, server) = (s.stream_client.take(), s.stream_server.take());
+        *s = DaemonState::new_with_stream(client, server);
         s.update_stream_client().await;
     }
     true
+}
+
+/// Serves what is in the accept queue and returns whether a command came in.
+/// A connection gets a moment to send its first line (`unread`: one accepted
+/// earlier has not). New ones are accepted all the while: the CLI probes with
+/// a bare connection before it opens the one that carries its command. Probes
+/// alone cannot stretch the wait: past `MAX_WAIT` they no longer extend it.
+async fn command_waiting<S>(
+    reset_rx: &mut mpsc::Receiver<()>,
+    accept: &impl AsyncFn() -> std::io::Result<S>,
+    serve: &impl Fn(S),
+    unread: bool,
+) -> bool {
+    const READ_GRACE: Duration = Duration::from_millis(300);
+    const MAX_WAIT: Duration = Duration::from_secs(2);
+    let now = tokio::time::Instant::now;
+    let latest = now() + MAX_WAIT;
+    let mut until = if unread { now() + READ_GRACE } else { now() };
+    loop {
+        tokio::select! {
+            biased;
+            Some(()) = reset_rx.recv() => return true,
+            accepted = accept() => match accepted {
+                Ok(stream) => {
+                    serve(stream);
+                    if now() < latest {
+                        until = now() + READ_GRACE;
+                    }
+                }
+                // Accepting fails at once every time: only wait for the
+                // connections already here.
+                Err(_) => {
+                    let read = tokio::time::timeout_at(until, reset_rx.recv()).await;
+                    return matches!(read, Ok(Some(())));
+                }
+            },
+            _ = tokio::time::sleep_until(until) => return false,
+        }
+    }
+}
+
+/// The idle period is over: clean up, and return whether the daemon may exit.
+///
+/// A command that arrives while the daemon idles out must be served, not
+/// dropped (#895). The cleanup can take ten seconds; a client that connected
+/// during it sat unread in the accept queue, was cut off when the daemon
+/// exited, and was told its command "may have run". So the listener is polled
+/// before, during and after the cleanup, and a command read from any of those
+/// connections keeps the daemon alive for another idle period. A bare connect
+/// is not a command: liveness checks (`daemon_ready`, this daemon's own look
+/// at its group) connect and send nothing. `handle_connection` signals
+/// `reset_rx` once it has read a command line, before it waits for the session
+/// lock, and that signal decides.
+///
+/// A command still running is no idle daemon (see `COMMANDS_IN_FLIGHT`); its
+/// reply restarts the period. Queued resets are drained too: if a command just
+/// finished, the caller's unbiased `select!` can wake before `reset_rx`.
+async fn idle_out<S>(
+    state: &std::sync::Arc<tokio::sync::Mutex<DaemonState>>,
+    idle_timeout_ms: Option<u64>,
+    reset_rx: &mut mpsc::Receiver<()>,
+    accept: impl AsyncFn() -> std::io::Result<S>,
+    serve: impl Fn(S),
+) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if idle_deferred(reset_rx) {
+        return false;
+    }
+    let arrived = std::sync::atomic::AtomicBool::new(false);
+    if command_waiting(reset_rx, &accept, &serve, false).await {
+        return false;
+    }
+    let mut unread = false;
+    let cleanup = idle_cleanup(state, idle_timeout_ms, &arrived);
+    tokio::pin!(cleanup);
+    let may_exit = loop {
+        tokio::select! {
+            biased;
+            done = &mut cleanup => break done,
+            Some(()) = reset_rx.recv() => arrived.store(true, Relaxed),
+            accepted = accept() => {
+                if let Ok(stream) = accepted {
+                    unread = true;
+                    serve(stream);
+                }
+            }
+        }
+    };
+    // One last look: a client may have connected while the cleanup's final
+    // step was finishing, and one accepted just before may not have been read
+    // yet.
+    if !arrived.load(Relaxed) && command_waiting(reset_rx, &accept, &serve, unread).await {
+        return false;
+    }
+    // The cleanup may have finished in the same poll that a command from an
+    // older connection was read in: its reset is unread.
+    may_exit && !arrived.load(Relaxed) && !idle_deferred(reset_rx)
 }
 
 #[cfg(unix)]
@@ -413,19 +515,21 @@ async fn run_socket_server(
     let idle_sleep = idle_timeout_ms.map(|ms| tokio::time::sleep(Duration::from_millis(ms)));
     let mut idle_sleep_pin = idle_sleep.map(Box::pin);
 
+    let serve = |stream| {
+        let state = state.clone();
+        let reset_tx = reset_tx.clone();
+        let sf = stream_file.clone();
+        let cn = close_notify.clone();
+        tokio::spawn(async move {
+            handle_connection(stream, state, reset_tx, sf, cn).await;
+        });
+    };
+
     loop {
         tokio::select! {
             accept_result = listener.accept() => {
                 match accept_result {
-                    Ok((stream, _)) => {
-                        let state = state.clone();
-                        let reset_tx = reset_tx.clone();
-                        let sf = stream_file.clone();
-                        let cn = close_notify.clone();
-                        tokio::spawn(async move {
-                            handle_connection(stream, state, reset_tx, sf, cn).await;
-                        });
-                    }
+                    Ok((stream, _)) => serve(stream),
                     Err(e) => {
                         let _ = writeln!(std::io::stderr(), "Accept error: {}", e);
                     }
@@ -458,80 +562,8 @@ async fn run_socket_server(
                     None => std::future::pending::<()>().await,
                 }
             }, if idle_timeout_ms.is_some() => {
-                // A command that arrives while the daemon idles out must be
-                // served, not dropped (#895). The cleanup below can take ten
-                // seconds; a client that connected during it sat unread in
-                // the accept queue, got EOF when the daemon exited, and was
-                // told its command "may have run". So the listener is polled
-                // before, during and after the cleanup, and a command read
-                // from any of those connections keeps the daemon alive for
-                // another idle period. A bare connect is not a command:
-                // liveness checks (`daemon_ready`, this daemon's own look at
-                // its group) connect and send nothing. `handle_connection`
-                // signals `reset_rx` once it has read a command line, before
-                // it waits for the session lock, and that signal decides.
-                use std::sync::atomic::Ordering::Relaxed;
-                const READ_GRACE: Duration = Duration::from_millis(300);
-                let serve = |stream| {
-                    let state = state.clone();
-                    let reset_tx = reset_tx.clone();
-                    let sf = stream_file.clone();
-                    let cn = close_notify.clone();
-                    tokio::spawn(async move {
-                        handle_connection(stream, state, reset_tx, sf, cn).await;
-                    });
-                };
-                let arrived = std::sync::atomic::AtomicBool::new(false);
-                // Connections accepted here whose first line is not read yet.
-                let mut unread = 0u32;
-                while let Some(Ok((stream, _))) = listener.accept().now_or_never() {
-                    unread += 1;
-                    serve(stream);
-                }
-                if unread > 0
-                    && matches!(
-                        tokio::time::timeout(READ_GRACE, reset_rx.recv()).await,
-                        Ok(Some(()))
-                    )
-                {
-                    arrived.store(true, Relaxed);
-                }
-                let mut may_exit = false;
-                if !arrived.load(Relaxed) {
-                    unread = 0;
-                    let cleanup = idle_cleanup(&state, idle_timeout_ms, &arrived);
-                    tokio::pin!(cleanup);
-                    may_exit = loop {
-                        tokio::select! {
-                            biased;
-                            done = &mut cleanup => break done,
-                            Some(()) = reset_rx.recv() => arrived.store(true, Relaxed),
-                            accepted = listener.accept() => {
-                                if let Ok((stream, _)) = accepted {
-                                    unread += 1;
-                                    serve(stream);
-                                }
-                            }
-                        }
-                    };
-                    // One last look: a client may have connected while the
-                    // cleanup's final step was finishing, and one accepted
-                    // just before may not have been read yet.
-                    while let Some(Ok((stream, _))) = listener.accept().now_or_never() {
-                        unread += 1;
-                        serve(stream);
-                    }
-                    if !arrived.load(Relaxed)
-                        && unread > 0
-                        && matches!(
-                            tokio::time::timeout(READ_GRACE, reset_rx.recv()).await,
-                            Ok(Some(()))
-                        )
-                    {
-                        arrived.store(true, Relaxed);
-                    }
-                }
-                if !may_exit || arrived.load(Relaxed) {
+                let accept = async || listener.accept().await.map(|(stream, _)| stream);
+                if !idle_out(&state, idle_timeout_ms, &mut reset_rx, accept, &serve).await {
                     idle_sleep_pin = idle_timeout_ms
                         .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
                     continue;
@@ -608,19 +640,21 @@ async fn run_socket_server(
     let idle_sleep = idle_timeout_ms.map(|ms| tokio::time::sleep(Duration::from_millis(ms)));
     let mut idle_sleep_pin = idle_sleep.map(Box::pin);
 
+    let serve = |stream| {
+        let state = state.clone();
+        let reset_tx = reset_tx.clone();
+        let sf = stream_file.clone();
+        let cn = close_notify.clone();
+        tokio::spawn(async move {
+            handle_connection(stream, state, reset_tx, sf, cn).await;
+        });
+    };
+
     loop {
         tokio::select! {
             accept_result = listener.accept() => {
                 match accept_result {
-                    Ok((stream, _)) => {
-                        let state = state.clone();
-                        let reset_tx = reset_tx.clone();
-                        let sf = stream_file.clone();
-                        let cn = close_notify.clone();
-                        tokio::spawn(async move {
-                            handle_connection(stream, state, reset_tx, sf, cn).await;
-                        });
-                    }
+                    Ok((stream, _)) => serve(stream),
                     Err(e) => {
                         let _ = writeln!(std::io::stderr(), "Accept error: {}", e);
                     }
@@ -632,28 +666,11 @@ async fn run_socket_server(
                     None => std::future::pending::<()>().await,
                 }
             }, if idle_timeout_ms.is_some() => {
-                let mut s = state.lock().await;
-                let session_id = s.session_id.clone();
-                let handed_off =
-                    crate::ownership::owner_of(&session_id) == crate::ownership::Owner::User;
-                // The user holds the session (`session handoff`): they are
-                // working on the page, and `handoff --wait` only watches the
-                // socket without sending commands. Exiting here ended every
-                // wait longer than the idle timeout with "the session's
-                // daemon is not answering". Wait another period instead.
-                if handed_off {
-                    drop(s);
+                let accept = async || listener.accept().await.map(|(stream, _)| stream);
+                if !idle_out(&state, idle_timeout_ms, &mut reset_rx, accept, &serve).await {
                     idle_sleep_pin = idle_timeout_ms
                         .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
                     continue;
-                }
-                if let Some(ref mut mgr) = s.browser {
-                    // Match the Unix daemon: an idle recycle disconnects from an
-                    // external Chrome without deleting session tabs (#210).
-                    if should_close_browser_on_idle(mgr.is_cdp_connection(), handed_off) {
-                        let _ = mgr.close().await;
-                        mark_browser_reaped(&session_id, idle_timeout_ms.unwrap_or_default());
-                    }
                 }
                 let _ = fs::remove_file(&port_path);
                 break;
@@ -682,12 +699,24 @@ async fn run_socket_server(
 }
 
 const KEEPALIVE_PERIOD: Duration = Duration::from_secs(10);
+const REPLY_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+async fn write_reply<W>(writer: &mut W, payload: &[u8], timeout: Duration) -> bool
+where
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    matches!(
+        tokio::time::timeout(timeout, writer.write_all(payload)).await,
+        Ok(Ok(()))
+    )
+}
 
 // A second command for a busy session waits here for the session lock, which
 // the running command holds until it finishes. Without keepalives during that
 // wait the queued client still hit its 45s stall budget and stopped the busy
 // daemon. A client that has left by the time the lock frees up gets nothing
 // run on its behalf: a queued command must not fire after its caller gave up.
+// One that stops reading for a whole `period` counts as left.
 async fn lock_for_client<'a, T, W>(
     state: &'a tokio::sync::Mutex<T>,
     writer: &mut W,
@@ -712,7 +741,7 @@ where
         tokio::select! {
             guard = &mut lock => break guard,
             _ = ticks.tick() => {
-                if writer.write_all(b"\n").await.is_err() {
+                if !write_reply(writer, b"\n", period).await {
                     return None;
                 }
             }
@@ -720,7 +749,7 @@ where
     };
     // After any wait, confirm the client is still there: it may have left
     // before the first keepalive or between two of them.
-    if writer.write_all(b"\n").await.is_err() {
+    if !write_reply(writer, b"\n", period).await {
         return None;
     }
     Some(guard)
@@ -826,6 +855,7 @@ async fn handle_connection<S>(
                 if let Some(ref tx) = idle_reset_tx {
                     let _ = tx.try_send(());
                 }
+                let _in_flight = InFlight::start(&idle_reset_tx);
                 if let Some(session) = super::browser::DAEMON_SESSION.get() {
                     crate::group_lifecycle::touch_activity(session);
                 }
@@ -948,10 +978,11 @@ async fn handle_connection<S>(
                 }
                 let mut resp = serde_json::to_string(&response).unwrap_or_default();
                 resp.push('\n');
-                if writer.write_all(resp.as_bytes()).await.is_err() {
-                    break;
-                }
+                let replied = write_reply(&mut writer, resp.as_bytes(), REPLY_WRITE_TIMEOUT).await;
 
+                // Also when the reply did not get through: the session is
+                // closed, and with the idle timeout off nothing else would
+                // ever stop this daemon.
                 if is_close {
                     if let Some(ref path) = stream_file_cleanup {
                         let _ = fs::remove_file(path);
@@ -974,6 +1005,9 @@ async fn handle_connection<S>(
                     close_notify.notify_one();
                     return;
                 }
+                if !replied {
+                    break;
+                }
                 if close_after_final {
                     // One root reply only: never consume a duplicate/late ACK
                     // as a fresh generic command on this socket.
@@ -982,6 +1016,72 @@ async fn handle_connection<S>(
             }
             Err(_) => break,
         }
+    }
+}
+
+/// Commands read but not yet answered. The idle timer restarts when a command
+/// is read, so one that runs longer than the idle timeout (a slow first
+/// connect) let the daemon idle out and exit between releasing the session
+/// lock and writing the reply: the client was told its command "may have
+/// run". The idle branch waits another period while any command is in flight.
+static COMMANDS_IN_FLIGHT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether the idle timer should defer cleanup/exit: either a command is still
+/// in flight or one just finished and queued a reset in `reset_rx` that an
+/// unbiased `select!` did not pick before the timer arm.
+///
+/// Check the counter *before* draining `reset_rx`: `InFlight::drop` enqueues
+/// the reset before decrementing the counter, so observing zero here guarantees
+/// that any just-finished command's reset is already visible in `reset_rx`.
+fn idle_deferred(reset_rx: &mut mpsc::Receiver<()>) -> bool {
+    idle_deferred_with(&COMMANDS_IN_FLIGHT, reset_rx)
+}
+
+fn idle_deferred_with(
+    counter: &std::sync::atomic::AtomicUsize,
+    reset_rx: &mut mpsc::Receiver<()>,
+) -> bool {
+    let in_flight = counter.load(std::sync::atomic::Ordering::SeqCst) > 0;
+    let mut pending_reset = false;
+    while reset_rx.try_recv().is_ok() {
+        pending_reset = true;
+    }
+    in_flight || pending_reset
+}
+
+/// Counts one command in `counter` until it is dropped, after its reply was
+/// written; then the idle period starts over.
+struct InFlight<'a> {
+    counter: &'a std::sync::atomic::AtomicUsize,
+    idle_reset_tx: Option<Arc<mpsc::Sender<()>>>,
+}
+
+impl InFlight<'static> {
+    fn start(idle_reset_tx: &Option<Arc<mpsc::Sender<()>>>) -> Self {
+        Self::start_with(&COMMANDS_IN_FLIGHT, idle_reset_tx)
+    }
+}
+
+impl<'a> InFlight<'a> {
+    fn start_with(
+        counter: &'a std::sync::atomic::AtomicUsize,
+        idle_reset_tx: &Option<Arc<mpsc::Sender<()>>>,
+    ) -> Self {
+        counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        InFlight {
+            counter,
+            idle_reset_tx: idle_reset_tx.clone(),
+        }
+    }
+}
+
+impl Drop for InFlight<'_> {
+    fn drop(&mut self) {
+        if let Some(ref tx) = self.idle_reset_tx {
+            let _ = tx.try_send(());
+        }
+        self.counter
+            .fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -1334,6 +1434,221 @@ mod tests {
         )
         .await;
         assert!(output.is_empty());
+    }
+
+    #[test]
+    fn idle_check_defers_while_command_in_flight_or_reset_pending() {
+        let counter = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, mut rx) = mpsc::channel::<()>(8);
+        let tx = Some(Arc::new(tx));
+
+        assert!(!idle_deferred_with(&counter, &mut rx));
+
+        let in_flight = InFlight::start_with(&counter, &tx);
+        assert!(
+            idle_deferred_with(&counter, &mut rx),
+            "idle check must defer while a command is in flight"
+        );
+
+        drop(in_flight);
+        assert_eq!(counter.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert!(
+            idle_deferred_with(&counter, &mut rx),
+            "idle check must drain and honor the reset queued by InFlight::drop"
+        );
+        assert!(
+            !idle_deferred_with(&counter, &mut rx),
+            "once pending resets are drained, the next idle expiry may proceed"
+        );
+
+        // Multiple queued resets are all drained in one check.
+        let raw_tx = tx.as_ref().unwrap();
+        let _ = raw_tx.try_send(());
+        let _ = raw_tx.try_send(());
+        assert!(idle_deferred_with(&counter, &mut rx));
+        assert!(!idle_deferred_with(&counter, &mut rx));
+    }
+
+    #[tokio::test]
+    async fn stalled_reply_write_times_out_and_releases_in_flight() {
+        let counter = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, mut rx) = mpsc::channel::<()>(4);
+        let tx = Some(Arc::new(tx));
+
+        // Healthy client receives the full reply.
+        let (mut ok_writer, mut ok_reader) = tokio::io::duplex(64);
+        let write_ok = write_reply(
+            &mut ok_writer,
+            b"{\"success\":true}\n",
+            Duration::from_millis(50),
+        )
+        .await;
+        assert!(write_ok);
+        drop(ok_writer);
+        let mut received = String::new();
+        tokio::io::AsyncReadExt::read_to_string(&mut ok_reader, &mut received)
+            .await
+            .unwrap();
+        assert_eq!(received, "{\"success\":true}\n");
+
+        // Stalled client (1-byte buffer, never read) times out so `_in_flight` drops.
+        let (mut stalled_writer, _stalled_reader) = tokio::io::duplex(1);
+        {
+            let _in_flight = InFlight::start_with(&counter, &tx);
+            let wrote = write_reply(
+                &mut stalled_writer,
+                b"{\"success\":true}\n",
+                Duration::from_millis(50),
+            )
+            .await;
+            assert!(!wrote, "stalled reply write must time out");
+        }
+        assert_eq!(
+            counter.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "dropping _in_flight after timeout must release the in-flight count"
+        );
+        assert!(idle_deferred_with(&counter, &mut rx));
+        assert!(!idle_deferred_with(&counter, &mut rx));
+    }
+
+    /// #895 on every platform: a client that connects while the idle daemon is
+    /// cleaning up gets its reply, and the daemon stays.
+    #[test]
+    fn a_command_sent_during_the_idle_cleanup_is_answered() {
+        late_command_is_answered(false);
+    }
+
+    /// The CLI makes a bare connection to see whether the daemon lives, then a
+    /// second one for its command. The cleanup may end between the two.
+    #[test]
+    fn a_command_sent_after_a_probe_during_the_idle_cleanup_is_answered() {
+        late_command_is_answered(true);
+    }
+
+    fn late_command_is_answered(only_probe_during_cleanup: bool) {
+        let env = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let dir = tempfile::tempdir().unwrap();
+        env.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let state = Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
+            let (reset_tx, mut reset_rx) = mpsc::channel::<()>(64);
+            let reset_tx = Some(Arc::new(reset_tx));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            // The cleanup waits for the session lock, so it is still running
+            // when the client below connects.
+            let busy = state.clone().lock_owned().await;
+            let client = async {
+                let mut busy = Some(busy);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                if only_probe_during_cleanup {
+                    drop(tokio::net::TcpStream::connect(addr).await.unwrap());
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    busy.take();
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+                stream
+                    .write_all(b"{\"id\":\"late\",\"action\":\"close\"}\n")
+                    .await
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                drop(busy);
+                let mut reply = String::new();
+                BufReader::new(stream).read_line(&mut reply).await.unwrap();
+                reply
+            };
+            let serve = |stream| {
+                let (state, reset_tx) = (state.clone(), reset_tx.clone());
+                tokio::spawn(handle_connection(
+                    stream,
+                    state,
+                    reset_tx,
+                    None,
+                    Arc::new(Notify::new()),
+                ));
+            };
+            let accept = async || listener.accept().await.map(|(stream, _)| stream);
+            let (may_exit, reply) = tokio::time::timeout(Duration::from_secs(20), async {
+                tokio::join!(
+                    idle_out(&state, Some(1), &mut reset_rx, accept, serve),
+                    client
+                )
+            })
+            .await
+            .expect("the late command was never answered");
+            assert!(!may_exit, "the daemon must stay for the command");
+            assert!(reply.contains("\"late\""), "{reply}");
+        });
+    }
+
+    /// A monitor that keeps connecting without a command must not keep an idle
+    /// daemon alive.
+    #[tokio::test]
+    async fn repeated_probes_do_not_hold_up_the_idle_exit() {
+        let (_reset_tx, mut reset_rx) = mpsc::channel::<()>(4);
+        let accept = async || {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(())
+        };
+        let came = tokio::time::timeout(
+            Duration::from_secs(10),
+            command_waiting(&mut reset_rx, &accept, &|()| {}, true),
+        )
+        .await
+        .expect("probes kept the daemon waiting");
+        assert!(!came);
+    }
+
+    /// A queued client that stops reading is given up on, so that its command
+    /// neither counts as running for good nor holds the session lock.
+    #[tokio::test]
+    async fn a_queued_client_that_stops_reading_is_given_up_on() {
+        let state = tokio::sync::Mutex::new(());
+        let busy = state.lock().await;
+        let (mut writer, _reader) = tokio::io::duplex(1);
+        let guard = tokio::time::timeout(
+            Duration::from_secs(5),
+            lock_for_client(&state, &mut writer, true, Duration::from_millis(20)),
+        )
+        .await
+        .expect("the keepalive write never ended");
+        assert!(guard.is_none());
+        drop(busy);
+    }
+
+    /// A `close` whose reply cannot be delivered still ends the daemon: the
+    /// session is closed, and with the idle timeout off nothing else would.
+    #[cfg(unix)]
+    #[test]
+    fn a_completed_close_stops_the_daemon_when_its_reply_is_lost() {
+        let env = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let dir = tempfile::tempdir().unwrap();
+        env.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let state = Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
+            let close_notify = Arc::new(Notify::new());
+            let (mut client, server) = tokio::io::duplex(1024);
+            client
+                .write_all(b"{\"id\":\"1\",\"action\":\"close\"}\n")
+                .await
+                .unwrap();
+            // The command stays readable; writing the reply fails.
+            drop(client);
+            handle_connection(server, state, None, None, close_notify.clone()).await;
+            tokio::time::timeout(Duration::from_secs(1), close_notify.notified())
+                .await
+                .expect("a completed close must stop the daemon");
+        });
     }
 
     /// #472: a daemon deregistered by a relay recovery must not delete the
