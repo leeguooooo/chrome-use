@@ -321,10 +321,11 @@ pub async fn run_daemon(session: &str) {
 /// the daemon may exit: `false` while the user holds the session.
 ///
 /// `arrived` is set by the accept loop when a command arrives meanwhile. The
-/// daemon then stays, so the group is left alone. A closed browser is dropped
-/// from the state whether or not one has arrived yet: it still can, right after
-/// this returns, and it must start from "no browser" like a fresh daemon's
-/// first one, which reads the reaped marker and warns.
+/// daemon then stays, so the group is left alone. Closing a browser resets the
+/// state whether or not one has arrived yet: it still can, right after this
+/// returns, and it must run like a fresh daemon's first one. That one reads the
+/// reaped marker and warns, and knows nothing of the old browser: no dialog, no
+/// headers, no snapshot to compare with.
 pub(super) async fn idle_cleanup(
     state: &std::sync::Arc<tokio::sync::Mutex<DaemonState>>,
     idle_timeout_ms: Option<u64>,
@@ -368,11 +369,8 @@ pub(super) async fn idle_cleanup(
         }
     }
     if closed {
-        s.browser = None;
-        s.screencasting = false;
-        // It belonged to the closed browser: nobody can answer it, and it would
-        // hide the warning that this browser is gone.
-        s.pending_dialog = None;
+        let (client, server) = (s.stream_client.take(), s.stream_server.take());
+        *s = DaemonState::new_with_stream(client, server);
         s.update_stream_client().await;
     }
     true

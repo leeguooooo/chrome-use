@@ -18582,6 +18582,12 @@ async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone()
                 resp.to_string().contains("Delete everything?"),
                 "{case}: {resp}"
             );
+            let headers = [("x-old".to_string(), "1".to_string())].into();
+            s.origin_headers
+                .write()
+                .await
+                .insert("http://127.0.0.1:1".into(), headers);
+            s.last_snapshot = Some(("about:blank".into(), String::new(), "old".into()));
         }
 
         let arrived = std::sync::atomic::AtomicBool::new(during_cleanup);
@@ -18601,6 +18607,9 @@ async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone()
         );
         let resp = execute_command(&tabs, &mut s).await;
         assert!(resp["warning"].is_null(), "{case}: {resp}");
+        // Settings and observations of the old browser do not reach the new one.
+        assert!(s.origin_headers.read().await.is_empty(), "{case}");
+        assert!(s.last_snapshot.is_none(), "{case}");
 
         let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut s).await;
         assert_success(&resp);
