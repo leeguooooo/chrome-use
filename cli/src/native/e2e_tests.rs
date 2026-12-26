@@ -18560,9 +18560,7 @@ async fn e2e_command_after_the_browser_died_replaces_it() {
 #[tokio::test]
 #[ignore]
 async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone() {
-    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR", "AGENT_BROWSER_NO_AUTO_OPEN"]);
-    // `inspect` must not open a tab in the default browser.
-    guard.set("AGENT_BROWSER_NO_AUTO_OPEN", "1");
+    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
     for (during_cleanup, launch_first) in
         [(true, false), (true, true), (false, false), (false, true)]
     {
@@ -18578,9 +18576,17 @@ async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone()
             let dialog = json!({ "id": "2", "action": "evaluate",
                 "script": "setTimeout(() => confirm('Delete everything?'), 100); 1" });
             assert_success(&execute_command(&launch, &mut s).await);
-            let inspect = json!({ "id": "4", "action": "inspect" });
-            assert_success(&execute_command(&inspect, &mut s).await);
-            inspect_port = s.inspect_server.as_ref().unwrap().port();
+            // Not the `inspect` command: it opens a tab in the default browser.
+            let mgr = s.browser.as_ref().unwrap();
+            let inspect = super::inspect_server::InspectServer::start(
+                mgr.client.inspect_handle(),
+                mgr.active_target_id().unwrap().to_string(),
+                mgr.chrome_host_port().to_string(),
+            )
+            .await
+            .unwrap();
+            inspect_port = inspect.port();
+            s.inspect_server = Some(inspect);
             assert_success(&execute_command(&dialog, &mut s).await);
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             let resp = execute_command(&tabs, &mut s).await;
