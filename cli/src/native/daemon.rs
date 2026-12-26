@@ -540,7 +540,9 @@ async fn run_socket_server(
                         arrived.store(true, Relaxed);
                     }
                 }
-                if !may_exit || arrived.load(Relaxed) {
+                // The cleanup may have finished in the same poll that a command
+                // from an older connection was read in: its reset is unread.
+                if !may_exit || arrived.load(Relaxed) || idle_deferred(&mut reset_rx) {
                     idle_sleep_pin = idle_timeout_ms
                         .map(|ms| Box::pin(tokio::time::sleep(Duration::from_millis(ms))));
                     continue;
@@ -974,10 +976,11 @@ async fn handle_connection<S>(
                 }
                 let mut resp = serde_json::to_string(&response).unwrap_or_default();
                 resp.push('\n');
-                if !write_reply(&mut writer, resp.as_bytes(), REPLY_WRITE_TIMEOUT).await {
-                    break;
-                }
+                let replied = write_reply(&mut writer, resp.as_bytes(), REPLY_WRITE_TIMEOUT).await;
 
+                // Also when the reply did not get through: the session is
+                // closed, and with the idle timeout off nothing else would
+                // ever stop this daemon.
                 if is_close {
                     if let Some(ref path) = stream_file_cleanup {
                         let _ = fs::remove_file(path);
@@ -999,6 +1002,9 @@ async fn handle_connection<S>(
                     tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
                     close_notify.notify_one();
                     return;
+                }
+                if !replied {
+                    break;
                 }
                 if close_after_final {
                     // One root reply only: never consume a duplicate/late ACK
@@ -1502,6 +1508,35 @@ mod tests {
         );
         assert!(idle_deferred_with(&counter, &mut rx));
         assert!(!idle_deferred_with(&counter, &mut rx));
+    }
+
+    /// A `close` whose reply cannot be delivered still ends the daemon: the
+    /// session is closed, and with the idle timeout off nothing else would.
+    #[cfg(unix)]
+    #[test]
+    fn a_completed_close_stops_the_daemon_when_its_reply_is_lost() {
+        let env = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let dir = tempfile::tempdir().unwrap();
+        env.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let state = Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
+            let close_notify = Arc::new(Notify::new());
+            let (mut client, server) = tokio::io::duplex(1024);
+            client
+                .write_all(b"{\"id\":\"1\",\"action\":\"close\"}\n")
+                .await
+                .unwrap();
+            // The command stays readable; writing the reply fails.
+            drop(client);
+            handle_connection(server, state, None, None, close_notify.clone()).await;
+            tokio::time::timeout(Duration::from_secs(1), close_notify.notified())
+                .await
+                .expect("a completed close must stop the daemon");
+        });
     }
 
     /// #472: a daemon deregistered by a relay recovery must not delete the
