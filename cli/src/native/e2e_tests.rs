@@ -18560,7 +18560,9 @@ async fn e2e_command_after_the_browser_died_replaces_it() {
 #[tokio::test]
 #[ignore]
 async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone() {
-    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR", "AGENT_BROWSER_NO_AUTO_OPEN"]);
+    // `inspect` must not open a tab in the default browser.
+    guard.set("AGENT_BROWSER_NO_AUTO_OPEN", "1");
     for (during_cleanup, launch_first) in
         [(true, false), (true, true), (false, false), (false, true)]
     {
@@ -18570,11 +18572,15 @@ async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone()
         let state = std::sync::Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
         let launch = json!({ "id": "1", "action": "launch", "headless": true });
         let tabs = json!({ "id": "3", "action": "tab_list" });
+        let inspect_port;
         {
             let mut s = state.lock().await;
             let dialog = json!({ "id": "2", "action": "evaluate",
                 "script": "setTimeout(() => confirm('Delete everything?'), 100); 1" });
             assert_success(&execute_command(&launch, &mut s).await);
+            let inspect = json!({ "id": "4", "action": "inspect" });
+            assert_success(&execute_command(&inspect, &mut s).await);
+            inspect_port = s.inspect_server.as_ref().unwrap().port();
             assert_success(&execute_command(&dialog, &mut s).await);
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             let resp = execute_command(&tabs, &mut s).await;
@@ -18607,7 +18613,10 @@ async fn e2e_first_command_after_the_idle_close_warns_that_the_browser_is_gone()
         );
         let resp = execute_command(&tabs, &mut s).await;
         assert!(resp["warning"].is_null(), "{case}: {resp}");
-        // Settings and observations of the old browser do not reach the new one.
+        // Nothing of the old browser is left: its inspect server is stopped, and
+        // its settings and observations do not reach the new one.
+        let inspect = tokio::net::TcpStream::connect(("127.0.0.1", inspect_port)).await;
+        assert!(inspect.is_err(), "{case}: the inspect server still listens");
         assert!(s.origin_headers.read().await.is_empty(), "{case}");
         assert!(s.last_snapshot.is_none(), "{case}");
 

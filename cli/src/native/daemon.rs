@@ -369,6 +369,10 @@ pub(super) async fn idle_cleanup(
         }
     }
     if closed {
+        // Dropping it would leave it listening, with nothing left to stop it.
+        if let Some(inspect) = s.inspect_server.take() {
+            inspect.shutdown();
+        }
         let (client, server) = (s.stream_client.take(), s.stream_server.take());
         *s = DaemonState::new_with_stream(client, server);
         s.update_stream_client().await;
