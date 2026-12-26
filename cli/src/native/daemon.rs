@@ -381,7 +381,8 @@ pub(super) async fn idle_cleanup(
 /// Serves what is in the accept queue and returns whether a command came in.
 /// A connection gets a moment to send its first line (`unread`: one accepted
 /// earlier has not). New ones are accepted all the while: the CLI probes with
-/// a bare connection before it opens the one that carries its command.
+/// a bare connection before it opens the one that carries its command. Probes
+/// alone cannot stretch the wait beyond `MAX_WAIT`.
 async fn command_waiting<S>(
     reset_rx: &mut mpsc::Receiver<()>,
     accept: &impl AsyncFn() -> std::io::Result<S>,
@@ -389,7 +390,9 @@ async fn command_waiting<S>(
     unread: bool,
 ) -> bool {
     const READ_GRACE: Duration = Duration::from_millis(300);
+    const MAX_WAIT: Duration = Duration::from_secs(2);
     let now = tokio::time::Instant::now;
+    let latest = now() + MAX_WAIT;
     let mut until = if unread { now() + READ_GRACE } else { now() };
     loop {
         tokio::select! {
@@ -398,7 +401,7 @@ async fn command_waiting<S>(
             accepted = accept() => match accepted {
                 Ok(stream) => {
                     serve(stream);
-                    until = now() + READ_GRACE;
+                    until = latest.min(now() + READ_GRACE);
                 }
                 // Accepting fails at once every time: only wait for the
                 // connections already here.
@@ -709,6 +712,7 @@ where
 // wait the queued client still hit its 45s stall budget and stopped the busy
 // daemon. A client that has left by the time the lock frees up gets nothing
 // run on its behalf: a queued command must not fire after its caller gave up.
+// One that stops reading for a whole `period` counts as left.
 async fn lock_for_client<'a, T, W>(
     state: &'a tokio::sync::Mutex<T>,
     writer: &mut W,
@@ -733,7 +737,7 @@ where
         tokio::select! {
             guard = &mut lock => break guard,
             _ = ticks.tick() => {
-                if writer.write_all(b"\n").await.is_err() {
+                if !write_reply(writer, b"\n", period).await {
                     return None;
                 }
             }
@@ -741,7 +745,7 @@ where
     };
     // After any wait, confirm the client is still there: it may have left
     // before the first keepalive or between two of them.
-    if writer.write_all(b"\n").await.is_err() {
+    if !write_reply(writer, b"\n", period).await {
         return None;
     }
     Some(guard)
@@ -1577,6 +1581,41 @@ mod tests {
             assert!(!may_exit, "the daemon must stay for the command");
             assert!(reply.contains("\"late\""), "{reply}");
         });
+    }
+
+    /// A monitor that keeps connecting without a command must not keep an idle
+    /// daemon alive.
+    #[tokio::test]
+    async fn repeated_probes_do_not_hold_up_the_idle_exit() {
+        let (_reset_tx, mut reset_rx) = mpsc::channel::<()>(4);
+        let accept = async || {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            Ok(())
+        };
+        let came = tokio::time::timeout(
+            Duration::from_secs(10),
+            command_waiting(&mut reset_rx, &accept, &|()| {}, true),
+        )
+        .await
+        .expect("probes kept the daemon waiting");
+        assert!(!came);
+    }
+
+    /// A queued client that stops reading is given up on, so that its command
+    /// neither counts as running for good nor holds the session lock.
+    #[tokio::test]
+    async fn a_queued_client_that_stops_reading_is_given_up_on() {
+        let state = tokio::sync::Mutex::new(());
+        let busy = state.lock().await;
+        let (mut writer, _reader) = tokio::io::duplex(1);
+        let guard = tokio::time::timeout(
+            Duration::from_secs(5),
+            lock_for_client(&state, &mut writer, true, Duration::from_millis(20)),
+        )
+        .await
+        .expect("the keepalive write never ended");
+        assert!(guard.is_none());
+        drop(busy);
     }
 
     /// A `close` whose reply cannot be delivered still ends the daemon: the
