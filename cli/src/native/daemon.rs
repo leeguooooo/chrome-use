@@ -797,25 +797,6 @@ fn wants_timing(cmd: &Value) -> bool {
     cmd.get("_timing").and_then(Value::as_bool) != Some(false)
 }
 
-fn ends_session(cmd: &Value, response: &Value) -> bool {
-    // Incomplete closes keep the daemon and its tab ownership for retry (#485).
-    let ok = response.get("success").and_then(Value::as_bool) == Some(true);
-    match cmd.get("action").and_then(Value::as_str) {
-        Some("close" | "done") => ok,
-        Some("tab_close") => {
-            ok && response
-                .pointer("/data/sessionClosed")
-                .and_then(Value::as_bool)
-                == Some(true)
-        }
-        // The handoff kept the tab. Exit without the SIGTERM tab sweep.
-        Some(crate::upgrade_handoff::HANDOFF_ACTION) => {
-            response.pointer("/data/tabKept").and_then(Value::as_bool) == Some(true)
-        }
-        _ => false,
-    }
-}
-
 async fn handle_connection<S>(
     stream: S,
     state: std::sync::Arc<tokio::sync::Mutex<DaemonState>>,
@@ -963,7 +944,7 @@ async fn handle_connection<S>(
                     }
                     // Commit shutdown before releasing the session lock. A
                     // queued command can acquire it while the reply is in flight.
-                    is_close = ends_session(&cmd, &response);
+                    is_close = crate::connection::ends_session(&cmd, ok, response.get("data"));
                     s.shutting_down = is_close;
                     (response, usable, close)
                 };
