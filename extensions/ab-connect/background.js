@@ -3031,7 +3031,8 @@ async function reannounceAttachedTabs() {
 // ---- chrome.debugger events ----------------------------------------------
 
 chrome.debugger.onEvent.addListener(
-  (source, method, params) =>
+  (source, method, params) => {
+    if (!shouldForwardEvent(method)) return;
     void whenReady(() => {
       const tabId = source.tabId;
       if (!tabId) return;
@@ -3051,7 +3052,6 @@ chrome.debugger.onEvent.addListener(
       if (method === 'Target.detachedFromTarget' && params?.sessionId) {
         childSessionToTab.delete(String(params.sessionId));
       }
-      if (!shouldForwardEvent(method)) return;
       postToHost({
         method: 'forwardCDPEvent',
         params: { sessionId: source.sessionId || entry.sessionId, method, params },
@@ -3067,7 +3067,8 @@ chrome.debugger.onEvent.addListener(
           params: { sessionId, tabSessionId: entry.sessionId, method, params },
         });
       }
-    })
+    });
+  }
 );
 
 // Tabs `ABExt.releaseTab` let go of: their detach is ours and final.
