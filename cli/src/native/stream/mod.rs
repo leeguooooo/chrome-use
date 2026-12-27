@@ -89,6 +89,10 @@ impl StreamServer {
         Self::start_inner(preferred_port, client_slot, session_id, allow_port_fallback).await
     }
 
+    pub(super) async fn clear_cached_frame(&self) {
+        *self.last_frame.write().await = None;
+    }
+
     /// Notify the background CDP listener that the client has changed (browser launched/closed).
     pub fn notify_client_changed(&self) {
         self.client_notify.notify_one();
@@ -454,6 +458,95 @@ pub fn is_allowed_origin(origin: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn retired_browser_events_cannot_change_the_dashboard() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let (server, slot) = StreamServer::start_without_client(0, "retired-events".into(), false)
+            .await
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (client, mut peer) = tokio::join!(CdpClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        *slot.write().await = Some(Arc::new(client.unwrap()));
+        *server.client_count.lock().await = 1;
+        *server.last_engine.write().await = "mock".into();
+        let mut messages = server.frame_tx.subscribe();
+        server.notify_client_changed();
+        let limit = std::time::Duration::from_secs(3);
+        let status = tokio::time::timeout(limit, messages.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&status).unwrap()["type"],
+            "status"
+        );
+
+        // Hold back the change notification so the old subscription still
+        // receives events while the dashboard already shows the new tabs.
+        *slot.write().await = None;
+        *server.last_tabs.write().await = vec![json!({"active":true,"url":"new"})];
+        for event in [
+            json!({"method":"Page.frameNavigated","params":{"frame":{"url":"old"}}}),
+            json!({"method":"Runtime.consoleAPICalled","params":{"args":[{"type":"string","value":"old"}]}}),
+            json!({"method":"Runtime.exceptionThrown","params":{"exceptionDetails":{"text":"old"}}}),
+            json!({"method":"Page.screencastFrame","params":{"sessionId":1,"data":"old"}}),
+        ] {
+            peer.send(Message::Text(event.to_string())).await.unwrap();
+        }
+        // The acknowledgement proves that the loop processed the preceding events.
+        let ack = tokio::time::timeout(limit, peer.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&ack).unwrap()["method"],
+            "Page.screencastFrameAck"
+        );
+        assert_eq!(server.last_tabs.read().await[0]["url"], "new");
+        assert!(server.last_frame.read().await.is_none());
+        assert!(matches!(
+            messages.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn replacing_daemon_state_discards_the_previous_browsers_frame() {
+        use crate::native::actions::DaemonState;
+
+        let (server, slot) = StreamServer::start_without_client(0, "frame-reset".into(), false)
+            .await
+            .unwrap();
+        let server = Arc::new(server);
+        // A loopback CDP connection is enough to represent the old browser.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (client, _peer) = tokio::join!(CdpClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        *slot.write().await = Some(Arc::new(client.unwrap()));
+        server.broadcast_frame("old pixels");
+        assert!(server.last_frame.read().await.is_some());
+
+        // Idle cleanup keeps the listener for a possible late command.
+        let fresh = DaemonState::new_with_stream(Some(slot), Some(server.clone()));
+        fresh.update_stream_client().await;
+        assert!(server.last_frame.read().await.is_none());
+        server.shutdown().await;
+    }
 
     #[test]
     fn test_allowed_origin_none() {

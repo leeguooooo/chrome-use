@@ -1623,7 +1623,15 @@ impl DaemonState {
     pub async fn update_stream_client(&self) {
         if let Some(ref slot) = self.stream_client {
             let mut guard = slot.write().await;
-            *guard = self.browser.as_ref().map(|m| Arc::clone(&m.client));
+            let next = self.browser.as_ref().map(|m| Arc::clone(&m.client));
+            // The listener can outlive a browser, e.g. after idle cleanup.
+            // Change the client and invalidate its cached image together.
+            if let Some(server) = &self.stream_server {
+                if !matches!((&*guard, &next), (Some(old), Some(new)) if Arc::ptr_eq(old, new)) {
+                    server.clear_cached_frame().await;
+                }
+            }
+            *guard = next;
         }
         if let Some(ref server) = self.stream_server {
             // Update the CDP page session ID so screencast commands target the right page
