@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { shouldForwardEvent } from './cdp-event-filter.js';
+import { UNFORWARDED_EVENTS, shouldForwardEvent } from './cdp-event-filter.js';
 import { aliasSessionsOfTab } from './tab-replacement.js';
 
 // Exercise the real event handler, including its routing and stale-tab guards.
@@ -15,10 +15,11 @@ function fixture({ denied = false } = {}) {
   const calls = [], events = [], pending = [];
   const tabs = new Map([[12, { sessionId: 'cb-tab-12' }]]);
   const childSessionToTab = new Map();
+  let readyCalls = 0;
   let handler;
   vm.runInNewContext(source.slice(start, end), {
     chrome: { debugger: { onEvent: { addListener(fn) { handler = fn; } } } },
-    whenReady: fn => fn(), tabs, childSessionToTab, shouldForwardEvent,
+    whenReady: fn => { readyCalls++; return fn(); }, tabs, childSessionToTab, shouldForwardEvent,
     sessionToTab: new Map([['cb-tab-12', 12]]), aliasSessionsOfTab,
     postToHost: value => events.push(JSON.parse(JSON.stringify(value))),
     trackedDebuggerCommand: (target, method, params) => {
@@ -29,7 +30,12 @@ function fixture({ denied = false } = {}) {
     },
   });
   return { calls, events, tabs, childSessionToTab,
-    async emit(source, method, params) { handler(source, method, params); await Promise.all(pending); },
+    get readyCalls() { return readyCalls; },
+    dispatch(source, method, params) { handler(source, method, params); },
+    async emit(source, method, params) {
+      handler(source, method, params);
+      await Promise.all(pending);
+    },
   };
 }
 
@@ -68,4 +74,19 @@ test('a child setup rejection does not suppress the attached event or stop sibli
   assert.equal(f.childSessionToTab.get('denied'), 12);
   await f.emit({ tabId: 12 }, 'Target.detachedFromTarget', { sessionId: 'denied' });
   assert.equal(f.childSessionToTab.size, 0);
+});
+
+test('high-volume unforwarded events bypass worker work while required events still route', async () => {
+  const f = fixture();
+  const eventSource = { tabId: 12 };
+  for (const method of UNFORWARDED_EVENTS) {
+    for (let i = 0; i < 10000; i++) f.dispatch(eventSource, method, {});
+  }
+  assert.equal(f.readyCalls, 0);
+  assert.equal(f.events.length, 0);
+  assert.equal(f.childSessionToTab.size, 0);
+
+  await f.emit(eventSource, 'Page.frameNavigated', { frame: { id: 'top' } });
+  assert.equal(f.readyCalls, 1);
+  assert.equal(f.events.at(-1).params.method, 'Page.frameNavigated');
 });
