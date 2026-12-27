@@ -89,6 +89,10 @@ impl StreamServer {
         Self::start_inner(preferred_port, client_slot, session_id, allow_port_fallback).await
     }
 
+    pub(super) async fn clear_cached_frame(&self) {
+        *self.last_frame.write().await = None;
+    }
+
     /// Notify the background CDP listener that the client has changed (browser launched/closed).
     pub fn notify_client_changed(&self) {
         self.client_notify.notify_one();
@@ -454,6 +458,33 @@ pub fn is_allowed_origin(origin: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn replacing_daemon_state_discards_the_previous_browsers_frame() {
+        use crate::native::actions::DaemonState;
+
+        let (server, slot) = StreamServer::start_without_client(0, "frame-reset".into(), false)
+            .await
+            .unwrap();
+        let server = Arc::new(server);
+        // A loopback CDP connection is enough to represent the old browser.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (client, _peer) = tokio::join!(CdpClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        *slot.write().await = Some(Arc::new(client.unwrap()));
+        server.broadcast_frame("old pixels");
+        assert!(server.last_frame.read().await.is_some());
+
+        // Idle cleanup keeps the listener for a possible late command.
+        let fresh = DaemonState::new_with_stream(Some(slot), Some(server.clone()));
+        fresh.update_stream_client().await;
+        assert!(server.last_frame.read().await.is_none());
+        server.shutdown().await;
+    }
 
     #[test]
     fn test_allowed_origin_none() {

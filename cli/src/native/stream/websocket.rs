@@ -122,11 +122,10 @@ async fn handle_connection(
     let request = String::from_utf8_lossy(&buf[..n]);
 
     if is_websocket_upgrade(&request) {
-        let frame_rx = frame_tx.subscribe();
         handle_ws_client(
             stream,
             addr,
-            frame_rx,
+            frame_tx,
             client_count,
             client_slot,
             client_notify,
@@ -150,7 +149,7 @@ async fn handle_connection(
 async fn handle_ws_client(
     stream: tokio::net::TcpStream,
     _addr: SocketAddr,
-    mut frame_rx: broadcast::Receiver<String>,
+    frame_tx: broadcast::Sender<String>,
     client_count: Arc<Mutex<usize>>,
     client_slot: Arc<RwLock<Option<Arc<CdpClient>>>>,
     client_notify: Arc<Notify>,
@@ -195,8 +194,12 @@ async fn handle_ws_client(
 
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
 
+    let mut frame_rx;
     {
         let guard = client_slot.read().await;
+        // Subscribe to the same browser we report below. A previous browser
+        // could have sent frames during the WebSocket handshake.
+        frame_rx = frame_tx.subscribe();
         let connected = guard.is_some();
         let sc = *screencasting.lock().await;
         let vw = *viewport_width.lock().await;

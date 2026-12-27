@@ -169,6 +169,12 @@ pub(super) async fn cdp_event_loop(
                                                 }
                                             });
                                             let msg_str = msg.to_string();
+                                            // An event can race the client-change notification.
+                                            // Keep the slot locked through both cache and broadcast.
+                                            let current = client_slot.read().await;
+                                            if !current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &client_arc)) {
+                                                continue;
+                                            }
                                             {
                                                 let mut lf = last_frame.write().await;
                                                 *lf = Some(msg_str.clone());
