@@ -122,6 +122,8 @@ jobs:
           docker pull node:24-bookworm
           sh scripts/test-pre-push-sandbox.sh
 
+      - name: Test shell installer checksums
+        run: sh scripts/test-install-checksum.sh
       - name: Test shell installer completion
         run: sh scripts/test-install.sh
 
