@@ -1024,6 +1024,8 @@ impl SessionSetup {
 }
 
 pub struct DaemonState {
+    /// A terminal reply is being sent. No further command may start here.
+    pub(super) shutting_down: bool,
     pub browser: Option<BrowserManager>,
     pub appium: Option<AppiumManager>,
     pub safari_driver: Option<safari::SafariDriverProcess>,
@@ -1225,6 +1227,7 @@ impl DaemonState {
             event_tracker: EventTracker::new(),
             session_name: env::var("AGENT_BROWSER_SESSION_NAME").ok(),
             session_id: env::var("AGENT_BROWSER_SESSION").unwrap_or_else(|_| "default".to_string()),
+            shutting_down: false,
             cb_skip: false,
             tracing_state: TracingState::new(),
             recording_state: RecordingState::new(),
