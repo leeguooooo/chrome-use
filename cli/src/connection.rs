@@ -3268,9 +3268,6 @@ enum ReplyRead {
 /// without racing a real clock.
 trait ReplySource {
     fn read_line_within(&mut self, timeout: Duration) -> ReplyRead;
-    fn response_decode_error(&self, error: serde_json::Error) -> String {
-        format!("Invalid response: {error}")
-    }
 }
 
 #[cfg(all(
@@ -3397,11 +3394,6 @@ impl ReplySource for FocusReplySource {
             Err(error) => ReplyRead::Failed(error),
         }
     }
-    fn response_decode_error(&self, error: serde_json::Error) -> String {
-        // A truncated ordinary final result can say EOF, which the outer
-        // legacy retry classifier otherwise treats as safe to send again.
-        format!("{OUTCOME_UNKNOWN} invalid daemon response ({:?} at line {}, column {}); check the session before repeating the sent operation.", error.classify(), error.line(), error.column())
-    }
 }
 
 impl ReplySource for BufReader<Connection> {
@@ -3496,7 +3488,18 @@ fn await_reply(
             heard_keepalive = true;
             continue;
         }
-        return serde_json::from_str(&response_line).map_err(|e| reader.response_decode_error(e));
+        // A reply cut off midway (the daemon gave up on a stalled write or
+        // died) parses as "EOF", which the retry classifier takes for a
+        // command that never ran. It was sent, so it is never replayed.
+        return serde_json::from_str(&response_line).map_err(|e| {
+            format!(
+                "{OUTCOME_UNKNOWN} invalid daemon response ({:?} at line {}, column {}); check \
+                 the session before repeating the sent operation.",
+                e.classify(),
+                e.line(),
+                e.column()
+            )
+        });
     }
 }
 
@@ -3728,6 +3731,14 @@ mod tests {
         let error = result.err().unwrap();
         assert!(super::is_session_unresponsive_error(&error), "{error}");
         assert_eq!(at, ms(140));
+    }
+
+    #[test]
+    fn a_reply_cut_off_midway_is_an_unknown_outcome() {
+        let (result, _, _) = scripted_exchange(vec![(0, "{\"success\":true,\"da")], 1000);
+        let error = result.err().unwrap();
+        assert!(error.starts_with(super::OUTCOME_UNKNOWN), "{error}");
+        assert!(!super::is_transient_error(&error), "{error}");
     }
 
     #[test]

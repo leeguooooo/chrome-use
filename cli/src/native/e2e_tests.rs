@@ -18512,3 +18512,44 @@ for(const b of document.querySelectorAll('button'))for(const t of ['mousedown','
         run_cmd(&mut state, json!({"id":"close","action":"close"})).await;
     }
 }
+
+/// The idle cleanup can close the launched browser and still keep the daemon,
+/// for a command it saw only then. The manager stays in the state, without its
+/// child process; the next command must find its connection dead and replace
+/// it through the usual teardown: the caller is told, the old browser's dialog
+/// is dropped, and the old tab id never names a tab of the new browser.
+#[tokio::test]
+#[ignore]
+async fn e2e_command_after_idle_close_replaces_the_closed_browser() {
+    let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+    let dir = tempfile::tempdir().unwrap();
+    guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+    let mut state = DaemonState::new();
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(&json!({ "id": "2", "action": "tab_list" }), &mut state).await;
+    assert_success(&resp);
+    let old = get_data(&resp)["tabs"][0]["tabId"].clone();
+    assert!(old.is_string(), "{resp}");
+
+    state.browser.as_mut().unwrap().close().await.unwrap();
+    state.pending_dialog = Some(super::actions::PendingDialog {
+        message: "gone".into(),
+        ..Default::default()
+    });
+
+    let resp = execute_command(&json!({ "id": "3", "action": "tab_list" }), &mut state).await;
+    assert_success(&resp);
+    assert!(state.pending_dialog.is_none(), "{resp}");
+    assert!(resp.to_string().contains("connection was dead"), "{resp}");
+    let tabs = get_data(&resp)["tabs"].as_array().unwrap();
+    assert!(!tabs.is_empty(), "{resp}");
+    assert!(tabs.iter().all(|t| t["tabId"] != old), "{resp}");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
