@@ -1516,14 +1516,25 @@ mod tests {
     /// cleaning up gets its reply, and the daemon stays.
     #[test]
     fn a_command_sent_during_the_idle_cleanup_is_answered() {
-        late_command_is_answered(false);
+        on_daemon_stack(|| late_command_is_answered(false));
     }
 
     /// The CLI makes a bare connection to see whether the daemon lives, then a
     /// second one for its command. The cleanup may end between the two.
     #[test]
     fn a_command_sent_after_a_probe_during_the_idle_cleanup_is_answered() {
-        late_command_is_answered(true);
+        on_daemon_stack(|| late_command_is_answered(true));
+    }
+
+    // The unoptimized connection future exceeds libtest's default stack on
+    // Intel macOS. Match the stack used by the daemon runtime in main.rs.
+    fn on_daemon_stack(test: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new()
+            .stack_size(8 * 1024 * 1024)
+            .spawn(test)
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     fn late_command_is_answered(only_probe_during_cleanup: bool) {
@@ -1627,6 +1638,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_completed_close_stops_the_daemon_when_its_reply_is_lost() {
+        on_daemon_stack(close_with_lost_reply);
+    }
+
+    #[cfg(unix)]
+    fn close_with_lost_reply() {
         let env = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
         let dir = tempfile::tempdir().unwrap();
         env.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
