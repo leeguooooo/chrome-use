@@ -460,6 +460,68 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn retired_browser_events_cannot_change_the_dashboard() {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let (server, slot) = StreamServer::start_without_client(0, "retired-events".into(), false)
+            .await
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (client, mut peer) = tokio::join!(CdpClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        *slot.write().await = Some(Arc::new(client.unwrap()));
+        *server.client_count.lock().await = 1;
+        *server.last_engine.write().await = "mock".into();
+        let mut messages = server.frame_tx.subscribe();
+        server.notify_client_changed();
+        let limit = std::time::Duration::from_secs(3);
+        let status = tokio::time::timeout(limit, messages.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&status).unwrap()["type"],
+            "status"
+        );
+
+        // Hold back the change notification so the old subscription still
+        // receives events while the dashboard already shows the new tabs.
+        *slot.write().await = None;
+        *server.last_tabs.write().await = vec![json!({"active":true,"url":"new"})];
+        for event in [
+            json!({"method":"Page.frameNavigated","params":{"frame":{"url":"old"}}}),
+            json!({"method":"Runtime.consoleAPICalled","params":{"args":[{"type":"string","value":"old"}]}}),
+            json!({"method":"Runtime.exceptionThrown","params":{"exceptionDetails":{"text":"old"}}}),
+            json!({"method":"Page.screencastFrame","params":{"sessionId":1,"data":"old"}}),
+        ] {
+            peer.send(Message::Text(event.to_string())).await.unwrap();
+        }
+        // The acknowledgement proves that the loop processed the preceding events.
+        let ack = tokio::time::timeout(limit, peer.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&ack).unwrap()["method"],
+            "Page.screencastFrameAck"
+        );
+        assert_eq!(server.last_tabs.read().await[0]["url"], "new");
+        assert!(server.last_frame.read().await.is_none());
+        assert!(matches!(
+            messages.try_recv(),
+            Err(broadcast::error::TryRecvError::Empty)
+        ));
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
     async fn replacing_daemon_state_discards_the_previous_browsers_frame() {
         use crate::native::actions::DaemonState;
 

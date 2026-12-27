@@ -115,6 +115,32 @@ pub(super) async fn cdp_event_loop(
                         event = event_rx.recv() => {
                             match event {
                                 Ok(evt) => {
+                                    // Submitting an acknowledgement can wait for an older one.
+                                    // Never hold the client slot across that wait.
+                                    if evt.method == "Page.screencastFrame" {
+                                        if let Some(sid) = evt.params.get("sessionId").and_then(|v| v.as_i64()) {
+                                            let client = Arc::clone(&client_arc);
+                                            let session = evt.session_id.clone();
+                                            frame_acks.submit(async move {
+                                                let _ = client.send_command(
+                                                    "Page.screencastFrameAck",
+                                                    Some(json!({ "sessionId": sid })),
+                                                    session.as_deref(),
+                                                ).await;
+                                            }).await;
+                                        }
+                                    } else if !matches!(evt.method.as_str(),
+                                        "Page.frameNavigated" | "Runtime.consoleAPICalled" | "Runtime.exceptionThrown"
+                                    ) {
+                                        continue;
+                                    }
+
+                                    // A queued event can beat the client-change notification.
+                                    // Keep the slot locked through cache updates and broadcasts.
+                                    let current = client_slot.read().await;
+                                    if !current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &client_arc)) {
+                                        continue;
+                                    }
                                     if evt.method == "Page.frameNavigated" {
                                         if let Some(frame) = evt.params.get("frame") {
                                             let is_main = frame
@@ -141,18 +167,6 @@ pub(super) async fn cdp_event_loop(
                                             }
                                         }
                                     } else if evt.method == "Page.screencastFrame" {
-                                        if let Some(sid) = evt.params.get("sessionId").and_then(|v| v.as_i64()) {
-                                            let client = Arc::clone(&client_arc);
-                                            let session = evt.session_id.clone();
-                                            frame_acks.submit(async move {
-                                                let _ = client.send_command(
-                                                    "Page.screencastFrameAck",
-                                                    Some(json!({ "sessionId": sid })),
-                                                    session.as_deref(),
-                                                ).await;
-                                            }).await;
-                                        }
-
                                         if let Some(data) = evt.params.get("data").and_then(|v| v.as_str()) {
                                             let meta = evt.params.get("metadata");
                                             let msg = json!({
@@ -169,12 +183,6 @@ pub(super) async fn cdp_event_loop(
                                                 }
                                             });
                                             let msg_str = msg.to_string();
-                                            // An event can race the client-change notification.
-                                            // Keep the slot locked through both cache and broadcast.
-                                            let current = client_slot.read().await;
-                                            if !current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &client_arc)) {
-                                                continue;
-                                            }
                                             {
                                                 let mut lf = last_frame.write().await;
                                                 *lf = Some(msg_str.clone());

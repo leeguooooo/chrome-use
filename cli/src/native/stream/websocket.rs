@@ -147,7 +147,7 @@ async fn handle_connection(
 
 #[allow(clippy::result_large_err, clippy::too_many_arguments)]
 async fn handle_ws_client(
-    stream: tokio::net::TcpStream,
+    stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
     _addr: SocketAddr,
     frame_tx: broadcast::Sender<String>,
     client_count: Arc<Mutex<usize>>,
@@ -194,12 +194,13 @@ async fn handle_ws_client(
 
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
 
-    let mut frame_rx;
-    {
+    // Snapshot the subscription and its initial messages together. A slow
+    // viewer must never hold the browser or cache locks during socket I/O.
+    let (mut frame_rx, status, tabs, cached) = {
         let guard = client_slot.read().await;
         // Subscribe to the same browser we report below. A previous browser
         // could have sent frames during the WebSocket handshake.
-        frame_rx = frame_tx.subscribe();
+        let frame_rx = frame_tx.subscribe();
         let connected = guard.is_some();
         let sc = *screencasting.lock().await;
         let vw = *viewport_width.lock().await;
@@ -215,24 +216,24 @@ async fn handle_ws_client(
             "engine": eng,
             "recording": rec,
         });
-        let _ = ws_tx.send(Message::Text(status.to_string())).await;
-
-        let tabs = last_tabs.read().await;
-        if !tabs.is_empty() {
-            let tabs_msg = json!({
-                "type": "tabs",
-                "tabs": *tabs,
-                "timestamp": timestamp_ms(),
-            });
-            let _ = ws_tx.send(Message::Text(tabs_msg.to_string())).await;
-        }
-
-        if let Some(ref cached) = *last_frame.read().await {
-            let _ = ws_tx.send(Message::Text(cached.clone())).await;
-        }
-    }
+        let tabs = last_tabs.read().await.clone();
+        let cached = last_frame.read().await.clone();
+        (frame_rx, status, tabs, cached)
+    };
 
     client_notify.notify_one();
+    let _ = ws_tx.send(Message::Text(status.to_string())).await;
+    if !tabs.is_empty() {
+        let tabs_msg = json!({
+            "type": "tabs",
+            "tabs": tabs,
+            "timestamp": timestamp_ms(),
+        });
+        let _ = ws_tx.send(Message::Text(tabs_msg.to_string())).await;
+    }
+    if let Some(cached) = cached {
+        let _ = ws_tx.send(Message::Text(cached)).await;
+    }
 
     loop {
         tokio::select! {
@@ -337,5 +338,54 @@ async fn handle_client_message(msg: &str, client: &CdpClient, session_id: Option
         }
         "status" => {}
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn stalled_initial_frame_does_not_block_browser_replacement() {
+        // The status fits, but the cached frame cannot drain until we read it.
+        let (viewer, socket) = tokio::io::duplex(512);
+        let slot = Arc::new(RwLock::new(None));
+        let tabs = Arc::new(RwLock::new(Vec::new()));
+        let cached = Arc::new(RwLock::new(Some("x".repeat(4096))));
+        let (_shutdown, rx) = watch::channel(false);
+        let task = tokio::spawn(handle_ws_client(
+            socket,
+            "127.0.0.1:1".parse().unwrap(),
+            broadcast::channel(4).0,
+            Arc::new(Mutex::new(0)),
+            slot.clone(),
+            Arc::new(Notify::new()),
+            Arc::new(Mutex::new(false)),
+            Arc::new(RwLock::new(None)),
+            Arc::new(Mutex::new(800)),
+            Arc::new(Mutex::new(600)),
+            tabs.clone(),
+            Arc::new(RwLock::new("chrome".into())),
+            cached.clone(),
+            Arc::new(Mutex::new(false)),
+            rx,
+        ));
+        let (mut viewer, _) = tokio_tungstenite::client_async("ws://localhost/", viewer)
+            .await
+            .unwrap();
+        let status = viewer.next().await.unwrap().unwrap().into_text().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&status).unwrap()["type"],
+            "status"
+        );
+        assert!(!task.is_finished());
+        assert!(
+            slot.try_write().is_ok(),
+            "a stalled viewer holds the browser slot"
+        );
+        assert!(tabs.try_write().is_ok());
+        assert!(cached.try_write().is_ok());
+        drop(viewer);
+        task.await.unwrap();
     }
 }
