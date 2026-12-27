@@ -1,8 +1,24 @@
 # Changelog
 
-## 1.7.7
+## 1.7.8
 
 <!-- release:start -->
+### Bug Fixes
+
+- Commands queued behind a successful session close now report that they did not run, even when the closing client disconnects (#1009).
+- Dashboard connections no longer receive the previous browser’s cached frame after idle cleanup (#1010).
+
+### Performance
+
+- Skip processing filtered debugger events in the extension (#1008).
+
+### Contributors
+
+- @zmievsa
+<!-- release:end -->
+
+## 1.7.7
+
 ### Bug Fixes
 
 - A long-running command keeps the daemon alive until it replies. A cut-off reply is treated as an unknown outcome so the client does not automatically repeat a command that may have run (#1003).
@@ -15,7 +31,6 @@
 ### Contributors
 
 - @zmievsa
-<!-- release:end -->
 
 ## 1.7.6
 
