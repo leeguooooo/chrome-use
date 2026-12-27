@@ -196,7 +196,7 @@ async fn handle_ws_client(
 
     // Snapshot the subscription and its initial messages together. A slow
     // viewer must never hold the browser or cache locks during socket I/O.
-    let (mut frame_rx, status, tabs, cached) = {
+    let (mut frame_rx, status, tabs, cached, snapshot_client) = {
         let guard = client_slot.read().await;
         // Subscribe to the same browser we report below. A previous browser
         // could have sent frames during the WebSocket handshake.
@@ -218,7 +218,13 @@ async fn handle_ws_client(
         });
         let tabs = last_tabs.read().await.clone();
         let cached = last_frame.read().await.clone();
-        (frame_rx, status, tabs, cached)
+        (
+            frame_rx,
+            status,
+            tabs,
+            cached,
+            guard.as_ref().map(Arc::downgrade),
+        )
     };
 
     client_notify.notify_one();
@@ -235,7 +241,21 @@ async fn handle_ws_client(
         let _ = ws_tx.send(Message::Text(cached)).await;
     }
 
+    // A stalled initial write may have outlived the browser it described.
+    // Reject queued input in that case. No slot lock is held across socket I/O.
+    let snapshot_current = {
+        let current = client_slot.read().await;
+        match (&snapshot_client, current.as_ref()) {
+            (None, None) => true,
+            (Some(old), Some(now)) => old.ptr_eq(&Arc::downgrade(now)),
+            _ => false,
+        }
+    };
     loop {
+        if !snapshot_current {
+            let _ = ws_tx.send(Message::Close(None)).await;
+            break;
+        }
         tokio::select! {
             changed = shutdown_rx.changed() => {
                 if changed.is_err() || *shutdown_rx.borrow() {
@@ -385,7 +405,25 @@ mod tests {
         );
         assert!(tabs.try_write().is_ok());
         assert!(cached.try_write().is_ok());
-        drop(viewer);
-        task.await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let (client, _peer) = tokio::join!(CdpClient::connect(&url), async {
+            tokio_tungstenite::accept_async(listener.accept().await.unwrap().0)
+                .await
+                .unwrap()
+        });
+        *slot.write().await = Some(Arc::new(client.unwrap()));
+        // Input buffered while the initial image drains belongs to the old view.
+        viewer
+            .send(Message::Text(r#"{"type":"input_mouse"}"#.into()))
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            assert!(viewer.next().await.unwrap().unwrap().is_text());
+            assert!(viewer.next().await.unwrap().unwrap().is_close());
+            task.await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }
