@@ -860,13 +860,7 @@ async fn handle_connection<S>(
                     crate::group_lifecycle::touch_activity(session);
                 }
 
-                let is_handoff = cmd.get("action").and_then(|v| v.as_str())
-                    == Some(crate::upgrade_handoff::HANDOFF_ACTION);
-                let mut is_close = matches!(
-                    cmd.get("action").and_then(|v| v.as_str()),
-                    Some("close") | Some("done")
-                );
-
+                let is_close;
                 let keepalive = cmd.get("_keepalive").and_then(Value::as_bool) == Some(true);
                 let (response, transport_usable, close_after_final) = {
                     let Some(mut s) =
@@ -875,6 +869,17 @@ async fn handle_connection<S>(
                         // The client left while its command was queued.
                         break;
                     };
+                    if s.shutting_down {
+                        drop(s);
+                        let mut error = crate::error_envelope::error_value(
+                            "The session has closed. This command did not run.",
+                        );
+                        error["id"] = cmd["id"].clone();
+                        let reply = format!("{error}\n");
+                        let _ =
+                            write_reply(&mut writer, reply.as_bytes(), REPLY_WRITE_TIMEOUT).await;
+                        break;
+                    }
                     // Each top-level command states its own ChooseBrowser
                     // choice; a command without `_cbSkip` (any non-CLI
                     // client) is checked. Never inherit the previous
@@ -937,48 +942,21 @@ async fn handle_connection<S>(
                             obj.insert("timing".to_string(), timing);
                         }
                     }
+                    // Commit shutdown before releasing the session lock. A
+                    // queued command can acquire it while the reply is in flight.
+                    is_close = crate::connection::ends_session(&cmd, ok, response.get("data"));
+                    s.shutting_down = is_close;
                     (response, usable, close)
                 };
-                // An upgrade handoff that kept the tab exits like `close`, but
-                // the browser was never closed: the close_notify branch of the
-                // server loop breaks without the tab sweep that SIGTERM runs.
-                if is_handoff
-                    && response.pointer("/data/tabKept").and_then(|v| v.as_bool()) == Some(true)
-                {
-                    is_close = true;
-                }
-                // `tab close` on the session's only tab ran the session close
-                // path; once it succeeded the session has ended like `close`.
-                if cmd.get("action").and_then(|v| v.as_str()) == Some("tab_close")
-                    && response.get("success").and_then(|v| v.as_bool()) == Some(true)
-                    && response
-                        .pointer("/data/sessionClosed")
-                        .and_then(|v| v.as_bool())
-                        == Some(true)
-                {
-                    is_close = true;
-                }
-                // A `close` that did not complete (`close incomplete`: tabs
-                // still open, their ownership kept) leaves the daemon running.
-                // It still holds the session's tabs and how to reach them, and
-                // the reply tells the caller to retry `close`; exiting would
-                // hand that retry to a fresh daemon that knows neither (#485).
-                if is_close
-                    && !is_handoff
-                    && response.get("success").and_then(|v| v.as_bool()) != Some(true)
-                {
-                    is_close = false;
-                }
-
-                if !transport_usable {
-                    // A partial private frame/heartbeat cannot be followed by
-                    // final JSON. The command has nevertheless completed its
-                    // existing cleanup path; this is only a connection close.
-                    break;
-                }
-                let mut resp = serde_json::to_string(&response).unwrap_or_default();
-                resp.push('\n');
-                let replied = write_reply(&mut writer, resp.as_bytes(), REPLY_WRITE_TIMEOUT).await;
+                // Never append JSON to a partial private frame. A completed
+                // close still needs to shut down even on a broken transport.
+                let replied = if transport_usable {
+                    let mut resp = serde_json::to_string(&response).unwrap_or_default();
+                    resp.push('\n');
+                    write_reply(&mut writer, resp.as_bytes(), REPLY_WRITE_TIMEOUT).await
+                } else {
+                    false
+                };
 
                 // Also when the reply did not get through: the session is
                 // closed, and with the idle timeout off nothing else would
@@ -1653,14 +1631,50 @@ mod tests {
         runtime.block_on(async {
             let state = Arc::new(tokio::sync::Mutex::new(DaemonState::new()));
             let close_notify = Arc::new(Notify::new());
-            let (mut client, server) = tokio::io::duplex(1024);
+            let serve = |server| {
+                tokio::spawn(handle_connection(
+                    server,
+                    state.clone(),
+                    None,
+                    None,
+                    close_notify.clone(),
+                ))
+            };
+            // Stall the first reply after close has committed, but before
+            // its writer can signal the daemon to exit.
+            let (mut client, server) = tokio::io::duplex(32);
+            let closing = serve(server);
             client
                 .write_all(b"{\"id\":\"1\",\"action\":\"close\"}\n")
                 .await
                 .unwrap();
-            // The command stays readable; writing the reply fails.
+            tokio::io::AsyncReadExt::read_exact(&mut client, &mut [0])
+                .await
+                .unwrap();
+
+            // Another close is harmless to run in a test and would normally
+            // succeed. It must never reach the dispatcher on this daemon.
+            let (mut late, server) = tokio::io::duplex(1024);
+            let queued = serve(server);
+            late.write_all(b"{\"id\":\"2\",\"action\":\"close\"}\n")
+                .await
+                .unwrap();
+            let mut reply = String::new();
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                BufReader::new(late).read_line(&mut reply),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let reply: Value = serde_json::from_str(&reply).unwrap();
+            assert_eq!(reply["id"], "2");
+            assert_eq!(reply["success"], false, "{reply}");
+            assert!(reply["error"].as_str().unwrap().contains("did not run"));
+            queued.await.unwrap();
+            assert!(!closing.is_finished());
             drop(client);
-            handle_connection(server, state, None, None, close_notify.clone()).await;
+            closing.await.unwrap();
             tokio::time::timeout(Duration::from_secs(1), close_notify.notified())
                 .await
                 .expect("a completed close must stop the daemon");

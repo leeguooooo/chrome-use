@@ -1024,6 +1024,8 @@ impl SessionSetup {
 }
 
 pub struct DaemonState {
+    /// A terminal reply is being sent. No further command may start here.
+    pub(super) shutting_down: bool,
     pub browser: Option<BrowserManager>,
     pub appium: Option<AppiumManager>,
     pub safari_driver: Option<safari::SafariDriverProcess>,
@@ -1225,6 +1227,7 @@ impl DaemonState {
             event_tracker: EventTracker::new(),
             session_name: env::var("AGENT_BROWSER_SESSION_NAME").ok(),
             session_id: env::var("AGENT_BROWSER_SESSION").unwrap_or_else(|_| "default".to_string()),
+            shutting_down: false,
             cb_skip: false,
             tracing_state: TracingState::new(),
             recording_state: RecordingState::new(),
@@ -1620,7 +1623,15 @@ impl DaemonState {
     pub async fn update_stream_client(&self) {
         if let Some(ref slot) = self.stream_client {
             let mut guard = slot.write().await;
-            *guard = self.browser.as_ref().map(|m| Arc::clone(&m.client));
+            let next = self.browser.as_ref().map(|m| Arc::clone(&m.client));
+            // The listener can outlive a browser, e.g. after idle cleanup.
+            // Change the client and invalidate its cached image together.
+            if let Some(server) = &self.stream_server {
+                if !matches!((&*guard, &next), (Some(old), Some(new)) if Arc::ptr_eq(old, new)) {
+                    server.clear_cached_frame().await;
+                }
+            }
+            *guard = next;
         }
         if let Some(ref server) = self.stream_server {
             // Update the CDP page session ID so screencast commands target the right page

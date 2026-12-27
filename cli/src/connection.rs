@@ -3141,14 +3141,46 @@ pub(crate) const OUTCOME_UNKNOWN: &str = "action_outcome_unknown:";
 
 fn send_command_once(cmd: &Value, session: &str) -> Result<Response, String> {
     let read_to = client_read_budget(cmd);
-    exchange_command(
-        connect(session)?,
+    let stream = connect(session)?;
+    // On Windows the daemon advertises its port until it exits, including
+    // the shutdown grace after a close reply. Remember only this daemon so
+    // a command run immediately after close won't reach it or wait on its
+    // successor. An upgrade handoff already waits in replace_daemon_for_upgrade.
+    #[cfg(windows)]
+    let closing_pid = match cmd.get("action").and_then(Value::as_str) {
+        Some("close" | "done" | "tab_close") => read_registered_daemon_pid(session),
+        _ => None,
+    };
+    let response = exchange_command(
+        stream,
         cmd,
         session,
         read_to,
         client_overall_ceiling(cmd, read_to),
         true,
-    )
+    )?;
+    #[cfg(windows)]
+    if let Some(pid) = closing_pid {
+        if ends_session(cmd, response.success, response.data.as_ref()) {
+            // Never kill the daemon or replay a command just because cleanup
+            // is slow. The reply already confirmed the close.
+            let _ = wait_for_pid_exit(Some(pid), Duration::from_secs(1));
+        }
+    }
+    Ok(response)
+}
+
+/// The daemon stops admitting commands and the Windows CLI waits for exit
+/// on exactly the same replies. An incomplete close stays available for retry.
+pub(crate) fn ends_session(cmd: &Value, success: bool, data: Option<&Value>) -> bool {
+    let flag = |key: &str| data.and_then(|d| d.get(key)).and_then(Value::as_bool) == Some(true);
+    match cmd.get("action").and_then(Value::as_str) {
+        Some("close" | "done") => success,
+        Some("tab_close") => success && flag("sessionClosed"),
+        // A handoff that kept the tab exits without the SIGTERM tab sweep.
+        Some(crate::upgrade_handoff::HANDOFF_ACTION) => flag("tabKept"),
+        _ => false,
+    }
 }
 
 /// The most a command may take overall while the daemon keeps sending
@@ -3510,6 +3542,19 @@ mod tests {
         panel_action_id, Response,
     };
     use serde_json::json;
+
+    #[test]
+    fn only_a_completed_session_close_waits_for_exit() {
+        let close = json!({"action": "close"});
+        let tab = json!({"action": "tab_close"});
+        let last = json!({"sessionClosed": true});
+        assert!(!super::ends_session(&close, false, None));
+        assert!(super::ends_session(&close, true, None));
+        assert!(super::ends_session(&json!({"action": "done"}), true, None));
+        assert!(!super::ends_session(&tab, true, None));
+        assert!(super::ends_session(&tab, true, Some(&last)));
+        assert!(!super::ends_session(&tab, false, Some(&last)));
+    }
 
     /// The health probe and the other commands the CLI sends for itself are
     /// marked, so their replies leave the accepted dialogs for the next one.
