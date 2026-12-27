@@ -219,13 +219,25 @@ async fn serve(fake: Fake, stream: tokio::net::TcpStream, generation: u64) {
 
 /// The per-profile relay records the native host writes.
 fn write_profile_endpoint(relay: &Path, profile: &str, ws: &str) {
-    std::fs::write(
-        relay.join(format!("relay-ext-profile-{profile}")),
-        json!({"id": profile, "email": format!("{}@example.test", profile.to_lowercase())})
+    write_atomically(
+        &relay.join(format!("relay-ext-profile-{profile}")),
+        &json!({"id": profile, "email": format!("{}@example.test", profile.to_lowercase())})
             .to_string(),
-    )
-    .unwrap();
-    std::fs::write(relay.join(format!("relay-cdp-url-{profile}")), ws).unwrap();
+    );
+    write_atomically(&relay.join(format!("relay-cdp-url-{profile}")), ws);
+}
+
+/// Write `path` through a temp file and a rename, as the native host does.
+/// `std::fs::write` truncates first, so a daemon polling the file could read
+/// it empty and report that it holds no ws:// URL.
+fn write_atomically(path: &Path, contents: &str) {
+    // A name the relay-dir scan (`relay-cdp-url-*`, `relay-ext-profile-*`) skips.
+    let tmp = path.with_file_name(format!(
+        ".tmp-{}",
+        path.file_name().unwrap().to_string_lossy()
+    ));
+    std::fs::write(&tmp, contents).unwrap();
+    std::fs::rename(&tmp, path).unwrap();
 }
 
 fn remove_profile_endpoint(relay: &Path, profile: &str) {
