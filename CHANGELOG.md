@@ -5,7 +5,7 @@
 <!-- release:start -->
 ### Bug Fixes
 
-- **Shell installer** stops before extraction if the checksum tool reports an error, even if it printed the expected digest. It also rejects malformed digests and multiple checksum records.
+- **Shell installer** stops before extraction if the checksum tool reports an error, even if it printed the expected digest. It also rejects malformed digests and multiple checksum records (#1012).
 <!-- release:end -->
 
 ## 1.7.8

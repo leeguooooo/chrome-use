@@ -98,7 +98,7 @@
 
       <h2>v1.5.x</h2>
       <ul class="du-changelog">
-        <li><strong>v1.7.9</strong>（待发布）。校验工具报错、摘要格式错误或校验文件包含多条记录时，安装脚本会在解包前停止。</li>
+        <li><strong>v1.7.9</strong>（未发布）。校验工具报错、摘要格式错误或校验文件包含多条记录时，安装脚本会在解包前停止。</li>
         <li><strong>v1.7.8</strong>（2026-12-27）。会话关闭后拒绝排队命令，避免新连接看到旧浏览器的最后一帧。扩展提前过滤无需转发的事件。</li>
         <li><strong>v1.7.7</strong>（2026-12-27）。长命令运行期间，守护进程不再因空闲超时退出。Windows 上恰逢空闲关闭时发出的命令也能收到响应。回包不完整时会提示结果未知，避免重复执行。</li>
         <li><strong>v1.7.6</strong>（2026-12-26）。点击同站的新标签链接（target=_blank）不再把 Chrome 带到前台：链接在后台标签里打开，cookie 和来源页与正常点击一致。设置 AGENT_BROWSER_BACKGROUND_LINKS=cross-site 可恢复以前的默认行为，--window dedicated 仍由 Chrome 自己打开。修复同时开多个会话时，一个会话可能放行另一个会话正在拦截的请求，导致 network route 漏掉请求。贡献者：@leeguooooo.</li>
