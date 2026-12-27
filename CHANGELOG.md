@@ -1,8 +1,24 @@
 # Changelog
 
-## 1.7.6
+## 1.7.7
 
 <!-- release:start -->
+### Bug Fixes
+
+- A long-running command keeps the daemon alive until it replies. A cut-off reply is treated as an unknown outcome so the client does not automatically repeat a command that may have run (#1003).
+- On Windows, a command arriving during idle shutdown now gets a response. A stalled client cannot keep the daemon waiting indefinitely during shutdown (#1005).
+
+### Tests
+
+- The relay restart test now replaces endpoint files atomically, so the daemon cannot read a half-written endpoint (#1004).
+
+### Contributors
+
+- @zmievsa
+<!-- release:end -->
+
+## 1.7.6
+
 ### Bug Fixes
 
 - **Same-site links no longer bring Chrome to the front.** Clicking a plain `target=_blank` link to the same site used to go through Chrome's own click, which raises the window. It now opens in a background tab with the cookies and referrer of a normal click. `AGENT_BROWSER_BACKGROUND_LINKS=cross-site` restores the previous default, and `--window dedicated` still leaves links to Chrome (#908, #1001).
@@ -11,7 +27,6 @@
 ### Contributors
 
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.5
 
