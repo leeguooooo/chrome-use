@@ -79,14 +79,19 @@ curl -fsSL "$tgz_url" -o "$tmp/pkg.tar.gz" \
 
 if curl -fsSL "$sha_url" -o "$tmp/pkg.sha256" 2>/dev/null; then
   info "verifying checksum..."
-  expected=$(awk '{print $1}' "$tmp/pkg.sha256")
+  expected=$(awk '
+    NR != 1 || length($1) != 64 || $1 ~ /[^0-9a-fA-F]/ {exit 1}
+    {print tolower($1)}
+    END {if (NR != 1) exit 1}
+  ' "$tmp/pkg.sha256") || err "invalid SHA-256 checksum record"
   if command -v shasum >/dev/null 2>&1; then
-    actual=$(shasum -a 256 "$tmp/pkg.tar.gz" | awk '{print $1}')
+    result=$(shasum -a 256 "$tmp/pkg.tar.gz") || err "SHA-256 verification failed"
   elif command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$tmp/pkg.tar.gz" | awk '{print $1}')
+    result=$(sha256sum "$tmp/pkg.tar.gz") || err "SHA-256 verification failed"
   else
     err "a SHA-256 verifier is required"
   fi
+  actual=${result%% *}
   [ -n "$actual" ] && [ "$expected" = "$actual" ] || err "checksum mismatch (expected $expected, got $actual)"
 else
   err "cannot download the release checksum; nothing installed"

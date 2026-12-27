@@ -1,8 +1,15 @@
 # Changelog
 
-## 1.7.8
+## 1.7.9
 
 <!-- release:start -->
+### Bug Fixes
+
+- **Shell installer** stops before extraction if the checksum tool reports an error, even if it printed the expected digest. It also rejects malformed digests and multiple checksum records.
+<!-- release:end -->
+
+## 1.7.8
+
 ### Bug Fixes
 
 - Commands queued behind a successful session close now report that they did not run, even when the closing client disconnects (#1009).
@@ -15,7 +22,6 @@
 ### Contributors
 
 - @zmievsa
-<!-- release:end -->
 
 ## 1.7.7
 
