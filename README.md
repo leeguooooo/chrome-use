@@ -152,6 +152,11 @@ give them distinct `--session` values. Session naming, `session list` / `stop` /
 `prune`, ownership handoff, and daemon recovery are covered in the [sessions
 guide](https://chrome-use.leeguoo.com/en/sessions.html).
 
+Once a session joins its project group, `chrome-use session name "Order tracking"`
+renames the group for everyone in the project. Read the session's own `name`
+and the effective group `label` with `chrome-use session name --session work --json`.
+`chrome-use session name --clear` clears only the session's own name.
+
 ## Install
 
 **macOS / Linux**

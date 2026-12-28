@@ -76,7 +76,10 @@ window restoration needs explicit authorization and may change focus
 
 Your tabs open in the background of the user's window, in your project's
 `✦ <project>` tab group; you drive only tabs you opened. Use one
-`--session <name>` per task and reuse it. `tab list` shows your tabs with
+`--session <name>` per task and reuse it. Once you join the project group,
+`session name <title>` renames it for everyone in the project. Check
+`session name --json` for your own `name` and the group `label`.
+`tab list` shows your tabs with
 stable ids (`t1`, `t2`, ...); switch with `tab select t2` (ids, not
 positions); `open --new-tab <url>` opens another. A background tab still
 works: `wait --text` instead of activating it. Never `--activate`, `--front`

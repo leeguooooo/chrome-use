@@ -687,14 +687,12 @@ fn scan_conventional_agent_id(vars: &[(String, String)]) -> Option<(String, Stri
     hits.into_iter().next()
 }
 
-/// Auto-derive the default session so concurrent agents don't all collide on one
-/// shared `default` tab group. A session name maps to its own tab group AND
-/// daemon (the port is derived from the name), so the derived name must be both
-/// STABLE across one agent's many CLI invocations and UNIQUE per agent.
+/// Derive a stable default session id so concurrent agents can use separate
+/// daemons and tab ownership even when they share a project tab group.
 /// Uniqueness comes from a stable per-agent terminal/agent env id (see
 /// `AGENT_ID_VARS`) — that env is inherited by every `chrome-use` the agent
 /// spawns, so it's constant for the agent's lifetime and differs between agents.
-/// The cwd basename is only a readable prefix, so the Chrome tab group reads e.g.
+/// The cwd basename is only a readable prefix, so the session id reads e.g.
 /// `cu-myrepo-3f9a1c`. When no per-agent id exists (a plain shell), fall back to
 /// `default` — unchanged behaviour, since there's nothing stable to isolate on.
 /// `--session` / `AGENT_BROWSER_SESSION` are resolved before this and override it.
@@ -1702,12 +1700,13 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
         // overrides that would otherwise be swallowed by a global flag of the
         // same name (issue #125): `site demo/pr-list -- --state closed`.
         if arg == "--" {
-            // Semantic find parses its own options and must distinguish literal
-            // fill text after the boundary. Other subcommands keep their legacy
+            // Keep the boundary for commands that need to distinguish options
+            // from literal text. Other subcommands keep their legacy
             // forwarding contract (notably site adapter overrides).
             if result.first().is_some_and(|s: &String| {
                 matches!(s.as_str(), "find" | "fill")
                     || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
+                    || (s == "session" && result.get(1).is_some_and(|s| s == "name"))
             }) {
                 result.push("--".to_string());
             }

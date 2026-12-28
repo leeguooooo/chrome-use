@@ -286,10 +286,10 @@ mcp</code></pre>
 
       <h2>会话隔离：session 参数</h2>
       <p>
-        每个工具都收一个可选的 <code>session</code> 参数，映射到 CLI 的 <code>--session &lt;name&gt;</code>。
-        <strong>不传就都走同一个默认会话</strong>——同一个宿主里连续几次调用共享一个后台守护进程、
-        一组标签页，上一步的导航和登录状态下一步还在。要并行跑互不干扰的流程，就给不同的流程传不同的
-        <code>session</code> 名，各自拿到独立的守护进程和标签组。守护进程空闲 10 分钟自动退出并关掉自己
+        可选的 <code>session</code> 参数映射到 CLI 的 <code>--session &lt;name&gt;</code>。
+        在同一个 MCP 服务上省略该参数的调用共用默认会话。多个 agent 共用服务时，请为每个 agent
+        选一个不同的会话 id，每次调用都传上。每个会话有自己的 daemon 和元素引用，同一项目的会话
+        共用标签组，连到同一配置文件的会话共用登录状态。守护进程空闲 10 分钟自动退出并关掉自己
         建的标签页（<code>AGENT_BROWSER_IDLE_TIMEOUT_MS</code> 可调，0 关闭）。
       </p>
 

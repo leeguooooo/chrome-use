@@ -153,16 +153,16 @@
       <hr class="du-divider" />
 
       <!-- ============ PARALLEL ============ -->
-      <h2>用 --session 并行跑多个浏览器</h2>
+      <h2>用 --session 并行跑多个会话</h2>
       <p>
-        每个 <code>--session &lt;name&gt;</code> 是一个<strong>相互隔离</strong>的浏览器——各自独立的 cookies、
-        LocalStorage / SessionStorage、IndexedDB、缓存、历史记录和标签页。适合测多用户流程或并行抓取：
+        不同的 <code>--session &lt;name&gt;</code> 各有自己的 daemon 和元素引用。通过扩展连接同一个 Chrome
+        配置文件的会话共用 cookies 和登录状态。需要分别登录时，请使用不同的配置文件。
       </p>
 
       <div class="du-code">
         <div class="du-code-head">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="du-code-name">两个隔离会话</span>
+          <span class="du-code-name">两个会话</span>
         </div>
 <pre><code><span class="du-prompt">$</span> chrome-use <span class="du-flag">--session</span> a open https://app.example.com
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--session</span> b open https://app.example.com
@@ -295,7 +295,7 @@
           <span class="du-code-name">session name</span>
         </div>
 <pre><code><span class="du-prompt">$</span> chrome-use session name <span class="du-str">"🔎 查快递单号"</span>
-<span class="du-cmt">✓ tab group for session 'cu-myproject-fb0742' is now ✦ 🔎 查快递单号</span>
+<span class="du-cmt">✓ Group label for session 'cu-myproject-fb0742': ✦ 🔎 查快递单号</span>
 
 <span class="du-prompt">$</span> chrome-use session name            <span class="du-cmt"># 显示本会话设的名字</span>
 <span class="du-prompt">$</span> chrome-use session name <span class="du-flag">--clear</span>    <span class="du-cmt"># 清除本会话设的名字</span></code></pre>
@@ -308,11 +308,14 @@
         这需要 daemon 在运行、扩展版本够新，不然已打开的标签仍是旧名。
       </p>
       <p>
-        不带名字时，<code>session name</code> 显示本会话设的名字，不显示同一项目的别的会话给组起的名字。
-        <code>session name --json</code> 的 <code>label</code> 字段是 chrome-use 给本会话新开的标签编组时要的组名：会话进组以后就是组的名字。
+        <code>chrome-use session name --session work --json</code> 查询 <code>work</code> 会话自己设的名字。
+        全局选项可以写在命令前面或后面。名字以短横线开头时，写成 <code>session name -- --draft</code>。
+        <code>session name --clear</code> 只清除本会话设的名字，项目共享的组名会保留。
+        查询、设置、清除时加上 <code>--json</code>，都能看到本会话设的 <code>name</code>（未设置时为 <code>null</code>）
+        和新标签编组时用的 <code>label</code>（加入项目组后就是项目组名）。
         新标签仍可能进用户改过名的组（见上文），所以它不一定是标签显示的组名。
         扩展按标题改名：它请 Chrome 把所有窗口里标题是旧名字的组改名、改颜色，用户自己建的同名组也一样；
-        Chrome 拒绝更新的组保留旧名。<code>session name &lt;名字&gt; --json</code> 的回复里，
+        Chrome 拒绝更新的组保留旧名。设置或清除名字时，<code>--json</code> 的回复里，
         <code>renamedExistingGroup</code> 在扩展改到至少一个组时为 true，名字没变时也为 true，这时不会去问 Chrome。
       </p>
       <p>
