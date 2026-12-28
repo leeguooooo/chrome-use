@@ -1706,8 +1706,10 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
             // fill text after the boundary. Other subcommands keep their legacy
             // forwarding contract (notably site adapter overrides).
             if result.first().is_some_and(|s: &String| {
-                matches!(s.as_str(), "find" | "fill")
-                    || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
+                matches!(
+                    s.as_str(),
+                    "find" | "fill" | "download" | "download-url" | "download-start"
+                ) || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
             }) {
                 result.push("--".to_string());
             }

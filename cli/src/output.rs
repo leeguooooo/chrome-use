@@ -3972,7 +3972,7 @@ Max 32 MB, since the bytes travel back through a CDP message.
 Alias: download-start
 
 Options:
-  --timeout <ms>       Maximum wait time in milliseconds (default: 30000)
+  --timeout <ms>       Maximum wait time in milliseconds (default: max(action timeout, 30000))
 
 Global Options:
   --json               Output as JSON

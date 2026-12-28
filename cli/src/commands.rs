@@ -1434,6 +1434,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     })?;
                     timeout = Some(ms);
                     i += 1;
+                } else if rest[i] == "--" {
+                    positionals.extend_from_slice(&rest[i + 1..]);
+                    break;
                 } else if rest[i].starts_with("--") {
                     return Err(ParseError::InvalidValue {
                         message: format!("Unknown flag for download: {}", rest[i]),
@@ -1498,6 +1501,9 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     })?;
                     timeout = Some(ms);
                     i += 1;
+                } else if rest[i] == "--" {
+                    positionals.extend_from_slice(&rest[i + 1..]);
+                    break;
                 } else if rest[i].starts_with("--") {
                     return Err(ParseError::InvalidValue {
                         message: format!("Unknown flag for download-url: {}", rest[i]),
@@ -11379,5 +11385,20 @@ mod tests {
         assert_eq!(url_dl["url"], "https://example.com/v.mp4");
         assert_eq!(url_dl["path"], "./v.mp4");
         assert_eq!(url_dl["timeout"], 240_000);
+
+        // End-of-options `--` preserves `--`-prefixed destination paths.
+        let dash_dl_args = crate::flags::clean_args(&args("download @e5 -- --report.pdf"));
+        let dash_dl = parse_command(&dash_dl_args, &default_flags()).unwrap();
+        assert_eq!(dash_dl["action"], "download");
+        assert_eq!(dash_dl["selector"], "@e5");
+        assert_eq!(dash_dl["path"], "--report.pdf");
+
+        let dash_url_args = crate::flags::clean_args(&args(
+            "download-url https://example.com/r.pdf --timeout 60000 -- --report.pdf",
+        ));
+        let dash_url = parse_command(&dash_url_args, &default_flags()).unwrap();
+        assert_eq!(dash_url["action"], "download_url");
+        assert_eq!(dash_url["path"], "--report.pdf");
+        assert_eq!(dash_url["timeout"], 60_000);
     }
 }
