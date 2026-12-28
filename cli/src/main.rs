@@ -1477,17 +1477,33 @@ fn run_session_lifecycle(args: &[String], session: &str, json_mode: bool) {
                 }
                 exit(1);
             }
+            let gc = connection::gc_stale_sessions_now(Some(session));
             if json_mode {
-                print_json_value(json!({ "success": true, "data": { "pruned": sessions } }));
-            } else if sessions.is_empty() {
+                let mut data = json!({ "pruned": sessions });
+                if gc.files_removed > 0 {
+                    data["staleSessionsPruned"] = json!(gc.sessions_pruned);
+                    data["staleFilesRemoved"] = json!(gc.files_removed);
+                }
+                print_json_value(json!({ "success": true, "data": data }));
+            } else if sessions.is_empty() && gc.files_removed == 0 {
                 println!("No session daemons to prune");
             } else {
-                println!(
-                    "{} pruned {} session daemon(s): {}",
-                    color::success_indicator(),
-                    sessions.len(),
-                    sessions.join(", ")
-                );
+                if !sessions.is_empty() {
+                    println!(
+                        "{} pruned {} session daemon(s): {}",
+                        color::success_indicator(),
+                        sessions.len(),
+                        sessions.join(", ")
+                    );
+                }
+                if gc.files_removed > 0 {
+                    println!(
+                        "{} removed {} stale session file(s) from {} ended session(s)",
+                        color::success_indicator(),
+                        gc.files_removed,
+                        gc.sessions_pruned
+                    );
+                }
             }
         }
         _ => unreachable!("session lifecycle route only accepts stop or prune"),

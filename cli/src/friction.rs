@@ -19,9 +19,19 @@ pub fn friction_path() -> PathBuf {
     crate::connection::config_home().join("friction.jsonl")
 }
 
-/// Soft cap: once the log exceeds this many lines, the next aggregation/clear can
-/// trim it. Bounds disk without per-write cost.
+/// Soft cap: once the log exceeds this many lines, compaction trims it back
+/// to the newest `MAX_LINES` entries.
 const MAX_LINES: usize = 4000;
+
+/// Byte threshold that triggers automatic compaction during `append_record` so
+/// `friction.jsonl` stays bounded even if `chrome-use friction` is never run.
+const COMPACT_TRIGGER_BYTES: u64 = 2 << 20;
+
+/// Target byte ceiling during compaction (strictly below `COMPACT_TRIGGER_BYTES`
+/// so consecutive writes never enter a compact-every-write loop).
+const COMPACT_TARGET_BYTES: usize = 1 << 20;
+
+static FRICTION_COMPACT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Coarse, stable category for an error message — the axis aggregation groups by.
 /// Kept small + substring-matched so similar failures bucket together.
@@ -110,13 +120,96 @@ pub fn record(action: &str, error: &str, origin: &str, now_unix: u64) {
 /// per JSON token, and two records written at once came out as one line with
 /// their tokens interleaved, which no reader can parse (#899).
 fn append_record(path: &std::path::Path, rec: &Value) -> std::io::Result<()> {
+    append_record_with_limits(
+        path,
+        rec,
+        COMPACT_TRIGGER_BYTES,
+        MAX_LINES,
+        COMPACT_TARGET_BYTES,
+    )
+}
+
+fn append_record_with_limits(
+    path: &std::path::Path,
+    rec: &Value,
+    trigger_bytes: u64,
+    max_lines: usize,
+    target_bytes: usize,
+) -> std::io::Result<()> {
     let mut line = rec.to_string();
     line.push('\n');
-    std::fs::OpenOptions::new()
+    let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(path)?
-        .write_all(line.as_bytes())
+        .open(path)?;
+    file.write_all(line.as_bytes())?;
+    let needs_compact = trigger_bytes > 0
+        && file
+            .metadata()
+            .is_ok_and(|meta| meta.len() >= trigger_bytes);
+    drop(file);
+    if needs_compact {
+        let _guard = FRICTION_COMPACT_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if std::fs::symlink_metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.len() >= trigger_bytes)
+        {
+            let _ = compact_log_file(path, max_lines, target_bytes);
+        }
+    }
+    Ok(())
+}
+
+/// Atomically compact `path` down to the newest non-empty lines bounded by
+/// both `max_lines` and `target_bytes` (keeping at least the newest line).
+fn compact_log_file(
+    path: &std::path::Path,
+    max_lines: usize,
+    target_bytes: usize,
+) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::ErrorKind::PermissionDenied.into());
+    }
+    let text = std::fs::read_to_string(path)?;
+    let mut kept: Vec<&str> = Vec::new();
+    let mut kept_bytes = 0usize;
+    for line in text.lines().rev() {
+        if line.is_empty() {
+            continue;
+        }
+        let line_bytes = line.len() + 1;
+        if !kept.is_empty()
+            && (kept.len() >= max_lines || kept_bytes.saturating_add(line_bytes) > target_bytes)
+        {
+            break;
+        }
+        kept.push(line);
+        kept_bytes = kept_bytes.saturating_add(line_bytes);
+    }
+    kept.reverse();
+    write_lines_atomically(path, &kept)
+}
+
+fn write_lines_atomically(path: &std::path::Path, lines: &[&str]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("jsonl.{}.tmp", std::process::id()));
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        for line in lines {
+            f.write_all(line.as_bytes())?;
+            f.write_all(b"\n")?;
+        }
+        f.flush()
+    })();
+    if let Err(err) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    if let Err(err) = crate::connection::replace_file(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
 }
 
 /// Convenience for the daemon: stamp the time and record.
@@ -197,11 +290,9 @@ pub fn run_friction(args: &[String], json_out: bool) {
     // Opportunistic trim so the file can't grow unbounded.
     if records.len() > MAX_LINES {
         let keep: Vec<Value> = records.split_off(records.len() - MAX_LINES);
-        if let Ok(mut f) = std::fs::File::create(friction_path()) {
-            for r in &keep {
-                let _ = writeln!(f, "{}", r);
-            }
-        }
+        let serialized: Vec<String> = keep.iter().map(Value::to_string).collect();
+        let refs: Vec<&str> = serialized.iter().map(String::as_str).collect();
+        let _ = write_lines_atomically(&friction_path(), &refs);
         records = keep;
     }
     let agg = aggregate(&records);
@@ -627,5 +718,36 @@ mod tests {
         ] {
             assert_eq!(categorize(err), cat, "{err}");
         }
+    }
+
+    #[test]
+    fn append_record_auto_compacts_when_oversized_and_keeps_newest() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("friction.jsonl");
+
+        for i in 0..25 {
+            let rec = json!({
+                "ts": 1000 + i,
+                "action": "click",
+                "category": "timeout",
+                "error": format!("err-{i:02}"),
+            });
+            // Trigger at 600 bytes, compact down to <= 5 lines / <= 400 bytes.
+            append_record_with_limits(&path, &rec, 600, 5, 400).unwrap();
+        }
+
+        let meta = std::fs::metadata(&path).unwrap();
+        assert!(
+            meta.len() < 600,
+            "compacted log should stay strictly below trigger: {} bytes",
+            meta.len()
+        );
+        let text = std::fs::read_to_string(&path).unwrap();
+        let parsed: Vec<Value> = text
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .collect();
+        assert!(!parsed.is_empty() && parsed.len() <= 5);
+        assert_eq!(parsed.last().unwrap()["error"], "err-24");
     }
 }

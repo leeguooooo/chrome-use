@@ -202,6 +202,16 @@ pub async fn run_daemon(session: &str) {
     let pid_path = socket_dir.join(format!("{}.pid", session));
     let _ = fs::write(&pid_path, process::id().to_string());
 
+    // Periodically garbage-collect stale sidecar files left behind by ended
+    // sessions (#1018). Throttled to once per hour and executed on a blocking
+    // thread so daemon startup never waits on directory walks.
+    if crate::connection::session_gc_due() {
+        let gc_session = session.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::connection::maybe_gc_stale_sessions(Some(&gc_session));
+        });
+    }
+
     // Kept after exit: the only link from this session's tabs to its agent.
     let _ = fs::write(
         socket_dir.join(format!("{}.origin.json", session)),
