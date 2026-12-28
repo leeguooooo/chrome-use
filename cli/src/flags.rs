@@ -58,6 +58,10 @@ pub(crate) const GLOBAL_BOOL_FLAGS: &[&str] = &[
     "--fix",
 ];
 
+/// ChooseBrowser switches take exactly one token. The following word can
+/// be a title or another positional, including the words true and false.
+pub(crate) const GLOBAL_SWITCH_FLAGS: &[&str] = &["--no-choosebrowser", "--remember"];
+
 /// Global flags that always consume the following argument. These are the ones
 /// that silently swallow a colliding site-adapter override (issue #125).
 pub(crate) const GLOBAL_FLAGS_WITH_VALUE: &[&str] = &[
@@ -109,6 +113,7 @@ pub fn is_reserved_global_flag(name: &str) -> bool {
     let dashed = format!("--{name}");
     GLOBAL_FLAGS_WITH_VALUE.contains(&dashed.as_str())
         || GLOBAL_BOOL_FLAGS.contains(&dashed.as_str())
+        || GLOBAL_SWITCH_FLAGS.contains(&dashed.as_str())
 }
 
 /// Number of raw tokens to skip if `args[i]` starts a global flag (and its
@@ -127,6 +132,9 @@ fn global_flag_span(args: &[String], i: usize) -> usize {
     }
     if GLOBAL_FLAGS_WITH_VALUE.contains(&arg.as_str()) {
         return if i + 1 < args.len() { 2 } else { 1 };
+    }
+    if GLOBAL_SWITCH_FLAGS.contains(&arg.as_str()) {
+        return 1;
     }
     if GLOBAL_BOOL_FLAGS.contains(&arg.as_str()) {
         if args
@@ -2041,6 +2049,13 @@ mod tests {
         assert!(is_reserved_global_flag("profile"));
         assert!(is_reserved_global_flag("session"));
         assert!(is_reserved_global_flag("json"));
+        for switch in GLOBAL_SWITCH_FLAGS {
+            assert!(is_reserved_global_flag(&switch[2..]));
+            assert_eq!(
+                clean_args(&args(&format!("{switch} session name true"))),
+                args("session name true")
+            );
+        }
         assert!(!is_reserved_global_flag("repo"));
         assert!(!is_reserved_global_flag("status"));
     }

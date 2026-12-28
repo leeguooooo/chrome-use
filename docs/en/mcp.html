@@ -303,8 +303,8 @@ mcp</code></pre>
         The optional <code>session</code> argument maps to the CLI's
         <code>--session &lt;name&gt;</code>. Calls that omit it on the same server use the same default
         session. When sharing a server, pass a distinct session id per agent on every call. Each
-        session has its own daemon and element refs. Sessions in one project share a tab group
-        and sessions on the same profile share login state. A daemon auto-exits after 10 minutes idle and closes the tabs it created
+        session has its own daemon and element refs. Sessions that join the same project group share its title.
+        Sessions on the same profile share login state. A daemon auto-exits after 10 minutes idle and closes the tabs it created
         (<code>AGENT_BROWSER_IDLE_TIMEOUT_MS</code> overrides, 0 disables).
       </p>
 

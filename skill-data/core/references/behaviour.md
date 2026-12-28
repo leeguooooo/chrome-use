@@ -130,7 +130,8 @@ next task.
 ## Sessions and tabs
 
 - Keep the project label unless a rename is wanted. Once your session joins
-  the group, `session name <title>` renames it for every session in the project.
+  the group, `session name <title>` updates its shared title. Renaming open
+  groups is best effort. See `core/commands` for `renamedExistingGroup`.
 - Your tabs are scratch. The daemon closes them when it goes idle. `keep`
   exempts one, and it takes the reason: `keep --as deliverable` for a tab that
   IS the result (a document you edited, a checkout the user must finish, a page

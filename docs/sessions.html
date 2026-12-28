@@ -302,14 +302,16 @@
       </div>
 
       <p>
-        <strong>等会话进了组再起名。</strong>会话的 daemon 第一次在扩展连接上启动时（第一条浏览器命令就会启动它），
-        会话加入它所在项目的组。在那之前设的名字只是会话自己的，组仍用项目的名字。会话进组以后，
+        <strong>等会话进了组再起名。</strong>通过默认扩展连接执行第一条浏览器命令时，会话通常会加入项目组。
+        用 <code>--browser</code> 启动新会话会跳过这一步。在那之前设的名字只是会话自己的，组仍用项目的名字。会话进组以后，
         <code>session name</code> 设定之后新开的标签用的名字，并请扩展把旧名字的已打开组改名；
         这需要 daemon 在运行、扩展版本够新，不然已打开的标签仍是旧名。
       </p>
       <p>
-        <code>chrome-use session name --session work --json</code> 查询 <code>work</code> 会话自己设的名字。
-        全局选项可以写在命令前面或后面。名字以短横线开头时，写成 <code>session name -- --draft</code>。
+        <code>chrome-use --session work session name --json</code> 查询 <code>work</code> 会话自己设的名字。
+        v1.7.9 及更早版本请把全局选项放在命令前面，写在后面的选项值可能覆盖会话名。
+        确认 <code>chrome-use session --help</code> 写明支持分隔符后，才可以把全局选项写在后面，
+        或用 <code>session name -- --draft</code> 设置以短横线开头的名字。
         <code>session name --clear</code> 只清除本会话设的名字，项目共享的组名会保留。
         查询、设置、清除时加上 <code>--json</code>，都能看到本会话设的 <code>name</code>（未设置时为 <code>null</code>）
         和新标签编组时用的 <code>label</code>（加入项目组后就是项目组名）。

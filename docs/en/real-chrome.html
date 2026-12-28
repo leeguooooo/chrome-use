@@ -412,10 +412,10 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Per-agent isolation is automatic</div>
         The session <strong>name</strong> is the isolation key: it maps to <strong>a dedicated daemon</strong> (the port
-        is derived from the name) and to the tabs that session owns. Tab groups belong to projects: a session joins its
-        project's group and keeps the group it first joined, also when it is used again from another project.
-        After joining, <code>session name &lt;title&gt;</code> renames the group for the whole project.
-        Read the session's own name and the group label with <code>session name --json</code>.
+        is derived from the name) and to the tabs that session owns. The default extension connection normally joins the
+        project group. A fresh session started with <code>--browser</code> skips that step.
+        After joining, <code>session name &lt;title&gt;</code> updates the shared title and asks Chrome
+        to rename open groups. Read the stored grouping label with <code>session name --json</code>.
         When you don't pass <code>--session</code> /
         <code>AGENT_BROWSER_SESSION</code>, chrome-use <strong>auto-derives a per-agent default</strong>—
         <code>cu-&lt;repo&gt;-&lt;id&gt;</code>, where <code>&lt;id&gt;</code> is a short hash of a stable per-agent

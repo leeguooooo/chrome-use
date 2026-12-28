@@ -11,7 +11,8 @@ Run several browser sessions at once, adopt a stranded tab across sessions by it
 ## Run multiple sessions in parallel
 
 Distinct `--session <name>` values select separate daemons and element refs.
-On the extension relay, sessions in one project share a tab group. Sessions
+The default extension connection normally joins the shared project group.
+A fresh session started with `--browser` skips that step. Sessions
 on the same profile share cookies. Use separate profiles for different logins.
 
 ```bash

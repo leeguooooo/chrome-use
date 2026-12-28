@@ -6016,7 +6016,8 @@ Operations:
   name                 Show the name set by this session. Use --json to
                        read both name and the effective group label.
   name <title>         Set a name. Once the session joins its project group
-                       this renames the group for all sessions in that project.
+                       this updates its shared title. Renaming open groups
+                       is best effort.
                        Put -- before a title starting with a dash.
   name --clear         Clear only this session's name. A shared title persists.
   last                 What happened to this session's recent commands
@@ -6061,7 +6062,7 @@ Examples:
   chrome-use session list
   chrome-use session status
   chrome-use session last --json
-  chrome-use session name --session work --json
+  chrome-use --session work session name --json
   chrome-use session handoff
   chrome-use session handoff --until-url "**/dashboard" --note "Sign in, then approve the 2FA prompt"
   chrome-use session handoff --until-gone "iframe[src*=captcha]" --timeout 10m

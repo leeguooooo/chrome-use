@@ -115,7 +115,8 @@ fallback. Chrome may still load the duplicate while it is in the background.
 ### Run multiple browsers in parallel / reset stuck daemons
 
 Concurrent agents need distinct `--session <name>` values. Set a shell default
-with `AGENT_BROWSER_SESSION=myapp`. Codex tasks get distinct defaults through
+with `AGENT_BROWSER_SESSION=myapp`. Without an explicit or configured session,
+Codex tasks get distinct defaults through
 `CODEX_THREAD_ID`; other runners can set `AGENT_BROWSER_SESSION_ID`. The
 **extension connection** tracks tab ownership per session, even in a shared
 project group. Cookies belong to the Chrome profile. Raw `--cdp <port>`

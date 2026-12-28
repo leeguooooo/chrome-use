@@ -34,6 +34,13 @@ fn global_values_never_become_titles_or_switch_the_session() {
 
         let read = ok(&stub, &["session", "name", "--session", session, "--json"]);
         assert_eq!(read["name"], "Saved");
+        for flag in ["--no-choosebrowser", "--remember"] {
+            let reply = ok(
+                &stub,
+                &["--session", session, "--json", "session", "name", flag],
+            );
+            assert_eq!(reply["name"], "Saved");
+        }
         for option in [
             ["--json", "true"],
             ["--profile", "demo"],
@@ -92,6 +99,9 @@ fn multiword_names_and_literal_options_round_trip() {
         ],
     );
     assert_eq!(set["name"], "--clear --help");
+    let literal = stub.ok(&["session", "name", "--", "--no-choosebrowser", "--remember"]);
+    let reply: Value = serde_json::from_slice(&literal.stdout).unwrap();
+    assert_eq!(reply["name"], "--no-choosebrowser --remember");
     let cleared = ok(
         &stub,
         &["session", "name", "--clear", "--session", "alpha", "--json"],

@@ -260,7 +260,8 @@ it through its own handler and one that ignores it gets a real insert; the reply
 names which path ran, and a paste that changed nothing is an error, not a ✓.
 
 **Check the group label with `session name --json`.** A session usually joins
-its project group on its first browser command over the extension. Setting a
+its project group on its first browser command over the default extension
+connection. A new session started with `--browser` skips this step. Setting a
 name after that changes the shared title. Existing groups may keep their old
 title if the extension cannot rename them.
 

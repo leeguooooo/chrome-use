@@ -448,7 +448,7 @@ fn build_schema(props: serde_json::Map<String, Value>, required: &[&str]) -> Val
         "session".to_string(),
         json!({
             "type": "string",
-            "description": "Session id (chrome-use --session <name>). Each session has its own daemon, active tab selection and element refs. Sessions on the same Chrome profile share cookies and sessions in one project share a tab group. Omit it unless several agents share ONE MCP server — the session is otherwise derived per agent automatically. When you do share a server with sibling agents, pass a name unique to you on every call, or you will drive their tabs and invalidate their refs.",
+            "description": "Session id (chrome-use --session <name>). Each session has its own daemon, active tab selection and element refs. Sessions on the same Chrome profile share cookies. Sessions that join a project group share its label. Omit it unless several agents share ONE MCP server — the session is otherwise derived per agent automatically. When you do share a server with sibling agents, pass a name unique to you on every call, or you will drive their tabs and invalidate their refs.",
         }),
     );
     props.insert(

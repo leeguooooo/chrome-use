@@ -791,6 +791,7 @@ pub fn parse_batch_step(step: &[String], flags: &Flags) -> Result<Value, ParseEr
             "--json" => {}
             other
                 if crate::flags::GLOBAL_BOOL_FLAGS.contains(&other)
+                    || crate::flags::GLOBAL_SWITCH_FLAGS.contains(&other)
                     || crate::flags::GLOBAL_FLAGS_WITH_VALUE.contains(&other) =>
             {
                 return Err(ParseError::InvalidValue {

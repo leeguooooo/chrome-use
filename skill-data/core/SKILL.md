@@ -74,11 +74,12 @@ window restoration needs explicit authorization and may change focus
 
 ## Tabs and ending the task
 
-Your tabs open in the background of the user's window, in your project's
-`✦ <project>` tab group; you drive only tabs you opened. Use one
-`--session <name>` per task and reuse it. Once you join the project group,
-`session name <title>` renames it for everyone in the project. Check
-`session name --json` for your own `name` and the group `label`.
+By default your tabs open in the background of the user's window. Use one
+`--session <name>` per task and reuse it. Sessions that join a project group
+share its `✦ <project>` label. `session name --json` reads your own `name`
+and the stored `label` for new tabs. Setting a title updates the shared label
+once joined. Renaming open groups is best effort. Check `renamedExistingGroup`
+on a change (also true when the label already matched).
 `tab list` shows your tabs with
 stable ids (`t1`, `t2`, ...); switch with `tab select t2` (ids, not
 positions); `open --new-tab <url>` opens another. A background tab still

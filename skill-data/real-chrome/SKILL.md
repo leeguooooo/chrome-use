@@ -166,16 +166,19 @@ the session to the running Chrome without any reinstall.
 > only on Chrome 125+; on older Chrome that one button may stay unreachable.)
 
 CDP drives the page without moving the user's mouse or keyboard.
-Each distinct `--session` has its own daemon and active tab selection. Sessions
-in a project share its colored tab group. After joining it, `session name`
-with a title renames the group for the whole project. Check the group label
-and your own session name with `session name --json`.
+Each distinct `--session` has its own daemon and current tab. The default
+extension connection normally joins the project group. A fresh session started
+with `--browser` skips that step. Once joined, setting a name updates the shared
+title and asks Chrome to rename open groups. Check `renamedExistingGroup` on
+a change (also true for an unchanged label). `session name --json` reads the
+session's own name and the stored grouping label, including the ✦ mark.
 
 > **Per-agent isolation is automatic** when the runner supplies distinct agent
-> ids. See `chrome-use skills get core/connection` for how the session id is
-> derived. Agents that resolve to the same id share a daemon and current tab.
-> To keep them separate, give each a distinct `--session <name>` or
-> `AGENT_BROWSER_SESSION`.
+> ids and the session is derived. An explicit `--session`, an inherited
+> `AGENT_BROWSER_SESSION` or a configured session takes precedence, in that
+> order. Agents with the same session share a daemon and current tab.
+> Use distinct `--session` values when sharing a runner. See
+> `chrome-use skills get core/connection` for the derivation rules.
 
 **Strict multi-agent isolation.** A session over the relay drives **only the tabs
 it created or explicitly adopted**. A pop-up that **your own action

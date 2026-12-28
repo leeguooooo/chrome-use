@@ -152,10 +152,12 @@ give them distinct `--session` values. Session naming, `session list` / `stop` /
 `prune`, ownership handoff, and daemon recovery are covered in the [sessions
 guide](https://chrome-use.leeguoo.com/en/sessions.html).
 
-Once a session joins its project group, `chrome-use session name "Order tracking"`
-renames the group for everyone in the project. Read the session's own `name`
-and the effective group `label` with `chrome-use session name --session work --json`.
-`chrome-use session name --clear` clears only the session's own name.
+Use `chrome-use --session work session name --json` to read the session's own
+`name` and the stored group `label`. Keep global options first on v1.7.9 and
+earlier, where trailing option values can overwrite the name. After joining
+the project group, `chrome-use --session work session name "Order tracking"`
+updates the shared title and asks Chrome to rename existing groups.
+`chrome-use --session work session name --clear` clears only the session's own name.
 
 ## Install
 
