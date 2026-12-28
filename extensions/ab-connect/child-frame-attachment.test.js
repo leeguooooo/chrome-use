@@ -90,3 +90,18 @@ test('high-volume unforwarded events bypass worker work while required events st
   assert.equal(f.readyCalls, 1);
   assert.equal(f.events.at(-1).params.method, 'Page.frameNavigated');
 });
+
+test('bodyless Network.dataReceived skips worker work while streamed payload events forward', async () => {
+  const f = fixture();
+  const eventSource = { tabId: 12 };
+  for (let i = 0; i < 1000; i++) {
+    f.dispatch(eventSource, 'Network.dataReceived', { requestId: 'r1', dataLength: 64 });
+  }
+  assert.equal(f.readyCalls, 0);
+  assert.equal(f.events.length, 0);
+
+  await f.emit(eventSource, 'Network.dataReceived', { requestId: 'r1', data: 'ZGF0YTo=' });
+  assert.equal(f.readyCalls, 1);
+  assert.equal(f.events.at(-1).params.method, 'Network.dataReceived');
+  assert.equal(f.events.at(-1).params.params.data, 'ZGF0YTo=');
+});

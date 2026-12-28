@@ -1060,6 +1060,8 @@ pub struct DaemonState {
     pub site_session_allow_kinds: Vec<(String, String)>,
     pub har_recording: bool,
     pub har_entries: Vec<HarEntry>,
+    pub ws_capture: super::stream_capture::WsCaptureController,
+    pub sse_capture: super::stream_capture::SseCaptureController,
     /// `teach start` .. `teach stop`: the user's actions being recorded.
     pub teach: Option<super::teach::Recording>,
     pub confirm_actions: Option<ConfirmActions>,
@@ -1241,6 +1243,8 @@ impl DaemonState {
             site_session_allow_kinds: Vec::new(),
             har_recording: false,
             har_entries: Vec::new(),
+            ws_capture: Default::default(),
+            sse_capture: Default::default(),
             teach: None,
             confirm_actions: ConfirmActions::from_env(),
             inspect_server: None,
@@ -2450,6 +2454,8 @@ impl Drop for DaemonState {
         if let Some(task) = self.dialog_handler_task.take() {
             task.abort();
         }
+        self.ws_capture.abort_task();
+        self.sse_capture.abort_task();
     }
 }
 
@@ -3680,6 +3686,12 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "teach_stop" => super::teach::handle_stop(cmd, state).await,
             "teach_status" => super::teach::handle_status(state),
             "har_stop" => handle_har_stop(cmd, state).await,
+            "ws_start" => handle_ws_start(cmd, state).await,
+            "ws_read" => handle_ws_read(cmd, state),
+            "ws_stop" => handle_ws_stop(cmd, state),
+            "sse_start" => handle_sse_start(cmd, state).await,
+            "sse_read" => handle_sse_read(cmd, state),
+            "sse_stop" => handle_sse_stop(cmd, state),
             "route" => handle_route(cmd, state).await,
             "unroute" => handle_unroute(cmd, state).await,
             "requests" => handle_requests(cmd, state).await,
@@ -23884,6 +23896,84 @@ async fn handle_har_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     std::fs::write(&path, har_str).map_err(|e| format!("Failed to write HAR: {}", e))?;
 
     Ok(json!({ "path": path, "requestCount": request_count }))
+}
+
+/// Enable CDP `Network` on the active page and any attached cross-origin
+/// iframe sessions, returning the set of armed session IDs.
+async fn arm_network_sessions(
+    state: &DaemonState,
+) -> Result<
+    (
+        Arc<super::cdp::client::CdpClient>,
+        std::collections::HashSet<String>,
+    ),
+    String,
+> {
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let session_id = mgr.active_session_id()?.to_string();
+    mgr.client
+        .send_command_no_params("Network.enable", Some(&session_id))
+        .await?;
+
+    let mut sessions = std::collections::HashSet::new();
+    sessions.insert(session_id);
+    for iframe_sid in state.iframe_sessions.values() {
+        if mgr
+            .client
+            .send_command_no_params("Network.enable", Some(iframe_sid.as_str()))
+            .await
+            .is_ok()
+        {
+            sessions.insert(iframe_sid.clone());
+        }
+    }
+    Ok((Arc::clone(&mgr.client), sessions))
+}
+
+async fn handle_ws_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    state.ws_capture.start(client, sessions, url_pattern);
+    let mut out = json!({ "started": true, "transport": "ws" });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.ws_capture.read(cursor, limit, url_filter))
+}
+
+fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.ws_capture.stop(cursor))
+}
+
+async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    state.sse_capture.start(client, sessions, url_pattern);
+    let mut out = json!({ "started": true, "transport": "sse" });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.sse_capture.read(cursor, limit, url_filter))
+}
+
+fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.sse_capture.stop(cursor))
 }
 
 // ---------------------------------------------------------------------------

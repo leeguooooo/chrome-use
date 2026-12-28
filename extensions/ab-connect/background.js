@@ -3032,7 +3032,7 @@ async function reannounceAttachedTabs() {
 
 chrome.debugger.onEvent.addListener(
   (source, method, params) => {
-    if (!shouldForwardEvent(method)) return;
+    if (!shouldForwardEvent(method, params)) return;
     void whenReady(() => {
       const tabId = source.tabId;
       if (!tabId) return;

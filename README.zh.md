@@ -491,6 +491,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use dialog cert` · `dialog cert select <index\|name>` · `dialog cert dismiss` | TLS 客户端证书选择器是 CDP 看不见的原生窗口：标签停在 loading、CDP 命令超时。`dialog cert` 列出证书行（index、name、selected），`select` 只在确认目标行已选中后按 OK/Select，`dismiss` 按 Cancel；`dialogClosed` 以窗口列表实测验证，序号选择还需已验证的 CG windowId（屏幕录制权限）。macOS 优先；读取与按键需要辅助功能权限，检测不需要 |
 | `chrome-use download @e2 ./video.mp4` | 用已登录浏览器的同一份 cookie 下载，且不导航当前标签页 |
 | `chrome-use network route "*/api/me" --body '{"vip":true}'` | 伪造响应、改写出站请求或拦截请求 |
+| `chrome-use network ws\|sse <start\|read\|stop> [--url <pattern>]` | 基于 CDP 的无侵入 WebSocket 帧与 HTTP `text/event-stream` SSE 流式分片捕获，支持游标续读（不调用 `Runtime.enable`，不向页面注入代码） |
 | `chrome-use site github/issues epiral/bb-browser --json` | 运行站点适配器，从网站自己的接口拿干净的 JSON。无法读取当前 URL 时，`site_domain_unverified` 会停止域名导航和回退；重试前先检查 `get url` 和 `snapshot` |
 | `chrome-use site info github/issues` · `site info github` | 查看单个适配器的参数和域名，或整个 pack 的适配器、参数和用法 |
 | `chrome-use tab close t2` · `close` | 关闭一个标签，或结束会话并关闭它创建的全部标签。两者都先读回再报告已关（`tabsClosed`、`verifiedAbsent: true`）；还开着或无法确认已关的标签会返回 `close incomplete`，并保留会话和标签归属以便重试。会话只剩最后一个标签时，`tab close` 直接结束会话（`sessionClosed: true`）。不是本会话创建的标签永远不会被关。Chrome 替换过的标签（休眠后会换新 id）先跟随过去，在后台重新加载后按原编号关闭；跟随不到的标签保持 `unverified`。走 relay 时确认需要 ab-connect 0.5.33+。在你自己的 Chrome 上 `close` 显示 `Session ended`；`Browser closed`（`browserClosed: true`）只用于 chrome-use 自己启动的浏览器。`tabsClosed` 逐个写明标签、URL 和 `ownership`；命令执行前就没了的标签列在 `tabsAlreadyGone`，不算作关闭。接管的标签保持打开，列在 `adoptedTabsLeftOpen` 里；更早就离开标签列表的列在 `adoptedTabsGoneEarlier` 里 |

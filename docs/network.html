@@ -226,7 +226,16 @@
 
 <span class="du-prompt">$</span> chrome-use network har start               <span class="du-cmt"># 录制全部流量</span>
 <span class="du-cmt"># ... 执行你的操作 ...</span>
-<span class="du-prompt">$</span> chrome-use network har stop /tmp/trace.har</code></pre>
+<span class="du-prompt">$</span> chrome-use network har stop /tmp/trace.har
+
+<span class="du-cmt"># 捕获 WebSocket 帧与 HTTP SSE（text/event-stream）分片（纯 CDP，不注入页面脚本）</span>
+<span class="du-prompt">$</span> chrome-use network ws start <span class="du-flag">--url</span> <span class="du-str">"wss://example.com/ws"</span>
+<span class="du-prompt">$</span> chrome-use network ws read <span class="du-flag">--cursor</span> 1 <span class="du-flag">--json</span>
+<span class="du-prompt">$</span> chrome-use network ws stop <span class="du-flag">--json</span>
+
+<span class="du-prompt">$</span> chrome-use network sse start <span class="du-flag">--url</span> <span class="du-str">"/api/stream"</span>
+<span class="du-prompt">$</span> chrome-use network sse read <span class="du-flag">--cursor</span> 1 <span class="du-flag">--json</span>
+<span class="du-prompt">$</span> chrome-use network sse stop <span class="du-flag">--json</span></code></pre>
       </div>
 
       <p>

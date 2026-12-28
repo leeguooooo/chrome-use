@@ -7,6 +7,9 @@ test('the high-frequency events nobody reads are not forwarded', () => {
   for (const method of UNFORWARDED_EVENTS) {
     assert.equal(shouldForwardEvent(method), false, method)
   }
+  assert.equal(shouldForwardEvent('Network.dataReceived'), false)
+  assert.equal(shouldForwardEvent('Network.dataReceived', { requestId: 'r1', dataLength: 12 }), false)
+  assert.equal(shouldForwardEvent('Network.dataReceived', { requestId: 'r1', data: 'ZGF0YTo=' }), true)
 })
 
 test('events the daemon depends on are forwarded', () => {
