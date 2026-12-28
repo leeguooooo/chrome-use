@@ -58,10 +58,6 @@ pub(crate) const GLOBAL_BOOL_FLAGS: &[&str] = &[
     "--fix",
 ];
 
-/// ChooseBrowser switches take exactly one token. The following word can
-/// be a title or another positional, including the words true and false.
-pub(crate) const GLOBAL_SWITCH_FLAGS: &[&str] = &["--no-choosebrowser", "--remember"];
-
 /// Global flags that always consume the following argument. These are the ones
 /// that silently swallow a colliding site-adapter override (issue #125).
 pub(crate) const GLOBAL_FLAGS_WITH_VALUE: &[&str] = &[
@@ -113,7 +109,6 @@ pub fn is_reserved_global_flag(name: &str) -> bool {
     let dashed = format!("--{name}");
     GLOBAL_FLAGS_WITH_VALUE.contains(&dashed.as_str())
         || GLOBAL_BOOL_FLAGS.contains(&dashed.as_str())
-        || GLOBAL_SWITCH_FLAGS.contains(&dashed.as_str())
 }
 
 /// Number of raw tokens to skip if `args[i]` starts a global flag (and its
@@ -132,9 +127,6 @@ fn global_flag_span(args: &[String], i: usize) -> usize {
     }
     if GLOBAL_FLAGS_WITH_VALUE.contains(&arg.as_str()) {
         return if i + 1 < args.len() { 2 } else { 1 };
-    }
-    if GLOBAL_SWITCH_FLAGS.contains(&arg.as_str()) {
-        return 1;
     }
     if GLOBAL_BOOL_FLAGS.contains(&arg.as_str()) {
         if args
@@ -1703,22 +1695,7 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
-        // `--` is the standard end-of-options marker: drop it and forward every
-        // remaining arg verbatim, so a site adapter can receive `--key value`
-        // overrides that would otherwise be swallowed by a global flag of the
-        // same name (issue #125): `site demo/pr-list -- --state closed`.
         if arg == "--" {
-            // Keep the boundary for commands that need to distinguish options
-            // from literal text. Other subcommands keep their legacy
-            // forwarding contract (notably site adapter overrides).
-            if result.first().is_some_and(|s: &String| {
-                matches!(s.as_str(), "find" | "fill")
-                    || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
-                    || (s == "session" && result.get(1).is_some_and(|s| s == "name"))
-            }) {
-                result.push("--".to_string());
-            }
-            result.extend(args[i + 1..].iter().cloned());
             break;
         }
         let span = global_flag_span(args, i);
@@ -1728,6 +1705,34 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
         }
         result.push(arg.clone());
         i += 1;
+    }
+
+    // ChooseBrowser switches are parsed globally but can also be literal
+    // positionals elsewhere (e.g. batch "fill #editor --remember"). Strip
+    // them only for session name and only before the option boundary.
+    let is_switch = |arg: &str| matches!(arg, "--no-choosebrowser" | "--remember");
+    let naming = result
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| !is_switch(arg))
+        .take(2)
+        .eq(["session", "name"]);
+    if naming {
+        result.retain(|arg| !is_switch(arg));
+    }
+
+    if i < args.len() {
+        // These commands need the boundary to distinguish literal text.
+        // Other commands forward only the arguments after it (#125).
+        if naming
+            || result.first().is_some_and(|s| {
+                matches!(s.as_str(), "find" | "fill")
+                    || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
+            })
+        {
+            result.push("--".to_string());
+        }
+        result.extend(args[i + 1..].iter().cloned());
     }
     result
 }
@@ -1936,6 +1941,16 @@ mod tests {
     }
 
     #[test]
+    fn session_name_skips_choosebrowser_switches_only_before_the_boundary() {
+        assert_eq!(
+            clean_args(&args(
+                "--remember session --no-choosebrowser name true -- --remember"
+            )),
+            args("session name true -- --remember")
+        );
+    }
+
+    #[test]
     fn test_clean_args_removes_headers() {
         let input: Vec<String> = vec![
             "open".to_string(),
@@ -2049,13 +2064,6 @@ mod tests {
         assert!(is_reserved_global_flag("profile"));
         assert!(is_reserved_global_flag("session"));
         assert!(is_reserved_global_flag("json"));
-        for switch in GLOBAL_SWITCH_FLAGS {
-            assert!(is_reserved_global_flag(&switch[2..]));
-            assert_eq!(
-                clean_args(&args(&format!("{switch} session name true"))),
-                args("session name true")
-            );
-        }
         assert!(!is_reserved_global_flag("repo"));
         assert!(!is_reserved_global_flag("status"));
     }

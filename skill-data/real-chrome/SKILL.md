@@ -176,7 +176,8 @@ session's own name and the stored grouping label, including the ✦ mark.
 > **Per-agent isolation is automatic** when the runner supplies distinct agent
 > ids and the session is derived. An explicit `--session`, an inherited
 > `AGENT_BROWSER_SESSION` or a configured session takes precedence, in that
-> order. Agents with the same session share a daemon and current tab.
+> order. An empty `AGENT_BROWSER_SESSION` skips the configured session and
+> falls back to derivation. Agents with the same session share a daemon and current tab.
 > Use distinct `--session` values when sharing a runner. See
 > `chrome-use skills get core/connection` for the derivation rules.
 
