@@ -3688,10 +3688,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "har_stop" => handle_har_stop(cmd, state).await,
             "ws_start" => handle_ws_start(cmd, state).await,
             "ws_read" => handle_ws_read(cmd, state),
-            "ws_stop" => handle_ws_stop(cmd, state),
+            "ws_stop" => handle_ws_stop(cmd, state).await,
             "sse_start" => handle_sse_start(cmd, state).await,
             "sse_read" => handle_sse_read(cmd, state),
-            "sse_stop" => handle_sse_stop(cmd, state),
+            "sse_stop" => handle_sse_stop(cmd, state).await,
             "route" => handle_route(cmd, state).await,
             "unroute" => handle_unroute(cmd, state).await,
             "requests" => handle_requests(cmd, state).await,
@@ -23948,9 +23948,9 @@ fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
     Ok(state.ws_capture.read(cursor, limit, url_filter))
 }
 
-fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+async fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let cursor = cmd.get("cursor").and_then(Value::as_u64);
-    Ok(state.ws_capture.stop(cursor))
+    Ok(state.ws_capture.stop(cursor).await)
 }
 
 async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -23971,9 +23971,9 @@ fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
     Ok(state.sse_capture.read(cursor, limit, url_filter))
 }
 
-fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+async fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let cursor = cmd.get("cursor").and_then(Value::as_u64);
-    Ok(state.sse_capture.stop(cursor))
+    Ok(state.sse_capture.stop(cursor).await)
 }
 
 // ---------------------------------------------------------------------------

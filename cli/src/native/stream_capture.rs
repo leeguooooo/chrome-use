@@ -153,14 +153,27 @@ impl StreamBuffer {
         }
     }
 
-    pub fn push(&mut self, mut ev: StreamEvent) {
-        ev.seq = self.next_seq;
-        self.next_seq += 1;
+    pub fn push(&mut self, ev: StreamEvent) {
+        let _ = self.push_with_reserved(ev, 0);
+    }
+
+    /// Push an event while enforcing `retained_bytes + reserved_bytes <= max_bytes`.
+    /// Returns `false` and increments `dropped` if `reserved_bytes + weight > max_bytes`
+    /// even after evicting all retained events.
+    pub fn push_with_reserved(&mut self, mut ev: StreamEvent, reserved_bytes: usize) -> bool {
         let weight = ev.byte_weight();
+        if reserved_bytes.saturating_add(weight) > self.max_bytes {
+            self.dropped += 1;
+            return false;
+        }
 
         while !self.entries.is_empty()
             && (self.entries.len() >= self.max_events
-                || self.retained_bytes.saturating_add(weight) > self.max_bytes)
+                || self
+                    .retained_bytes
+                    .saturating_add(reserved_bytes)
+                    .saturating_add(weight)
+                    > self.max_bytes)
         {
             if let Some(old) = self.entries.pop_front() {
                 self.retained_bytes = self.retained_bytes.saturating_sub(old.byte_weight());
@@ -169,8 +182,11 @@ impl StreamBuffer {
             }
         }
 
+        ev.seq = self.next_seq;
+        self.next_seq += 1;
         self.retained_bytes = self.retained_bytes.saturating_add(weight);
         self.entries.push_back(ev);
+        true
     }
 
     pub fn read(
@@ -332,6 +348,7 @@ fn now_millis() -> u64 {
 #[derive(Default)]
 struct WsCaptureInner {
     active: bool,
+    generation: u64,
     patterns: Vec<String>,
     allowed_sessions: HashSet<String>,
     sockets: HashMap<String, String>, // requestId -> url
@@ -341,6 +358,7 @@ struct WsCaptureInner {
 #[derive(Default)]
 pub struct WsCaptureController {
     inner: Arc<Mutex<WsCaptureInner>>,
+    stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -350,13 +368,88 @@ impl Drop for WsCaptureController {
     }
 }
 
+/// Timeout waiting for a subscriber task to finish draining on `stop`.
+const STOP_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
+
+fn spawn_ws_subscriber(
+    inner: Arc<Mutex<WsCaptureInner>>,
+    gen: u64,
+    mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+    mut stop_rx: tokio::sync::oneshot::Receiver<()>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+        loop {
+            tokio::select! {
+                biased;
+                res = rx.recv() => {
+                    match res {
+                        Ok(event) => {
+                            if let Ok(mut g) = inner.lock() {
+                                if !g.active || g.generation != gen {
+                                    break;
+                                }
+                                process_ws_event(&mut g, &event);
+                            }
+                        }
+                        Err(RecvError::Lagged(n)) => {
+                            if let Ok(mut g) = inner.lock() {
+                                if !g.active || g.generation != gen {
+                                    break;
+                                }
+                                g.buffer.dropped += n;
+                            }
+                        }
+                        Err(RecvError::Closed) => {
+                            if let Ok(mut g) = inner.lock() {
+                                if g.generation == gen {
+                                    g.active = false;
+                                    g.sockets.clear();
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ = &mut stop_rx => {
+                    loop {
+                        match rx.try_recv() {
+                            Ok(event) => {
+                                if let Ok(mut g) = inner.lock() {
+                                    if !g.active || g.generation != gen {
+                                        break;
+                                    }
+                                    process_ws_event(&mut g, &event);
+                                }
+                            }
+                            Err(TryRecvError::Lagged(n)) => {
+                                if let Ok(mut g) = inner.lock() {
+                                    if !g.active || g.generation != gen {
+                                        break;
+                                    }
+                                    g.buffer.dropped += n;
+                                }
+                            }
+                            Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    })
+}
+
 impl WsCaptureController {
     pub fn abort_task(&mut self) {
+        self.stop_tx.take();
         if let Some(t) = self.task.take() {
             t.abort();
         }
         if let Ok(mut g) = self.inner.lock() {
             g.active = false;
+            g.generation = g.generation.wrapping_add(1);
+            g.sockets.clear();
         }
     }
 
@@ -366,40 +459,33 @@ impl WsCaptureController {
         allowed_sessions: HashSet<String>,
         url_pattern: Option<&str>,
     ) {
+        let rx = client.subscribe();
+        self.start_with_receiver(rx, allowed_sessions, url_pattern);
+    }
+
+    fn start_with_receiver(
+        &mut self,
+        rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+        allowed_sessions: HashSet<String>,
+        url_pattern: Option<&str>,
+    ) {
         self.abort_task();
 
         let patterns = parse_url_patterns(url_pattern);
-        {
+        let gen = {
             let mut g = self.inner.lock().unwrap();
             g.active = true;
+            g.generation = g.generation.wrapping_add(1);
             g.patterns = patterns;
             g.allowed_sessions = allowed_sessions;
             g.sockets.clear();
             g.buffer.reset();
-        }
+            g.generation
+        };
 
-        let inner = self.inner.clone();
-        let mut rx = client.subscribe();
-        self.task = Some(tokio::spawn(async move {
-            loop {
-                match rx.recv().await {
-                    Ok(event) => {
-                        if let Ok(mut g) = inner.lock() {
-                            if !g.active {
-                                break;
-                            }
-                            process_ws_event(&mut g, &event);
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        if let Ok(mut g) = inner.lock() {
-                            g.buffer.dropped += n;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        }));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        self.stop_tx = Some(stop_tx);
+        self.task = Some(spawn_ws_subscriber(self.inner.clone(), gen, rx, stop_rx));
     }
 
     pub fn read(
@@ -414,9 +500,22 @@ impl WsCaptureController {
         out
     }
 
-    pub fn stop(&mut self, cursor: Option<u64>) -> Value {
-        self.abort_task();
-        let g = self.inner.lock().unwrap();
+    pub async fn stop(&mut self, cursor: Option<u64>) -> Value {
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(mut handle) = self.task.take() {
+            if tokio::time::timeout(STOP_DRAIN_TIMEOUT, &mut handle)
+                .await
+                .is_err()
+            {
+                handle.abort();
+            }
+        }
+        let mut g = self.inner.lock().unwrap();
+        g.active = false;
+        g.generation = g.generation.wrapping_add(1);
+        g.sockets.clear();
         let mut out = g.buffer.read(cursor, None, None);
         out["stopped"] = json!(true);
         out["active"] = json!(false);
@@ -611,6 +710,7 @@ struct SseCaptureInner {
 #[derive(Default)]
 pub struct SseCaptureController {
     inner: Arc<Mutex<SseCaptureInner>>,
+    stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -620,8 +720,121 @@ impl Drop for SseCaptureController {
     }
 }
 
+fn spawn_sse_subscriber(
+    inner: Arc<Mutex<SseCaptureInner>>,
+    gen: u64,
+    client: Option<Arc<CdpClient>>,
+    mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+    mut stop_rx: tokio::sync::oneshot::Receiver<()>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+        loop {
+            tokio::select! {
+                biased;
+                res = rx.recv() => {
+                    match res {
+                        Ok(event) => {
+                            let arm_target = {
+                                let Ok(mut g) = inner.lock() else {
+                                    break;
+                                };
+                                if !g.active || g.generation != gen {
+                                    break;
+                                }
+                                process_sse_event(&mut g, &event)
+                            };
+
+                            if let (Some(arm_client), Some((request_id, url, session_id))) =
+                                (client.as_ref().map(Arc::clone), arm_target)
+                            {
+                                let arm_inner = inner.clone();
+                                tokio::spawn(async move {
+                                    let res = tokio::time::timeout(
+                                        SSE_ARM_TIMEOUT,
+                                        arm_client.send_command(
+                                            "Network.streamResourceContent",
+                                            Some(json!({ "requestId": request_id })),
+                                            session_id.as_deref(),
+                                        ),
+                                    )
+                                    .await;
+
+                                    let arm_outcome = match res {
+                                        Ok(Ok(val)) => {
+                                            let buffered = val
+                                                .get("bufferedData")
+                                                .and_then(Value::as_str)
+                                                .unwrap_or("")
+                                                .to_string();
+                                            Ok(buffered)
+                                        }
+                                        Ok(Err(e)) => Err(e),
+                                        Err(_) => {
+                                            Err("Network.streamResourceContent timed out".to_string())
+                                        }
+                                    };
+
+                                    if let Ok(mut g) = arm_inner.lock() {
+                                        complete_sse_arm(&mut g, gen, &request_id, &url, arm_outcome);
+                                    }
+                                });
+                            }
+                        }
+                        Err(RecvError::Lagged(n)) => {
+                            if let Ok(mut g) = inner.lock() {
+                                if !g.active || g.generation != gen {
+                                    break;
+                                }
+                                g.buffer.dropped += n;
+                            }
+                        }
+                        Err(RecvError::Closed) => {
+                            if let Ok(mut g) = inner.lock() {
+                                if g.generation == gen {
+                                    handle_sse_channel_closed(&mut g);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                }
+                _ = &mut stop_rx => {
+                    // Drain every event already buffered in the broadcast channel
+                    // before exiting; any unread responseReceived is recorded in
+                    // `requests` (without spawning new arms) so `stop` surfaces it
+                    // via `flush_pending_sse_requests_on_stop`.
+                    loop {
+                        match rx.try_recv() {
+                            Ok(event) => {
+                                if let Ok(mut g) = inner.lock() {
+                                    if !g.active || g.generation != gen {
+                                        break;
+                                    }
+                                    let _ = process_sse_event(&mut g, &event);
+                                }
+                            }
+                            Err(TryRecvError::Lagged(n)) => {
+                                if let Ok(mut g) = inner.lock() {
+                                    if !g.active || g.generation != gen {
+                                        break;
+                                    }
+                                    g.buffer.dropped += n;
+                                }
+                            }
+                            Err(TryRecvError::Empty | TryRecvError::Closed) => break,
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+    })
+}
+
 impl SseCaptureController {
     pub fn abort_task(&mut self) {
+        self.stop_tx.take();
         if let Some(t) = self.task.take() {
             t.abort();
         }
@@ -636,6 +849,17 @@ impl SseCaptureController {
     pub fn start(
         &mut self,
         client: Arc<CdpClient>,
+        allowed_sessions: HashSet<String>,
+        url_pattern: Option<&str>,
+    ) {
+        let rx = client.subscribe();
+        self.start_with_receiver(Some(client), rx, allowed_sessions, url_pattern);
+    }
+
+    fn start_with_receiver(
+        &mut self,
+        client: Option<Arc<CdpClient>>,
+        rx: tokio::sync::broadcast::Receiver<CdpEvent>,
         allowed_sessions: HashSet<String>,
         url_pattern: Option<&str>,
     ) {
@@ -654,66 +878,15 @@ impl SseCaptureController {
             g.generation
         };
 
-        let inner = self.inner.clone();
-        let mut rx = client.subscribe();
-        self.task = Some(tokio::spawn(async move {
-            loop {
-                match rx.recv().await {
-                    Ok(event) => {
-                        let arm_target = {
-                            let Ok(mut g) = inner.lock() else {
-                                break;
-                            };
-                            if !g.active || g.generation != gen {
-                                break;
-                            }
-                            process_sse_event(&mut g, &event)
-                        };
-
-                        if let Some((request_id, url, session_id)) = arm_target {
-                            let arm_client = Arc::clone(&client);
-                            let arm_inner = inner.clone();
-                            tokio::spawn(async move {
-                                let res = tokio::time::timeout(
-                                    SSE_ARM_TIMEOUT,
-                                    arm_client.send_command(
-                                        "Network.streamResourceContent",
-                                        Some(json!({ "requestId": request_id })),
-                                        session_id.as_deref(),
-                                    ),
-                                )
-                                .await;
-
-                                let arm_outcome = match res {
-                                    Ok(Ok(val)) => {
-                                        let buffered = val
-                                            .get("bufferedData")
-                                            .and_then(Value::as_str)
-                                            .unwrap_or("")
-                                            .to_string();
-                                        Ok(buffered)
-                                    }
-                                    Ok(Err(e)) => Err(e),
-                                    Err(_) => {
-                                        Err("Network.streamResourceContent timed out".to_string())
-                                    }
-                                };
-
-                                if let Ok(mut g) = arm_inner.lock() {
-                                    complete_sse_arm(&mut g, gen, &request_id, &url, arm_outcome);
-                                }
-                            });
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        if let Ok(mut g) = inner.lock() {
-                            g.buffer.dropped += n;
-                        }
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        }));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
+        self.stop_tx = Some(stop_tx);
+        self.task = Some(spawn_sse_subscriber(
+            self.inner.clone(),
+            gen,
+            client,
+            rx,
+            stop_rx,
+        ));
     }
 
     pub fn read(
@@ -728,9 +901,17 @@ impl SseCaptureController {
         out
     }
 
-    pub fn stop(&mut self, cursor: Option<u64>) -> Value {
-        if let Some(t) = self.task.take() {
-            t.abort();
+    pub async fn stop(&mut self, cursor: Option<u64>) -> Value {
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+        if let Some(mut handle) = self.task.take() {
+            if tokio::time::timeout(STOP_DRAIN_TIMEOUT, &mut handle)
+                .await
+                .is_err()
+            {
+                handle.abort();
+            }
         }
         let mut g = self.inner.lock().unwrap();
         g.active = false;
@@ -823,7 +1004,7 @@ fn process_sse_event(
             };
             let is_live = req.live;
             if is_live {
-                state.buffer.push(ev);
+                let _ = state.buffer.push_with_reserved(ev, state.queued_bytes);
             } else if req.queued.len() < MAX_ARM_QUEUE_CHUNKS {
                 let weight = ev.byte_weight();
                 let next_queued = state.queued_bytes.saturating_add(weight);
@@ -846,21 +1027,24 @@ fn process_sse_event(
             if req.live {
                 let url = req.url.clone();
                 state.requests.remove(&request_id);
-                state.buffer.push(StreamEvent {
-                    seq: 0,
-                    kind: "finished",
-                    request_id,
-                    url,
-                    timestamp: now_millis(),
-                    opcode: None,
-                    status: None,
-                    status_text: None,
-                    payload: None,
-                    data_base64: None,
-                    truncated: false,
-                    error_code: None,
-                    error: None,
-                });
+                let _ = state.buffer.push_with_reserved(
+                    StreamEvent {
+                        seq: 0,
+                        kind: "finished",
+                        request_id,
+                        url,
+                        timestamp: now_millis(),
+                        opcode: None,
+                        status: None,
+                        status_text: None,
+                        payload: None,
+                        data_base64: None,
+                        truncated: false,
+                        error_code: None,
+                        error: None,
+                    },
+                    state.queued_bytes,
+                );
             } else {
                 req.finished = true;
             }
@@ -887,21 +1071,24 @@ fn process_sse_event(
             if req.live {
                 let url = req.url.clone();
                 state.requests.remove(&request_id);
-                state.buffer.push(StreamEvent {
-                    seq: 0,
-                    kind: "error",
-                    request_id,
-                    url,
-                    timestamp: now_millis(),
-                    opcode: None,
-                    status: None,
-                    status_text: None,
-                    payload: None,
-                    data_base64: None,
-                    truncated: false,
-                    error_code: Some("loading-failed"),
-                    error: Some(reason),
-                });
+                let _ = state.buffer.push_with_reserved(
+                    StreamEvent {
+                        seq: 0,
+                        kind: "error",
+                        request_id,
+                        url,
+                        timestamp: now_millis(),
+                        opcode: None,
+                        status: None,
+                        status_text: None,
+                        payload: None,
+                        data_base64: None,
+                        truncated: false,
+                        error_code: Some("loading-failed"),
+                        error: Some(reason),
+                    },
+                    state.queued_bytes,
+                );
             } else {
                 req.failure = Some(reason);
             }
@@ -914,8 +1101,56 @@ fn process_sse_event(
 fn drain_request_queue(state: &mut SseCaptureInner, queued: &mut Vec<StreamEvent>) {
     for ev in queued.drain(..) {
         state.queued_bytes = state.queued_bytes.saturating_sub(ev.byte_weight());
-        state.buffer.push(ev);
+        let _ = state.buffer.push_with_reserved(ev, state.queued_bytes);
     }
+}
+
+/// Clean up SSE capture state when the underlying CDP broadcast channel closes:
+/// mark inactive, flush any pending un-armed requests, and record explicit
+/// `channel-closed` errors for any still-active live SSE streams.
+fn handle_sse_channel_closed(state: &mut SseCaptureInner) {
+    state.active = false;
+    let mut keys: Vec<String> = state.requests.keys().cloned().collect();
+    keys.sort();
+    for request_id in keys {
+        let Some(mut req) = state.requests.remove(&request_id) else {
+            continue;
+        };
+        drain_request_queue(state, &mut req.queued);
+        let (code, message) = if let Some(reason) = req.failure.take() {
+            ("loading-failed", reason)
+        } else if req.live {
+            (
+                "channel-closed",
+                "CDP event channel closed while SSE stream was active".to_string(),
+            )
+        } else {
+            (
+                "channel-closed",
+                "CDP event channel closed before Network.streamResourceContent completed"
+                    .to_string(),
+            )
+        };
+        let _ = state.buffer.push_with_reserved(
+            StreamEvent {
+                seq: 0,
+                kind: "error",
+                request_id,
+                url: req.url,
+                timestamp: now_millis(),
+                opcode: None,
+                status: None,
+                status_text: None,
+                payload: None,
+                data_base64: None,
+                truncated: false,
+                error_code: Some(code),
+                error: Some(message),
+            },
+            state.queued_bytes,
+        );
+    }
+    state.queued_bytes = 0;
 }
 
 /// Drain any SSE requests whose `Network.streamResourceContent` arm had not
@@ -936,46 +1171,12 @@ fn flush_pending_sse_requests_on_stop(state: &mut SseCaptureInner) -> usize {
         incomplete_arms += 1;
         drain_request_queue(state, &mut req.queued);
         if let Some(reason) = req.failure.take() {
-            state.buffer.push(StreamEvent {
-                seq: 0,
-                kind: "error",
-                request_id: request_id.clone(),
-                url: req.url.clone(),
-                timestamp: now_millis(),
-                opcode: None,
-                status: None,
-                status_text: None,
-                payload: None,
-                data_base64: None,
-                truncated: false,
-                error_code: Some("loading-failed"),
-                error: Some(reason),
-            });
-        } else {
-            state.buffer.push(StreamEvent {
-                seq: 0,
-                kind: "error",
-                request_id: request_id.clone(),
-                url: req.url.clone(),
-                timestamp: now_millis(),
-                opcode: None,
-                status: None,
-                status_text: None,
-                payload: None,
-                data_base64: None,
-                truncated: false,
-                error_code: Some("stopped-before-arm"),
-                error: Some(
-                    "SSE capture stopped before Network.streamResourceContent completed; initial buffered data may be incomplete"
-                        .to_string(),
-                ),
-            });
-            if req.finished {
-                state.buffer.push(StreamEvent {
+            let _ = state.buffer.push_with_reserved(
+                StreamEvent {
                     seq: 0,
-                    kind: "finished",
-                    request_id,
-                    url: req.url,
+                    kind: "error",
+                    request_id: request_id.clone(),
+                    url: req.url.clone(),
                     timestamp: now_millis(),
                     opcode: None,
                     status: None,
@@ -983,9 +1184,52 @@ fn flush_pending_sse_requests_on_stop(state: &mut SseCaptureInner) -> usize {
                     payload: None,
                     data_base64: None,
                     truncated: false,
-                    error_code: None,
-                    error: None,
-                });
+                    error_code: Some("loading-failed"),
+                    error: Some(reason),
+                },
+                state.queued_bytes,
+            );
+        } else {
+            let _ = state.buffer.push_with_reserved(
+                StreamEvent {
+                    seq: 0,
+                    kind: "error",
+                    request_id: request_id.clone(),
+                    url: req.url.clone(),
+                    timestamp: now_millis(),
+                    opcode: None,
+                    status: None,
+                    status_text: None,
+                    payload: None,
+                    data_base64: None,
+                    truncated: false,
+                    error_code: Some("stopped-before-arm"),
+                    error: Some(
+                        "SSE capture stopped before Network.streamResourceContent completed; initial buffered data may be incomplete"
+                            .to_string(),
+                    ),
+                },
+                state.queued_bytes,
+            );
+            if req.finished {
+                let _ = state.buffer.push_with_reserved(
+                    StreamEvent {
+                        seq: 0,
+                        kind: "finished",
+                        request_id,
+                        url: req.url,
+                        timestamp: now_millis(),
+                        opcode: None,
+                        status: None,
+                        status_text: None,
+                        payload: None,
+                        data_base64: None,
+                        truncated: false,
+                        error_code: None,
+                        error: None,
+                    },
+                    state.queued_bytes,
+                );
             }
         }
     }
@@ -1012,25 +1256,77 @@ fn complete_sse_arm(
             if !buffered_b64.is_empty() {
                 let (kept_b64, text, truncated) =
                     truncate_base64_and_decode(&buffered_b64, MAX_CHUNK_BYTES);
-                state.buffer.push(StreamEvent {
-                    seq: 0,
-                    kind: "chunk",
-                    request_id: request_id.to_string(),
-                    url: url.to_string(),
-                    timestamp: now_millis(),
-                    opcode: None,
-                    status: None,
-                    status_text: None,
-                    payload: text,
-                    data_base64: Some(kept_b64),
-                    truncated,
-                    error_code: None,
-                    error: None,
-                });
+                let _ = state.buffer.push_with_reserved(
+                    StreamEvent {
+                        seq: 0,
+                        kind: "chunk",
+                        request_id: request_id.to_string(),
+                        url: url.to_string(),
+                        timestamp: now_millis(),
+                        opcode: None,
+                        status: None,
+                        status_text: None,
+                        payload: text,
+                        data_base64: Some(kept_b64),
+                        truncated,
+                        error_code: None,
+                        error: None,
+                    },
+                    state.queued_bytes,
+                );
             }
             drain_request_queue(state, &mut req.queued);
             if let Some(reason) = req.failure.take() {
-                state.buffer.push(StreamEvent {
+                let _ = state.buffer.push_with_reserved(
+                    StreamEvent {
+                        seq: 0,
+                        kind: "error",
+                        request_id: request_id.to_string(),
+                        url: url.to_string(),
+                        timestamp: now_millis(),
+                        opcode: None,
+                        status: None,
+                        status_text: None,
+                        payload: None,
+                        data_base64: None,
+                        truncated: false,
+                        error_code: Some("loading-failed"),
+                        error: Some(reason),
+                    },
+                    state.queued_bytes,
+                );
+                return;
+            }
+            if req.finished {
+                let _ = state.buffer.push_with_reserved(
+                    StreamEvent {
+                        seq: 0,
+                        kind: "finished",
+                        request_id: request_id.to_string(),
+                        url: url.to_string(),
+                        timestamp: now_millis(),
+                        opcode: None,
+                        status: None,
+                        status_text: None,
+                        payload: None,
+                        data_base64: None,
+                        truncated: false,
+                        error_code: None,
+                        error: None,
+                    },
+                    state.queued_bytes,
+                );
+                return;
+            }
+            req.live = true;
+            state.requests.insert(request_id.to_string(), req);
+        }
+        Err(err) => {
+            // Deliver any chunks that raced in before arm failure, then surface
+            // an explicit arm error so the consumer never sees silent empty output.
+            drain_request_queue(state, &mut req.queued);
+            let _ = state.buffer.push_with_reserved(
+                StreamEvent {
                     seq: 0,
                     kind: "error",
                     request_id: request_id.to_string(),
@@ -1042,51 +1338,11 @@ fn complete_sse_arm(
                     payload: None,
                     data_base64: None,
                     truncated: false,
-                    error_code: Some("loading-failed"),
-                    error: Some(reason),
-                });
-                return;
-            }
-            if req.finished {
-                state.buffer.push(StreamEvent {
-                    seq: 0,
-                    kind: "finished",
-                    request_id: request_id.to_string(),
-                    url: url.to_string(),
-                    timestamp: now_millis(),
-                    opcode: None,
-                    status: None,
-                    status_text: None,
-                    payload: None,
-                    data_base64: None,
-                    truncated: false,
-                    error_code: None,
-                    error: None,
-                });
-                return;
-            }
-            req.live = true;
-            state.requests.insert(request_id.to_string(), req);
-        }
-        Err(err) => {
-            // Deliver any chunks that raced in before arm failure, then surface
-            // an explicit arm error so the consumer never sees silent empty output.
-            drain_request_queue(state, &mut req.queued);
-            state.buffer.push(StreamEvent {
-                seq: 0,
-                kind: "error",
-                request_id: request_id.to_string(),
-                url: url.to_string(),
-                timestamp: now_millis(),
-                opcode: None,
-                status: None,
-                status_text: None,
-                payload: None,
-                data_base64: None,
-                truncated: false,
-                error_code: Some(classify_sse_arm_error(&err)),
-                error: Some(err),
-            });
+                    error_code: Some(classify_sse_arm_error(&err)),
+                    error: Some(err),
+                },
+                state.queued_bytes,
+            );
         }
     }
 }
@@ -1108,6 +1364,7 @@ mod tests {
     fn ws_capture_tracks_frames_filters_url_and_sessions_with_cursor() {
         let mut st = WsCaptureInner {
             active: true,
+            generation: 1,
             patterns: parse_url_patterns(Some("chatgpt.com/ws")),
             allowed_sessions: HashSet::from(["sid-1".to_string()]),
             sockets: HashMap::new(),
@@ -1452,5 +1709,152 @@ mod tests {
         assert_eq!(evs[0]["payload"], "data: partial\n\n");
         assert_eq!(evs[1]["kind"], "error");
         assert_eq!(evs[1]["errorCode"], "stopped-before-arm");
+    }
+
+    #[test]
+    fn sse_shared_byte_budget_holds_across_queued_live_and_buffered_prefix_insertions() {
+        let mut st = SseCaptureInner {
+            active: true,
+            generation: 1,
+            patterns: vec![],
+            allowed_sessions: HashSet::from(["sid-1".to_string()]),
+            requests: HashMap::new(),
+            queued_bytes: 0,
+            buffer: StreamBuffer::with_limits(100, 1024),
+        };
+        // Stream s_pending holds ~800 bytes in queued_bytes (near 1024 B cap).
+        assert!(process_sse_event(
+            &mut st,
+            &cdp_ev(
+                "Network.responseReceived",
+                json!({"requestId":"s_pending","response":{"url":"https://example.com/sse-p","mimeType":"text/event-stream"}}),
+                Some("sid-1"),
+            ),
+        )
+        .is_some());
+        let big_b64 = base64::engine::general_purpose::STANDARD.encode("p".repeat(320));
+        process_sse_event(
+            &mut st,
+            &cdp_ev(
+                "Network.dataReceived",
+                json!({"requestId":"s_pending","data": big_b64}),
+                Some("sid-1"),
+            ),
+        );
+        assert!(st.queued_bytes > 700 && st.queued_bytes <= 1024);
+
+        // Stream s_live arms with a buffered prefix that would overflow 1024 B when added to queued_bytes.
+        assert!(process_sse_event(
+            &mut st,
+            &cdp_ev(
+                "Network.responseReceived",
+                json!({"requestId":"s_live","response":{"url":"https://example.com/sse-l","mimeType":"text/event-stream"}}),
+                Some("sid-1"),
+            ),
+        )
+        .is_some());
+        let prefix_b64 = base64::engine::general_purpose::STANDARD.encode("x".repeat(200));
+        complete_sse_arm(
+            &mut st,
+            1,
+            "s_live",
+            "https://example.com/sse-l",
+            Ok(prefix_b64),
+        );
+        assert!(
+            st.buffer.retained_bytes + st.queued_bytes <= st.buffer.max_bytes,
+            "retained={} queued={} max={}",
+            st.buffer.retained_bytes,
+            st.queued_bytes,
+            st.buffer.max_bytes
+        );
+
+        // Live chunk on s_live also respects retained + queued <= max_bytes.
+        let live_b64 = base64::engine::general_purpose::STANDARD.encode("y".repeat(200));
+        process_sse_event(
+            &mut st,
+            &cdp_ev(
+                "Network.dataReceived",
+                json!({"requestId":"s_live","data": live_b64}),
+                Some("sid-1"),
+            ),
+        );
+        assert!(st.buffer.retained_bytes + st.queued_bytes <= st.buffer.max_bytes);
+        assert!(st.buffer.dropped >= 2);
+    }
+
+    #[tokio::test]
+    async fn ws_stop_drains_queued_broadcast_events_and_channel_close_clears_active() {
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+        let mut ctrl = WsCaptureController::default();
+        ctrl.start_with_receiver(rx, HashSet::from(["sid-1".to_string()]), None);
+
+        // Enqueue events and immediately stop without yielding to the subscriber first.
+        tx.send(cdp_ev(
+            "Network.webSocketCreated",
+            json!({"requestId":"r1","url":"wss://example.com/ws"}),
+            Some("sid-1"),
+        ))
+        .unwrap();
+        tx.send(cdp_ev(
+            "Network.webSocketFrameReceived",
+            json!({"requestId":"r1","response":{"opcode":1,"payloadData":"final-frame"}}),
+            Some("sid-1"),
+        ))
+        .unwrap();
+
+        let stopped = ctrl.stop(Some(1)).await;
+        let evs = stopped["events"].as_array().unwrap();
+        assert_eq!(evs.len(), 2);
+        assert_eq!(evs[1]["payload"], "final-frame");
+        assert_eq!(stopped["active"], false);
+
+        // Channel closure must mark capture inactive.
+        let (tx2, rx2) = tokio::sync::broadcast::channel(16);
+        ctrl.start_with_receiver(rx2, HashSet::from(["sid-1".to_string()]), None);
+        drop(tx2);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let after_close = ctrl.read(Some(1), None, None);
+        assert_eq!(after_close["active"], false);
+    }
+
+    #[tokio::test]
+    async fn sse_stop_drains_unread_response_and_channel_close_reports_live_interruption() {
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+        let mut ctrl = SseCaptureController::default();
+        ctrl.start_with_receiver(None, rx, HashSet::from(["sid-1".to_string()]), None);
+
+        tx.send(cdp_ev(
+            "Network.responseReceived",
+            json!({"requestId":"s1","response":{"url":"https://example.com/sse","mimeType":"text/event-stream"}}),
+            Some("sid-1"),
+        ))
+        .unwrap();
+        let stopped = ctrl.stop(Some(1)).await;
+        assert_eq!(stopped["incompleteArms"], 1);
+        assert_eq!(stopped["events"][0]["errorCode"], "stopped-before-arm");
+
+        // Live stream interrupted by channel close must emit channel-closed error and active=false.
+        let (tx2, rx2) = tokio::sync::broadcast::channel(16);
+        ctrl.start_with_receiver(None, rx2, HashSet::from(["sid-1".to_string()]), None);
+        {
+            let mut g = ctrl.inner.lock().unwrap();
+            g.requests.insert(
+                "s-live".to_string(),
+                SseRequestState {
+                    url: "https://example.com/live-sse".to_string(),
+                    live: true,
+                    finished: false,
+                    failure: None,
+                    queued: Vec::new(),
+                },
+            );
+        }
+        drop(tx2);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let out = ctrl.read(Some(1), None, None);
+        assert_eq!(out["active"], false);
+        assert_eq!(out["events"][0]["kind"], "error");
+        assert_eq!(out["events"][0]["errorCode"], "channel-closed");
     }
 }
