@@ -169,6 +169,9 @@ const CDP_PAYLOAD_MAX_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 
 /// `ABExt.sitePolicy` budget (see [`command_timeout`]).
 const SITE_POLICY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// Extra headroom for `ABExt.downloadUrl` so the extension's own `timeoutMs`
+/// expires before the daemon cuts off the CDP request.
+const DOWNLOAD_URL_CDP_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Budget for one CDP command. Pure so the scaling rule is testable without a
 /// browser. Anything without a size-proportional payload keeps the flat budget,
@@ -178,6 +181,17 @@ pub(crate) fn command_timeout(method: &str, params: Option<&Value>) -> std::time
     // not at all, and every gated action waits for it.
     if method == "ABExt.sitePolicy" {
         return SITE_POLICY_TIMEOUT;
+    }
+    if method == "ABExt.downloadUrl" {
+        let requested = params
+            .and_then(|p| p.get("timeoutMs"))
+            .and_then(|v| v.as_u64())
+            .filter(|&ms| ms > 0)
+            .map(std::time::Duration::from_millis)
+            .unwrap_or(CDP_COMMAND_TIMEOUT);
+        return requested
+            .saturating_add(DOWNLOAD_URL_CDP_GRACE)
+            .max(CDP_COMMAND_TIMEOUT);
     }
     if method != "Input.insertText" {
         return CDP_COMMAND_TIMEOUT;
@@ -993,6 +1007,19 @@ mod timeout_tests {
                 "daemon budget {daemon}ms must outlast extension {extension}ms for {len} bytes"
             );
         }
+    }
+
+    #[test]
+    fn download_url_cdp_budget_outlasts_requested_timeout_ms() {
+        assert_eq!(command_timeout("ABExt.downloadUrl", None).as_secs(), 45);
+        assert_eq!(
+            command_timeout("ABExt.downloadUrl", Some(&json!({ "timeoutMs": 5_000 }))).as_secs(),
+            30
+        );
+        assert_eq!(
+            command_timeout("ABExt.downloadUrl", Some(&json!({ "timeoutMs": 300_000 }))).as_secs(),
+            315
+        );
     }
 }
 
