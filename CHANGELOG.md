@@ -1,12 +1,22 @@
 # Changelog
 
-## 1.7.9
+## 1.7.10
 
 <!-- release:start -->
 ### Bug Fixes
 
-- **Shell installer** stops before extraction if the checksum tool reports an error, even if it printed the expected digest. It also rejects malformed digests and multiple checksum records (#1012).
+- **Windows password manager lookup** now finds `bwu.exe`, `bitwarden-use.exe` and `op.exe` on PATH during login (#1014).
+
+### Contributors
+
+- @aristidew1
 <!-- release:end -->
+
+## 1.7.9
+
+### Bug Fixes
+
+- **Shell installer** stops before extraction if the checksum tool reports an error, even if it printed the expected digest. It also rejects malformed digests and multiple checksum records (#1012).
 
 ## 1.7.8
 
