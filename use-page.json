@@ -1,0 +1,174 @@
+{
+  "compare": {
+    "others": [
+      "Claude in Chrome",
+      "Playwright"
+    ],
+    "rows": [
+      {
+        "ask": {
+          "zh": "要重新登录么",
+          "en": "Sign in again?",
+          "ja": "ログインし直す？",
+          "es": "¿Hay que volver a entrar?"
+        },
+        "us": {
+          "zh": "不用，就是你在用的 Chrome",
+          "en": "No, it is the Chrome you use",
+          "ja": "不要。いつもの Chrome です",
+          "es": "No, es el Chrome que ya usas"
+        },
+        "them": [
+          {
+            "zh": "不用，也是你的 Chrome",
+            "en": "No, also your Chrome",
+            "ja": "不要。こちらもいつもの Chrome",
+            "es": "No, también es tu Chrome"
+          },
+          {
+            "zh": "默认另开浏览器，登录要另外弄",
+            "en": "Opens another browser by default; signing in is up to you",
+            "ja": "標準では別のブラウザを開き、ログインは別に必要",
+            "es": "Abre otro navegador por defecto; hay que entrar aparte"
+          }
+        ]
+      },
+      {
+        "ask": {
+          "zh": "会占着你的窗口么",
+          "en": "Does it take over your window?",
+          "ja": "ウインドウをふさぐ？",
+          "es": "¿Ocupa tu ventana?"
+        },
+        "us": {
+          "zh": "在自己的标签组里做，标签放在后台",
+          "en": "Works in its own tab group, in the background",
+          "ja": "専用のタブグループで、裏で作業します",
+          "es": "Trabaja en su grupo de pestañas, en segundo plano"
+        },
+        "them": [
+          {
+            "zh": "也在后台标签里做",
+            "en": "Also in background tabs",
+            "ja": "こちらも裏のタブで作業",
+            "es": "También en pestañas de fondo"
+          },
+          {
+            "zh": "在另开的浏览器里做",
+            "en": "In the other browser it opened",
+            "ja": "別に開いたブラウザで作業",
+            "es": "En el otro navegador que abre"
+          }
+        ]
+      },
+      {
+        "ask": {
+          "zh": "要花钱么",
+          "en": "Does it cost anything?",
+          "ja": "お金はかかる？",
+          "es": "¿Cuesta algo?"
+        },
+        "us": {
+          "zh": "免费，用你已有的 AI",
+          "en": "Free, with the AI you already have",
+          "ja": "無料。お使いの AI で動きます",
+          "es": "Gratis, con la IA que ya tienes"
+        },
+        "them": [
+          {
+            "zh": "要 Claude 付费套餐",
+            "en": "Needs a paid Claude plan",
+            "ja": "Claude の有料プランが必要",
+            "es": "Necesita un plan de pago de Claude"
+          },
+          {
+            "zh": "免费",
+            "en": "Free",
+            "ja": "無料です",
+            "es": "Gratis"
+          }
+        ]
+      },
+      {
+        "ask": {
+          "zh": "出错了怎么办",
+          "en": "When something goes wrong?",
+          "ja": "失敗したら？",
+          "es": "¿Y si algo falla?"
+        },
+        "us": {
+          "zh": "说清做没做成，拿不准就不重做",
+          "en": "Says whether it worked, and does not repeat what it is unsure of",
+          "ja": "できたかどうかを伝え、不確かなら繰り返しません",
+          "es": "Dice si salió bien y no repite si no está segura"
+        },
+        "them": [
+          {
+            "zh": "遇到登录和验证码会停下交给你",
+            "en": "Stops at logins and captchas for you to do",
+            "ja": "ログインや認証では止まって任せます",
+            "es": "Se detiene en accesos y captchas para que lo hagas tú"
+          },
+          null
+        ]
+      }
+    ],
+    "instead": {
+      "zh": "只用 Claude 而且已经付费，用 Claude in Chrome 就行。在两个标签页之间抄数据，那次它用了 18 秒，chrome-use 用了 29 秒。写自动化测试用 Playwright。",
+      "en": "If you only use Claude and already pay for it, Claude in Chrome will do. Copying data between two tabs took it 18 seconds that time, and chrome-use 29. For automated tests use Playwright.",
+      "ja": "Claude だけを有料で使っているなら、Claude in Chrome で十分です。二つのタブの間で書き写す作業は、そのとき 18 秒、chrome-use は 29 秒でした。自動テストには Playwright を。",
+      "es": "Si solo usas Claude y ya lo pagas, te basta Claude in Chrome. Copiar datos entre dos pestañas le llevó 18 segundos esa vez, y 29 a chrome-use. Para pruebas automáticas, Playwright."
+    },
+    "evidence": {
+      "zh": "秒数是 2026 年 10 月 27 日各跑一次的结果，其余来自测试记录和各家文档",
+      "en": "The seconds are from one run each on October 27, 2026; the rest is from test records and each maker's documentation",
+      "ja": "秒数は 2026 年 10 月 27 日に各一回試した結果。ほかはテスト記録と各社の資料によります",
+      "es": "Los segundos son de una prueba de cada uno el 27 de octubre de 2026; lo demás, de registros de pruebas y de la documentación de cada uno"
+    },
+    "url": "https://github.com/leeguooooo/chrome-use/tree/main/bench/claude-in-chrome"
+  },
+  "tries": [
+    {
+      "say": {
+        "zh": "用我的浏览器查一下明天东京的天气",
+        "en": "Look up tomorrow's weather in Tokyo in my browser",
+        "ja": "ブラウザであしたの東京の天気を調べて",
+        "es": "Mira en mi navegador el tiempo de mañana en Tokio"
+      },
+      "why": {
+        "zh": "最简单的一个，不用登录",
+        "en": "The simplest one, no login needed",
+        "ja": "いちばん簡単。ログインは要りません",
+        "es": "La más sencilla, sin iniciar sesión"
+      }
+    },
+    {
+      "say": {
+        "zh": "看看 GitHub 上有没有等我审的 PR",
+        "en": "See whether pull requests wait for my review on GitHub",
+        "ja": "GitHub でレビュー待ちの PR があるか見て",
+        "es": "Mira si hay PR esperando mi revisión en GitHub"
+      },
+      "why": {
+        "zh": "要登录才看得到，它用你已经登录的账号",
+        "en": "Only visible when signed in; it uses your own login",
+        "ja": "ログインが必要なページ。ご自分のログインを使います",
+        "es": "Solo se ve con sesión iniciada; usa la tuya"
+      }
+    },
+    {
+      "say": {
+        "zh": "把我正在看的网页里的表格整理出来",
+        "en": "Tidy up the table on the page I am looking at",
+        "ja": "いま見ているページの表を整理して",
+        "es": "Ordena la tabla de la página que estoy viendo"
+      },
+      "why": {
+        "zh": "读你开着的那一页，不会改它",
+        "en": "Reads the page you have open and changes nothing",
+        "ja": "開いているページを読むだけで、変更はしません",
+        "es": "Lee la página abierta y no cambia nada"
+      }
+    }
+  ]
+}
