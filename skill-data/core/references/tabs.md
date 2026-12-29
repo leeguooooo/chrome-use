@@ -33,9 +33,11 @@ result before opening another tab.
 the user still needs; do not ask them. `done --keep <tab>` (repeat it; bare
 `--keep` is the active tab) leaves a page the user asked to see, a result they
 will act on, or a logged-in page left for them to finish. Every other tab you
-opened closes, and the session ends. Check `notes` before claiming the tab
-left the group or the debugger detached. With `--launch`, save the pages
-first and use plain `done` because ending the session closes the browser.
+opened closes, including blank task tabs named with `--keep`, and the session
+ends. On the relay, use `--json` with `done --keep` to check `kept[]` and
+`notes` before claiming the tab left the group or the debugger detached.
+With `--launch`, save the pages first and use plain `done` because ending the
+session closes the browser.
 Both `keep` and `done --keep` try to clear only the automatic mute when handing a tab
 back. `keep --release` preserves the tab's current audio settings when
 reclaiming it.

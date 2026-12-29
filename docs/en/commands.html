@@ -583,7 +583,8 @@
         <code>references/diag-pages.md</code>.
       </p>
       <p>
-        <code>chrome-use done --keep t2</code> leaves t2 for the user and closes other tabs the session opened.
+        <code>chrome-use --json done --keep t2</code> keeps t2 if it is a nonblank task tab and closes the other tabs the session opened.
+        Blank task tabs close even when named with <code>--keep</code>.
         Repeat <code>--keep</code> or omit the tab name for the active tab. A partial handoff still protects kept tabs.
         On the relay, check <code>notes</code> and each <code>kept[]</code> entry for <code>ungrouped</code>,
         <code>audioRestored</code> (automatic mute only), <code>released</code> (extension ownership) and

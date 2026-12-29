@@ -82,7 +82,7 @@ import { safeToSleep, sleepDuplicates } from './tab-sleep.js';
 import { idleTabs } from './idle-tabs.js';
 import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
-import { createTaskTabAudio, shouldMuteTaskTabs } from './agent-tab-audio.js';
+import { createTaskTabAudio, shouldMuteTaskTabs, UnverifiedTaskAudioError } from './agent-tab-audio.js';
 import { createAttachmentHealth, isAttachmentCleanup, markTimedOut, sendTabCommand } from './tab-command.js';
 import { prepareScreenshotWindow } from './screenshot-window.js';
 import { HostConnectionState, HostReconnectScheduler } from './host-connection.js';
@@ -651,7 +651,7 @@ async function restoreTaskAudio(tabId) {
     return true;
   } catch (error) {
     logTaskAudioError(error);
-    return isRelayTimeoutError(error) ? null : false;
+    return isRelayTimeoutError(error) || error instanceof UnverifiedTaskAudioError ? null : false;
   }
 }
 

@@ -29,7 +29,7 @@ window, tab or page attachment is created.
 
 ```bash
 chrome-use done                      # close every tab this session opened
-chrome-use done --keep t3            # leave t3 for the user, close the rest
+chrome-use --json done --keep t3     # keep nonblank t3 and read the handoff result
 chrome-use done --keep --keep docs   # the active tab and the tab labelled docs
 ```
 
@@ -40,14 +40,15 @@ for them. Each kept tab leaves the session's close list before relay handoff.
 The rest close and are read back like `close`. With `--launch`, `done --keep`
 refuses to end the session because that would close the entire browser.
 
-On the relay, check `notes` and each `kept[]` entry for `ungrouped`,
+On the relay, include `--json` when running `done --keep` to see `notes`
+and each `kept[]` entry. Check `ungrouped`,
 `audioRestored` (automatic mute only), `released` (extension ownership) and
 `detached` (debugger). Each is true on confirmation, false on failure and
 null if unverified, including older replies. `unsupported` lists missing
 extension methods. A partial handoff still protects the tab from cleanup.
 
-Tabs you adopted or the user lent stay open either way, and a `--keep` that
-names one (or a blank tab) is not kept; the reply's `notes` say so. `done` is
+Tabs you adopted or the user lent stay open either way. Blank task tabs close
+even when named with `--keep`. The reply's `notes` explain both cases. `done` is
 safe to repeat: with nothing open it closes nothing and succeeds. After the
 daemon's idle exit, `done --keep` reconnects first so it can find the tab. The MCP form is
 `chrome_use_tabs` with `action: "done"` and `keep: ["t3"]`.

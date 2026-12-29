@@ -460,7 +460,7 @@
         用户自己打开的标签页和交给 agent 操作的已有标签页保留原有声音设置。
         关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。
         <code>keep</code> 和 <code>done --keep</code> 交还标签页时只尝试解除扩展自动设置的静音。
-        运行 <code>done --keep</code> 后可查看 <code>kept[].audioRestored</code> 和 <code>notes</code>。
+        走扩展中继时，运行 <code>chrome-use --json done --keep t2</code> 可查看 <code>kept[].audioRestored</code> 和 <code>notes</code>。
         之后用 <code>keep --release</code> 收回标签页时，仍保留它当时的声音设置。
       </p>
 

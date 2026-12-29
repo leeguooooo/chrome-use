@@ -8,6 +8,7 @@ import {
   createTaskTabAudio,
   MUTE_TASK_TABS,
   shouldMuteTaskTabs,
+  UnverifiedTaskAudioError,
 } from './agent-tab-audio.js';
 
 const taskId = 11;
@@ -151,7 +152,8 @@ function handoff({ groupId = -1, ungroup = async () => {}, detach = async () => 
       debugger: { detach },
       storage: { local: { set: save }, session: { set: save } },
     },
-    taskTabAudio: audio, ownedTabs, agentPopups: new Set(), navigationPopups: new Set(), releasedTabs: new Set(),
+    taskTabAudio: audio, UnverifiedTaskAudioError, ownedTabs,
+    agentPopups: new Set(), navigationPopups: new Set(), releasedTabs: new Set(),
     AGENT_POPUPS_KEY: 'popups', NAVIGATION_POPUPS_KEY: 'navigation',
     loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
     idleLeases: { forget() {} }, blankTargetRecovery: { forget() {} },
@@ -222,6 +224,43 @@ test('the extension keeps ownership and attachment until release restores audio'
   assert.equal((await send('ABExt.releaseOwnedTab')).released, true);
   assert.equal(ownedTabs.has(taskId), false);
   assert.deepEqual(detached, [taskId]);
+});
+
+test('missing mute evidence leaves audio unverified and preserves the automatic record for retry', async () => {
+  for (const info of [undefined, { muted: true }, { muted: true, reason: 'extension' }]) {
+    const detached = [];
+    const { send, ownedTabs, audio, tabs, calls } = handoff({ detach: async ({ tabId }) => detached.push(tabId) });
+    const tab = await tabs.get(taskId);
+    await audio.mute(tab);
+    const original = tab.mutedInfo;
+    tab.mutedInfo = info;
+    assert.equal((await send('ABExt.ungroupTab')).audioRestored, null);
+    const release = await send('ABExt.releaseOwnedTab');
+    assert.equal(release.audioRestored, null);
+    assert.equal(release.released, false);
+    assert.equal(release.detached, null);
+    assert.equal(ownedTabs.has(taskId), true);
+    assert.equal(await audio.wasKept(taskId), false);
+    assert.deepEqual(calls, [[taskId, { muted: true }]]);
+    assert.deepEqual(detached, []);
+
+    tab.mutedInfo = original;
+    assert.equal((await send('ABExt.releaseOwnedTab')).audioRestored, true);
+    assert.equal(tab.mutedInfo.muted, false);
+    assert.deepEqual(detached, [taskId]);
+  }
+});
+
+test('unmute without a usable Chrome reply is unverified, a confirmed remaining mute failed', async () => {
+  for (const [reply, expected] of [[{ id: taskId }, null], [{ id: taskId, mutedInfo: { muted: true } }, false]]) {
+    const { send, audio, tabs, ownedTabs } = handoff();
+    await audio.mute(await tabs.get(taskId));
+    tabs.update = async () => reply;
+    const release = await send('ABExt.releaseOwnedTab');
+    assert.equal(release.audioRestored, expected);
+    assert.equal(ownedTabs.has(taskId), true);
+    assert.equal(await audio.wasKept(taskId), false);
+  }
 });
 
 test('a timed out detach has an unknown outcome', async () => {
