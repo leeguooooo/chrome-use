@@ -698,6 +698,11 @@ and endpoint on subsequent commands. The top-level `adopt` command still selects
 the extension relay; use `tab adopt` for direct CDP. Adoption
 attaches an existing tab in the current daemon and never navigates it.
 
+If the extension finds no match, `adopt` and `tab adopt` give only the eligible
+tab count when available. Check the selected profile and retry with a distinctive
+part of the current URL or the exact targetId. Use `tab list --all` only when
+the task calls for listing or finding tabs across the profile.
+
 `tab new` (and `click --new-tab`, `open --new-tab`) replays the session's setup
 onto the new tab before its first document loads: user agent, `set headers`,
 `set credentials`, init scripts, routes, origin-scoped `--headers`, media,

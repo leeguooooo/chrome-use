@@ -6553,15 +6553,26 @@ impl BrowserManager {
     /// its now-live `TargetInfo`. Needed because the extension no longer eagerly
     /// attaches the user's tabs (keeping the debugger banner off their pages), so
     /// `collect_all_targets` can't see an unattached user tab until we adopt it.
-    /// On no match, surfaces the candidate URLs the extension reported.
+    /// On a miss, report only the eligible tab count, even with an older extension.
     async fn adopt_by_url_on_demand(&self, spec: &str) -> Result<TargetInfo, String> {
         let resp: Value = self
             .client
-            .send_command_typed("ABExt.adoptByUrl", &json!({ "spec": spec }), None)
+            .send_command_typed(
+                "ABExt.adoptByUrl",
+                &json!({ "spec": spec, "acceptsCandidateCount": true }),
+                None,
+            )
             .await
             .map_err(|e| format!("adopt: discovery failed ({e})"))?;
+        Self::adopt_target_from_reply(spec, &resp)
+    }
 
-        if let Some(tid) = resp.get("targetId").and_then(|v| v.as_str()) {
+    fn adopt_target_from_reply(spec: &str, resp: &Value) -> Result<TargetInfo, String> {
+        if let Some(tid) = resp
+            .get("targetId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             let url = resp
                 .get("url")
                 .and_then(|v| v.as_str())
@@ -6572,10 +6583,11 @@ impl BrowserManager {
             // differently — and then refusing beats pinning the user's
             // unrelated tab (#357).
             if tid != spec && !url_matches_adopt_spec(&url, spec) {
-                return Err(format!(
-                    "adopt: the extension offered {url:?}, which does not match `{spec}`; \
-                     nothing was adopted. Run `tab list` and pass the exact targetId."
-                ));
+                return Err(
+                    "adopt: the offered tab does not match the request. Nothing was adopted. \
+                     Check the selected profile and retry with the exact targetId."
+                        .to_string(),
+                );
             }
             return Ok(TargetInfo {
                 target_id: tid.to_string(),
@@ -6592,39 +6604,24 @@ impl BrowserManager {
             });
         }
 
-        // No match — list what the extension could see (its chrome.tabs view).
-        let profile_info = match (
-            resp.get("profileEmail").and_then(|v| v.as_str()),
-            resp.get("profileId").and_then(|v| v.as_str()),
-        ) {
-            (Some(email), Some(id)) => format!(" (profile: {email} / {id})"),
-            (Some(email), None) => format!(" (profile: {email})"),
-            (None, Some(id)) => format!(" (profile: {id})"),
-            (None, None) => String::new(),
-        };
-
-        let mut open: Vec<String> = resp
-            .get("candidates")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|c| c.get("url").and_then(|u| u.as_str()))
-                    .map(|u| u.chars().take(80).collect::<String>())
-                    .collect()
+        if resp.get("targetId") != Some(&Value::Null) {
+            return Err("adopt: invalid targetId in the extension reply".to_string());
+        }
+        // Store and CLI updates ship separately. Until the minimum extension
+        // reports candidateCount, read only the length of the old array.
+        let count = resp
+            .get("candidateCount")
+            .and_then(Value::as_u64)
+            .or_else(|| {
+                resp.get("candidates")?
+                    .as_array()
+                    .map(|tabs| tabs.len() as u64)
             })
+            .map(|n| format!(" (eligible tabs: {n})"))
             .unwrap_or_default();
-        open.sort();
-        open.dedup();
-        let candidate_list = if open.is_empty() {
-            String::new()
-        } else {
-            format!("\n  {}", open.join("\n  "))
-        };
         Err(format!(
-            "adopt: no open tab matching `{spec}` (by targetId or URL substring).\n\
-             {} tab(s) the extension can see{}:{candidate_list}",
-            open.len(),
-            profile_info
+            "adopt: no open tab matching the requested targetId or URL substring{count}. \
+             Check the selected profile and retry with the tab's current URL or exact targetId."
         ))
     }
 
@@ -15044,6 +15041,47 @@ mod tests {
             spec
         ));
         assert!(!url_matches_adopt_spec("https://anything/", "   "));
+    }
+
+    #[test]
+    fn adopt_miss_reports_only_the_eligible_tab_count() {
+        let miss =
+            |reply| super::BrowserManager::adopt_target_from_reply("missing", &reply).unwrap_err();
+        let legacy = json!({
+            "targetId": null,
+            "candidates": [
+                {"url": "https://private.example/", "title": "First"},
+                {"url": "https://private.example/", "title": "Second"}
+            ],
+            "profileEmail": "person@example.org",
+            "profileId": "profile-123"
+        });
+        let current = miss(json!({"targetId": null, "candidateCount": 2}));
+        assert!(current.contains("eligible tabs: 2"), "{current}");
+        assert_eq!(miss(legacy.clone()), current);
+
+        let mut mixed = legacy;
+        mixed["candidateCount"] = json!(0);
+        assert!(miss(mixed).contains("eligible tabs: 0"));
+        let unknown = miss(json!({"targetId": null, "candidateCount": "unknown"}));
+        assert!(unknown.contains("no open tab matching"), "{unknown}");
+        assert!(!unknown.contains("eligible tabs:"), "{unknown}");
+        let invalid = miss(json!({"targetId": "", "url": "https://missing.example/"}));
+        assert!(invalid.contains("invalid targetId"), "{invalid}");
+    }
+
+    #[test]
+    fn adopt_checks_the_offered_tab_without_printing_an_unrelated_url() {
+        let reply = json!({"targetId": "T1", "url": "https://private.example/", "title": "Inbox"});
+        let parse = |spec| super::BrowserManager::adopt_target_from_reply(spec, &reply);
+        let error = parse("missing").unwrap_err();
+        assert!(error.contains("does not match"), "{error}");
+        assert!(
+            !error.contains("private.example") && !error.contains("Inbox"),
+            "{error}"
+        );
+        assert_eq!(parse("T1").unwrap().title, "Inbox");
+        assert_eq!(parse("PRIVATE.example").unwrap().target_id, "T1");
     }
 
     use super::to_ai_friendly_error;

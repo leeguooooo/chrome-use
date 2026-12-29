@@ -5357,6 +5357,8 @@ Operations:
                              picked. Prefer the id: positions shift
   adopt <url|targetId> [--activate]
                              Attach an existing tab without navigating it
+                             If the extension finds no match, the error gives
+                             only the eligible tab count when available.
   --force                    With --activate: bring the tab forward even though
                              another session's tab is in front of that window
                              (refused without it, since that tab would be hidden)
@@ -7403,6 +7405,8 @@ Tabs:
                              session's) WITHOUT opening a new one — matches by URL
                              substring or stable targetId, then drives it. e.g.
                              `adopt "github.com/owner/repo"`
+                             On a miss, the error gives the eligible tab count
+                             when available and the session has no current tab.
 
 Diff:
   diff snapshot              Compare current vs last snapshot
