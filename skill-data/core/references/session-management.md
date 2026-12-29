@@ -47,9 +47,12 @@ and each `kept[]` entry. Check `ungrouped`,
 null if unverified, including older replies. `unsupported` lists missing
 extension methods. A partial handoff still protects the tab from cleanup.
 
-Tabs you adopted or the user lent stay open either way. Blank task tabs close
-even when named with `--keep`. The reply's `notes` explain both cases. `done` is
-safe to repeat: with nothing open it closes nothing and succeeds. After the
+Tabs you adopted or the user lent stay open either way. The JSON reply lists
+adopted tabs left open in `adoptedTabsLeftOpen`. Blank task tabs close even
+when selected with `--keep`. You get a `notes` entry for an adopted, lent
+or blank tab only if `--keep` selected it.
+
+`done` is safe to repeat: with nothing open it closes nothing and succeeds. After the
 daemon's idle exit, `done --keep` reconnects first so it can find the tab. The MCP form is
 `chrome_use_tabs` with `action: "done"` and `keep: ["t3"]`.
 
