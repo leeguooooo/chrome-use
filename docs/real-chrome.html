@@ -421,7 +421,8 @@
         它会跨标签组找到那个已存在的标签页（用户自己的，或另一个 session 的）并驱动它，<strong>不会新开标签页</strong>。
         接管的标签页留在原处，保留原来的分组状态。
         找不到匹配项时，会话没有当前标签页，报错只显示候选标签的数量（如有）。
-        请核对选用的 Chrome 配置文件，再用当前网址中有辨识度的片段或准确的 <code>targetId</code> 重试。
+        请核对选用的 Chrome 配置文件，再用当前网址中有辨识度的片段重试。扩展已连接的标签页也可以用 <code>targetId</code>。
+        如果任务需要列出标签页，<code>tab list --all</code> 给出的 <code>chrome-tab:&lt;id&gt;</code> 句柄也能精确指定尚未连接的标签页。
       </p>
 
       <div class="du-code">

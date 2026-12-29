@@ -223,7 +223,9 @@ session and connected browser endpoint, so interrupted cleanup can resume safely
 > e.g. `adopt "claude.ai/design"` then `snapshot`/`eval`/`get text` on it.
 > On a miss, the error gives only the eligible tab count when available.
 > The session has no current tab. Check the selected profile and retry with
-> a distinctive part of the tab's current URL or the exact targetId.
+> a distinctive part of the current URL or an attached tab's targetId.
+> If the task calls for listing tabs, `tab list --all` gives a `chrome-tab:<id>`
+> handle that also works for an unattached tab.
 
 **Anti-detection ranking: this real logged-in Chrome (extension
 connect) > a headed launched browser > headless (forbidden).** A genuine human

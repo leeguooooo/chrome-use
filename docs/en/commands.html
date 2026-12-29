@@ -615,7 +615,9 @@
         <code>tab adopt &lt;URL substring|targetId&gt;</code> attaches an existing tab in the current session without
         reloading it, through either the extension or direct CDP. For direct CDP use <code>chrome-use --session example --cdp 9222 tab adopt &lt;targetId&gt;</code> and retain the same session and endpoint for subsequent commands; top-level <code>adopt</code> still selects the extension relay.
         If the extension finds no match, both commands report only the eligible tab count when available.
-        Check the selected Chrome profile and the tab's current URL.
+        Check the selected Chrome profile and the tab's current URL. An attached tab also has a
+        <code>targetId</code>. If the task calls for listing tabs, the <code>chrome-tab:&lt;id&gt;</code>
+        handle from <code>tab list --all</code> works for unattached tabs too.
         On external or extension-connected Chrome, <code>tab list</code> marks tabs as
         <code>created</code>, <code>adopted</code>, or <code>foreign</code>. Only created/adopted tabs can be selected,
         and only tabs created by the current session can be closed; adopted tabs remain user-owned. Created ownership

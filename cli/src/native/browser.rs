@@ -5542,8 +5542,8 @@ impl BrowserManager {
         }
     }
 
-    /// Adopt a specific pre-existing tab matched by `spec` (an exact CDP
-    /// `targetId`, or a case-insensitive substring of the tab URL) WITHOUT opening
+    /// Adopt a specific pre-existing tab matched by `spec` (a relay handle,
+    /// a known `targetId`, or a case-insensitive substring of the URL) WITHOUT opening
     /// a new tab — for `chrome-use adopt`. Attaches it (the relay tags it into our
     /// group), tracks + pins it. Errors if nothing matches (never creates a tab).
     async fn adopt_existing_target(&mut self, spec: &str) -> Result<(), String> {
@@ -5872,7 +5872,8 @@ impl BrowserManager {
     /// the daemon, so it preserves the diagnostic state of a white-screen or
     /// unresponsive page (issue #157).
     pub async fn tab_adopt(&mut self, spec: &str) -> Result<Value, String> {
-        if spec.trim().is_empty() {
+        let spec = spec.trim();
+        if spec.is_empty() {
             return Err("Expected a non-empty URL substring or targetId".to_string());
         }
         self.adopt_existing_target(spec).await?;
@@ -6568,6 +6569,10 @@ impl BrowserManager {
     }
 
     fn adopt_target_from_reply(spec: &str, resp: &Value) -> Result<TargetInfo, String> {
+        const RETRY: &str = "Check the selected profile. Retry with part of the current URL or \
+            an attached tab's targetId. If the task calls for listing tabs, use the \
+            `chrome-tab:<id>` handle from `tab list --all`.";
+        let spec = spec.trim();
         if let Some(tid) = resp
             .get("targetId")
             .and_then(Value::as_str)
@@ -6583,11 +6588,9 @@ impl BrowserManager {
             // differently — and then refusing beats pinning the user's
             // unrelated tab (#357).
             if tid != spec && !url_matches_adopt_spec(&url, spec) {
-                return Err(
-                    "adopt: the offered tab does not match the request. Nothing was adopted. \
-                     Check the selected profile and retry with the exact targetId."
-                        .to_string(),
-                );
+                return Err(format!(
+                    "adopt: the offered tab does not match the request. {RETRY}"
+                ));
             }
             return Ok(TargetInfo {
                 target_id: tid.to_string(),
@@ -6620,8 +6623,7 @@ impl BrowserManager {
             .map(|n| format!(" (eligible tabs: {n})"))
             .unwrap_or_default();
         Err(format!(
-            "adopt: no open tab matching the requested targetId or URL substring{count}. \
-             Check the selected profile and retry with the tab's current URL or exact targetId."
+            "adopt: no open tab matching the requested targetId or URL substring{count}. {RETRY}"
         ))
     }
 
@@ -15058,6 +15060,14 @@ mod tests {
         });
         let current = miss(json!({"targetId": null, "candidateCount": 2}));
         assert!(current.contains("eligible tabs: 2"), "{current}");
+        assert!(
+            current.contains("attached tab") && current.contains("targetId"),
+            "{current}"
+        );
+        assert!(
+            current.contains("chrome-tab:<id>") && current.contains("tab list --all"),
+            "{current}"
+        );
         assert_eq!(miss(legacy.clone()), current);
 
         let mut mixed = legacy;
@@ -15081,6 +15091,7 @@ mod tests {
             "{error}"
         );
         assert_eq!(parse("T1").unwrap().title, "Inbox");
+        assert_eq!(parse(" T1 ").unwrap().target_id, "T1");
         assert_eq!(parse("PRIVATE.example").unwrap().target_id, "T1");
     }
 
