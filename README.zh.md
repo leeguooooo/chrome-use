@@ -302,7 +302,7 @@ AI 标签默认开在你正在用的窗口里，以后台标签打开、不抢�
 
 Chrome 恢复上次会话时，退出时还开着的 agent 标签组会一起回来。扩展会把这些标签移出标签组（Chrome 保存的标签组也随之删除），标签留给你；仍在运行的会话不会收回它们，它的下一条命令会新开一个标签。给 agent 无人值守使用的浏览器，可以在扩展设置的「任务标签页」里打开「关闭 Chrome 恢复的 agent 标签页」，或把托管策略 `closeRestoredAgentTabs` 设为 `true`（见[权限](https://chrome-use.leeguoo.com/permissions.html#managed)），设置了策略时以策略为准：扩展会在浏览器启动时关闭这些标签，除非这样会关掉浏览器的最后一个窗口。`chrome-use extension state` 的 `closeRestoredAgentTabs` 字段是下次启动时采用的设置。
 
-扩展设置中有 **将新任务标签页静音** 的版本默认启用这项功能。Chrome 按原有导航流程打开任务标签页，扩展会在 Chrome 返回新标签页后立即将其静音，跨站嵌入的播放器也会静音。Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 `tab duplicate` 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。你自己的标签页和交给 agent 操作的已有标签页保留原有声音设置。关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。`keep` 和 `done --keep` 交还标签页时只解除扩展自动设置的静音。之后用 `keep --release` 收回标签页时，仍保留它当时的声音设置。
+扩展设置中有 **将新任务标签页静音** 的版本默认启用这项功能。Chrome 按原有导航流程打开任务标签页，扩展会在 Chrome 返回新标签页后立即将其静音，跨站嵌入的播放器也会静音。Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 `tab duplicate` 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。你自己的标签页和交给 agent 操作的已有标签页保留原有声音设置。关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。`keep` 和 `done --keep` 只尝试撤销扩展自动设置的静音。运行 `done --keep` 后可查看 `kept[].audioRestored` 和 `notes`。之后用 `keep --release` 收回标签页时，仍保留它当时的声音设置。
 
 chrome-use 默认对后台标签页做焦点模拟，让它们照常全速渲染、跑计时器。在我们的测试里（Chrome 158，Linux），这样的标签页报告 `document.visibilityState` 为 `visible`、`document.hasFocus()` 为 true，页面可能据此行动：聊天应用可能把打开的会话标为已读，或把你显示为在线。在 daemon 的环境里设置 `AGENT_BROWSER_KEEP_HIDDEN=1`（改动后运行 `chrome-use daemon restart`），agent 标签页就保持 `hidden`、不获得焦点。此时命令需要画面时，chrome-use 会在不显示页面的情况下绘制一帧；页面没有输入焦点时用 `Input.insertText` 输入文字；滚动用 `scrollBy`，除非 `--at` 或 `--frame` 明确要求滚轮。点击和输入仍会让页面获得输入焦点。
 
@@ -493,6 +493,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use network route "*/api/me" --body '{"vip":true}'` | 伪造响应、改写出站请求或拦截请求 |
 | `chrome-use site github/issues epiral/bb-browser --json` | 运行站点适配器，从网站自己的接口拿干净的 JSON。无法读取当前 URL 时，`site_domain_unverified` 会停止域名导航和回退；重试前先检查 `get url` 和 `snapshot` |
 | `chrome-use site info github/issues` · `site info github` | 查看单个适配器的参数和域名，或整个 pack 的适配器、参数和用法 |
+| `chrome-use done --keep t2` | 保留 t2，关闭其他任务标签。走扩展中继时，`kept[]` 分别报告 `ungrouped`、`audioRestored`、`released` 和 `detached`，`notes` 说明哪些步骤失败或无法确认。`--launch` 下结束会话会关掉整个浏览器，因此命令拒绝结束会话。 |
 | `chrome-use tab close t2` · `close` | 关闭一个标签，或结束会话并关闭它创建的全部标签。两者都先读回再报告已关（`tabsClosed`、`verifiedAbsent: true`）；还开着或无法确认已关的标签会返回 `close incomplete`，并保留会话和标签归属以便重试。会话只剩最后一个标签时，`tab close` 直接结束会话（`sessionClosed: true`）。不是本会话创建的标签永远不会被关。Chrome 替换过的标签（休眠后会换新 id）先跟随过去，在后台重新加载后按原编号关闭；跟随不到的标签保持 `unverified`。走 relay 时确认需要 ab-connect 0.5.33+。在你自己的 Chrome 上 `close` 显示 `Session ended`；`Browser closed`（`browserClosed: true`）只用于 chrome-use 自己启动的浏览器。`tabsClosed` 逐个写明标签、URL 和 `ownership`；命令执行前就没了的标签列在 `tabsAlreadyGone`，不算作关闭。接管的标签保持打开，列在 `adoptedTabsLeftOpen` 里；更早就离开标签列表的列在 `adoptedTabsGoneEarlier` 里 |
 | `chrome-use session list` · `session stop [name]` | 管理会话 worker |
 | `chrome-use auth login --bwu [--item <id\|name>]` | 从 Bitwarden 填写当前登录页，处理 TOTP 和支持的 passkey 两步验证 |

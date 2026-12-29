@@ -51,7 +51,11 @@ export function createTaskTabAudio(tabs, storage, extensionId) {
     const record = (await storage.get(key))[key];
     if (record === 'automatic') {
       const { mutedInfo } = await tabs.get(tabId);
-      if (mutedInfo?.muted === true && mutedInfo.reason === 'extension' && mutedInfo.extensionId === extensionId) {
+      if (typeof mutedInfo?.muted !== 'boolean' ||
+          (mutedInfo.muted && (!mutedInfo.reason || (mutedInfo.reason === 'extension' && !mutedInfo.extensionId)))) {
+        throw new Error(`Chrome did not identify the mute for task tab ${tabId}`);
+      }
+      if (mutedInfo.muted && mutedInfo.reason === 'extension' && mutedInfo.extensionId === extensionId) {
         const updated = await tabs.update(tabId, { muted: false });
         if (updated?.id !== tabId || updated.mutedInfo?.muted !== false) {
           throw new Error(`Chrome did not confirm audio restoration for task tab ${tabId}`);

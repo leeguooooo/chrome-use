@@ -558,6 +558,14 @@
         而所有页面都被其他运行中的 chrome-use 会话占用。JSON 结构见 core skill 的 <code>references/diag-pages.md</code>。
       </p>
       <p>
+        <code>chrome-use done --keep t2</code> 把 t2 留给用户，关闭本会话创建的其他标签。
+        可重复指定 <code>--keep</code>，省略标签名时保留当前页。扩展交还步骤失败时，已保留的标签仍受保护。
+        查看 <code>notes</code> 和 <code>kept[]</code> 里的 <code>ungrouped</code>（移出分组）、
+        <code>audioRestored</code>（撤销自动静音）、<code>released</code>（扩展放弃归属）和
+        <code>detached</code>（调试器解绑）。true 表示已确认，false 表示失败，null 表示无法确认。
+        <code>unsupported</code> 列出旧版扩展缺少的方法。
+      </p>
+      <p>
         会话只剩一个标签、且它是本会话创建的时候，<code>tab close</code> 直接按 <code>close</code> 结束会话
         （返回 <code>sessionClosed: true</code>），不用再跑一次 <code>close</code>。不是本会话创建的标签
         （adopt 来的、用户自己的）永远不会被关，拒绝信息会告诉你保持它打开并运行 <code>close</code>。

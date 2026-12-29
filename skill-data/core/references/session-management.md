@@ -36,8 +36,16 @@ chrome-use done --keep --keep docs   # the active tab and the tab labelled docs
 Run it at the end of every task that opened tabs, and decide yourself what to
 keep; the user should never be asked. Keep only what they need to see or
 continue: a page they asked to open, a result to act on, a logged-in page left
-for them. A kept tab leaves the group and becomes a plain tab (extension
-0.5.77+ also detaches from it); the rest close and are read back like `close`.
+for them. Each kept tab leaves the session's close list before relay handoff.
+The rest close and are read back like `close`. With `--launch`, `done --keep`
+refuses to end the session because that would close the entire browser.
+
+On the relay, check `notes` and each `kept[]` entry for `ungrouped`,
+`audioRestored` (automatic mute only), `released` (extension ownership) and
+`detached` (debugger). Each is true on confirmation, false on failure and
+null if unverified, including older replies. `unsupported` lists missing
+extension methods. A partial handoff still protects the tab from cleanup.
+
 Tabs you adopted or the user lent stay open either way, and a `--keep` that
 names one (or a blank tab) is not kept; the reply's `notes` say so. `done` is
 safe to repeat: with nothing open it closes nothing and succeeds. After the

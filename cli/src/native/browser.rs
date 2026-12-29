@@ -19735,7 +19735,7 @@ fn inspect_tab_method_unsupported(error: &str) -> bool {
     extension_method_unsupported(error, "ABExt.inspectTab")
 }
 
-fn extension_method_unsupported(error: &str, method: &str) -> bool {
+pub(super) fn extension_method_unsupported(error: &str, method: &str) -> bool {
     let prefix = format!("CDP error ({method}): ");
     let detail = error.strip_prefix(prefix.as_str()).unwrap_or(error);
     let parsed = serde_json::from_str::<Value>(detail).ok();
