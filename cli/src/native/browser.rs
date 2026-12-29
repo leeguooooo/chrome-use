@@ -284,7 +284,15 @@ impl CloseReport {
     /// The error a `close` that left tabs behind returns. Names each tab and
     /// the next step; the session and its ownership record are kept, so the
     /// retry has everything the first attempt had.
-    pub fn incomplete_error(&self) -> String {
+    pub fn incomplete_error(&self, recovery_requested: bool) -> String {
+        // An old identity is still evidence of ownership even if the relay
+        // could not follow a replacement. Do not offer a target-only recovery.
+        let untracked = |t: &Value| t.get("tabId").is_none();
+        let cannot_forget = self.unverified.iter().any(untracked)
+            && (recovery_requested
+                || self.unverified.iter().filter(|t| untracked(t)).all(|t| {
+                    t.get("reason").and_then(Value::as_str) == Some(REPLACEMENT_NOT_FOLLOWED)
+                }));
         let closed_now = self.closed_and_already_gone().0.len();
         let total = self.tabs_closed.len() + self.still_open.len() + self.unverified.len();
         let mut parts = Vec::new();
@@ -312,7 +320,7 @@ impl CloseReport {
                     TAB_PRESENCE_MIN_EXTENSION_VERSION
                 ));
             }
-            if self.unverified.iter().any(|t| t.get("tabId").is_none()) {
+            if !cannot_forget && self.unverified.iter().any(untracked) {
                 parts.push(
                     "an (untracked tab) is a tab this session's ownership record still lists \
                      but no open tab of this session matches, so only its target id is known \
@@ -338,6 +346,17 @@ impl CloseReport {
         let only_untracked = self.still_open.is_empty()
             && !self.unverified.is_empty()
             && self.unverified.iter().all(|t| t.get("tabId").is_none());
+        if cannot_forget {
+            return format!(
+                "close incomplete: remaining ownership records cannot be dropped automatically. \
+                 A replacement tab may still exist. Inspect `chrome-use tab list` in this session. \
+                 To let the relay daemon exit, stop sending commands to this session for its idle \
+                 timeout (10 minutes by default unless changed or disabled). Idle exit keeps \
+                 tab ownership and does not confirm closure. {}. {} closed and verified absent.",
+                parts.join("; "),
+                closed_now
+            );
+        }
         if only_untracked {
             // The one thing to do goes first (#937): agents stopped reading
             // before the end of the explanation and ran `done` again.
@@ -14662,7 +14681,7 @@ mod honest_close_tests {
             verified_by: Some("extension-tabs"),
             ..Default::default()
         };
-        let e = report.incomplete_error();
+        let e = report.incomplete_error(false);
         assert!(
             e.contains("1 of the 2 tab(s) could not be confirmed closed (unverified): (untracked tab) (targetId C, the target is not listed"),
             "{e}"
@@ -14679,6 +14698,25 @@ mod honest_close_tests {
             "{e}"
         );
         assert!(!e.contains("retry `chrome-use close`"), "{e}");
+    }
+
+    #[test]
+    fn recovery_never_recommends_itself_or_forgetting_a_possible_replacement() {
+        for (requested, reason) in [
+            (true, "target not listed"),
+            (true, super::REPLACEMENT_NOT_FOLLOWED),
+            (false, super::REPLACEMENT_NOT_FOLLOWED),
+        ] {
+            let report = CloseReport {
+                unverified: vec![json!({"targetId": "C", "reason": reason})],
+                ..Default::default()
+            };
+            let error = report.incomplete_error(requested);
+            assert!(!error.contains("--forget-untracked"), "{error}");
+            assert!(error.contains("idle timeout"), "{error}");
+            assert!(error.contains("tab list"), "{error}");
+            assert!(error.contains(reason), "{error}");
+        }
     }
 
     #[test]
@@ -14709,7 +14747,7 @@ mod honest_close_tests {
         };
         assert!(!report.is_complete());
         assert_eq!(report.to_json()["verifiedAbsent"], false);
-        let e = report.incomplete_error();
+        let e = report.incomplete_error(false);
         assert!(e.starts_with("close incomplete:"), "{e}");
         assert!(
             e.contains("1 of the 3 tab(s) this session created are still open"),
@@ -14731,7 +14769,7 @@ mod honest_close_tests {
                                     "extensionUpdate": true})],
             ..Default::default()
         };
-        let e = old.incomplete_error();
+        let e = old.incomplete_error(false);
         assert!(e.contains("update it to 0.5.33 or newer"), "{e}");
     }
 
