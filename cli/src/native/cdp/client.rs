@@ -109,6 +109,17 @@ fn malformed_reply(id: u64, error: &serde_json::Error) -> CdpMessage {
     }
 }
 
+fn command_error(method: &str, error: super::types::CdpError) -> String {
+    // CdpError's Display keeps only the message. A legacy relay can send a
+    // bare "Method not found" with the only reliable evidence in the code.
+    // Keep that distinction for the handoff without changing other callers.
+    if error.code == Some(-32601) && matches!(method, "ABExt.ungroupTab" | "ABExt.releaseOwnedTab")
+    {
+        return format!("CDP error ({method}): Method not found: {method}");
+    }
+    crate::system_load::annotate_timeout(format!("CDP error ({method}): {error}"))
+}
+
 /// Raw incoming CDP message (text) broadcast to all subscribers.
 /// Used by the inspect proxy to forward responses and events to DevTools.
 #[derive(Debug, Clone)]
@@ -774,10 +785,7 @@ impl CdpClient {
         };
 
         if let Some(error) = response.error {
-            return Err(crate::system_load::annotate_timeout(format!(
-                "CDP error ({}): {}",
-                method, error
-            )));
+            return Err(command_error(method, error));
         }
 
         Ok(response.result.unwrap_or(Value::Null))
@@ -1232,6 +1240,28 @@ mod malformed_reply_tests {
         )
         .unwrap();
         assert_eq!(m.error.unwrap().message, "boom");
+    }
+
+    #[test]
+    fn done_keep_preserves_the_missing_method_code_only_for_handoff() {
+        let reply = |code| {
+            serde_json::from_value(serde_json::json!({"code":code,"message":"Method not found"}))
+                .unwrap()
+        };
+        for method in ["ABExt.releaseOwnedTab", "ABExt.ungroupTab"] {
+            assert_eq!(
+                command_error(method, reply(-32601)),
+                format!("CDP error ({method}): Method not found: {method}")
+            );
+            assert_eq!(
+                command_error(method, reply(-32000)),
+                format!("CDP error ({method}): Method not found")
+            );
+        }
+        assert_eq!(
+            command_error("DOM.enable", reply(-32601)),
+            "CDP error (DOM.enable): Method not found"
+        );
     }
 
     /// A reply our types cannot parse fails its command at once instead of
