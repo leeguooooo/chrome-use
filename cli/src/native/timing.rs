@@ -164,11 +164,7 @@ fn append_to(path: &std::path::Path, line: &str) {
     let Ok(_guard) = LOG_LOCK.lock() else {
         return;
     };
-    if std::fs::metadata(path).is_ok_and(|m| m.len() >= LOG_ROTATE_BYTES) {
-        let mut rotated = path.as_os_str().to_owned();
-        rotated.push(".1");
-        let _ = std::fs::rename(path, rotated);
-    }
+    crate::connection::rotate_log_if_oversized(path, LOG_ROTATE_BYTES);
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
