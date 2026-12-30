@@ -18220,7 +18220,8 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 
     // Collect the initiating tab's frame IDs before clicking so Browser-domain
     // download events from unrelated background tabs are ignored.
-    let allowed_frames = active_page_frame_ids(mgr, &session_id).await;
+    let mut allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
+    allowed_frames.extend(state.iframe_sessions.keys().cloned());
 
     // Subscribe to CDP events before clicking so we don't miss the download event
     let rx = mgr.client.subscribe();
@@ -18264,7 +18265,10 @@ fn collect_frame_tree_ids(node: &Value, out: &mut HashSet<String>) {
     }
 }
 
-async fn active_page_frame_ids(mgr: &BrowserManager, session_id: &str) -> HashSet<String> {
+async fn active_page_frame_ids(
+    mgr: &BrowserManager,
+    session_id: &str,
+) -> Result<HashSet<String>, String> {
     let mut ids = HashSet::new();
     let probe = mgr
         .client
@@ -18274,7 +18278,10 @@ async fn active_page_frame_ids(mgr: &BrowserManager, session_id: &str) -> HashSe
             collect_frame_tree_ids(root, &mut ids);
         }
     }
-    ids
+    if ids.is_empty() {
+        return Err("Cannot identify the initiating download frame".into());
+    }
+    Ok(ids)
 }
 
 async fn await_cdp_download(
@@ -18286,6 +18293,7 @@ async fn await_cdp_download(
     allowed_frames: Option<&HashSet<String>>,
 ) -> Result<Value, String> {
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
+    let mut allowed_frames = allowed_frames.cloned();
     let mut downloaded_guid: Option<String> = None;
     let mut suggested_filename: Option<String> = None;
     let mut ignored_guids: HashSet<String> = HashSet::new();
@@ -18306,6 +18314,19 @@ async fn await_cdp_download(
                 // correlate them via `frameId` when known. Page-domain events
                 // are matched by session to avoid cross-tab confusion.
                 let is_page_session = event.session_id.as_deref() == Some(session_id);
+                // A click may synchronously create the iframe that starts the export.
+                if event.method == "Page.frameAttached" {
+                    if let (Some(frames), Some(parent), Some(child)) = (
+                        allowed_frames.as_mut(),
+                        event.params["parentFrameId"].as_str(),
+                        event.params["frameId"].as_str(),
+                    ) {
+                        if frames.contains(parent) {
+                            frames.insert(child.to_owned());
+                        }
+                    }
+                    continue;
+                }
                 let is_download_event = |method: &str, browser_method: &str, page_method: &str| {
                     method == browser_method || (method == page_method && is_page_session)
                 };
@@ -18325,7 +18346,7 @@ async fn await_cdp_download(
                         .and_then(|v| v.as_str())
                         .filter(|s| !s.is_empty());
                     if event.method == "Browser.downloadWillBegin" {
-                        if let Some(frames) = allowed_frames.filter(|f| !f.is_empty()) {
+                        if let Some(frames) = allowed_frames.as_ref().filter(|f| !f.is_empty()) {
                             let event_frame = event
                                 .params
                                 .get("frameId")
@@ -18373,6 +18394,10 @@ async fn await_cdp_download(
                             continue;
                         }
                     }
+                    // Progress alone has no frame identity. Never adopt an unrelated GUID.
+                    if downloaded_guid.is_none() {
+                        continue;
+                    }
                     if let Some(ref tracked) = downloaded_guid {
                         if event_guid != Some(tracked.as_str()) {
                             continue;
@@ -18380,11 +18405,6 @@ async fn await_cdp_download(
                     }
                     match event.params.get("state").and_then(|v| v.as_str()) {
                         Some("completed") => {
-                            if downloaded_guid.is_none() {
-                                if let Some(guid) = event_guid {
-                                    downloaded_guid = Some(guid.to_string());
-                                }
-                            }
                             break;
                         }
                         Some("canceled") => {
@@ -23951,35 +23971,31 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         .filter(|&ms| ms > 0)
         .unwrap_or_else(|| state.timeout_ms(cmd));
 
-    let allowed_frames = active_page_frame_ids(mgr, &session_id).await;
     let rx = mgr.client.subscribe();
-
-    if let Some(path_str) = cmd.get("path").and_then(|v| v.as_str()) {
-        let (download_dir, dest) = prepare_download_destination(path_str)?;
-        let download_dir_str = download_dir
-            .to_str()
-            .ok_or("Download directory path is not valid UTF-8")?;
-        mgr.set_download_behavior(download_dir_str).await?;
-        return await_cdp_download(
-            rx,
-            &session_id,
-            timeout_ms,
-            Some(&download_dir),
-            Some(&dest),
-            (!allowed_frames.is_empty()).then_some(&allowed_frames),
-        )
-        .await;
+    let destination = cmd
+        .get("path")
+        .and_then(Value::as_str)
+        .map(prepare_download_destination)
+        .transpose()?;
+    if let Some((dir, _)) = &destination {
+        mgr.set_download_behavior(dir.to_str().ok_or("Invalid download directory")?)
+            .await?;
     }
-
-    await_cdp_download(
-        rx,
-        &session_id,
-        timeout_ms,
-        None,
-        None,
-        (!allowed_frames.is_empty()).then_some(&allowed_frames),
-    )
-    .await
+    let mut frames = active_page_frame_ids(mgr, &session_id).await?;
+    frames.extend(state.iframe_sessions.keys().cloned());
+    let (dir, dest) = destination
+        .as_ref()
+        .map(|(d, p)| (Some(d.as_path()), Some(p.as_path())))
+        .unwrap_or_default();
+    await_cdp_download(rx, &session_id, timeout_ms, dir, dest, Some(&frames))
+        .await
+        .map_err(|e| {
+            e.replacen(
+                "Timeout waiting for download to complete",
+                "Timeout waiting for download",
+                1,
+            )
+        })
 }
 
 async fn handle_window_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -35286,11 +35302,24 @@ mod cdp_download_tests {
         ))
         .unwrap();
 
-        // Now active tab A starts and completes download A.
+        // Progress for an already-running download must not decide the result.
+        for state in ["completed", "canceled"] {
+            tx.send(ev(
+                "Browser.downloadProgress",
+                json!({"guid":"previous","state":state}),
+            ))
+            .unwrap();
+        }
+        tx.send(ev(
+            "Page.frameAttached",
+            json!({"frameId":"new-child","parentFrameId":"frame-a"}),
+        ))
+        .unwrap();
+        // The click opened a new child frame to start its download.
         std::fs::write(dir.path().join("guid-a"), b"right-tab-file").unwrap();
         tx.send(ev(
             "Browser.downloadWillBegin",
-            json!({ "frameId": "frame-a", "guid": "guid-a", "suggestedFilename": "a.bin" }),
+            json!({ "frameId": "new-child", "guid": "guid-a", "suggestedFilename": "a.bin" }),
         ))
         .unwrap();
         tx.send(ev(

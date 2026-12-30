@@ -588,7 +588,7 @@ fn core_tools() -> Vec<Value> {
                 ("expression", json!({ "type": "string", "description": "Wait for this JS expression to become truthy." })),
                 ("text", json!({ "type": "string", "description": "Wait for this text to appear on the page." })),
                 ("download", json!({ "type": "boolean", "description": "Wait for a download to complete." })),
-                ("downloadPath", json!({ "type": "string", "description": "With download: save it to this path." })),
+                ("downloadPath", json!({ "type": "string", "description": "With download: arm before the download starts to save it to this path." })),
                 ("waitTimeoutMs", json!({ "type": "integer", "description": "How long to wait before giving up (distinct from the top-level timeoutMs)." })),
                 ("tabId", json!({ "type": "string", "description": "Target tab id (e.g. t2), label, or targetId (--tab)." })),
                 ("force", json!({ "type": "boolean", "description": "With tabId: act on a tab this session does not own (the user's own, or another session's), in place and in the background (--tab <handle> --force). Only when the user asked you to act on that tab; the result has forced: true and the tab's title and url." })),
@@ -822,6 +822,7 @@ fn extended_tools() -> Vec<Value> {
             "inputSchema": build_schema(obj(&[
                 ("selector", json!({ "type": "string", "description": "CSS selector or @ref that triggers the download." })),
                 ("path", json!({ "type": "string", "description": "Local file path to save the download to." })),
+                ("downloadTimeoutMs", json!({"type":"integer", "minimum":1,"description":"Download timeout in milliseconds."})),
             ]), &["selector", "path"]),
         }),
         json!({
@@ -830,6 +831,7 @@ fn extended_tools() -> Vec<Value> {
             "inputSchema": build_schema(obj(&[
                 ("url", json!({ "type": "string", "description": "HTTP(S) URL to download." })),
                 ("path", json!({ "type": "string", "description": "Optional local destination. Omit to keep Chrome's normal download path." })),
+                ("downloadTimeoutMs", json!({"type":"integer", "minimum":1,"description":"Download timeout in milliseconds."})),
             ]), &["url"]),
         }),
         json!({
@@ -2519,20 +2521,42 @@ fn call_upload(arguments: &Value) -> Result<Value, ProtocolError> {
     run_tool(arguments, args)
 }
 
-/// `download <selector> <path>`.
+fn download_args(arguments: &Value, url: bool) -> Result<Vec<String>, ProtocolError> {
+    let mut args = vec![if url { "download-url" } else { "download" }.to_owned()];
+    if let Some(ms) = optional_u64(arguments, "downloadTimeoutMs")? {
+        args.push(format!("--timeout={ms}"));
+    }
+    args.push("--".into());
+    args.push(required_string(
+        arguments,
+        if url { "url" } else { "selector" },
+    )?);
+    if url {
+        if let Some(path) = optional_string(arguments, "path")? {
+            args.push(path);
+        }
+    } else {
+        args.push(required_string(arguments, "path")?);
+    }
+    Ok(args)
+}
+
 fn call_download(arguments: &Value) -> Result<Value, ProtocolError> {
-    let selector = required_string(arguments, "selector")?;
-    let path = required_string(arguments, "path")?;
-    run_tool(arguments, vec!["download".to_string(), selector, path])
+    run_tool(arguments, download_args(arguments, false)?)
 }
 
 fn call_download_url(arguments: &Value) -> Result<Value, ProtocolError> {
-    let url = required_string(arguments, "url")?;
-    let mut args = vec!["download-url".to_string(), url];
-    if let Some(path) = optional_string(arguments, "path")? {
-        args.push(path);
+    run_tool(arguments, download_args(arguments, true)?)
+}
+
+#[test]
+fn download_arguments_preserve_literal_paths() {
+    for url in [false, true] {
+        let args = download_args(&json!({"url":"https://example.org","selector":"#a","path":"--timeout=2","downloadTimeoutMs":99999}),url).ok().expect("valid download arguments");
+        assert_eq!(args[1], "--timeout=99999");
+        assert_eq!(args[2], "--");
+        assert_eq!(args[4], "--timeout=2");
     }
-    run_tool(arguments, args)
 }
 
 fn call_downloads(arguments: &Value) -> Result<Value, ProtocolError> {
@@ -2593,7 +2617,13 @@ fn run_tool(arguments: &Value, mut args: Vec<String>) -> Result<Value, ProtocolE
     } else {
         args.extend(common);
     }
-    let timeout_ms = optional_u64(arguments, "timeoutMs")?.unwrap_or(DEFAULT_TIMEOUT_MS);
+    let budget = match args.first().map(String::as_str) {
+        Some("download" | "download-url") => optional_u64(arguments, "downloadTimeoutMs")?,
+        Some("wait") => optional_u64(arguments, "waitTimeoutMs")?,
+        _ => None,
+    };
+    let timeout_ms = optional_u64(arguments, "timeoutMs")?
+        .unwrap_or_else(|| DEFAULT_TIMEOUT_MS.saturating_add(budget.unwrap_or(0)));
 
     let mut run = run_cli(&args, timeout_ms)
         .map_err(|e| ProtocolError::invalid_params(format!("Failed to run chrome-use: {}", e)))?;

@@ -1726,8 +1726,10 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
         // Other commands forward only the arguments after it (#125).
         if naming
             || result.first().is_some_and(|s| {
-                matches!(s.as_str(), "find" | "fill" | "download" | "download-url" | "download-start")
-                    || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
+                matches!(
+                    s.as_str(),
+                    "find" | "fill" | "download" | "download-url" | "download-start"
+                ) || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
             })
         {
             result.push("--".to_string());

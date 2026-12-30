@@ -315,6 +315,7 @@ pub fn category_of(action: &str, cmd: &Value) -> Option<&'static str> {
         "fill" | "type" | "inserttext" | "keyboard" | "press" | "form_fill" | "setvalue"
         | "paste" | "select_text" => Some("typing"),
         "upload" => Some("upload"),
+        "waitfordownload" if cmd["path"].is_string() => Some("download"),
         "download" | "download_url" => Some("download"),
         _ => None,
     }
