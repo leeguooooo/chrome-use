@@ -2627,9 +2627,13 @@ fn main() {
         }
         return;
     }
+    let download = matches!(
+        clean.first().map(String::as_str),
+        Some("download" | "download-url" | "download-start")
+    );
     let has_help = args
         .iter()
-        .take_while(|a| !naming || *a != "--")
+        .take_while(|a| !(naming || download) || *a != "--")
         .any(|a| a == "--help" || a == "-h");
     let has_version = flags::wants_version(&args, &clean);
 
