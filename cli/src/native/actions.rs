@@ -1061,6 +1061,8 @@ pub struct DaemonState {
     pub site_session_allow_kinds: Vec<(String, String)>,
     pub har_recording: bool,
     pub har_entries: Vec<HarEntry>,
+    pub ws_capture: super::stream_capture::WsCaptureController,
+    pub sse_capture: super::stream_capture::SseCaptureController,
     /// `teach start` .. `teach stop`: the user's actions being recorded.
     pub teach: Option<super::teach::Recording>,
     pub confirm_actions: Option<ConfirmActions>,
@@ -1242,6 +1244,8 @@ impl DaemonState {
             site_session_allow_kinds: Vec::new(),
             har_recording: false,
             har_entries: Vec::new(),
+            ws_capture: Default::default(),
+            sse_capture: Default::default(),
             teach: None,
             confirm_actions: ConfirmActions::from_env(),
             inspect_server: None,
@@ -2451,6 +2455,8 @@ impl Drop for DaemonState {
         if let Some(task) = self.dialog_handler_task.take() {
             task.abort();
         }
+        self.ws_capture.abort_task();
+        self.sse_capture.abort_task();
     }
 }
 
@@ -2881,7 +2887,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             | "deny"
             | "close"
             | "upgrade_handoff"
-            | "har_stop"
+            | "har_stop" | "ws_read" | "ws_stop" | "sse_read" | "sse_stop"
             | "teach_stop"
             | "teach_status"
             | "credentials_set"
@@ -3681,6 +3687,12 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "teach_stop" => super::teach::handle_stop(cmd, state).await,
             "teach_status" => super::teach::handle_status(state),
             "har_stop" => handle_har_stop(cmd, state).await,
+            "ws_start" => handle_ws_start(cmd, state).await,
+            "ws_read" => handle_ws_read(cmd, state),
+            "ws_stop" => handle_ws_stop(cmd, state).await,
+            "sse_start" => handle_sse_start(cmd, state).await,
+            "sse_read" => handle_sse_read(cmd, state),
+            "sse_stop" => handle_sse_stop(cmd, state).await,
             "route" => handle_route(cmd, state).await,
             "unroute" => handle_unroute(cmd, state).await,
             "requests" => handle_requests(cmd, state).await,
@@ -8476,17 +8488,113 @@ async fn handle_keep(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         "as": if was_owned { Some(reason) } else { None },
         "previously": previously,
         "note": if was_owned {
-            "tab left for the user — exempt from auto-close, removed from the session tab group"
+            "tab left for the user — exempt from this session's auto-close"
         } else {
             "this session did not create this tab, so there was nothing to release: it was already              exempt from auto-close. No keep reason was recorded."
         },
     }))
 }
 
-/// `done [--keep <tab>]...` — the agent's task is over. Each kept tab is left
-/// for the user the way `keep` leaves one: no longer owned, out of the
-/// session's tab group, recorded as kept, and (0.5.77+) released by the
-/// extension so it is a plain tab with no debugger attached. Then the session
+/// Old workers echoed the tab id even when ungroup failed, and reported
+/// ownership release even if detach failed. Only trust explicit step results
+/// for the requested tab. Do not forward arbitrary Chrome error text.
+fn done_handoff(
+    target: &str,
+    session: &str,
+    group: Result<Value, String>,
+    release: Result<Value, String>,
+    notes: &mut Vec<String>,
+) -> Value {
+    let mut row = json!({ "targetId": target, "wasOwned": true });
+    let tab_id = super::browser::relay_chrome_tab_id(session);
+    let mut unsupported = Vec::new();
+    // ab-connect 0.7.3 and older answer `{ungrouped: <tab id>}` and
+    // `{released: true, tabId}`: the steps ran, their outcomes are not told.
+    let old_reply = |r: &Result<Value, String>, key: &str| {
+        r.as_ref()
+            .is_ok_and(|v| v.get("audioRestored").is_none() && !v[key].is_null())
+    };
+    let unreported = old_reply(&group, "ungrouped")
+        && release
+            .as_ref()
+            .is_ok_and(|v| v["released"] == true && v.get("detached").is_none());
+    let mut reply = |method: &'static str, result: Result<Value, String>| match result {
+        Ok(v) if v["targetId"] == target => v,
+        Ok(v) if tab_id.is_some() && v["tabId"].as_i64() == tab_id => v,
+        Ok(v) if v["released"] == false && v["reason"] == "not-attached" => {
+            json!({"released": false, "reason": "not-attached"})
+        }
+        Ok(_) => Value::Null,
+        Err(error) => {
+            // The relay wraps a worker's string error in a -32000 envelope.
+            let detail = error
+                .strip_prefix(&format!("CDP error ({method}): "))
+                .unwrap_or(&error);
+            let parsed = serde_json::from_str::<Value>(detail).unwrap_or_default();
+            let message = parsed["message"].as_str().unwrap_or(detail);
+            if parsed["code"] == -32601
+                || super::browser::extension_method_unsupported(message, method)
+            {
+                unsupported.push(method);
+            }
+            Value::Null
+        }
+    };
+    let group = reply("ABExt.ungroupTab", group);
+    let release = reply("ABExt.releaseOwnedTab", release);
+    // Release retries audio restoration. Prefer its final result, even when
+    // the first attempt failed, or use the earlier evidence on older workers.
+    let audio = release
+        .get("audioRestored")
+        .unwrap_or(&group["audioRestored"]);
+    let mut issues = Vec::new();
+    if !unsupported.is_empty() {
+        issues.push(format!(
+            "unsupported by this extension: {}",
+            unsupported.join(", ")
+        ));
+        row["unsupported"] = json!(unsupported);
+    }
+    if let Some(reason @ ("not-attached" | "not-owned" | "target-mismatch")) =
+        release["reason"].as_str()
+    {
+        row["releaseReason"] = json!(reason);
+        issues.push(reason.to_string());
+    }
+    for (key, label, value) in [
+        ("ungrouped", "group removal", &group["ungrouped"]),
+        ("audioRestored", "audio restoration", audio),
+        (
+            "released",
+            "extension ownership release",
+            &release["released"],
+        ),
+        ("detached", "debugger detach", &release["detached"]),
+    ] {
+        row[key] = json!(value.as_bool());
+        match value.as_bool() {
+            Some(true) => {}
+            Some(false) => issues.push(format!("{label} failed")),
+            None if unreported => {}
+            None => issues.push(format!("{label} unverified")),
+        }
+    }
+    if unreported {
+        issues.push(
+            "this chrome-use extension does not report the handoff steps; update it to have \
+             them confirmed"
+                .to_string(),
+        );
+    }
+    if !issues.is_empty() {
+        notes.push(format!("{target} kept: {}", issues.join(", ")));
+    }
+    row
+}
+
+/// `done [--keep <tab>]...` — the agent's task is over. Protect each kept tab
+/// from close before asking the extension to hand it back. The reply says
+/// which steps the extension confirmed for each tab. Then the session
 /// ends exactly as `close` ends it: every other tab it opened is closed and
 /// read back, adopted and lent tabs stay, and the daemon exits.
 ///
@@ -8524,13 +8632,31 @@ async fn handle_done(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         for spec in &specs {
             tabs.push(mgr.resolve_tab_spec(spec)?);
         }
-        tabs.dedup_by(|a, b| a.0 == b.0);
+        if !mgr.is_cdp_connection() {
+            return Err(
+                "done --keep cannot leave tabs in a browser launched by this session. \
+                 Ending the session closes the browser. Save the pages before running done."
+                    .into(),
+            );
+        }
+        let mut seen = HashSet::new();
+        tabs.retain(|(target, _)| seen.insert(target.clone()));
         let owned = mgr.created_target_ids();
+        let mut handoffs = Vec::new();
         for (target_id, session_id) in tabs {
             // Only this session's own tabs are handed over. A tab the user
             // lent or the agent adopted is the user's already and stays as it
             // is; a blank tab is nothing the user needs.
             if !owned.contains(&target_id) {
+                if session
+                    .as_deref()
+                    .is_some_and(|s| crate::connection::read_kept_tabs(s).contains_key(&target_id))
+                {
+                    notes.push(format!(
+                        "{target_id} was already kept by an earlier command"
+                    ));
+                    continue;
+                }
                 notes.push(format!(
                     "{target_id} left open as it was: it is not a tab this session opened, so \
                      `done` neither kept nor closed it"
@@ -8544,38 +8670,48 @@ async fn handle_done(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
                 notes.push(format!("{target_id} was not kept: it is a blank tab"));
                 continue;
             }
-            // Only a tab this session created is handed over: an adopted or
-            // lent tab is the user's already, and may sit in a group of theirs.
-            let was_owned = mgr.unown_target(&target_id)?;
-            if was_owned {
-                // Out of the group while the extension still holds it; sent on
-                // the tab's session, which is how the extension finds the tab.
-                let _ = mgr
-                    .client
-                    .send_command_typed::<_, Value>(
-                        "ABExt.ungroupTab",
-                        &json!({ "sessionId": session_id, "targetId": target_id }),
-                        Some(&session_id),
-                    )
-                    .await;
+            // Protect *all* deliverables before the first fallible relay call.
+            // A partial handoff must never restore deletion rights.
+            if mgr.unown_target(&target_id)? {
                 if let Some(session) = session.as_deref() {
                     crate::connection::set_kept_tab(session, &target_id, "deliverable")?;
                 }
-                // An older extension does not know it; the tab then stays
-                // attached until Chrome restarts, which is how `keep` always was.
-                let _ = mgr
-                    .client
-                    .send_command_typed::<_, Value>(
-                        "ABExt.releaseOwnedTab",
-                        &json!({ "sessionId": session_id, "targetId": target_id }),
-                        Some(&session_id),
-                    )
-                    .await;
+                handoffs.push((target_id, session_id));
             }
-            kept.push(json!({ "targetId": target_id, "wasOwned": was_owned }));
+        }
+        let on_relay = mgr.on_relay();
+        for (target, session) in handoffs {
+            if !on_relay {
+                kept.push(json!({ "targetId": target, "wasOwned": true }));
+                continue;
+            }
+            // Ungroup while the extension still owns the tab. Even when that
+            // fails, attempt release on the same page session.
+            let params = json!({ "sessionId": session, "targetId": target });
+            let group = mgr
+                .client
+                .send_command_typed("ABExt.ungroupTab", &params, Some(&session))
+                .await;
+            let release = mgr
+                .client
+                .send_command_typed("ABExt.releaseOwnedTab", &params, Some(&session))
+                .await;
+            kept.push(done_handoff(&target, &session, group, release, &mut notes));
         }
     }
-    let mut out = handle_close(&json!({ "action": "close" }), state).await?;
+    let mut out = match handle_close(&json!({ "action": "close" }), state).await {
+        Ok(out) => out,
+        // The kept tabs are already the user's; only the rest is unfinished.
+        Err(error) if !kept.is_empty() => {
+            let names: Vec<&str> = kept.iter().filter_map(|k| k["targetId"].as_str()).collect();
+            let mut said = format!("{error} Already kept for the user: {}.", names.join(", "));
+            if !notes.is_empty() {
+                said.push_str(&format!(" {}.", notes.join("; ")));
+            }
+            return Err(said);
+        }
+        Err(error) => return Err(error),
+    };
     out["done"] = json!(true);
     out["kept"] = json!(kept);
     if !notes.is_empty() {
@@ -8934,7 +9070,9 @@ async fn handle_close_after_recovery(
             merged
                 .ownership_dropped
                 .extend(closed_here.ownership_dropped.clone());
-            return Err(merged.incomplete_error());
+            return Err(merged.incomplete_error(
+                cmd.get("forgetUntracked").and_then(Value::as_bool) == Some(true),
+            ));
         }
         let earlier = std::mem::replace(&mut report, closed_here);
         report.tabs_closed.splice(0..0, earlier.tabs_closed);
@@ -18027,6 +18165,16 @@ async fn handle_set_media(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     Ok(json!({ "set": true }))
 }
 
+const DEFAULT_DOWNLOAD_TIMEOUT_MS: u64 = 30_000;
+
+fn download_timeout_ms(cmd: &Value) -> u64 {
+    cmd.get("timeout")
+        .or_else(|| cmd.get("timeout_ms"))
+        .and_then(|v| v.as_u64())
+        .filter(|&ms| ms > 0)
+        .unwrap_or(DEFAULT_DOWNLOAD_TIMEOUT_MS)
+}
+
 async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let selector = cmd
         .get("selector")
@@ -18036,6 +18184,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         .get("path")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'path' parameter")?;
+    let timeout_ms = download_timeout_ms(cmd);
 
     let (download_dir, dest) = prepare_download_destination(path_str)?;
     let download_dir_str = download_dir
@@ -18060,7 +18209,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     {
         if relay_supports_downloads(mgr).await {
             let filename = dest.file_name().and_then(|name| name.to_str());
-            let result = extension_download_url(mgr, &url, filename, 30_000).await?;
+            let result = extension_download_url(mgr, &url, filename, timeout_ms).await?;
             let source = result
                 .get("filename")
                 .and_then(Value::as_str)
@@ -18081,8 +18230,19 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     // Set download behavior to save to the parent directory
     mgr.set_download_behavior(download_dir_str).await?;
 
+    // Collect the initiating tab's frame IDs before clicking so Browser-domain
+    // download events from unrelated background tabs are ignored.
+    let mut allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
+    if let Some(frame) = super::element::parse_ref(selector)
+        .and_then(|r| state.ref_map.get(&r))
+        .and_then(|e| e.frame_id.as_ref())
+        .filter(|f| state.iframe_sessions.contains_key(*f))
+    {
+        allowed_frames.insert(frame.clone());
+    }
+
     // Subscribe to CDP events before clicking so we don't miss the download event
-    let mut rx = mgr.client.subscribe();
+    let rx = mgr.client.subscribe();
 
     // Click the element to trigger the download
     interaction::click(
@@ -18096,46 +18256,196 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     )
     .await?;
 
-    // Wait for download to complete
-    const DOWNLOAD_TIMEOUT: tokio::time::Duration = tokio::time::Duration::from_secs(30);
-    let deadline = tokio::time::Instant::now() + DOWNLOAD_TIMEOUT;
+    await_cdp_download(
+        rx,
+        &session_id,
+        timeout_ms,
+        Some(&download_dir),
+        Some(&dest),
+        (!allowed_frames.is_empty()).then_some(&allowed_frames),
+        Vec::new(),
+    )
+    .await
+}
+
+fn collect_frame_tree_ids(node: &Value, out: &mut HashSet<String>) {
+    if let Some(id) = node
+        .get("frame")
+        .and_then(|f| f.get("id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.insert(id.to_string());
+    }
+    if let Some(children) = node.get("childFrames").and_then(Value::as_array) {
+        for child in children {
+            collect_frame_tree_ids(child, out);
+        }
+    }
+}
+
+async fn active_page_frame_ids(
+    mgr: &BrowserManager,
+    session_id: &str,
+) -> Result<HashSet<String>, String> {
+    page_frames_before(
+        mgr,
+        session_id,
+        tokio::time::Instant::now() + Duration::from_secs(2),
+    )
+    .await
+}
+
+async fn page_frames_before(
+    mgr: &BrowserManager,
+    session_id: &str,
+    deadline: tokio::time::Instant,
+) -> Result<HashSet<String>, String> {
+    let mut ids = HashSet::new();
+    let probe = mgr
+        .client
+        .send_command_no_params("Page.getFrameTree", Some(session_id));
+    if let Ok(Ok(tree)) = tokio::time::timeout_at(deadline, probe).await {
+        if let Some(root) = tree.get("frameTree") {
+            collect_frame_tree_ids(root, &mut ids);
+        }
+    }
+    if ids.is_empty() {
+        return Err("Cannot identify the initiating download frame".into());
+    }
+    ids.extend(mgr.client.child_frame_ids(session_id));
+    Ok(ids)
+}
+
+async fn await_cdp_download(
+    mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+    session_id: &str,
+    timeout_ms: u64,
+    download_dir: Option<&std::path::Path>,
+    dest: Option<&std::path::Path>,
+    allowed_frames: Option<&HashSet<String>>,
+    pending: Vec<CdpEvent>,
+) -> Result<Value, String> {
+    let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
+    let mut allowed_frames = allowed_frames.cloned();
+    let mut pending = pending.into_iter();
     let mut downloaded_guid: Option<String> = None;
+    let mut suggested_filename: Option<String> = None;
+    let mut ignored_guids: HashSet<String> = HashSet::new();
 
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err("Timeout waiting for download to complete".to_string());
+            return Err(format!(
+                "Timeout waiting for download to complete after {}ms",
+                timeout_ms
+            ));
         }
 
-        match tokio::time::timeout(remaining, rx.recv()).await {
+        let next = match pending.next() {
+            Some(begin) => Ok(Ok(begin)),
+            None => tokio::time::timeout(remaining, rx.recv()).await,
+        };
+        match next {
             Ok(Ok(event)) => {
                 // Browser-domain download events may arrive without a sessionId
                 // or with a different sessionId than the page session, so we
-                // accept them regardless. Page-domain events are matched by
-                // session to avoid cross-tab confusion.
-                let is_page_session = event.session_id.as_deref() == Some(&session_id);
+                // correlate them via `frameId` when known. Page-domain events
+                // are matched by session to avoid cross-tab confusion.
+                let is_page_session = event.session_id.as_deref() == Some(session_id);
+                // A click may synchronously create the iframe that starts the export.
+                if event.method == "Page.frameAttached" {
+                    if let (Some(frames), Some(parent), Some(child)) = (
+                        allowed_frames.as_mut(),
+                        event.params["parentFrameId"].as_str(),
+                        event.params["frameId"].as_str(),
+                    ) {
+                        if frames.contains(parent) {
+                            frames.insert(child.to_owned());
+                        }
+                    }
+                    continue;
+                }
                 let is_download_event = |method: &str, browser_method: &str, page_method: &str| {
                     method == browser_method || (method == page_method && is_page_session)
                 };
 
-                // Capture the GUID from downloadWillBegin
+                // Capture the initiating page's download GUID and suggested
+                // filename from downloadWillBegin. Ignore unrelated tabs'
+                // downloads and record their GUIDs so their progress events
+                // cannot complete or cancel this wait.
                 if is_download_event(
                     &event.method,
                     "Browser.downloadWillBegin",
                     "Page.downloadWillBegin",
                 ) {
-                    if let Some(guid) = event.params.get("guid").and_then(|v| v.as_str()) {
-                        downloaded_guid = Some(guid.to_string());
+                    let event_guid = event
+                        .params
+                        .get("guid")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    if event.method == "Browser.downloadWillBegin" {
+                        if let Some(frames) = allowed_frames.as_ref().filter(|f| !f.is_empty()) {
+                            let event_frame = event
+                                .params
+                                .get("frameId")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty());
+                            if let Some(fid) = event_frame {
+                                if !frames.contains(fid) {
+                                    if let Some(guid) = event_guid {
+                                        ignored_guids.insert(guid.to_string());
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if downloaded_guid.is_none() {
+                        if let Some(guid) = event_guid {
+                            downloaded_guid = Some(guid.to_string());
+                        }
+                        if let Some(name) = event
+                            .params
+                            .get("suggestedFilename")
+                            .and_then(|v| v.as_str())
+                        {
+                            if !name.is_empty() {
+                                suggested_filename = Some(name.to_string());
+                            }
+                        }
                     }
                 }
-                // Check for download completion or cancellation
+                // Check for download completion or cancellation, scoped to the
+                // tracked GUID whenever one has been recorded.
                 if is_download_event(
                     &event.method,
                     "Browser.downloadProgress",
                     "Page.downloadProgress",
                 ) {
+                    let event_guid = event
+                        .params
+                        .get("guid")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    if let Some(guid) = event_guid {
+                        if ignored_guids.contains(guid) {
+                            continue;
+                        }
+                    }
+                    // Progress alone has no frame identity. Never adopt an unrelated GUID.
+                    if downloaded_guid.is_none() {
+                        continue;
+                    }
+                    if let Some(ref tracked) = downloaded_guid {
+                        if event_guid != Some(tracked.as_str()) {
+                            continue;
+                        }
+                    }
                     match event.params.get("state").and_then(|v| v.as_str()) {
-                        Some("completed") => break,
+                        Some("completed") => {
+                            break;
+                        }
                         Some("canceled") => {
                             return Err("Download was canceled".to_string());
                         }
@@ -18145,13 +18455,24 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             }
             Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
             Ok(Err(_)) => return Err("Event stream closed".to_string()),
-            Err(_) => return Err("Timeout waiting for download to complete".to_string()),
+            Err(_) => {
+                return Err(format!(
+                    "Timeout waiting for download to complete after {}ms",
+                    timeout_ms
+                ))
+            }
         }
     }
 
-    // With "allowAndName" behavior, Chrome saves the file using the GUID as filename.
-    // Rename it to the user-requested filename.
-    if let Some(guid) = downloaded_guid {
+    if let (Some(download_dir), Some(dest)) = (download_dir, dest) {
+        // With "allowAndName" behavior, Chrome writes the file under `<download_dir>/<guid>`.
+        // Always require that exact GUID file to materialize instead of falling back to a
+        // pre-existing file at `dest`, which would silently return stale data on failure.
+        let Some(guid) = downloaded_guid else {
+            return Err(
+                "Download completed but could not determine the downloaded file name".to_string(),
+            );
+        };
         let guid_path = download_dir.join(&guid);
         // Chrome may still be flushing the file to disk after signalling
         // completion; wait briefly for it to appear.
@@ -18161,32 +18482,29 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             }
             tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
         }
-        if guid_path.exists() {
-            std::fs::rename(&guid_path, &dest)
-                .map_err(|e| format!("Failed to rename downloaded file: {}", e))?;
-        } else {
-            // The file might have been saved under its original name instead
-            // of the GUID (e.g. when Chrome falls back to "allow" behavior).
-            if !dest.exists() {
-                return Err(format!(
-                    "Downloaded file not found at expected path (GUID: {})",
-                    guid
-                ));
-            }
+        if !guid_path.exists() {
+            return Err(format!(
+                "Downloaded file not found at expected path (GUID: {})",
+                guid
+            ));
         }
-    } else {
-        // GUID capture failed -- the file may have been saved under its original name
-        // by Chrome. Only return success if dest already exists (avoid touching
-        // unrelated files in the directory).
-        if !dest.exists() {
-            return Err(
-                "Download completed but could not determine the downloaded file name".to_string(),
-            );
+        move_downloaded_file(&guid_path, dest)?;
+
+        let mut out = json!({ "path": dest.to_string_lossy().to_string() });
+        if let Some(name) = suggested_filename {
+            out["suggestedFilename"] = json!(name);
         }
+        return Ok(out);
     }
 
-    let dest_str = dest.to_string_lossy().to_string();
-    Ok(json!({ "path": dest_str }))
+    let mut out = json!({ "completed": true });
+    if let Some(guid) = downloaded_guid {
+        out["guid"] = json!(guid);
+    }
+    if let Some(name) = suggested_filename {
+        out["suggestedFilename"] = json!(name);
+    }
+    Ok(out)
 }
 
 fn prepare_download_destination(path_str: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -18491,6 +18809,7 @@ async fn download_blob_url(
     iframe_sessions: &HashMap<String, String>,
     url: &str,
     dest: &std::path::Path,
+    deadline: tokio::time::Instant,
 ) -> Result<Value, String> {
     let js = format!(
         r#"(async () => {{
@@ -18582,9 +18901,25 @@ async fn download_blob_url(
         .get("b64")
         .and_then(Value::as_str)
         .ok_or("blob: download returned no data")?;
+    let check_deadline = || {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("blob: download timed out before finalization".to_string());
+        }
+        Ok(())
+    };
+    check_deadline()?;
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64)
         .map_err(|e| format!("blob: download returned undecodable data: {e}"))?;
-    std::fs::write(dest, &bytes).map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+    check_deadline()?;
+    let mut staged =
+        tempfile::NamedTempFile::new_in(dest.parent().ok_or("Missing download directory")?)
+            .map_err(|e| format!("Failed to stage {}: {e}", dest.display()))?;
+    std::io::Write::write_all(&mut staged, &bytes)
+        .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+    check_deadline()?;
+    staged
+        .persist(dest)
+        .map_err(|e| format!("Failed to finalize {}: {e}", dest.display()))?;
 
     Ok(json!({
         "path": dest.to_string_lossy(),
@@ -18606,6 +18941,12 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
     }
 
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let timeout_ms = cmd
+        .get("timeout")
+        .or_else(|| cmd.get("timeout_ms"))
+        .and_then(Value::as_u64)
+        .filter(|&ms| ms > 0)
+        .unwrap_or_else(|| state.timeout_ms(cmd).max(DEFAULT_DOWNLOAD_TIMEOUT_MS));
 
     // A blob never goes through the extension's download machinery — its bytes
     // live in the page, and that's where we read them (#169).
@@ -18616,7 +18957,13 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
              `download-url <blob:…> <path>`",
         )?;
         let (_, dest) = prepare_download_destination(path_str)?;
-        return download_blob_url(mgr, &state.iframe_sessions, url, &dest).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+        return tokio::time::timeout_at(
+            deadline,
+            download_blob_url(mgr, &state.iframe_sessions, url, &dest, deadline),
+        )
+        .await
+        .map_err(|_| format!("blob: download timed out after {}ms", timeout_ms))?;
     }
 
     if !relay_supports_downloads(mgr).await {
@@ -18625,8 +18972,6 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
                 .to_string(),
         );
     }
-
-    let timeout_ms = state.timeout_ms(cmd);
     if let Some(path_str) = cmd.get("path").and_then(Value::as_str) {
         let (_, dest) = prepare_download_destination(path_str)?;
         let filename = dest.file_name().and_then(|name| name.to_str());
@@ -19970,7 +20315,24 @@ async fn execute_command_recovering_inner(cmd: &Value, state: &mut DaemonState) 
             }
         }
     }
-    let first = execute_command(cmd, state).await;
+    // Nor for a read allowed to touch the clipboard or the user's window.
+    let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay)
+        && !["allowClipboardFallback", "allowWindowRestore"]
+            .iter()
+            .any(|flag| cmd[*flag] == true);
+    let mut first = execute_command(cmd, state).await;
+    // The connection to the user's Chrome dropped under a read: nothing can
+    // have happened twice, so reconnect (every command does when it finds the
+    // connection dead, and refuses if this session's tab is not there) and
+    // read again, once (#1020). Not for a browser this session launched: that
+    // one is gone, and its replacement would be read as if it were the page.
+    if relay
+        && only_reads(action)
+        && connection_dropped(&first)
+        && !clipboard_fallback_stopped(&first)
+    {
+        first = Box::pin(execute_command(cmd, state)).await;
+    }
     if is_kept_ref_refusal(&first) || clipboard_fallback_stopped(&first) {
         return first;
     }
@@ -20259,6 +20621,42 @@ fn reads_rendered_page(action: &str) -> bool {
             | "boundingbox"
             | "find"
     )
+}
+
+/// Commands that change nothing in the page, the browser or the session.
+/// Narrower than `safe_to_repeat`: writing a value twice ends the same but
+/// fires the page's handlers twice.
+fn only_reads(action: &str) -> bool {
+    matches!(
+        action,
+        "snapshot"
+            | "url"
+            | "title"
+            | "content"
+            | "read"
+            | "screenshot"
+            | "frames"
+            | "inputvalue"
+            | "gettext"
+            | "innertext"
+            | "innerhtml"
+            | "getattribute"
+            | "isvisible"
+            | "isenabled"
+            | "ischecked"
+            | "count"
+            | "boundingbox"
+            | "styles"
+    )
+}
+
+/// The reply was lost with the connection itself, not refused or timed out.
+fn connection_dropped(out: &Value) -> bool {
+    out["success"] == false
+        && out["error"].as_str().is_some_and(|e| {
+            e.contains(super::cdp::client::REPLY_LOST)
+                || e.contains(super::cdp::client::SEND_FAILED)
+        })
 }
 
 /// Commands that leave the page as they found it, or set it to the same end
@@ -23637,40 +24035,57 @@ async fn handle_responsebody(cmd: &Value, state: &DaemonState) -> Result<Value, 
 async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
-    let timeout_ms = state.timeout_ms(cmd);
+    let timeout_ms = cmd
+        .get("timeout")
+        .or_else(|| cmd.get("timeout_ms"))
+        .and_then(|v| v.as_u64())
+        .filter(|&ms| ms > 0)
+        .unwrap_or_else(|| state.timeout_ms(cmd));
 
-    let mut rx = mgr.client.subscribe();
-    let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
-
-    loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            return Err("Timeout waiting for download".to_string());
-        }
-
-        match tokio::time::timeout(remaining, rx.recv()).await {
-            Ok(Ok(event)) => {
-                // Browser-domain events may arrive without a sessionId;
-                // Page-domain events are matched by session.
-                let is_page_session = event.session_id.as_deref() == Some(&session_id);
-                let is_progress = event.method == "Browser.downloadProgress"
-                    || (event.method == "Page.downloadProgress" && is_page_session);
-
-                if is_progress
-                    && event.params.get("state").and_then(|v| v.as_str()) == Some("completed")
-                {
-                    let path = cmd
-                        .get("path")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("download");
-                    return Ok(json!({ "path": path }));
-                }
-            }
-            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
-            Ok(Err(_)) => return Err("Event stream closed".to_string()),
-            Err(_) => return Err("Timeout waiting for download".to_string()),
-        }
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+    let (rx, pending) = mgr.client.subscribe_downloads();
+    let destination = cmd
+        .get("path")
+        .and_then(Value::as_str)
+        .map(prepare_download_destination)
+        .transpose()?;
+    if let Some((dir, _)) = &destination {
+        mgr.set_download_behavior(dir.to_str().ok_or("Invalid download directory")?)
+            .await?;
     }
+    // A navigation to a slow attachment can block Page.getFrameTree until
+    // Chrome recognizes the response. Keep listening within the same budget.
+    let frames = page_frames_before(mgr, &session_id, deadline).await;
+    let remaining = deadline
+        .saturating_duration_since(tokio::time::Instant::now())
+        .as_millis() as u64;
+    if remaining == 0 {
+        return Err(format!("Timeout waiting for download after {timeout_ms}ms"));
+    }
+    let frames = frames?;
+    let (dir, dest) = destination
+        .as_ref()
+        .map(|(d, p)| (Some(d.as_path()), Some(p.as_path())))
+        .unwrap_or_default();
+    // A new destination applies only to downloads started after setting it.
+    let pending = if dest.is_none() { pending } else { Vec::new() };
+    await_cdp_download(
+        rx,
+        &session_id,
+        remaining,
+        dir,
+        dest,
+        Some(&frames),
+        pending,
+    )
+    .await
+    .map_err(|e| {
+        e.replacen(
+            "Timeout waiting for download to complete",
+            "Timeout waiting for download",
+            1,
+        )
+    })
 }
 
 async fn handle_window_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -23904,6 +24319,114 @@ async fn handle_har_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     std::fs::write(&path, har_str).map_err(|e| format!("Failed to write HAR: {}", e))?;
 
     Ok(json!({ "path": path, "requestCount": request_count }))
+}
+
+/// Enable CDP `Network` on the active page and any attached cross-origin
+/// iframe sessions, returning the set of armed session IDs.
+async fn arm_network_sessions(
+    state: &DaemonState,
+) -> Result<
+    (
+        Arc<super::cdp::client::CdpClient>,
+        std::collections::HashSet<String>,
+    ),
+    String,
+> {
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let session_id = mgr.active_session_id()?.to_string();
+    mgr.client
+        .send_command_no_params("Network.enable", Some(&session_id))
+        .await?;
+
+    let mut sessions = std::collections::HashSet::new();
+    sessions.insert(session_id.clone());
+    if state.iframe_sessions.is_empty() {
+        return Ok((mgr.client.clone(), sessions));
+    }
+    // The daemon also tracks OOPIFs from background tabs. Never enable a
+    // capture on a session unless it belongs to the initiating page.
+    let frames = active_page_frame_ids(mgr, &session_id)
+        .await
+        .map_err(|_| "Cannot identify the capture tab's frames".to_string())?;
+    for (fid, iframe_sid) in &state.iframe_sessions {
+        if !frames.contains(fid) {
+            continue;
+        }
+        if mgr
+            .client
+            .send_command_no_params("Network.enable", Some(iframe_sid.as_str()))
+            .await
+            .is_ok()
+        {
+            sessions.insert(iframe_sid.clone());
+        }
+    }
+    Ok((Arc::clone(&mgr.client), sessions))
+}
+
+async fn handle_ws_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    state.ws_capture.start(client, sessions, url_pattern);
+    let mut out = json!({ "started": true, "transport": "ws", "onlyNewSockets": true });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(false)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.ws_capture.read(cursor, limit, url_filter))
+}
+
+async fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(true)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.ws_capture.stop(cursor).await)
+}
+
+async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    if state.browser.as_ref().is_some_and(|mgr| mgr.on_relay())
+        && !crate::connect::relay_ext_version_driving()
+            .as_deref()
+            .is_some_and(|v| v == "0.7.5" || crate::upgrade::version_is_newer(v, "0.7.5"))
+    {
+        return Err(
+            "SSE capture needs ab-connect 0.7.5 or newer. Update and reconnect the extension."
+                .into(),
+        );
+    }
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    let on_relay = state.browser.as_ref().is_some_and(|mgr| mgr.on_relay());
+    state
+        .sse_capture
+        .start(client, sessions, url_pattern, on_relay)
+        .await?;
+    let mut out = json!({ "started": true, "transport": "sse" });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(false)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.sse_capture.read(cursor, limit, url_filter))
+}
+
+async fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(true)?;
+    state.sse_capture.end_forwarding().await?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.sse_capture.stop(cursor).await)
 }
 
 // ---------------------------------------------------------------------------
@@ -29946,6 +30469,151 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn done_keep_distinguishes_old_replies_from_failed_and_unverified_steps() {
+        let mut notes = Vec::new();
+        // Old workers echoed a tab id even when chrome.tabs.ungroup threw.
+        let old = done_handoff(
+            "T1", "cb-tab-7", Ok(json!({"ungrouped": 7})),
+            Err(r#"CDP error (ABExt.releaseOwnedTab): {"code":-32601,"message":"Method not found"}"#.into()),
+            &mut notes,
+        );
+        assert_eq!(old["unsupported"], json!(["ABExt.releaseOwnedTab"]));
+        assert!(notes.join(" ").contains("unsupported"));
+        for field in ["ungrouped", "audioRestored", "detached"] {
+            assert_eq!(old.get(field), Some(&Value::Null));
+        }
+        notes.clear();
+        let refused = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Err("relay timeout".into()),
+            Ok(json!({"released":false,"reason":"not-owned","tabId":7})),
+            &mut notes,
+        );
+        assert!(refused.get("unsupported").is_none());
+        assert_eq!(refused["released"], false);
+        assert!(notes.join(" ").contains("not-owned"));
+        notes.clear();
+        let stale = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"tabId":8,"ungrouped":true})),
+            Ok(json!({"tabId":7,"released":true})),
+            &mut notes,
+        );
+        assert!(stale["ungrouped"].is_null());
+        assert!(stale["detached"].is_null());
+        assert!(!notes.is_empty());
+        notes.clear();
+        let restored = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"tabId":7,"ungrouped":true,"audioRestored":false})),
+            Ok(json!({"tabId":7,"released":true,"audioRestored":true,"detached":true})),
+            &mut notes,
+        );
+        assert_eq!(restored["audioRestored"], true);
+        assert!(notes.is_empty());
+        // Chrome replaced the tab: another id, the same target.
+        let replaced = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"targetId":"T1","tabId":8,"ungrouped":true,"audioRestored":true})),
+            Ok(
+                json!({"targetId":"T1","tabId":8,"released":true,"audioRestored":true,"detached":true}),
+            ),
+            &mut notes,
+        );
+        assert_eq!(replaced["ungrouped"], true);
+        assert!(notes.is_empty(), "{notes:?}");
+        // The published extension: one note, not one per step.
+        let published = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"ungrouped":7})),
+            Ok(json!({"released":true,"tabId":7})),
+            &mut notes,
+        );
+        assert!(published["detached"].is_null());
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("update it"), "{notes:?}");
+        assert!(!notes[0].contains("unverified"), "{notes:?}");
+    }
+
+    #[tokio::test]
+    async fn done_keep_protects_every_requested_tab_before_closing_the_rest() {
+        use crate::native::browser::{fake_cdp, relay_for_test, PageInfo};
+        use std::sync::Mutex;
+        let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let dir = unique_socket_dir("done-keep");
+        fs::create_dir_all(&dir).unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.to_str().unwrap());
+        let closed = Arc::new(Mutex::new(Vec::new()));
+        let seen = closed.clone();
+        let (endpoint, log) = fake_cdp::start_with(move |req| {
+            let target = &req["params"]["targetId"];
+            let tab = req["params"]["tabId"].clone();
+            match req["method"].as_str().unwrap() {
+                "ABExt.ungroupTab" => {
+                    json!({"tabId":if target == "T1" {1} else {2},"ungrouped":false})
+                }
+                "ABExt.releaseOwnedTab" if target == "T1" => json!({
+                    "tabId":1,"released":true,"audioRestored":true,"detached":false
+                }),
+                "ABExt.releaseOwnedTab" => json!({"tabId":2,"released":false,"reason":"not-owned"}),
+                "ABExt.tabPresence" => json!({
+                    "tabPresenceVersion":1,"targetId":target,"tabId":tab,
+                    "presence":if seen.lock().unwrap().is_empty() { "present" } else { "absent" }
+                }),
+                "Target.closeTarget" => {
+                    seen.lock().unwrap().push(target.clone());
+                    json!({"success":true})
+                }
+                "ABRelay.getAllTargets" => json!({"targetInfos":[]}),
+                _ => json!({}),
+            }
+        })
+        .await;
+        let pages = (1..=4)
+            .map(|id| PageInfo {
+                tab_id: id,
+                label: None,
+                target_id: format!("T{id}"),
+                session_id: format!("cb-tab-{id}"),
+                url: "https://fixture.test/".into(),
+                title: String::new(),
+                target_type: "page".into(),
+            })
+            .collect();
+        relay_for_test(true);
+        let mut mgr = BrowserManager::for_test(&endpoint, pages).await;
+        for id in ["T1", "T2", "T3"] {
+            mgr.reown_target(id).unwrap();
+        }
+        let mut state = DaemonState::new();
+        state.browser = Some(mgr);
+        let result = handle_done(
+            &json!({"keepActive":true,"keep":["t2","t1","t4"]}),
+            &mut state,
+        )
+        .await;
+        relay_for_test(false);
+        let _ = fs::remove_dir_all(dir);
+        let out = result.unwrap();
+        assert_eq!(out["kept"].as_array().unwrap().len(), 2);
+        assert_eq!(out["kept"][0]["ungrouped"], false);
+        assert_eq!(out["kept"][0]["audioRestored"], true);
+        assert_eq!(out["kept"][0]["detached"], false);
+        assert_eq!(out["kept"][1]["released"], false);
+        assert!(out["notes"].to_string().contains("not-owned"));
+        assert_eq!(*closed.lock().unwrap(), vec![json!("T3")]);
+        let log = log.lock().unwrap();
+        for method in ["ABExt.ungroupTab", "ABExt.releaseOwnedTab"] {
+            assert_eq!(log.iter().filter(|m| *m == method).count(), 2);
+        }
+    }
+
     /// #507: with no current tab only listing, opening, naming or closing a
     /// named tab runs; everything that acts on "the current tab" is refused.
     #[test]
@@ -31070,6 +31738,106 @@ mod tests {
             Some("session-1")
         );
         assert_eq!(state.active_frame_id.as_deref(), Some("frame-1"));
+    }
+
+    /// A relay that drops its first connection when a command reaches the page,
+    /// and answers on the next one.
+    #[tokio::test]
+    async fn a_read_is_repeated_once_when_the_relay_connection_drops() {
+        use crate::native::browser::{relay_for_test, PageInfo};
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let guard = EnvGuard::new(&[
+            "AGENT_BROWSER_SOCKET_DIR",
+            "XDG_RUNTIME_DIR",
+            "AGENT_BROWSER_CDP",
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        guard.remove("XDG_RUNTIME_DIR");
+        crate::native::browser::adoption_session_for_test(Some("reader"));
+        for (action, extra, connections, success) in [
+            (
+                "evaluate",
+                json!({"script":"document.querySelector('#x').click()"}),
+                1,
+                false,
+            ),
+            ("innertext", json!({"selector":"#x"}), 2, true),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+            guard.set("AGENT_BROWSER_CDP", &endpoint);
+            let accepted = Arc::new(AtomicUsize::new(0));
+            let count = accepted.clone();
+            let server = tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let nth = count.fetch_add(1, Ordering::SeqCst);
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(Message::Text(raw))) = socket.next().await {
+                        let request: Value = serde_json::from_str(&raw).unwrap();
+                        let method = request["method"].as_str().unwrap();
+                        if nth == 0 && raw.contains("#x") {
+                            break;
+                        }
+                        let target = json!({"targetId":"T1","type":"page","url":"https://a.test/","title":"A","attached":true});
+                        let result = match method {
+                            "Target.getTargets" | "ABRelay.getAllTargets" => {
+                                json!({"targetInfos":[target]})
+                            }
+                            "Target.attachToTarget" => json!({"sessionId":"cb-tab-1"}),
+                            "Browser.getVersion" => json!({"product":"Chrome/159.0.0.0"}),
+                            "Page.getFrameTree" => {
+                                json!({"frameTree":{"frame":{"id":"main","url":"https://a.test/"}}})
+                            }
+                            "Page.createIsolatedWorld" => json!({"executionContextId":42}),
+                            "Runtime.evaluate" | "Runtime.callFunctionOn" => {
+                                json!({"result":{"type":"string","value":"read","objectId":"o1"}})
+                            }
+                            _ => json!({}),
+                        };
+                        let reply = json!({"id":request["id"],"result":result,"sessionId":request["sessionId"]});
+                        if socket.send(Message::Text(reply.to_string())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            });
+            relay_for_test(true);
+            let mut browser = BrowserManager::for_test(
+                &endpoint,
+                vec![PageInfo {
+                    tab_id: 1,
+                    label: None,
+                    target_id: "T1".into(),
+                    session_id: "cb-tab-1".into(),
+                    title: "A".into(),
+                    url: "https://a.test/".into(),
+                    target_type: "page".into(),
+                }],
+            )
+            .await;
+            browser.reown_target("T1").unwrap();
+            let tab = HashSet::from(["T1".to_string()]);
+            crate::connection::write_adopted_targets("reader", &endpoint, &tab, &tab).unwrap();
+            let mut state = DaemonState::new();
+            state.browser = Some(browser);
+            let mut cmd = extra;
+            cmd["id"] = json!("r");
+            cmd["action"] = json!(action);
+            let out = execute_command_recovering(&cmd, &mut state).await;
+            relay_for_test(false);
+            server.abort();
+            assert_eq!(out["success"], success, "{action}: {out}");
+            assert_eq!(connection_dropped(&out), !success, "{action}: {out}");
+            assert_eq!(
+                accepted.load(Ordering::SeqCst),
+                connections,
+                "{action}: {out}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -32506,6 +33274,17 @@ mod tests {
         assert_eq!(har["log"]["entries"][0]["response"]["content"]["size"], 128);
 
         let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn stream_capture_missing_does_not_launch_a_browser() {
+        let mut state = DaemonState::new();
+        for action in ["ws_read", "ws_stop", "sse_read", "sse_stop"] {
+            let result =
+                execute_command(&json!({"action":action,"id":"missing"}), &mut state).await;
+            assert!(result.to_string().contains("No active capture"), "{result}");
+            assert!(state.browser.is_none());
+        }
     }
 
     #[tokio::test]
@@ -34593,5 +35372,219 @@ mod hidden_ref_tests {
         assert_eq!(hidden_ref_refusal("click", "#save", &map), None);
         assert_eq!(hidden_ref_refusal("hover", "@e1", &map), None);
         assert_eq!(hidden_ref_refusal("click", "@e99", &map), None);
+    }
+}
+
+#[cfg(test)]
+mod cdp_download_tests {
+    use super::await_cdp_download;
+    use crate::native::cdp::types::CdpEvent;
+    use serde_json::json;
+
+    fn ev(method: &str, params: serde_json::Value) -> CdpEvent {
+        CdpEvent {
+            method: method.to_string(),
+            params,
+            session_id: None,
+            received_at: std::time::Instant::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn pathless_wait_recovers_only_the_owning_pages_in_flight_begin() {
+        let (tx, rx) = tokio::sync::broadcast::channel(8);
+        let pending = ["other", "ours"].map(|id| {
+            ev(
+                "Browser.downloadWillBegin",
+                json!({"guid":id,"frameId":id,"suggestedFilename":id}),
+            )
+        });
+        for (guid, status) in [("other", "canceled"), ("ours", "completed")] {
+            tx.send(ev(
+                "Browser.downloadProgress",
+                json!({"guid":guid,"state":status}),
+            ))
+            .unwrap();
+        }
+        let frames = std::collections::HashSet::from(["ours".to_string()]);
+        let result =
+            await_cdp_download(rx, "main", 1000, None, None, Some(&frames), pending.into())
+                .await
+                .unwrap();
+        assert_eq!(result["suggestedFilename"], "ours");
+    }
+
+    #[tokio::test]
+    async fn ignores_unrelated_download_progress_events_once_guid_is_tracked() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("target.bin");
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+
+        let wait = tokio::spawn({
+            let download_dir = dir.path().to_path_buf();
+            let dest = dest.clone();
+            async move {
+                await_cdp_download(
+                    rx,
+                    "sid-1",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    None,
+                    Vec::new(),
+                )
+                .await
+            }
+        });
+
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "guid": "guid-ours", "suggestedFilename": "ours.bin" }),
+        ))
+        .unwrap();
+        // Concurrent unrelated download begins, cancels, and completes — must be ignored.
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "guid": "guid-other", "suggestedFilename": "other.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-other", "state": "canceled" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-other", "state": "completed" }),
+        ))
+        .unwrap();
+
+        std::fs::write(dir.path().join("guid-ours"), b"fresh-payload").unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-ours", "state": "completed" }),
+        ))
+        .unwrap();
+
+        let out = wait
+            .await
+            .unwrap()
+            .expect("tracked download should succeed");
+        assert_eq!(out["suggestedFilename"], "ours.bin");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"fresh-payload");
+    }
+
+    #[tokio::test]
+    async fn does_not_treat_preexisting_dest_as_success_when_guid_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("report.bin");
+        std::fs::write(&dest, b"stale-old-file").unwrap();
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+
+        let wait = tokio::spawn({
+            let download_dir = dir.path().to_path_buf();
+            let dest = dest.clone();
+            async move {
+                await_cdp_download(
+                    rx,
+                    "sid-1",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    None,
+                    Vec::new(),
+                )
+                .await
+            }
+        });
+
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "guid": "guid-missing", "suggestedFilename": "report.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-missing", "state": "completed" }),
+        ))
+        .unwrap();
+
+        let err = wait
+            .await
+            .unwrap()
+            .expect_err("missing GUID file must error even when stale dest already exists");
+        assert!(err.contains("guid-missing"), "{err}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"stale-old-file");
+    }
+
+    #[tokio::test]
+    async fn ignores_background_tab_download_starting_and_completing_before_active_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("target-a.bin");
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+        let frames = std::collections::HashSet::from(["frame-a".to_string()]);
+
+        let wait = tokio::spawn({
+            let download_dir = dir.path().to_path_buf();
+            let dest = dest.clone();
+            async move {
+                await_cdp_download(
+                    rx,
+                    "sid-a",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    Some(&frames),
+                    Vec::new(),
+                )
+                .await
+            }
+        });
+
+        // Background tab B starts and finishes download B before tab A begins.
+        std::fs::write(dir.path().join("guid-b"), b"wrong-tab-file").unwrap();
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "frameId": "frame-b", "guid": "guid-b", "suggestedFilename": "b.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-b", "state": "completed" }),
+        ))
+        .unwrap();
+
+        // Progress for an already-running download must not decide the result.
+        for state in ["completed", "canceled"] {
+            tx.send(ev(
+                "Browser.downloadProgress",
+                json!({"guid":"previous","state":state}),
+            ))
+            .unwrap();
+        }
+        tx.send(ev(
+            "Page.frameAttached",
+            json!({"frameId":"new-child","parentFrameId":"frame-a"}),
+        ))
+        .unwrap();
+        // The click opened a new child frame to start its download.
+        std::fs::write(dir.path().join("guid-a"), b"right-tab-file").unwrap();
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "frameId": "new-child", "guid": "guid-a", "suggestedFilename": "a.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-a", "state": "completed" }),
+        ))
+        .unwrap();
+
+        let out = wait
+            .await
+            .unwrap()
+            .expect("active frame download should succeed");
+        assert_eq!(out["suggestedFilename"], "a.bin");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"right-tab-file");
     }
 }

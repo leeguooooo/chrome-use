@@ -42,11 +42,13 @@ was acted on and nothing is retried or recovered. Run `snapshot -i`.
   Chrome profile — real cookies, login, extensions.
 - Many profiles? See [Choosing a profile](#choosing-a-profile) below.
 
-**Per-agent isolation is automatic:** each `--session <name>` gets its own colored
-Chrome tab group + dedicated daemon and drives only tabs it created or explicitly
-adopted, so
-concurrent agents share one real Chrome without cross-talk and never touch
-unadopted user tabs. With no `--session` / `AGENT_BROWSER_SESSION`, the name is
+**Per-agent isolation is automatic** when agent ids are distinct and the
+session is derived. Each session has its own daemon and drives its own tabs
+by default. Sessions on the same Chrome profile share cookies. The default
+extension connection normally joins the project group. A fresh session
+started with `--browser` skips that step.
+An empty `AGENT_BROWSER_SESSION` skips the configured session. With no
+explicit or configured session, the id is
 derived as `cu-<repo>-<tag>`, where `<tag>` hashes the first of these that is
 set: an **agent** id (`AGENT_BROWSER_SESSION_ID`, `OPENCODE_PID`,
 `CODEX_THREAD_ID`, `CMUX_SURFACE_ID`, `CMUX_CLAUDE_PID`, `CLAUDE_PID`), then a

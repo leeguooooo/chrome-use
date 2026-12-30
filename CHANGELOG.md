@@ -1,8 +1,29 @@
 # Changelog
 
-## 1.7.11
+## 1.7.12
 
 <!-- release:start -->
+### Bug Fixes
+
+- **Reads survive a dropped connection to your Chrome.** `snapshot`, `get`, `screenshot` and other read-only commands reconnect and read again once instead of failing with `action_outcome_unknown`. Clicks, typing and scripts are still never repeated (#1020).
+- **`close` no longer sends you back to the same command.** When Chrome replaced a tab and its record cannot be settled, the error names `session stop <session> --force`, which tries once more, then ends the session and leaves open what it could not close (#1017, #1024).
+- **`done --keep` reports what happened to each kept tab**: whether it left the agent's group, got its sound back and was released. A kept tab is protected before anything else runs, so a failed step can never close it. With `--launch`, `done --keep` now refuses, because ending that session closes its browser (#1027).
+- **`session name` no longer renames a shared tab group by accident** when options follow it, as in `session name --session work --json`. Unknown options, and `--clear` together with a name, are now errors (#1021).
+- **`tab adopt` errors no longer list your other tabs** or the Chrome profile's email address; they say only how many tabs were searched (#1026).
+- **Files of old sessions are cleaned up** after a day without use, and logs are rotated, so `~/.chrome-use` stops growing. Sessions that still own, keep or lent out tabs, and `--launch` sessions nobody closed, are left alone. `AGENT_BROWSER_SESSION_GC_TTL_SECS` changes the age (#1018, #1022).
+
+The `done --keep` and `tab adopt` changes work fully with extension 0.7.4, which reaches you once the Chrome Web Store has reviewed it.
+
+### Contributors
+
+- @IndelibleVivi
+- @fengwk
+- @benzntech
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.11
+
 ### Security
 
 - **Local servers require an access token.** The dashboard, each session's stream server (HTTP API and WebSocket) and `chrome-use inspect` now answer only callers that present a token kept in a file private to your user, and refuse web pages from any other origin. Upgrade, then restart a dashboard that was started by an older version: `chrome-use dashboard stop`, then `chrome-use dashboard start`. `chrome-use doctor` points out one that still needs it.
@@ -18,7 +39,6 @@
 
 - @zmievsa
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.10
 

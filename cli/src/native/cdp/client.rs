@@ -20,6 +20,11 @@ use super::types::{CdpCommand, CdpEvent, CdpMessage};
 #[path = "focus_transport.rs"]
 mod focus_transport;
 
+/// How a command's error names a connection that dropped under it. A caller
+/// that only reads may read again (`only_reads` in actions.rs).
+pub(crate) const REPLY_LOST: &str = "CDP response channel closed";
+pub(crate) const SEND_FAILED: &str = "Failed to send CDP command";
+
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<CdpMessage>>>>;
 
 /// A request's entry in the pending map, removed again if the request's
@@ -109,6 +114,17 @@ fn malformed_reply(id: u64, error: &serde_json::Error) -> CdpMessage {
     }
 }
 
+fn command_error(method: &str, error: super::types::CdpError) -> String {
+    // CdpError's Display keeps only the message. A legacy relay can send a
+    // bare "Method not found" with the only reliable evidence in the code.
+    // Keep that distinction for the handoff without changing other callers.
+    if error.code == Some(-32601) && matches!(method, "ABExt.ungroupTab" | "ABExt.releaseOwnedTab")
+    {
+        return format!("CDP error ({method}): Method not found: {method}");
+    }
+    crate::system_load::annotate_timeout(format!("CDP error ({method}): {error}"))
+}
+
 /// Raw incoming CDP message (text) broadcast to all subscribers.
 /// Used by the inspect proxy to forward responses and events to DevTools.
 #[derive(Debug, Clone)]
@@ -117,7 +133,71 @@ pub struct RawCdpMessage {
     pub session_id: Option<String>,
 }
 
+#[derive(Default)]
+struct ActiveDownloads {
+    begins: std::collections::VecDeque<CdpEvent>,
+    // Child session -> (parent session, OOPIF frame). Never infer ownership
+    // from the set of all attached targets across tabs.
+    children: HashMap<String, (String, String)>,
+}
+
+impl ActiveDownloads {
+    fn observe(&mut self, event: &CdpEvent) {
+        let p = &event.params;
+        match event.method.as_str() {
+            "Target.attachedToTarget" if p["targetInfo"]["type"] == "iframe" => {
+                if let (Some(parent), Some(child), Some(frame)) = (
+                    &event.session_id,
+                    p["sessionId"].as_str(),
+                    p["targetInfo"]["targetId"].as_str(),
+                ) {
+                    self.children
+                        .insert(child.into(), (parent.clone(), frame.into()));
+                }
+            }
+            "Target.detachedFromTarget" => {
+                if let Some(child) = p["sessionId"].as_str() {
+                    self.children.remove(child);
+                }
+            }
+            "Browser.downloadWillBegin" | "Page.downloadWillBegin" => {
+                if p["guid"].as_str().is_some_and(|s| !s.is_empty()) {
+                    self.begins
+                        .retain(|e| e.params["guid"] != p["guid"] || e.method != event.method);
+                    if self.begins.len() >= 128 {
+                        self.begins.pop_front();
+                    }
+                    self.begins.push_back(event.clone());
+                }
+            }
+            "Browser.downloadProgress" | "Page.downloadProgress"
+                if matches!(p["state"].as_str(), Some("completed" | "canceled")) =>
+            {
+                self.begins.retain(|e| e.params["guid"] != p["guid"]);
+            }
+            _ => {}
+        }
+    }
+
+    fn children_of(&self, root: &str) -> Vec<String> {
+        self.children
+            .values()
+            .filter_map(|(parent, frame)| {
+                let mut current = parent;
+                for _ in 0..=self.children.len() {
+                    if current == root {
+                        return Some(frame.clone());
+                    }
+                    current = &self.children.get(current)?.0;
+                }
+                None
+            })
+            .collect()
+    }
+}
+
 pub struct CdpClient {
+    downloads: Arc<std::sync::Mutex<ActiveDownloads>>,
     #[cfg(all(
         windows,
         target_arch = "x86_64",
@@ -169,6 +249,9 @@ const CDP_PAYLOAD_MAX_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 
 /// `ABExt.sitePolicy` budget (see [`command_timeout`]).
 const SITE_POLICY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+/// Extra headroom for `ABExt.downloadUrl` so the extension's own `timeoutMs`
+/// expires before the daemon cuts off the CDP request.
+const DOWNLOAD_URL_CDP_GRACE: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Budget for one CDP command. Pure so the scaling rule is testable without a
 /// browser. Anything without a size-proportional payload keeps the flat budget,
@@ -178,6 +261,17 @@ pub(crate) fn command_timeout(method: &str, params: Option<&Value>) -> std::time
     // not at all, and every gated action waits for it.
     if method == "ABExt.sitePolicy" {
         return SITE_POLICY_TIMEOUT;
+    }
+    if method == "ABExt.downloadUrl" {
+        let requested = params
+            .and_then(|p| p.get("timeoutMs"))
+            .and_then(|v| v.as_u64())
+            .filter(|&ms| ms > 0)
+            .map(std::time::Duration::from_millis)
+            .unwrap_or(CDP_COMMAND_TIMEOUT);
+        return requested
+            .saturating_add(DOWNLOAD_URL_CDP_GRACE)
+            .max(CDP_COMMAND_TIMEOUT);
     }
     if method != "Input.insertText" {
         return CDP_COMMAND_TIMEOUT;
@@ -257,6 +351,16 @@ impl crate::native::position_marker::Link for RawLink {
 }
 
 impl CdpClient {
+    pub fn child_frame_ids(&self, root: &str) -> Vec<String> {
+        self.downloads.lock().unwrap().children_of(root)
+    }
+
+    pub fn subscribe_downloads(&self) -> (broadcast::Receiver<CdpEvent>, Vec<CdpEvent>) {
+        // Snapshot and subscribe under the same lock as the CDP reader.
+        let active = self.downloads.lock().unwrap();
+        (self.subscribe(), active.begins.iter().cloned().collect())
+    }
+
     pub async fn connect(url: &str) -> Result<Self, String> {
         Self::connect_with_headers(url, None).await
     }
@@ -314,6 +418,8 @@ impl CdpClient {
         let reader_worlds = quiet_worlds.clone();
         let pending_clone = pending.clone();
         let event_tx_clone = event_tx.clone();
+        let downloads = Arc::new(std::sync::Mutex::new(ActiveDownloads::default()));
+        let reader_downloads = Arc::clone(&downloads);
         let raw_tx_clone = raw_tx.clone();
 
         // Notify used to stop the keepalive task when the reader loop exits.
@@ -404,7 +510,21 @@ impl CdpClient {
                         received_at: std::time::Instant::now(),
                     };
                     reader_worlds.on_event(&event);
-                    let _ = event_tx_clone.send(event);
+                    if matches!(
+                        method.as_str(),
+                        "Target.attachedToTarget"
+                            | "Target.detachedFromTarget"
+                            | "Browser.downloadWillBegin"
+                            | "Page.downloadWillBegin"
+                            | "Browser.downloadProgress"
+                            | "Page.downloadProgress"
+                    ) {
+                        let mut active = reader_downloads.lock().unwrap();
+                        active.observe(&event);
+                        let _ = event_tx_clone.send(event);
+                    } else {
+                        let _ = event_tx_clone.send(event);
+                    }
                 }
             }
 
@@ -466,6 +586,7 @@ impl CdpClient {
             marker,
             quiet_worlds,
             fetch_sessions: Default::default(),
+            downloads,
             event_tx: event_tx.downgrade(),
             raw_tx: raw_tx.downgrade(),
             _reader_handle: reader_handle,
@@ -754,7 +875,7 @@ impl CdpClient {
             // The reader may already have exited before this request was
             // registered. A failed write must not leave an orphaned sender.
             self.pending.lock().await.remove(&id);
-            return Err(format!("action_outcome_unknown: Failed to send CDP command ({method}): {error}. The operation may have run in part; inspect the page before repeating it."));
+            return Err(format!("action_outcome_unknown: {SEND_FAILED} ({method}): {error}. The operation may have run in part; inspect the page before repeating it."));
         }
 
         let response = match tokio::time::timeout(budget, rx).await {
@@ -762,7 +883,7 @@ impl CdpClient {
                 registration.answered();
                 resp
             }
-            Ok(Err(_)) => return Err(format!("action_outcome_unknown: CDP response channel closed after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
+            Ok(Err(_)) => return Err(format!("action_outcome_unknown: {REPLY_LOST} after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
                 return Err(crate::system_load::annotate_timeout(format!(
@@ -774,10 +895,7 @@ impl CdpClient {
         };
 
         if let Some(error) = response.error {
-            return Err(crate::system_load::annotate_timeout(format!(
-                "CDP error ({}): {}",
-                method, error
-            )));
+            return Err(command_error(method, error));
         }
 
         Ok(response.result.unwrap_or(Value::Null))
@@ -993,6 +1111,19 @@ mod timeout_tests {
                 "daemon budget {daemon}ms must outlast extension {extension}ms for {len} bytes"
             );
         }
+    }
+
+    #[test]
+    fn download_url_cdp_budget_outlasts_requested_timeout_ms() {
+        assert_eq!(command_timeout("ABExt.downloadUrl", None).as_secs(), 45);
+        assert_eq!(
+            command_timeout("ABExt.downloadUrl", Some(&json!({ "timeoutMs": 5_000 }))).as_secs(),
+            30
+        );
+        assert_eq!(
+            command_timeout("ABExt.downloadUrl", Some(&json!({ "timeoutMs": 300_000 }))).as_secs(),
+            315
+        );
     }
 }
 
@@ -1234,6 +1365,28 @@ mod malformed_reply_tests {
         assert_eq!(m.error.unwrap().message, "boom");
     }
 
+    #[test]
+    fn done_keep_preserves_the_missing_method_code_only_for_handoff() {
+        let reply = |code| {
+            serde_json::from_value(serde_json::json!({"code":code,"message":"Method not found"}))
+                .unwrap()
+        };
+        for method in ["ABExt.releaseOwnedTab", "ABExt.ungroupTab"] {
+            assert_eq!(
+                command_error(method, reply(-32601)),
+                format!("CDP error ({method}): Method not found: {method}")
+            );
+            assert_eq!(
+                command_error(method, reply(-32000)),
+                format!("CDP error ({method}): Method not found")
+            );
+        }
+        assert_eq!(
+            command_error("DOM.enable", reply(-32601)),
+            "CDP error (DOM.enable): Method not found"
+        );
+    }
+
     /// A reply our types cannot parse fails its command at once instead of
     /// leaving it to the command timeout (after upstream #1739).
     #[tokio::test]
@@ -1354,5 +1507,57 @@ mod focus_transport_tests {
         close_second.send(()).unwrap();
         server_first.await.unwrap();
         server_second.await.unwrap();
+    }
+}
+
+#[cfg(test)]
+mod download_tracking_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn child_ownership_and_in_flight_guids_follow_their_lifetimes() {
+        let ev = |method: &str, parent: &str, params| CdpEvent {
+            method: method.into(),
+            session_id: Some(parent.into()),
+            params,
+            received_at: std::time::Instant::now(),
+        };
+        let mut active = ActiveDownloads::default();
+        for (parent, child) in [("page", "child"), ("child", "nested"), ("other", "foreign")] {
+            active.observe(&ev(
+                "Target.attachedToTarget",
+                parent,
+                json!({"sessionId":child,"targetInfo":{"targetId":child,"type":"iframe"}}),
+            ));
+        }
+        let mut ids = active.children_of("page");
+        ids.sort();
+        assert_eq!(ids, ["child", "nested"]);
+        active.observe(&ev(
+            "Target.detachedFromTarget",
+            "page",
+            json!({"sessionId":"child"}),
+        ));
+        assert!(active.children_of("page").is_empty());
+        for guid in ["a", "b"] {
+            active.observe(&ev(
+                "Browser.downloadWillBegin",
+                "page",
+                json!({"frameId":"page","guid":guid}),
+            ));
+        }
+        active.observe(&ev(
+            "Browser.downloadProgress",
+            "page",
+            json!({"guid":"b","state":"completed"}),
+        ));
+        assert_eq!(active.begins.len(), 1);
+        assert_eq!(active.begins[0].params["guid"], "a");
+        active.observe(&ev(
+            "Browser.downloadProgress",
+            "page",
+            json!({"guid":"a","state":"canceled"}),
+        ));
+        assert!(active.begins.is_empty());
     }
 }

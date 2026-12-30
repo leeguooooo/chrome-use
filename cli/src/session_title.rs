@@ -1,10 +1,8 @@
 //! Human-readable name for a session's Chrome tab group.
 //!
-//! The tab group in the user's Chrome is labelled with the session id by
-//! default — `cu-agent-browser-stealth-fb0742`. That is a routing key, and it
-//! tells the human nothing about what the agent is doing in their browser.
-//! `session name "🔎 track a parcel"` replaces the label with something they
-//! can read at a glance, without changing the id anything else keys on.
+//! A session can store its own name. Once it joins a project group, the
+//! project title takes precedence and setting a name also renames that group.
+//! Clearing a session's name leaves the shared title in place.
 //!
 //! Safe to rename because the group title is **presentation only**: the
 //! extension's `groupIdByName` is a local cache inside `groupTabInto`, and tab
@@ -94,8 +92,15 @@ pub fn set_title(session: &str, raw: &str) -> Result<String, String> {
     Ok(title)
 }
 
-pub fn clear_title(session: &str) {
-    let _ = std::fs::remove_file(title_path(session));
+/// Remove only the session's own name. Another session may have renamed
+/// the project in the meantime.
+pub fn clear_title(session: &str) -> Result<(), String> {
+    let path = title_path(session);
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("cannot remove {}: {e}", path.display())),
+    }
 }
 
 #[cfg(test)]
@@ -146,7 +151,7 @@ mod tests {
     #[test]
     fn display_name_falls_back_to_the_session_id() {
         let session = "no-such-session-for-title-test";
-        clear_title(session);
+        clear_title(session).unwrap();
         assert_eq!(display_name(session), format!("✦ {session}"));
     }
 
@@ -157,7 +162,7 @@ mod tests {
         let session = "chrome-use-title-mark-test";
         set_title(session, "✦ 查快递").unwrap();
         assert_eq!(display_name(session), "✦ 查快递");
-        clear_title(session);
+        clear_title(session).unwrap();
     }
 
     /// A title at the length cap still gets the mark, inside the cap.
@@ -168,15 +173,13 @@ mod tests {
         assert_eq!(label.chars().count(), MAX_TITLE_CHARS);
     }
 
-    /// Clearing must return the group to the session id, not to an empty label.
-    /// A long-lived session that moves on to unrelated work needs a way to stop
-    /// advertising the old task.
+    /// Without a project group, clearing restores the session id.
     #[test]
     fn clearing_restores_the_session_id_as_the_label() {
         let session = "chrome-use-title-clear-test";
         set_title(session, "🔎 old task").unwrap();
         assert_eq!(display_name(session), "✦ 🔎 old task");
-        clear_title(session);
+        clear_title(session).unwrap();
         assert_eq!(title_of(session), None);
         assert_eq!(display_name(session), format!("✦ {session}"));
     }
@@ -198,7 +201,7 @@ mod tests {
             Some("🔎 keep me"),
             "cleanup must not discard a label the user chose"
         );
-        clear_title(session);
+        clear_title(session).unwrap();
     }
 
     /// Round trip through the sidecar, including the emoji, because that is the
@@ -210,7 +213,7 @@ mod tests {
         assert_eq!(stored, "🔎 查快递单号");
         assert_eq!(title_of(session).as_deref(), Some("🔎 查快递单号"));
         assert_eq!(display_name(session), "✦ 🔎 查快递单号");
-        clear_title(session);
+        clear_title(session).unwrap();
         assert_eq!(title_of(session), None);
     }
 }

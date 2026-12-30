@@ -48,7 +48,7 @@ import { NativeFocusBridge, prepareNativeFocusRecovery } from './native-focus.js
 import { SITE_ACCESS_NOTIFICATION, SITE_ACCESS_OPTIONS_PAGE, hasSiteAccess, isSiteAccessError, notifySiteAccessNeeded } from './site-access.js';
 import { DWELL_MS, UserTouchedTabs } from './user-touched.js';
 import { removeAgentTab } from './remove-agent-tab.js';
-import { shouldForwardEvent } from './cdp-event-filter.js';
+import { shouldForwardEvent, sseForwarding } from './cdp-event-filter.js';
 import { createMarkerWatchdog } from './position-marker-watchdog.js';
 import { clearDownloads, listDownloads, startDownload } from './download-manager.js';
 import { isRelayTimeoutError, relayUnresolvedOperations, withRelayTimeout } from './relay-timeout.js';
@@ -83,7 +83,7 @@ import { safeToSleep, sleepDuplicates } from './tab-sleep.js';
 import { idleTabs } from './idle-tabs.js';
 import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
-import { createTaskTabAudio, shouldMuteTaskTabs } from './agent-tab-audio.js';
+import { createTaskTabAudio, shouldMuteTaskTabs, UnverifiedTaskAudioError } from './agent-tab-audio.js';
 import { createAttachmentHealth, isAttachmentCleanup, markTimedOut, sendTabCommand } from './tab-command.js';
 import { prepareScreenshotWindow } from './screenshot-window.js';
 import { HostConnectionState, HostReconnectScheduler } from './host-connection.js';
@@ -568,7 +568,7 @@ function persistAgentPopups() {
   return chrome.storage.session.set({
     [AGENT_POPUPS_KEY]: [...agentPopups],
     [NAVIGATION_POPUPS_KEY]: [...navigationPopups],
-  }).catch(() => {});
+  }).then(() => true, () => false);
 }
 
 function logTaskAudioError(error) {
@@ -621,15 +621,51 @@ async function migrateAgentPopup(removedTabId, addedTabId) {
 }
 
 async function releaseTaskTab(tabId) {
-  await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio');
-  await unmarkOwned(tabId);
-  navigationPopups.delete(tabId);
-  await forgetAgentPopup(tabId);
+  // Keep the automatic-mute record and attachment available for a retry.
+  const audioRestored = await restoreTaskAudio(tabId);
+  if (!audioRestored) return { tabId, released: false, audioRestored, detached: null };
+  // This tab stays open. Do not put a released popup into the recently
+  // removed sets that transfer ownership to a replacement.
+  const popup = navigationPopups.delete(tabId);
+  const savePopup = agentPopups.delete(tabId) || popup;
+  const writes = Promise.all([unmarkOwned(tabId), savePopup ? persistAgentPopups() : true]);
+  const released = await withRelayTimeout(writes, 'release task tab ownership')
+    .then(results => results.every(Boolean), () => null);
   if (userTouched.removed(tabId)) saveUserTouched();
   releasedTabs.add(tabId);
   setTimeout(() => releasedTabs.delete(tabId), 10_000);
   detachTab(tabId, true);
-  await chrome.debugger.detach({ tabId }).catch(() => {});
+  // Dropping our relay entry does not prove that Chrome detached. A timed
+  // out operation can still complete, so leave its outcome unknown.
+  let detached;
+  try {
+    await withRelayTimeout(chrome.debugger.detach({ tabId }), 'chrome.debugger.detach');
+    detached = true;
+  } catch (error) {
+    detached = isRelayTimeoutError(error) ? null : false;
+  }
+  return { tabId, released, audioRestored, detached };
+}
+
+async function restoreTaskAudio(tabId) {
+  try {
+    await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio');
+    return true;
+  } catch (error) {
+    logTaskAudioError(error);
+    return isRelayTimeoutError(error) || error instanceof UnverifiedTaskAudioError ? null : false;
+  }
+}
+
+async function ungroupTaskTab(tabId) {
+  if (!chrome.tabs.ungroup) return null;
+  try {
+    await withRelayTimeout(chrome.tabs.ungroup(tabId), 'chrome.tabs.ungroup');
+  } catch (error) {
+    return isRelayTimeoutError(error) ? null : false;
+  }
+  const tab = await withRelayTimeout(chrome.tabs.get(tabId), 'verify task tab group').catch(() => null);
+  return tab?.id === tabId && Number.isInteger(tab.groupId) ? tab.groupId === -1 : null;
 }
 
 // The queue bounds every Chrome/storage step and owns late-result cleanup.
@@ -757,10 +793,13 @@ async function loadOwnedTabs() {
 // Eagerly initiate loading on worker startup
 void loadOwnedTabs();
 
-function persistOwnedTabs() {
+async function persistOwnedTabs() {
   try {
-    chrome.storage.local.set({ ab_owned_tabs: [...ownedTabs] });
-  } catch {}
+    await chrome.storage.local.set({ ab_owned_tabs: [...ownedTabs] });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function markOwned(tabId) {
@@ -775,7 +814,8 @@ async function unmarkOwned(tabId) {
   idleLeases.forget(tabId);
   blankTargetRecovery.forget(tabId);
   await loadOwnedTabs();
-  if (ownedTabs.delete(tabId)) persistOwnedTabs();
+  if (ownedTabs.delete(tabId)) return persistOwnedTabs();
+  return true;
 }
 
 // A tab in a group chrome-use titled is the agent's even when the owned set no
@@ -1372,6 +1412,7 @@ function connectHost() {
 // (`disconnect()` from this side fires no onDisconnect): forget it and retry.
 function hostGone(connectedPort, error) {
   if (port !== connectedPort) return;
+  sseForwarding.clear();
   const wasConnected = hostConnection.snapshot().connected;
   hostConnection.end(connectedPort, error);
   nativeFocusBridge.disconnect();
@@ -1696,6 +1737,10 @@ async function handleForwardCdpCommand(msg) {
   const sessionId = typeof msg?.params?.sessionId === 'string' ? msg.params.sessionId : undefined;
   // The relay session that sent this (CLI 1.5.221+), for lent tabs.
   const agentSession = typeof msg?.params?.agentSession === 'string' ? msg.params.agentSession : '';
+  if (method === 'ABExt.setSseCapture') {
+    sseForwarding.set(agentSession, params?.id, params?.active === true);
+    return {};
+  }
   await tabGrants.load();
   if (!TAB_READS.has(method)) {
     if (sessionId) guardTab(resolveSessionTab(sessionId, sessionToTab, childSessionToTab), agentSession);
@@ -1703,40 +1748,31 @@ async function handleForwardCdpCommand(msg) {
     if (Number.isInteger(params?.chromeTabId)) guardTab(params.chromeTabId, agentSession);
   }
 
-  // Non-CDP extension commands (ABExt.*) the daemon sends. `ungroupTab` removes a
-  // tab from its per-session tab group so a `keep`-marked tab is left for the user
-  // as a normal, ungrouped tab (the group can then be cleaned up). Best-effort.
-  if (method === 'ABExt.ungroupTab') {
-    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
-    if (tabId != null && chrome.tabs.ungroup) {
-      await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
-      if (ownedTabs.has(tabId) || navigationPopups.has(tabId)) {
-        await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio').catch(logTaskAudioError);
-      }
-      try {
-        await chrome.tabs.ungroup(tabId);
-      } catch {}
-    }
-    return { ungrouped: tabId ?? null };
-  }
-
-  // `done --keep` (0.5.77): a tab the agent created is handed to the user. It
-  // stops being the extension's: no longer re-attached after a worker restart
-  // (so no debugging banner on it), no longer closable through the agent
-  // ownership gate. Only an agent-created tab; anything else is not ours to
-  // hand over.
-  if (method === 'ABExt.releaseOwnedTab') {
+  // Both keep commands ungroup a task tab. Only done also releases ownership
+  // and the debugger. Never change a borrowed tab's group or audio.
+  if (method === 'ABExt.ungroupTab' || method === 'ABExt.releaseOwnedTab') {
     await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
     const tid = typeof params?.targetId === 'string' ? params.targetId : '';
-    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab) ?? (tid ? tabForTarget(tid) : null);
+    const byTarget = tid ? tabForTarget(tid) : null;
+    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab) ?? byTarget;
     if (tabId == null) return { released: false, reason: 'not-attached' };
-    if (!ownedTabs.has(tabId) && !navigationPopups.has(tabId)) {
-      return { released: false, tabId, reason: 'not-owned' };
+    if (byTarget != null && byTarget !== tabId) {
+      return { released: false, tabId, reason: 'target-mismatch' };
     }
-    // Keep ownership and the automatic-mute record available if Chrome rejects
-    // restoration, so a subsequent release can still complete the handoff.
-    await releaseTaskTab(tabId);
-    return { released: true, tabId };
+    // The tab id is a replacement's after Chrome swapped a discarded tab, so
+    // the reply also names the target it answers for.
+    const about = tid ? { targetId: tid } : {};
+    const owned = ownedTabs.has(tabId) || navigationPopups.has(tabId);
+    if (method === 'ABExt.ungroupTab' && (owned || agentPopups.has(tabId) || await tabInAgentGroup(tabId))) {
+      // An update clears the owned set under a running session, and a popup may
+      // be known only as the agent's: both still leave the agent's group. Audio
+      // is ours to restore only on a tab the extension owns.
+      const audioRestored = owned ? await restoreTaskAudio(tabId) : null;
+      const ungrouped = await ungroupTaskTab(tabId);
+      return { ...about, tabId, ungrouped, audioRestored };
+    }
+    if (!owned) return { ...about, released: false, tabId, reason: 'not-owned' };
+    return { ...about, ...await releaseTaskTab(tabId) };
   }
 
   // Relabel this session's existing tab group. `session name` writes the new
@@ -1798,13 +1834,8 @@ async function handleForwardCdpCommand(msg) {
     return { applied: await cursorOverlay.visible(tabId, !!params?.visible) };
   }
 
-  // On-demand adopt of a PRE-EXISTING tab (the user's own, or another session's).
-  // Since we no longer eagerly attach the user's tabs (banner!), `adopt <spec>`
-  // can't find them via the already-attached target list — so discover by
-  // chrome.tabs metadata (no debugger, no banner), and attach ONLY the one match
-  // (which announces it to the daemon and makes it ours). `spec` is a targetId or
-  // a URL substring. On no match, return the candidate URLs so the daemon can
-  // print a useful error.
+  // On-demand adoption and release of existing tabs.
+
   // Attach exactly one tab by Chrome tab id (#456): a pop-up the session's own
   // tab opened. No URL lookup, so no other tab can be attached in its place.
   // Not persisted into ownedTabs, like the onCreated pop-up path.
@@ -1856,26 +1887,32 @@ async function handleForwardCdpCommand(msg) {
     });
   }
 
+  // Search live tab metadata so discovery needs no debugger on the user's
+  // tabs. Only the match is attached. On a miss send just the eligible count.
   if (method === 'ABExt.adoptByUrl') {
     const spec = String(params?.spec || '').trim();
     const specL = spec.toLowerCase();
-    let all = [];
+    let all;
     try {
       all = await chrome.tabs.query({});
-    } catch {}
+    } catch {
+      throw new Error('tab search failed');
+    }
+    if (!Array.isArray(all)) throw new Error('tab search failed');
     const candidates = all.filter((t) => eligible(t));
-    // Prefer an already-attached target whose id matches; else match a tab URL.
-    const match =
+    // Prefer an attached targetId. An empty substring would match every URL.
+    const match = spec && (
       candidates.find((t) => tabs.get(t.id)?.targetId === spec) ||
-      candidates.find((t) => (t.url || '').toLowerCase().includes(specL));
-    if (!match || !match.id) {
-      const extra = await buildHelloIdentity();
-      return {
-        targetId: null,
-        candidates: candidates.map((t) => ({ url: t.url || '', title: t.title || '' })),
-        profileId: extra.profileId || null,
-        profileEmail: extra.profileEmail || null,
-      };
+      candidates.find((t) => t.url.toLowerCase().includes(specL))
+    );
+    if (!match) {
+      const candidateCount = candidates.length;
+      // Older daemons read a missing candidates array as zero tabs. Until
+      // they all understand the count, send them the same fact as an error.
+      if (params?.acceptsCandidateCount !== true) {
+        throw new Error(`no open tab matching the request (eligible tabs: ${candidateCount})`);
+      }
+      return { targetId: null, candidateCount };
     }
     guardTab(match.id, agentSession);
     const entry = await attachTab(match.id); // attaches + announces attachedToTarget
@@ -2570,6 +2607,15 @@ async function dispatchToTab(tabId, method, params, childSid, agentSession = '')
   }
   if (method === 'Page.enable' && !childSid)
     return blankTargetRecovery.pageEnable(tabId, agentSession, () => sendCdpToTab(tabId, method, params, childSid));
+  if (method === 'Network.streamResourceContent' && params?.captureId) {
+    const undo = sseForwarding.arm(agentSession, params.captureId, { tabId, sessionId: childSid }, params.requestId);
+    try {
+      return await sendCdpToTab(tabId, method, { requestId: params.requestId }, childSid);
+    } catch (error) {
+      undo();
+      throw error;
+    }
+  }
   return await sendCdpToTab(tabId, method, params, childSid);
 }
 
@@ -3047,7 +3093,7 @@ async function reannounceAttachedTabs() {
 
 chrome.debugger.onEvent.addListener(
   (source, method, params) => {
-    if (!shouldForwardEvent(method)) return;
+    if (!shouldForwardEvent(method, params, source)) return;
     void whenReady(() => {
       const tabId = source.tabId;
       if (!tabId) return;
@@ -3853,6 +3899,7 @@ const bringBack = tabId => { if (Number.isInteger(tabId)) void chrome.tabs.updat
 void chrome.tabs.query({ active: true }).then(list => { for (const tab of list) frontTabGuard.activated(tab.windowId, tab.id); }).catch(() => {});
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => bringBack(frontTabGuard.activated(windowId, tabId)));
 chrome.tabs.onRemoved.addListener(tabId => frontTabGuard.removed(tabId));
+chrome.debugger.onDetach.addListener(({ tabId }) => sseForwarding.detach(tabId));
 chrome.tabs.onActivated.addListener(({ tabId }) => blankTargetRecovery.forget(tabId));
 chrome.tabs.onRemoved.addListener(tabId => blankTargetRecovery.forget(tabId));
 chrome.tabs.onReplaced.addListener((added, removed) => {

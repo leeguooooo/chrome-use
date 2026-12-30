@@ -98,6 +98,7 @@
 
       <h2>v1.5.x</h2>
       <ul class="du-changelog">
+        <li><strong>v1.7.12</strong>（2026-12-30）。连接用户 Chrome 时断线，只读命令会重连后再读一次，点击和输入仍不重复执行；<code>close</code> 遇到无法了结的标签记录时给出可行的下一步；<code>done --keep</code> 逐个标签说明交还结果；<code>session name</code> 后面带选项不再误改共享标签组名；<code>tab adopt</code> 报错不再列出你的其他标签和账号邮箱；一天没用的会话文件自动清理，日志自动轮转。完整效果需要扩展 0.7.4，要等 Chrome 应用商店审核。</li>
         <li><strong>v1.7.11</strong>（2026-12-30）。安全更新：dashboard、会话 stream 端口和 inspect 链接都要访问令牌，并拒绝其他网页的请求；代理不能再打开或操作扩展自己的页面，网站授权只能由你本人答复。用旧版本启动的 dashboard 要重启一次。直接调用本地 HTTP API 或 WebSocket 的程序要带上令牌，读取方法见<a href="/http-api.html">本地 HTTP API</a>。</li>
         <li><strong>v1.7.10</strong>（2026-12-29）。Windows 登录时能从 PATH 找到 bwu.exe、bitwarden-use.exe 和 op.exe。</li>
         <li><strong>v1.7.9</strong>（2026-12-28）。校验工具报错、摘要格式错误或校验文件包含多条记录时，安装脚本会在解包前停止。</li>

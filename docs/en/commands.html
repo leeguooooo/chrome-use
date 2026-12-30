@@ -232,7 +232,8 @@
 <span class="du-prompt">$</span> chrome-use scrollintoview @e1  <span class="du-cmt"># scroll element into the viewport (alias: scrollinto)</span>
 <span class="du-prompt">$</span> chrome-use drag @e1 @e2        <span class="du-cmt"># drag and drop</span>
 <span class="du-prompt">$</span> chrome-use upload @e1 file.pdf <span class="du-cmt"># upload a file</span>
-<span class="du-prompt">$</span> chrome-use download @e2 ./file.pdf <span class="du-cmt"># download from a link or control</span>
+<span class="du-prompt">$</span> chrome-use download @e2 ./file.pdf <span class="du-flag">--timeout</span> 120000 <span class="du-cmt"># download from a link or control</span>
+<span class="du-prompt">$</span> chrome-use wait --download ./report.pdf --timeout 120000 <span class="du-cmt"># Arm the wait before triggering the download. An in-progress download may have already emitted its start event.</span>
 <span class="du-prompt">$</span> chrome-use download-url https://example.com/file.pdf ./file.pdf
 <span class="du-prompt">$</span> chrome-use downloads <span class="du-flag">--limit</span> 10 <span class="du-flag">--json</span> <span class="du-cmt"># machine-readable Chrome downloads</span></code></pre>
       </div>
@@ -473,6 +474,12 @@
       <!-- ============================================================ -->
       <h2>Tabs &amp; windows</h2>
       <p>
+        <code>chrome-use --session work session name --json</code> reads the session's <code>name</code>
+        and the group <code>label</code>. Once the session joins its project group,
+        <code>session name &lt;title&gt;</code> updates its shared title and asks Chrome to rename open groups.
+        <code>session name --clear</code> clears the session's own name only.
+      </p>
+      <p>
         Tab ids are stable strings like <code>t1</code>, <code>t2</code> and are not reused within a session.
         After a reconnect (a relay restart, for example) each id stays bound to the same Chrome tab; an id whose tab cannot be found again is refused rather than given to another tab, and its label stays reserved for that tab. If the tab you were driving is gone, commands on the current tab are refused until you pick one with <code>tab &lt;id&gt;</code>, <code>tab new &lt;url&gt;</code> or <code>--tab &lt;id&gt;</code>.
         <code>tab select &lt;n&gt;</code> and <code>tab &lt;n&gt;</code> also take a bare number: a position in <code>tab list</code> order, counted from 0, so <code>tab select 0</code> is the first row. It also takes the <code>chrome-tab:&lt;id&gt;</code> handle that <code>tab list --all</code> prints for one of the session's own tabs; a handle of a tab the session does not own is refused, naming whose it is.
@@ -583,6 +590,15 @@
         <code>references/diag-pages.md</code>.
       </p>
       <p>
+        <code>chrome-use --json done --keep t2</code> keeps t2 if it is a nonblank task tab and closes the other tabs the session opened.
+        Blank task tabs close even when named with <code>--keep</code>.
+        Repeat <code>--keep</code> or omit the tab name for the active tab. A partial handoff still protects kept tabs.
+        On the relay, check <code>notes</code> and each <code>kept[]</code> entry for <code>ungrouped</code>,
+        <code>audioRestored</code> (automatic mute only), <code>released</code> (extension ownership) and
+        <code>detached</code> (debugger). Each is true on confirmation, false on failure and null if unverified.
+        <code>unsupported</code> lists missing extension methods.
+      </p>
+      <p>
         <code>tab close</code> on the session's only tab, when the session created it, ends the session the way
         <code>close</code> does (<code>sessionClosed: true</code>), so no separate <code>close</code> is needed. A tab
         the session did not create (adopted, or the user's) is never closed; the refusal says to leave it open and
@@ -613,7 +629,12 @@
       <p>
         <code>tab select &lt;ref&gt;</code> is equivalent to <code>tab &lt;ref&gt;</code>.
         <code>tab adopt &lt;URL substring|targetId&gt;</code> attaches an existing tab in the current session without
-        reloading it, through either the extension or direct CDP. For direct CDP use <code>chrome-use --session example --cdp 9222 tab adopt &lt;targetId&gt;</code> and retain the same session and endpoint for subsequent commands; top-level <code>adopt</code> still selects the extension relay. On external or extension-connected Chrome, <code>tab list</code> marks tabs as
+        reloading it, through either the extension or direct CDP. For direct CDP use <code>chrome-use --session example --cdp 9222 tab adopt &lt;targetId&gt;</code> and retain the same session and endpoint for subsequent commands; top-level <code>adopt</code> still selects the extension relay.
+        If the extension finds no match, both commands report only the eligible tab count when available.
+        Check the selected Chrome profile and the tab's current URL. An attached tab also has a
+        <code>targetId</code>. If the task calls for listing tabs, the <code>chrome-tab:&lt;id&gt;</code>
+        handle from <code>tab list --all</code> works for unattached tabs too.
+        On external or extension-connected Chrome, <code>tab list</code> marks tabs as
         <code>created</code>, <code>adopted</code>, or <code>foreign</code>. Only created/adopted tabs can be selected,
         and only tabs created by the current session can be closed; adopted tabs remain user-owned. Created ownership
         survives daemon restarts for the same named session and connected browser endpoint, so interrupted cleanup can resume safely.
