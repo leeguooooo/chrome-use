@@ -154,16 +154,11 @@ fn same_file_identity(file: &fs::File, path: &Path) -> bool {
     }
 }
 
-// Only Unix checks for unlink/replacement while acquiring a lock.
-// Keep the retry decision consistent for blocking, nonblocking and shared locks.
-#[cfg(unix)]
-fn lock_needs_retry(file: &fs::File, path: &Path) -> bool {
-    !same_file_identity(file, path)
-}
-
+/// Lock files are never removed off Unix (see `gc_stale_sessions_in`), so the
+/// one that was opened is still the one at its path.
 #[cfg(not(unix))]
-fn lock_needs_retry(_file: &fs::File, _path: &Path) -> bool {
-    false
+fn same_file_identity(_file: &fs::File, _path: &Path) -> bool {
+    true
 }
 
 /// Acquire a cross-platform, cross-process exclusive advisory lock on `path`,
@@ -207,7 +202,7 @@ fn acquire_file_lock(path: &std::path::Path, label: &str) -> Result<FileLockGuar
                 .map_err(|e| format!("Failed to acquire {label} lock {}: {}", path.display(), e))?;
         }
         let guard = FileLockGuard { file };
-        if lock_needs_retry(&guard.file, path) {
+        if !same_file_identity(&guard.file, path) {
             // Another process (such as stale-session GC) unlinked this lock
             // file while we waited; re-open and lock the live directory entry.
             continue;
@@ -236,7 +231,7 @@ pub fn try_lock_session_lifecycle(session: &str) -> Option<SessionLifecycleLock>
             .ok()?;
         file.try_lock().ok()?;
         let guard = FileLockGuard { file };
-        if lock_needs_retry(&guard.file, &path) {
+        if !same_file_identity(&guard.file, &path) {
             continue;
         }
         return Some(SessionLifecycleLock { _file: guard });
@@ -269,7 +264,7 @@ pub fn hold_client_presence(session: &str) -> Option<ClientPresence> {
             .ok()?;
         file.lock_shared().ok()?;
         let guard = FileLockGuard { file };
-        if lock_needs_retry(&guard.file, &path) {
+        if !same_file_identity(&guard.file, &path) {
             continue;
         }
         return Some(ClientPresence { _file: guard });
@@ -2027,7 +2022,6 @@ pub fn gc_stale_sessions_in(
                 break;
             }
             let guard = FileLockGuard { file };
-            #[cfg(unix)]
             if !same_file_identity(&guard.file, &lock_path) {
                 busy = true;
                 break;
@@ -2888,7 +2882,6 @@ fn clear_binding_at_exit_with(session: &str, pid: u32, after_first_look: impl Fn
         return false;
     }
     let _gate = FileLockGuard { file };
-    #[cfg(unix)]
     if !same_file_identity(&_gate.file, &gate_path) {
         return false;
     }
