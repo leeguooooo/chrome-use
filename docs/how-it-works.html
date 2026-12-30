@@ -130,7 +130,7 @@
       </p>
       <p>
         第一次对某个会话发命令时，CLI 发现套接字不存在，就先 fork 出守护进程再重试。守护进程旁边还有几个
-        sidecar 文件：<code>&lt;session&gt;.pid</code>、<code>&lt;session&gt;.version</code>、<code>&lt;session&gt;.stream</code>（实时流服务的端口）。
+        sidecar 文件：<code>&lt;session&gt;.pid</code>、<code>&lt;session&gt;.version</code>、<code>&lt;session&gt;.stream</code>（实时流服务的端口）、<code>&lt;session&gt;.stream-token</code>（它的访问令牌，只有你能读）。
       </p>
       <p>守护进程持有三样跨命令的东西：</p>
       <ol>

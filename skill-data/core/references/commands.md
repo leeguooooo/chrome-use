@@ -372,13 +372,17 @@ chrome-use downloads --clear               # Clear download history, not files
 ## Local HTTP API
 
 ```bash
-PORT=$(chrome-use stream status --json | jq -r '.data.port')
-ORIGIN="http://127.0.0.1:$PORT"
-curl -fsS "$ORIGIN/api/v1/status"
-curl -fsS -X POST "$ORIGIN/api/v1/command" \
+STATUS=$(chrome-use stream status --json)
+ORIGIN="http://127.0.0.1:$(jq -r '.data.port' <<<"$STATUS")"
+AUTH="Authorization: Bearer $(cat "$(jq -r '.data.tokenFile' <<<"$STATUS")")"
+curl -fsS -H "$AUTH" "$ORIGIN/api/v1/status"
+curl -fsS -X POST "$ORIGIN/api/v1/command" -H "$AUTH" \
   -H "Origin: $ORIGIN" -H 'Content-Type: application/json' \
   -d '{"id":"curl-1","action":"snapshot","interactive":true}'
 ```
+
+Every request needs the token; HTTP 401 means it is missing or the daemon
+restarted with a new one (read the file again).
 
 Failure envelopes expose `success`, `error`, `code`, and `retryable` through
 CLI JSON, MCP structured content, and HTTP.

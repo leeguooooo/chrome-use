@@ -252,7 +252,7 @@
       <p>
         For truly <span class="mark">real-time</span> driving, drop the CLI entirely and use a WebSocket.
         <code>chrome-use stream enable</code> opens a bidirectional WS (<code>stream status</code> prints
-        <code>ws://127.0.0.1:&lt;port&gt;</code>). Connect once and you get both a ~60fps live screencast and
+        <code>ws://127.0.0.1:&lt;port&gt;</code> and the file with its access token). Connect once and you get both a ~60fps live screencast and
         <strong>the ability to send input on the same socket</strong> — no per-action process launch, no round trips, and it works across the extension relay.
       </p>
       <div class="du-code">
@@ -269,7 +269,7 @@
           <span class="du-code-name">node — live frames + locally-timed input</span>
         </div>
 <pre><code><span class="du-cmt">// node (global WebSocket): live frames + locally-timed input</span>
-<span class="du-kw">const</span> ws = <span class="du-kw">new</span> WebSocket(<span class="du-str">"ws://127.0.0.1:PORT"</span>)
+<span class="du-kw">const</span> ws = <span class="du-kw">new</span> WebSocket(<span class="du-str">"ws://127.0.0.1:PORT/?token=TOKEN"</span>)   <span class="du-cmt">// port and tokenFile: stream status --json</span>
 ws.onmessage = e =&gt; { <span class="du-kw">const</span> m = JSON.parse(e.data); <span class="du-kw">if</span> (m.type===<span class="du-str">"frame"</span>) {<span class="du-cmt">/* base64 jpeg */</span>} }
 <span class="du-kw">const</span> k = (eventType,key,code,vk) =&gt; ws.send(JSON.stringify({type:<span class="du-str">"input_keyboard"</span>,eventType,key,code,windowsVirtualKeyCode:vk}))
 k(<span class="du-str">"keyDown"</span>,<span class="du-str">" "</span>,<span class="du-str">"Space"</span>,32); setTimeout(()=&gt;k(<span class="du-str">"keyUp"</span>,<span class="du-str">" "</span>,<span class="du-str">"Space"</span>,32), 80)   <span class="du-cmt">// one jump</span>
