@@ -74,19 +74,21 @@ window restoration needs explicit authorization and may change focus
 
 ## Tabs and ending the task
 
-Your tabs open in the background of the user's window, in your project's
-`✦ <project>` tab group; you drive only tabs you opened. Use one
-`--session <name>` per task and reuse it. `tab list` shows your tabs with
-stable ids (`t1`, `t2`, ...); switch with `tab select t2` (ids, not
-positions); `open --new-tab <url>` opens another. A background tab still
-works: `wait --text` instead of activating it. Never `--activate`, `--front`
+Reuse one `--session <name>` per task. Tabs open in the background by default.
+Once you join a project group, `session name <title>` updates its shared label.
+Renaming open groups is best effort. On a label change, check
+`renamedExistingGroup` (`core/commands`).
+
+`tab list` shows your tabs by stable id. Switch by id with `tab select t2`
+or open another with `open --new-tab <url>`. Use `wait --text` in the
+background. Never `--activate`, `--front`
 or `bringToFront` unless the user asked to see the tab, and never touch tabs
 you did not open or adopt (`tab list --all`, `--force`: `core/tabs`).
 
 **End every task that opened tabs with `done`.** Decide yourself; do not ask.
-`done --keep <tab>` (repeatable; bare `--keep` is the active tab) leaves a
-page the user asked to see, a result to act on, or a login left for them.
-Everything else you opened closes. For a `Page.enable` timeout during tab
+In the user's browser, `done --keep <tab>` (repeatable, bare for active)
+leaves requested pages, results or logins. Check handoff `notes`. Other
+task tabs close. For a `Page.enable` timeout during tab
 setup, see `core/tabs` for the retry in the default window mode and cleanup instructions.
 
 When chrome-use got in your way, offer `chrome-use report --note "<goal>"`

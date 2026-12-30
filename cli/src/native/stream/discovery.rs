@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 use crate::connection::get_socket_dir;
+use crate::native::local_auth::session_token_path;
 
 pub(super) fn discover_sessions() -> String {
     let dir = get_socket_dir();
@@ -43,6 +44,7 @@ pub(super) fn discover_sessions() -> String {
                             sessions.push(entry);
                         } else {
                             let _ = std::fs::remove_file(entry.path());
+                            let _ = std::fs::remove_file(session_token_path(&dir, session));
                         }
                     }
                 }
@@ -51,6 +53,16 @@ pub(super) fn discover_sessions() -> String {
     }
 
     serde_json::to_string(&sessions).unwrap_or_else(|_| "[]".to_string())
+}
+
+/// The live session whose stream server is on this port.
+pub(super) fn session_on_port(port: u16) -> Option<String> {
+    let sessions: Vec<Value> = serde_json::from_str(&discover_sessions()).ok()?;
+    sessions
+        .iter()
+        .find(|session| session["port"].as_u64() == Some(u64::from(port)))
+        .and_then(|session| session["session"].as_str())
+        .map(ToString::to_string)
 }
 
 fn read_extensions_metadata(dir: &std::path::Path, session: &str) -> Vec<Value> {

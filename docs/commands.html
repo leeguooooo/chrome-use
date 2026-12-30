@@ -460,6 +460,11 @@
       <!-- ============================================================ -->
       <h2>标签页与窗口</h2>
       <p>
+        <code>chrome-use --session work session name --json</code> 查询该会话设的 <code>name</code> 和编组时使用的
+        <code>label</code>。会话加入项目组后，<code>session name &lt;名字&gt;</code> 会更新共享组名，并请求 Chrome 给已打开的组改名。
+        <code>session name --clear</code> 只清除本会话设的名字。
+      </p>
+      <p>
         标签 id 是形如 <code>t1</code>、<code>t2</code> 的稳定字符串，会话内不重用。
         重新连接后（例如 relay 重启）每个 id 仍绑定到同一个 Chrome 标签页；找不到原标签页的 id 会被拒绝，不会转给其他标签页，它的标签名也继续保留给那个标签页。如果正在操作的标签页不见了，作用于当前标签页的命令会被拒绝，直到用 <code>tab &lt;id&gt;</code>、<code>tab new &lt;url&gt;</code> 或 <code>--tab &lt;id&gt;</code> 选定一个标签页。
         <code>tab select &lt;n&gt;</code> 和 <code>tab &lt;n&gt;</code> 也接受纯数字：按 <code>tab list</code> 的顺序从 0 数的位置，<code>tab select 0</code> 就是第一行。它也接受 <code>tab list --all</code> 打印的 <code>chrome-tab:&lt;id&gt;</code> 句柄，但只限本会话自己的标签；别人的标签会被拒绝，并说明归谁所有。
@@ -558,6 +563,14 @@
         而所有页面都被其他运行中的 chrome-use 会话占用。JSON 结构见 core skill 的 <code>references/diag-pages.md</code>。
       </p>
       <p>
+        <code>chrome-use --json done --keep t2</code> 保留非空白任务页 t2，关闭本会话创建的其他标签。指定的空白任务页也会关闭。
+        可重复指定 <code>--keep</code>，省略标签名时保留当前页。扩展交还步骤失败时，已保留的标签仍受保护。
+        走扩展中继时，查看 JSON 中的 <code>notes</code> 和 <code>kept[]</code> 里的 <code>ungrouped</code>（移出分组）、
+        <code>audioRestored</code>（撤销自动静音）、<code>released</code>（扩展放弃归属）和
+        <code>detached</code>（调试器解绑）。true 表示已确认，false 表示失败，null 表示无法确认。
+        <code>unsupported</code> 列出旧版扩展缺少的方法。
+      </p>
+      <p>
         会话只剩一个标签、且它是本会话创建的时候，<code>tab close</code> 直接按 <code>close</code> 结束会话
         （返回 <code>sessionClosed: true</code>），不用再跑一次 <code>close</code>。不是本会话创建的标签
         （adopt 来的、用户自己的）永远不会被关，拒绝信息会告诉你保持它打开并运行 <code>close</code>。
@@ -581,6 +594,8 @@
       <p>
         <code>tab select &lt;ref&gt;</code> 与 <code>tab &lt;ref&gt;</code> 等价。
         <code>tab adopt &lt;URL 子串|targetId&gt;</code> 支持扩展和直接 CDP 连接，会在当前会话中附加现有标签，不刷新页面。直接 CDP 请使用 <code>chrome-use --session example --cdp 9222 tab adopt &lt;targetId&gt;</code>，后续命令保持相同 session 和端点；顶层 <code>adopt</code> 仍选择扩展连接。
+        扩展找不到匹配项时，两个命令的报错都只显示候选标签的数量（如有）。请核对 Chrome 配置文件和标签页当前的网址。
+        扩展已连接的标签页也可以用 <code>targetId</code> 指定。任务需要列出标签时，可以用 <code>tab list --all</code> 给出的 <code>chrome-tab:&lt;id&gt;</code> 句柄精确指定任意一个候选标签。
         在外部或扩展连接的 Chrome 中，<code>tab list</code> 会把标签标记为
         <code>created</code>、<code>adopted</code> 或 <code>foreign</code>。只有 created/adopted
         标签可以切换，只有当前 session 创建的标签可以关闭；adopted 标签仍属于用户。同名 session

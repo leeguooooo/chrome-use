@@ -467,21 +467,42 @@ fn environment_line(session: &str) -> String {
 /// the line `log_connect_mode` writes per connection. Only the mode word is
 /// read; the line's websocket URL never leaves this function.
 fn connection_mode(session: &str) -> Option<String> {
-    let path = dirs::home_dir()?
-        .join(".chrome-use")
-        .join("connect-mode.log");
-    let text = std::fs::read_to_string(path).ok()?;
+    let dir = dirs::home_dir()?.join(".chrome-use");
+    connection_mode_in(&dir, session)
+}
+
+fn connection_mode_in(dir: &std::path::Path, session: &str) -> Option<String> {
     let mode_of = |line: &str| {
         line.split_whitespace()
             .find_map(|t| t.strip_prefix("mode="))
             .map(String::from)
     };
     let tag = format!("session={session} ");
-    text.lines()
-        .rev()
-        .find(|l| l.starts_with(&tag))
-        .and_then(mode_of)
-        .or_else(|| text.lines().last().and_then(mode_of))
+    let current = std::fs::read_to_string(dir.join("connect-mode.log")).ok();
+    let rotated = std::fs::read_to_string(dir.join("connect-mode.log.1")).ok();
+
+    for text in [current.as_deref(), rotated.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(mode) = text
+            .lines()
+            .rev()
+            .find(|l| l.starts_with(&tag))
+            .and_then(mode_of)
+        {
+            return Some(mode);
+        }
+    }
+    for text in [current.as_deref(), rotated.as_deref()]
+        .into_iter()
+        .flatten()
+    {
+        if let Some(mode) = text.lines().last().and_then(mode_of) {
+            return Some(mode);
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -2107,5 +2128,34 @@ mod tests {
         assert!(WEB_FORM_JS.contains("__PARAMS__"));
         // The fields are located by position, never marked in the page.
         assert!(!WEB_FORM_JS.contains("setAttribute") && !WEB_FORM_JS.contains("removeAttribute"));
+    }
+
+    #[test]
+    fn connection_mode_falls_back_to_rotated_log() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("connect-mode.log.1"),
+            "session=old mode=relay ws=ws://127.0.0.1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("connect-mode.log"),
+            "session=new mode=raw-port-attach ws=ws://127.0.0.1\n",
+        )
+        .unwrap();
+
+        assert_eq!(
+            connection_mode_in(dir.path(), "new").as_deref(),
+            Some("raw-port-attach")
+        );
+        assert_eq!(
+            connection_mode_in(dir.path(), "old").as_deref(),
+            Some("relay")
+        );
+        // Unknown session falls back to latest entry in active log.
+        assert_eq!(
+            connection_mode_in(dir.path(), "other").as_deref(),
+            Some("raw-port-attach")
+        );
     }
 }

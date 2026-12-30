@@ -29,18 +29,30 @@ window, tab or page attachment is created.
 
 ```bash
 chrome-use done                      # close every tab this session opened
-chrome-use done --keep t3            # leave t3 for the user, close the rest
+chrome-use --json done --keep t3     # keep nonblank t3 and read the handoff result
 chrome-use done --keep --keep docs   # the active tab and the tab labelled docs
 ```
 
 Run it at the end of every task that opened tabs, and decide yourself what to
 keep; the user should never be asked. Keep only what they need to see or
 continue: a page they asked to open, a result to act on, a logged-in page left
-for them. A kept tab leaves the group and becomes a plain tab (extension
-0.5.77+ also detaches from it); the rest close and are read back like `close`.
-Tabs you adopted or the user lent stay open either way, and a `--keep` that
-names one (or a blank tab) is not kept; the reply's `notes` say so. `done` is
-safe to repeat: with nothing open it closes nothing and succeeds. After the
+for them. Each kept tab leaves the session's close list before relay handoff.
+The rest close and are read back like `close`. With `--launch`, `done --keep`
+refuses to end the session because that would close the entire browser.
+
+On the relay, include `--json` when running `done --keep` to see `notes`
+and each `kept[]` entry. Check `ungrouped`,
+`audioRestored` (automatic mute only), `released` (extension ownership) and
+`detached` (debugger). Each is true on confirmation, false on failure and
+null if unverified, including older replies. `unsupported` lists missing
+extension methods. A partial handoff still protects the tab from cleanup.
+
+Tabs you adopted or the user lent stay open either way. The JSON reply lists
+adopted tabs left open in `adoptedTabsLeftOpen`. Blank task tabs close even
+when selected with `--keep`. You get a `notes` entry for an adopted, lent
+or blank tab only if `--keep` selected it.
+
+`done` is safe to repeat: with nothing open it closes nothing and succeeds. After the
 daemon's idle exit, `done --keep` reconnects first so it can find the tab. The MCP form is
 `chrome_use_tabs` with `action: "done"` and `keep: ["t3"]`.
 
@@ -82,7 +94,7 @@ worker. Command and event waits end when their socket closes, even if a session
 or inspector still holds the old client. Old replies are not queued into a
 replacement host; reconnect rebuilds current validated tab records.
 Send failures and lost command replies report `action_outcome_unknown` with
-`retryable: false`, because earlier parts of the operation may already have run.
+`retryable: false`, because earlier parts of the operation may already have run. On the extension relay, a read-only command whose reply is lost reconnects and reads again once by itself.
 For an interrupted write, inspect the page before deciding whether to repeat it.
 
 If `close` remains incomplete because an old ownership record has only a
@@ -95,6 +107,8 @@ The option requires the relay and cannot be combined with a tab or `--all`.
 One exception: a record taken over from an ended session that has no tab id is
 dropped by `close`/`done` itself when the same two reads omit its target. Such
 targets are listed in `ownershipDropped` and never in `tabsClosed`.
+
+If a record still cannot be settled, look at `tab list` and `keep` any tab worth saving, then run `chrome-use session stop <session> --force`: it tries once more to close the tabs, drops the record of any it could not close and leaves those open.
 
 After upgrading with Chrome open, the running native host may still be the
 previous binary. Installed-file checks do not refresh it. When agent sessions
@@ -296,6 +310,8 @@ chrome-use session stop auth
 # Stop all session daemons
 chrome-use session prune
 ```
+
+Files of sessions unused for a day are removed when a daemon starts, and by `session prune`: not a session that still owns, keeps or lent out tabs, nor a `--launch` session nobody closed. `AGENT_BROWSER_SESSION_GC_TTL_SECS` changes the age; `0` turns off the automatic pass only.
 
 ## Best Practices
 

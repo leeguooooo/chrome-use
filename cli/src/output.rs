@@ -266,8 +266,14 @@ fn format_stream_status_text(action: Option<&str>, data: &serde_json::Value) -> 
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
+            let token = data
+                .get("tokenFile")
+                .and_then(|v| v.as_str())
+                .map(|path| format!("\nAccess token: {path}"))
+                .unwrap_or_default();
+
             Some(format!(
-                "Streaming enabled on ws://127.0.0.1:{port}\nConnected: {connected}\nScreencasting: {screencasting}"
+                "Streaming enabled on ws://127.0.0.1:{port}\nConnected: {connected}\nScreencasting: {screencasting}{token}"
             ))
         }
         _ => None,
@@ -2377,7 +2383,7 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                         .unwrap_or(0);
                     format!(
                         "Done: closed {closed} tab(s) this session opened{}{already}, left {kept} \
-                         for the user outside the tab group{}",
+                         for the user{}",
                         // Dropped records make `verifiedAbsent` false; the tabs
                         // it closed were still read back absent.
                         if closed > 0
@@ -5005,6 +5011,11 @@ Options:
                       no tab identity after two valid registry absence reads.
                       No tab closure is claimed for dropped records. Refuses
                       with --all or a tab argument; requires the relay.
+                      If a record still cannot be settled, look at tab list
+                      and keep any tab worth saving, then run
+                      `session stop <session> --force`: it tries once more to
+                      close the tabs, drops the record of any it could not
+                      close and leaves those open.
                       Records taken over from an ended session of the
                       project need no flag: `close` and `done` drop them
                       after the same two reads (`ownershipDropped`).
@@ -5031,7 +5042,8 @@ chrome-use inspect link|unlink|list - Route Inspect & Ask requests to a session
 Starts a local WebSocket proxy and opens Chrome's DevTools frontend in your
 default browser. The proxy routes DevTools traffic through the daemon's
 existing CDP connection, so both DevTools and chrome-use commands work
-simultaneously.
+simultaneously. The printed link works once; run the command again for a
+new one.
 
 Usage: chrome-use inspect
 
@@ -5515,6 +5527,9 @@ Operations:
                              picked. Prefer the id: positions shift
   adopt <url|targetId> [--activate]
                              Attach an existing tab without navigating it
+                             On the relay, use a URL substring, an attached
+                             tab's targetId or a `chrome-tab:<id>` handle.
+                             A miss gives the eligible tab count when available.
   --force                    With --activate: bring the tab forward even though
                              another session's tab is in front of that window
                              (refused without it, since that tab would be hidden)
@@ -6160,6 +6175,7 @@ chrome-use session - Manage sessions
 Usage:
   chrome-use session [status|handoff|resume|last|list|prune]
   chrome-use session stop [name]
+  chrome-use session name [<title> | --clear]
 
 Manage isolated browser sessions, daemon lifecycle, and ownership handoff.
 If a registered daemon loses its socket, the next browser command stops the
@@ -6170,13 +6186,13 @@ command asks you to reconnect with the original options and run close.
 
 Operations:
   (none)               Show the current session owner
-  name --clear         Drop the label; the group shows the session id again
-  name [title]         Label this session's tab group in the user's Chrome
-                       (no title: show the current one). Set it at the start of
-                       a task, before opening tabs — already-open tabs keep the
-                       old label unless the live extension can rename the group.
-                       A short, task-relevant name with a leading emoji reads
-                       best in the tab strip: `session name "🔎 track a parcel"`
+  name                 Show the name set by this session. Use --json to
+                       read both name and the effective group label.
+  name <title>         Set a name. Once the session joins its project group
+                       this updates its shared title. Renaming open groups
+                       is best effort.
+                       Put -- before a title starting with a dash.
+  name --clear         Clear only this session's name. A shared title persists.
   last                 What happened to this session's recent commands
                        (completed | failed | running | unknown), newest first,
                        without running anything. After a command that was sent
@@ -6219,6 +6235,7 @@ Examples:
   chrome-use session list
   chrome-use session status
   chrome-use session last --json
+  chrome-use --session work session name --json
   chrome-use session handoff
   chrome-use session handoff --until-url "**/dashboard" --note "Sign in, then approve the 2FA prompt"
   chrome-use session handoff --until-gone "iframe[src*=captcha]" --timeout 10m
@@ -6485,6 +6502,11 @@ or a Coder workspace URL. The browser stays on the dashboard origin;
 session tabs, status, and stream traffic are proxied internally, so
 session ports do not need to be exposed.
 
+Every API request needs the dashboard's access token, as
+'Authorization: Bearer <token>' (or '?token=<token>' on a WebSocket). 'start'
+reports the file that holds it; each start makes a new one. List a reverse
+proxy's hostname in AGENT_BROWSER_DASHBOARD_ALLOWED_HOSTS.
+
 Options:
   --port <n>           Port for the dashboard server (default: 4848)
 
@@ -6639,6 +6661,9 @@ Notes:
   - WebSocket clients trigger frame streaming automatically.
   - The same localhost port exposes the versioned HTTP API at /api/v1.
     POST /api/v1/command accepts the daemon command JSON used by CLI/MCP.
+  - Clients need the access token in the file 'stream status' reports, as
+    'Authorization: Bearer <token>', or as '?token=<token>' on the WebSocket
+    address. A restarted daemon has a new token.
   - 'screencast_start' and 'screencast_stop' still control explicit CDP screencasts.
   - Streaming is always enabled. Set AGENT_BROWSER_STREAM_PORT to bind to a
     specific port instead of the default OS-assigned port.
@@ -7069,15 +7094,21 @@ Usage: chrome-use done [--keep [<tab>]]...
 
 Run it at the end of every task that opened tabs. Each `--keep <tab>` (a tab
 id such as t2, a label, a target id or a chrome-tab:<id> handle; bare
-`--keep` is the active tab) is left open for the user, outside the session's
-tab group, the way `keep` leaves it. Every other tab this session opened is
-closed and read back, like `close`, and the session ends. Tabs the user lent
+`--keep` is the active tab) leaves a nonblank task tab open for the user.
+Blank task tabs close even when named with --keep.
+Every other tab this session opened is closed and read back, like `close`,
+and the session ends. Tabs the user lent
 or you adopted are theirs and stay open either way; naming one with --keep
 keeps nothing and the reply's notes say so. Running `done` again, or with
 nothing open, does nothing and succeeds.
 
-Extension versions with "Mute new task tabs" clear their automatic mute on
-tabs handed back to the user.
+On the relay, check notes for incomplete handoffs. Include --json when
+running done to see each kept[] entry. The fields are
+ungrouped, audioRestored (automatic mute only), released (extension ownership)
+and detached (debugger). true means confirmed, false means failed, null means
+unverified. The unsupported field lists missing extension methods. A failed
+step still leaves the tab out of cleanup. With --launch, save the pages first.
+`done --keep` refuses to end a session that would close the entire browser.
 
 Decide yourself; do not ask the user which tabs to keep. Keep a page the user
 asked to see, a result they will act on, or a logged-in page left for them to
@@ -7091,7 +7122,7 @@ Manual `chrome-use tabs cleanup` closes tabs of ended sessions immediately.
 
 Examples:
   chrome-use done
-  chrome-use done --keep t3
+  chrome-use --json done --keep t3
   chrome-use done --keep            # keep the active tab
 "##
         }
@@ -7104,11 +7135,11 @@ chrome-use keep - Leave the active tab for the user
 Usage: chrome-use keep [--as deliverable|handoff]
        chrome-use keep --release
 
-Exempts the active tab from the daemon's auto-close and removes it from the
-session's tab group, so it survives after the session ends.
+Exempts the active tab from the daemon's auto-close and asks the extension
+to remove it from the session's tab group.
 
-Extension versions with "Mute new task tabs" clear their automatic mute when
-handing the tab back.
+Extension versions with "Mute new task tabs" try to clear their automatic
+mute when handing the tab back.
 
 Keeping works by dropping ownership: the tab leaves the session's created-tab
 record, which is what exempts it. That erases the only trace we had, so
@@ -7451,11 +7482,12 @@ Core Commands:
                              default, this session); --who: which look signed in to a site
   connect --browser <name>   Connect one more Chrome profile (requests a window;
                              one "Add to Chrome" click if the extension is missing)
-  keep                       Leave the active tab for the user — exempt it from
-                             auto-close/idle cleanup + remove it from the session
-                             tab group (so scratch tabs get cleaned, this one stays)
-  done [--keep [<tab>]]...   End the task: leave the named tabs for the user
-                             (ungrouped), close every other tab the session opened
+  keep                       Exempt the active task tab from cleanup and ask
+                             the extension to remove it from the group
+  done [--keep [<tab>]]...   Keep named nonblank task tabs, close the other
+                             tabs this session opened and end the session.
+                             The relay tries to ungroup kept tabs. Check
+                             kept[].ungrouped with --json.
   tabs cleanup               Close the tab groups of ended sessions now (a tab the
                              user is looking at or switched to is left, ungrouped)
   close [--all]              Close browser (--all closes every session; refuses
@@ -7559,8 +7591,11 @@ Tabs:
                              and the app links to it (falls back to navigating)
   adopt <url|targetId>       Read a PRE-EXISTING tab (the user's own, or another
                              session's) WITHOUT opening a new one — matches by URL
-                             substring or stable targetId, then drives it. e.g.
+                             substring, attached tab's targetId or a relay
+                             handle (`chrome-tab:<id>`), then drives it. e.g.
                              `adopt "github.com/owner/repo"`
+                             On a miss, the error gives the eligible tab count
+                             when available and the session has no current tab.
 
 Diff:
   diff snapshot              Compare current vs last snapshot
@@ -7701,6 +7736,8 @@ Sessions:
                              an upgrade/restart), drop the record and leave them open
   session prune              Stop ALL session daemons now (closes their tabs; they
                              respawn clean on next use). For clearing idle daemons.
+                             Also removes files of sessions unused for a day
+                             (AGENT_BROWSER_SESSION_GC_TTL_SECS changes the age).
   sessions                   List running session daemons (alias of daemon status)
   daemon status              List running session daemons (+ relay state)
   daemon restart             Kill all session daemons; keeps the extension relay
@@ -7714,9 +7751,10 @@ Sessions:
   session's tabs. A daemon auto-shuts-down after 10 min idle (no commands) —
   AGENT_BROWSER_IDLE_TIMEOUT_MS overrides, 0 disables. A launched browser closes
   then; tabs in your own Chrome stay open so the session can pick them up again.
-  End a task with `done [--keep <tab>]`: the kept tabs stay for the user, the
-  rest close. Untouched, verified background tabs of ended sessions become
-  eligible after 30 idle minutes (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
+  End a task with `done`. On an external browser, add `--keep <tab>` to leave
+  a result open and check the handoff notes. Untouched, verified background
+  tabs of ended sessions become eligible after 30 idle minutes
+  (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
   Manual `tabs cleanup` checks all ended sessions immediately. Tabs
   are grouped per project (git repository or working directory): when a
   project's last session idles out its tabs leave the group, so Chrome keeps
@@ -8117,6 +8155,7 @@ Environment:
   AGENT_BROWSER_STREAM_PORT      Override WebSocket streaming port (default: OS-assigned)
   AGENT_BROWSER_IDLE_TIMEOUT_MS  Auto-shutdown daemon after N ms of inactivity (disabled by default)
   AGENT_BROWSER_GROUP_CLEANUP_MS Close an ended session's tabs after N ms idle (default 1800000; 0 disables)
+  AGENT_BROWSER_SESSION_GC_TTL_SECS Remove files of sessions unused for N secs (default 86400; 0: only by session prune)
   AGENT_BROWSER_IOS_DEVICE       Default iOS device name
   AGENT_BROWSER_IOS_UDID         Default iOS device UDID
   AGENT_BROWSER_CONTENT_BOUNDARIES Wrap page output in boundary markers
@@ -8803,7 +8842,7 @@ mod tests {
 
     #[test]
     fn test_format_stream_status_text_for_enabled_stream() {
-        let data = json!({
+        let mut data = json!({
             "enabled": true,
             "port": 9223,
             "connected": true,
@@ -8815,6 +8854,13 @@ mod tests {
         assert_eq!(
             rendered,
             "Streaming enabled on ws://127.0.0.1:9223\nConnected: true\nScreencasting: false"
+        );
+
+        data["tokenFile"] = json!("/run/x.stream-token");
+        let rendered = super::format_stream_status_text(Some("stream_status"), &data).unwrap();
+        assert!(
+            rendered.ends_with("\nAccess token: /run/x.stream-token"),
+            "{rendered}"
         );
     }
 

@@ -102,6 +102,8 @@ chrome-use 让**任意** agent（Claude Code、Cursor、Codex、你自己的脚�
 
 每个项目拿到**自己的彩色标签组** `✦ <项目名>`：项目是工作目录所在的 git 仓库，否则是工作目录（侧栏对话若有项目文件夹且该文件夹存在，就用它）。同一项目的会话共用这个组；会话一直留在它第一次加入的组里，之后从别的项目再用也不变。Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个组；一个窗口里也可能有这个项目的不止一个组，比如改名之后。扩展怎样找组、怎样改名，见会话指南。默认每个 `--session` 只操作自己的标签：它打开的标签（放进组里）、用 `tab adopt` 或 `--tab <handle> --force` 拿到的标签（留在原处），以及 daemon 启动时它的记录里写着的标签（包括同项目已结束的会话打开的标签）。daemon 启动时已经记在项目名下、但没有任何记录写着的标签（比如别的会话收养的标签，或你自己的标签进了这个组）只列出、不操作：会话没有自己的标签时，页面命令直接报错，不会落到这类标签上，要用 `tab adopt` 才能拿。daemon 运行期间才加入项目的标签（比如会话自己的操作弹出的标签），会在重新读取标签时（比如 `tab list`）拿走。仍在工作的别的会话打开的标签、留给用户的标签（比如用 `keep` 留下的），不管在哪里都不拿。由 `chrome-use adopt <spec>` 启动的 daemon 启动时只拿它指明的那个标签；会话之前已加入项目组的，之后重新读取标签时照上面的规则拿，以这种方式启动的新会话则不加入项目组，而是用以会话命名的组。其他标签只有用针对那个标签的命令才会拿到：`tab adopt` 收养用户的或别的会话的标签（那个会话在运行也一样），`--tab <handle> --force`（在用户要求时用）原地拿到它，并在上面执行这条命令。之后的命令不用再指明，也能操作这个标签。会话收养的标签只能操作、不能关闭；`tab close <handle> --force`（同样在用户要求时用）关闭不属于本会话的标签。所以不同会话的 agent 可以同时共用同一个真实浏览器；除了上面这些情况，谁也不会操作别人的标签，也不动你自己的标签页。会话依次取自 `--session`、`AGENT_BROWSER_SESSION`、配置里的 `session`（当前目录下的 `chrome-use.json` 优先于 `~/.chrome-use/config.json`；`--config` 或 `AGENT_BROWSER_CONFIG` 指定的文件取代这两个）。`AGENT_BROWSER_SESSION` 设为空值时，配置里的 `session` 也会被跳过。否则 chrome-use 按 agent 的 id（比如 Codex 的 `CODEX_THREAD_ID`）派生稳定的会话，没有的话按终端的 id（比如 `TMUX_PANE`），再没有就用 `default` 会话。落到同一个会话的 agent（比如共用配置里的会话的，或同一个终端窗格里两个没有 agent id 的）共用它的 daemon 和当前标签，所以要给它们各用一个不同的 `--session`。会话命名、`session list` / `stop` / `prune`、所有权交接与 daemon 恢复见[会话指南](https://chrome-use.leeguoo.com/sessions.html)。
 
+用 `chrome-use --session work session name --json` 查看会话自己设的 `name` 和编组时使用的 `label`。v1.7.11 及更早版本请把全局选项放在命令前面，写在后面的选项值可能覆盖会话名。加入项目组后，`chrome-use --session work session name "查订单"` 会更新共享组名，并请求 Chrome 给已打开的组改名。`chrome-use --session work session name --clear` 只清除这个会话设的名字。
+
 ## 安装
 
 **macOS / Linux**
@@ -302,7 +304,7 @@ AI 标签默认开在你正在用的窗口里，以后台标签打开、不抢�
 
 Chrome 恢复上次会话时，退出时还开着的 agent 标签组会一起回来。扩展会把这些标签移出标签组（Chrome 保存的标签组也随之删除），标签留给你；仍在运行的会话不会收回它们，它的下一条命令会新开一个标签。给 agent 无人值守使用的浏览器，可以在扩展设置的「任务标签页」里打开「关闭 Chrome 恢复的 agent 标签页」，或把托管策略 `closeRestoredAgentTabs` 设为 `true`（见[权限](https://chrome-use.leeguoo.com/permissions.html#managed)），设置了策略时以策略为准：扩展会在浏览器启动时关闭这些标签，除非这样会关掉浏览器的最后一个窗口。`chrome-use extension state` 的 `closeRestoredAgentTabs` 字段是下次启动时采用的设置。
 
-扩展设置中有 **将新任务标签页静音** 的版本默认启用这项功能。Chrome 按原有导航流程打开任务标签页，扩展会在 Chrome 返回新标签页后立即将其静音，跨站嵌入的播放器也会静音。Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 `tab duplicate` 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。你自己的标签页和交给 agent 操作的已有标签页保留原有声音设置。关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。`keep` 和 `done --keep` 交还标签页时只解除扩展自动设置的静音。之后用 `keep --release` 收回标签页时，仍保留它当时的声音设置。
+扩展设置中有 **将新任务标签页静音** 的版本默认启用这项功能。Chrome 按原有导航流程打开任务标签页，扩展会在 Chrome 返回新标签页后立即将其静音，跨站嵌入的播放器也会静音。Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 `tab duplicate` 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。你自己的标签页和交给 agent 操作的已有标签页保留原有声音设置。关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。`keep` 和 `done --keep` 只尝试撤销扩展自动设置的静音。走扩展中继时，运行 `chrome-use --json done --keep t2` 可查看 `kept[].audioRestored` 和 `notes`。之后用 `keep --release` 收回标签页时，仍保留它当时的声音设置。
 
 chrome-use 默认对后台标签页做焦点模拟，让它们照常全速渲染、跑计时器。在我们的测试里（Chrome 158，Linux），这样的标签页报告 `document.visibilityState` 为 `visible`、`document.hasFocus()` 为 true，页面可能据此行动：聊天应用可能把打开的会话标为已读，或把你显示为在线。在 daemon 的环境里设置 `AGENT_BROWSER_KEEP_HIDDEN=1`（改动后运行 `chrome-use daemon restart`），agent 标签页就保持 `hidden`、不获得焦点。此时命令需要画面时，chrome-use 会在不显示页面的情况下绘制一帧；页面没有输入焦点时用 `Input.insertText` 输入文字；滚动用 `scrollBy`，除非 `--at` 或 `--frame` 明确要求滚轮。点击和输入仍会让页面获得输入焦点。
 
@@ -482,7 +484,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use actions @e15` · `do @e15 expand` | 这个元素此刻支持什么，并只做其中之一 |
 | `chrome-use click @e2 --background-link` | 在会话创建的标签页里，<code>click @e2 --background-link --follow</code> 可在 `AGENT_BROWSER_BACKGROUND_LINKS` 设为 `off` 或 `cross-site` 时，单次把符合条件的链接放到后台标签打开。网站脚本仍可能自行开窗。 |
 | `chrome-use click @e2 --follow` | 点击打开的新标签（`target=_blank`、`window.open`）以 `openedTab` 报告并归入会话；`--follow` 切过去。在你自己的 Chrome 里只接管由本会话标签打开的标签，并按标签 id 附加（需要 ab-connect 0.5.30+）；否则由 `openedTabWarning` / `openedTabStatus`（`unadopted`、`unknown`）说明原因。从不属于本会话的标签（`tab adopt`、`--tab … --force`、侧边栏操作你的标签）打开的新标签仍归你：只报告，`followed: false`，用 `tab adopt <url>` 接管。网页打开的标签会让 Chrome 跑到你的应用前面，`openedTabWarning` 会说明；在 macOS 上 chrome-use 会把你原来的应用切回前台（`focusRestored`；`AGENT_BROWSER_RESTORE_FOCUS=0` 关闭）。`AGENT_BROWSER_BACKGROUND_LINKS=all`（AI 标签和你共用窗口时默认开启，设 `cross-site` 只管跨站链接，设 `off` 关闭；会话的 daemon 启动时读取）会把普通的 `target=_blank` 链接改在后台标签打开（`openedTabMode: background`），cookie 和 Referer 与正常点击一致；代价：多一条历史记录 |
-| `chrome-use tab list` · `tab select t2` · `tab adopt <url-substring\|targetId>` | 列出标签；选择已创建或已接管的标签（`t<N>`、标签名、targetId 或它自己的 `chrome-tab:<id>`；别人的句柄会被拒绝并说明归属）；通过扩展或直接 CDP 连接，不导航地接管已打开的标签 |
+| `chrome-use tab list` · `tab select t2` · `tab adopt <url-substring\|targetId>` | 列出标签；选择已创建或已接管的标签（`t<N>`、标签名、targetId 或它自己的 `chrome-tab:<id>`；别人的句柄会被拒绝并说明归属）；通过扩展或直接 CDP 连接，不导航地接管已打开的标签。扩展找不到匹配项时，`adopt` 和 `tab adopt` 的报错只显示候选标签的数量（如有）。 |
 | `chrome-use tab new [url] --activate` · `tab select t2 --activate` · `tab adopt <targetId> --activate` | 在初始化或存活探针之前激活目标；`--front` 是别名 |
 | `chrome-use tab list --all [--limit <n>]` | 列出当前 Chrome profile 所有窗口里的全部标签，包括用户自己的和其他会话的：handle、窗口、是否当前标签、标题、URL、归属（本会话 / `session <名字>` / 用户）。首次查询也只读，不启动 daemon、不开窗口或标签、不 attach 页面。首次 open 被拒绝后，仍可通过会话绑定的 profile 或已配置的 CDP 地址只读查询，不建立页面驱动连接、不绕过混合窗口保护。URL 按 Chrome 原样给出，可能带 token 扩展重启时保留会话标签页。Chrome 替换休眠标签后，确认新标签身份再沿用原编号。列出全部标签时会复核未加载标签的休眠状态，不激活页面。扩展已跟随到的替换标签按本会话的编号列出。 |
 | `chrome-use --tab <handle> --force <命令>` · `tab close <handle> --force` | 在不属于本会话的标签（比如用户自己的）上原地、后台执行命令或关闭它，只在用户要求时使用。结果带 `forced: true` 和该标签的标题、URL；`close` 不会关掉 forced 标签 |
@@ -494,13 +496,15 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use network ws\|sse <start\|read\|stop> [--url <pattern>]` | 基于 CDP 的无侵入 WebSocket 帧与 HTTP `text/event-stream` SSE 流式分片捕获，支持游标续读（不调用 `Runtime.enable`，不向页面注入代码） |
 | `chrome-use site github/issues epiral/bb-browser --json` | 运行站点适配器，从网站自己的接口拿干净的 JSON。无法读取当前 URL 时，`site_domain_unverified` 会停止域名导航和回退；重试前先检查 `get url` 和 `snapshot` |
 | `chrome-use site info github/issues` · `site info github` | 查看单个适配器的参数和域名，或整个 pack 的适配器、参数和用法 |
+| `chrome-use --json done --keep t2` | 保留非空白任务页 t2，关闭本会话创建的其他标签。指定的空白任务页也会关闭。走扩展中继时，`kept[]` 分别报告 `ungrouped`、`audioRestored`、`released` 和 `detached`，`notes` 说明哪些步骤失败或无法确认。`--launch` 下结束会话会关掉整个浏览器，因此命令拒绝结束会话。 |
 | `chrome-use tab close t2` · `close` | 关闭一个标签，或结束会话并关闭它创建的全部标签。两者都先读回再报告已关（`tabsClosed`、`verifiedAbsent: true`）；还开着或无法确认已关的标签会返回 `close incomplete`，并保留会话和标签归属以便重试。会话只剩最后一个标签时，`tab close` 直接结束会话（`sessionClosed: true`）。不是本会话创建的标签永远不会被关。Chrome 替换过的标签（休眠后会换新 id）先跟随过去，在后台重新加载后按原编号关闭；跟随不到的标签保持 `unverified`。走 relay 时确认需要 ab-connect 0.5.33+。在你自己的 Chrome 上 `close` 显示 `Session ended`；`Browser closed`（`browserClosed: true`）只用于 chrome-use 自己启动的浏览器。`tabsClosed` 逐个写明标签、URL 和 `ownership`；命令执行前就没了的标签列在 `tabsAlreadyGone`，不算作关闭。接管的标签保持打开，列在 `adoptedTabsLeftOpen` 里；更早就离开标签列表的列在 `adoptedTabsGoneEarlier` 里 |
 | `chrome-use session list` · `session stop [name]` | 管理会话 worker |
 | `chrome-use auth login --bwu [--item <id\|name>]` | 从 Bitwarden 填写当前登录页，处理 TOTP 和支持的 passkey 两步验证 |
 | `chrome-use auth login --bwu --passkey` | 在 `--launch` 浏览器中用 passkey 登录（bwu 0.9.0+） |
 | `chrome-use auth login --1password [--item <id\|name>]` | 从 1Password 填写当前登录页（用户名、密码和 TOTP；不含 passkey） |
-| `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；中断的写操作须先检查页面再决定是否重复 |
-| `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃 |
+| `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；走扩展中继时，只读命令丢了回复会自动重连并重读一次；中断的写操作须先检查页面再决定是否重复 |
+| `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃。仍有记录无法了结时，先看 `tab list`，要留的标签用 `keep` 留下，再运行 `chrome-use session stop <session> --force`：它再试一次关闭标签，关不掉的只放弃记录，标签保持打开。 |
+| `chrome-use session prune` | 停止所有会话守护进程并关闭它们打开的标签。超过一天没用的会话文件会在守护进程启动时清理，`session prune` 也会清理；仍拥有、保留或借出标签的会话，以及没有关闭的 `--launch` 会话不清理。`AGENT_BROWSER_SESSION_GC_TTL_SECS` 改时长（秒），设 `0` 只关闭自动清理。 |
 
 `set device "iPhone 13"` 使用 390 × 844 CSS 视口、3× 缩放和 iOS 15 用户代理。
 `set device off`（别名 `reset`、`none`，也可写 `device off`）清除当前标签页的设备尺寸、

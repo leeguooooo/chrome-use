@@ -558,13 +558,13 @@ directly — far better than guessing from a screenshot.
 
 **For genuinely real-time driving, drop the CLI entirely and use the WebSocket.**
 `chrome-use stream enable` opens a bidirectional WS (`stream status` prints the
-`ws://127.0.0.1:<port>`). Connect once and you get a live ~60fps screencast AND
+`ws://127.0.0.1:<port>` and the file with its access token). Connect once and you get a live ~60fps screencast AND
 can send input on the same socket — no per-action process spawn, no round-trip,
 works over the extension relay:
 
 ```js
 // node (global WebSocket): live frames + locally-timed input
-const ws = new WebSocket("ws://127.0.0.1:PORT")
+const ws = new WebSocket("ws://127.0.0.1:PORT/?token=TOKEN") // `stream status --json`: port, tokenFile
 ws.onmessage = e => { const m = JSON.parse(e.data); if (m.type==="frame") {/* base64 jpeg */} }
 const k = (eventType,key,code,vk) => ws.send(JSON.stringify({type:"input_keyboard",eventType,key,code,windowsVirtualKeyCode:vk}))
 k("keyDown"," ","Space",32); setTimeout(()=>k("keyUp"," ","Space",32), 80)   // a jump

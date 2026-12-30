@@ -20,6 +20,11 @@ use super::types::{CdpCommand, CdpEvent, CdpMessage};
 #[path = "focus_transport.rs"]
 mod focus_transport;
 
+/// How a command's error names a connection that dropped under it. A caller
+/// that only reads may read again (`only_reads` in actions.rs).
+pub(crate) const REPLY_LOST: &str = "CDP response channel closed";
+pub(crate) const SEND_FAILED: &str = "Failed to send CDP command";
+
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<CdpMessage>>>>;
 
 /// A request's entry in the pending map, removed again if the request's
@@ -107,6 +112,17 @@ fn malformed_reply(id: u64, error: &serde_json::Error) -> CdpMessage {
         params: None,
         session_id: None,
     }
+}
+
+fn command_error(method: &str, error: super::types::CdpError) -> String {
+    // CdpError's Display keeps only the message. A legacy relay can send a
+    // bare "Method not found" with the only reliable evidence in the code.
+    // Keep that distinction for the handoff without changing other callers.
+    if error.code == Some(-32601) && matches!(method, "ABExt.ungroupTab" | "ABExt.releaseOwnedTab")
+    {
+        return format!("CDP error ({method}): Method not found: {method}");
+    }
+    crate::system_load::annotate_timeout(format!("CDP error ({method}): {error}"))
 }
 
 /// Raw incoming CDP message (text) broadcast to all subscribers.
@@ -754,7 +770,7 @@ impl CdpClient {
             // The reader may already have exited before this request was
             // registered. A failed write must not leave an orphaned sender.
             self.pending.lock().await.remove(&id);
-            return Err(format!("action_outcome_unknown: Failed to send CDP command ({method}): {error}. The operation may have run in part; inspect the page before repeating it."));
+            return Err(format!("action_outcome_unknown: {SEND_FAILED} ({method}): {error}. The operation may have run in part; inspect the page before repeating it."));
         }
 
         let response = match tokio::time::timeout(budget, rx).await {
@@ -762,7 +778,7 @@ impl CdpClient {
                 registration.answered();
                 resp
             }
-            Ok(Err(_)) => return Err(format!("action_outcome_unknown: CDP response channel closed after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
+            Ok(Err(_)) => return Err(format!("action_outcome_unknown: {REPLY_LOST} after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
                 return Err(crate::system_load::annotate_timeout(format!(
@@ -774,10 +790,7 @@ impl CdpClient {
         };
 
         if let Some(error) = response.error {
-            return Err(crate::system_load::annotate_timeout(format!(
-                "CDP error ({}): {}",
-                method, error
-            )));
+            return Err(command_error(method, error));
         }
 
         Ok(response.result.unwrap_or(Value::Null))
@@ -1232,6 +1245,28 @@ mod malformed_reply_tests {
         )
         .unwrap();
         assert_eq!(m.error.unwrap().message, "boom");
+    }
+
+    #[test]
+    fn done_keep_preserves_the_missing_method_code_only_for_handoff() {
+        let reply = |code| {
+            serde_json::from_value(serde_json::json!({"code":code,"message":"Method not found"}))
+                .unwrap()
+        };
+        for method in ["ABExt.releaseOwnedTab", "ABExt.ungroupTab"] {
+            assert_eq!(
+                command_error(method, reply(-32601)),
+                format!("CDP error ({method}): Method not found: {method}")
+            );
+            assert_eq!(
+                command_error(method, reply(-32000)),
+                format!("CDP error ({method}): Method not found")
+            );
+        }
+        assert_eq!(
+            command_error("DOM.enable", reply(-32601)),
+            "CDP error (DOM.enable): Method not found"
+        );
     }
 
     /// A reply our types cannot parse fails its command at once instead of

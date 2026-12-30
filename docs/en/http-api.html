@@ -49,12 +49,16 @@
         CLI and MCP, so custom tools do not need to spawn a process for each action.
       </p>
 
-      <h2>Discover the port</h2>
-      <p>The stream server starts with the daemon. Query the active session to find its port:</p>
+      <h2>Discover the port and token</h2>
+      <p>
+        The stream server starts with the daemon. Each start makes a new access token and writes it to a
+        file only you can read. Query the active session for its port and that file:
+      </p>
       <div class="du-code">
         <div class="du-code-head"><span class="du-code-name">bash</span></div>
-<pre><code>PORT=$(chrome-use --session demo stream status --json | jq -r '.data.port')
-ORIGIN="http://127.0.0.1:$PORT"</code></pre>
+<pre><code>STATUS=$(chrome-use --session demo stream status --json)
+ORIGIN="http://127.0.0.1:$(jq -r '.data.port' &lt;&lt;&lt;"$STATUS")"
+TOKEN=$(cat "$(jq -r '.data.tokenFile' &lt;&lt;&lt;"$STATUS")")</code></pre>
       </div>
 
       <h2>Read endpoints</h2>
@@ -68,8 +72,8 @@ ORIGIN="http://127.0.0.1:$PORT"</code></pre>
       </table>
       <div class="du-code">
         <div class="du-code-head"><span class="du-code-name">bash</span></div>
-<pre><code>curl -fsS "$ORIGIN/api/v1/status"
-curl -fsS "$ORIGIN/api/v1/tabs"</code></pre>
+<pre><code>curl -fsS -H "Authorization: Bearer $TOKEN" "$ORIGIN/api/v1/status"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$ORIGIN/api/v1/tabs"</code></pre>
       </div>
 
       <h2>Run a command</h2>
@@ -80,6 +84,7 @@ curl -fsS "$ORIGIN/api/v1/tabs"</code></pre>
       <div class="du-code">
         <div class="du-code-head"><span class="du-code-name">bash</span></div>
 <pre><code>curl -fsS -X POST "$ORIGIN/api/v1/command" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Origin: $ORIGIN" \
   -H 'Content-Type: application/json' \
   -d '{"id":"curl-1","action":"snapshot","interactive":true}'</code></pre>
@@ -92,11 +97,18 @@ curl -fsS "$ORIGIN/api/v1/tabs"</code></pre>
 
       <h2>Security boundary</h2>
       <p>
-        The server binds only to loopback. Versioned reads require a loopback
-        <code>Host</code> and reject mismatched browser origins. Mutating command
-        requests also require an <code>Origin</code> or <code>Referer</code>
-        whose authority matches that Host. Requests without that match receive
-        HTTP 403 and are never relayed to the daemon.
+        The server binds only to loopback, and every <code>/api/</code> request needs the
+        token in <code>Authorization: Bearer</code>; without it the answer is HTTP 401.
+        Requests also need a loopback <code>Host</code>, and mismatched browser origins are
+        rejected. Command requests require an <code>Origin</code> or <code>Referer</code>
+        whose authority matches that Host; the others receive HTTP 403 and are never
+        relayed to the daemon.
+      </p>
+      <p>
+        The WebSocket stream on the same port needs the token too. A browser
+        <code>WebSocket</code> cannot set headers, so it may go in the address:
+        <code>ws://127.0.0.1:$PORT/?token=$TOKEN</code>. Ordinary HTTP requests are not
+        accepted that way. A restarted daemon has a new token: on a 401, read the file again.
       </p>
 
       <h2>Error contract</h2>

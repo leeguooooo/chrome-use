@@ -34,7 +34,7 @@ test('real attach workflow shares target discovery and announcement without repl
         getTargets: async () => [{ id: 'T1', tabId: 1 }],
       },
     },
-    withRelayTimeout: p => p,
+    onExtensionPage: () => false, extensionFrameTabs: new Set(), requireNoExtensionPage: async () => {}, withRelayTimeout: p => p,
     targetInfoForTab: () => ({ targetId: 'T1' }),
     tabScopeHints: async () => ({}),
     removedTabs: new Set(), sessionToTab: new Map(),
@@ -165,6 +165,7 @@ test('real createTarget navigates directly and mutes only the returned task tab 
       attachTab: async () => {},
       isPermanentAttachError: () => true,
       logTaskAudioError: error => { throw error },
+      onExtensionPage: () => false,
     }
     vm.createContext(context)
     vm.runInContext('async function createTarget(params) { const method = "Target.createTarget";\n' +
@@ -189,6 +190,7 @@ test('real createTarget announces the requested group before replying even if vi
     conversationWindows: { observe: async () => {} },
     chrome: { storage: { sync: {} }, tabs: { create: async () => ({ id: 1 }), get: async () => ({ id: 1, groupId: -1 }) } },
     shouldMuteTaskTabs: async () => false,
+    onExtensionPage: () => false,
     logTaskAudioError: error => { throw error },
     markOwned: async id => { assert.equal(creatingTabGroups.get(id), 'agent-a') },
     groupTabInto: async () => { throw new Error('Chrome visual grouping unavailable') },
@@ -280,7 +282,7 @@ test('an unattached owned target can close through the exact live Chrome registr
     ownedTabs: new Set([7]), agentPopups: new Set(),
     loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
     chrome: { debugger: { getTargets: async () => [{ id: 'T7', tabId: 7, type: 'page' }] } },
-    withRelayTimeout: p => p,
+    onExtensionPage: () => false, extensionFrameTabs: new Set(), requireNoExtensionPage: async () => {}, withRelayTimeout: p => p,
     guardTab: (id, session) => { guarded.push([id, session]) },
     removeAgentTab: async id => { removed.push(id) }, agentTabRemoval: {},
   }

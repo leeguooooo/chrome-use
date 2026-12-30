@@ -412,8 +412,10 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ Per-agent isolation is automatic</div>
         The session <strong>name</strong> is the isolation key: it maps to <strong>a dedicated daemon</strong> (the port
-        is derived from the name) and to the tabs that session owns. Tab groups belong to projects: a session joins its
-        project's group and keeps the group it first joined, also when it is used again from another project.
+        is derived from the name) and to the tabs that session owns. The default extension connection normally joins the
+        project group. A fresh session started with <code>--browser</code> skips that step.
+        After joining, <code>session name &lt;title&gt;</code> updates the shared title and asks Chrome
+        to rename open groups. Read the stored grouping label with <code>session name --json</code>.
         When you don't pass <code>--session</code> /
         <code>AGENT_BROWSER_SESSION</code>, chrome-use <strong>auto-derives a per-agent default</strong>—
         <code>cu-&lt;repo&gt;-&lt;id&gt;</code>, where <code>&lt;id&gt;</code> is a short hash of a stable per-agent
@@ -464,9 +466,12 @@
       <p>
         Need to read a tab the user already has open? Use <code>chrome-use adopt &lt;url-substring|targetId&gt;</code>—it
         finds that existing tab across tab groups (the user's own, or another session's) and drives it, <strong>without
-        opening a new tab</strong>. When nothing matches it errors and lists the tabs it can see. This is the explicit,
-        opt-in way to cross the isolation layer above: your session drives the adopted tab, which stays where it
-        is, in its existing tab group or ungrouped.
+        opening a new tab</strong>. The adopted tab stays where it is, in its existing group or ungrouped.
+        If nothing matches, the session has no current tab. The error gives only the eligible tab count
+        when available. Check the selected Chrome profile and retry with a distinctive part of the current
+        URL or an attached tab's <code>targetId</code>. If the task calls for listing tabs,
+        <code>tab list --all</code> gives a <code>chrome-tab:&lt;id&gt;</code> handle that also works
+        for an unattached tab.
       </p>
 
       <div class="du-code">
@@ -506,8 +511,9 @@
         it. Chrome applies the mute to the entire tab, including audio from cross-origin players. The extension mutes
         popups after Chrome reports the agent tab that opened them and native <code>tab duplicate</code> results after
         Chrome returns the new tab ID. Personal and adopted tabs keep their audio settings. Turn off the setting to
-        allow audio in future agent tabs and popups. Both <code>keep</code> and <code>done --keep</code> clear the
-        automatic mute when handing a tab back. Reclaiming it with <code>keep --release</code> preserves its current
+        allow audio in future agent tabs and popups. Both <code>keep</code> and <code>done --keep</code> try to clear
+        only the automatic mute. On the relay, run <code>chrome-use --json done --keep t2</code> to see
+        <code>kept[].audioRestored</code> and <code>notes</code>. Reclaiming it with <code>keep --release</code> preserves its current
         audio settings.
       </p>
 

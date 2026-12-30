@@ -14,93 +14,13 @@ use crate::connection::get_socket_dir;
 use super::chat::{chat_status_json, handle_chat_request, handle_models_request};
 use super::dashboard::spawn_session;
 use super::discovery::discover_sessions;
+use crate::native::local_auth::{
+    header_value, host_authority, split_target, url_authority, AccessToken,
+};
 
 #[derive(Embed)]
 #[folder = "../packages/dashboard/out/"]
 struct DashboardAssets;
-
-pub(super) const CORS_HEADERS: &str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n";
-
-/// Build CORS headers that reflect the request origin only when it passes
-/// `is_allowed_origin`. Used for sensitive endpoints (chat, models) so the
-/// API key is not accessible from arbitrary web pages.
-pub(super) fn cors_headers_for_origin(origin: Option<&str>) -> String {
-    let allowed_origin = match origin {
-        Some(o) if super::is_allowed_origin(Some(o)) => o,
-        _ => "http://localhost",
-    };
-    format!(
-        "Access-Control-Allow-Origin: {}\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n",
-        allowed_origin
-    )
-}
-
-fn request_headers(request: &str) -> &str {
-    request
-        .find("\r\n\r\n")
-        .or_else(|| request.find("\n\n"))
-        .map(|header_end| &request[..header_end])
-        .unwrap_or(request)
-}
-
-fn request_header_value<'a>(request: &'a str, name: &str) -> Option<&'a str> {
-    request_headers(request).lines().find_map(|line| {
-        let (header_name, value) = line.split_once(':')?;
-        if header_name.trim().eq_ignore_ascii_case(name) {
-            Some(value.trim())
-        } else {
-            None
-        }
-    })
-}
-
-fn parse_origin(peeked: &[u8]) -> Option<String> {
-    let header_str = std::str::from_utf8(peeked).ok()?;
-    request_header_value(header_str, "origin").map(ToString::to_string)
-}
-
-fn normalize_origin_authority(origin: &str) -> Option<String> {
-    let url = url::Url::parse(origin).ok()?;
-    let host = url.host_str()?.to_ascii_lowercase();
-    let host = if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host
-    };
-    let default_port = (url.scheme() == "http" && url.port() == Some(80))
-        || (url.scheme() == "https" && url.port() == Some(443));
-    Some(match url.port() {
-        Some(port) if !default_port => format!("{host}:{port}"),
-        _ => host,
-    })
-}
-
-fn normalize_host_authority(host: &str) -> String {
-    let host = host.trim().to_ascii_lowercase();
-
-    if let Some(bracket_end) = host.rfind(']') {
-        if bracket_end == host.len() - 1 {
-            return host;
-        }
-
-        if host.as_bytes().get(bracket_end + 1) == Some(&b':') {
-            let port = &host[bracket_end + 2..];
-            if port == "80" || port == "443" {
-                return host[..=bracket_end].to_string();
-            }
-        }
-
-        return host;
-    }
-
-    if let Some((name, port)) = host.rsplit_once(':') {
-        if !name.contains(':') && (port == "80" || port == "443") {
-            return name.to_string();
-        }
-    }
-
-    host
-}
 
 fn authority_host(authority: &str) -> &str {
     if let Some(stripped) = authority.strip_prefix('[') {
@@ -126,12 +46,10 @@ fn is_loopback_authority(authority: &str) -> bool {
 }
 
 fn header_authority_matches_host(request: &str, header_name: &str) -> bool {
-    let Some(authority) =
-        request_header_value(request, header_name).and_then(normalize_origin_authority)
-    else {
+    let Some(authority) = header_value(request, header_name).and_then(url_authority) else {
         return false;
     };
-    let Some(host) = request_header_value(request, "host").map(normalize_host_authority) else {
+    let Some(host) = header_value(request, "host").map(host_authority) else {
         return false;
     };
     authority == host && is_loopback_authority(&authority) && is_loopback_authority(&host)
@@ -139,41 +57,41 @@ fn header_authority_matches_host(request: &str, header_name: &str) -> bool {
 
 /// Protects the command relay by requiring same-origin browser metadata.
 fn is_same_origin_command_request(request: &str) -> bool {
-    if request_header_value(request, "origin").is_some() {
+    if header_value(request, "origin").is_some() {
         header_authority_matches_host(request, "origin")
     } else {
         header_authority_matches_host(request, "referer")
     }
 }
 
-/// Allow curl-style reads without browser metadata, while rejecting browser
-/// requests whose Origin/Referer or Host could cross the loopback boundary.
-fn is_safe_versioned_read_request(request: &str) -> bool {
-    let Some(host) = request_header_value(request, "host").map(normalize_host_authority) else {
+/// Allow requests without browser metadata, while rejecting browser requests
+/// whose Origin/Referer or Host could cross the loopback boundary.
+fn is_loopback_request(request: &str) -> bool {
+    let Some(host) = header_value(request, "host").map(host_authority) else {
         return false;
     };
     if !is_loopback_authority(&host) {
         return false;
     }
-    if request_header_value(request, "origin").is_some() {
+    if header_value(request, "origin").is_some() {
         return header_authority_matches_host(request, "origin");
     }
-    if request_header_value(request, "referer").is_some() {
+    if header_value(request, "referer").is_some() {
         return header_authority_matches_host(request, "referer");
     }
     true
 }
 
 fn command_cors_headers(request: &str) -> String {
-    match request_header_value(request, "origin") {
+    match header_value(request, "origin") {
         Some(origin) if is_same_origin_command_request(request) => format!(
-            "Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nVary: Origin\r\n"
+            "Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Authorization, Content-Type\r\nVary: Origin\r\n"
         ),
         _ => String::new(),
     }
 }
 
-async fn write_json_error_response_no_cors(
+pub(super) async fn write_json_error_response(
     stream: &mut tokio::net::TcpStream,
     status: &str,
     error: &str,
@@ -187,12 +105,31 @@ async fn write_json_error_response_no_cors(
     let _ = stream.write_all(body.as_bytes()).await;
 }
 
+/// The answer to a request without the right token. It names where the token
+/// is, not its path: whoever asks may be another OS user.
+pub(super) async fn write_unauthorized(stream: &mut tokio::net::TcpStream) {
+    let mut payload = crate::error_envelope::error_value(
+        "Missing or wrong access token. Send `Authorization: Bearer <token>` with the token \
+         from the `tokenFile` that `chrome-use stream status --json` or `chrome-use dashboard \
+         start --json` reports; a WebSocket upgrade may pass `?token=<token>` instead.",
+    );
+    payload["code"] = json!("unauthorized");
+    let body = payload.to_string();
+    let response = format!(
+        "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Bearer\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes()).await;
+    let _ = stream.write_all(body.as_bytes()).await;
+}
+
 pub(super) async fn handle_http_request(
     mut stream: tokio::net::TcpStream,
     peeked: &[u8],
     last_tabs: &Arc<RwLock<Vec<Value>>>,
     last_engine: &Arc<RwLock<String>>,
     session_name: &str,
+    token: &AccessToken,
 ) {
     let peeked_len = peeked.len();
     let mut discard = vec![0u8; peeked_len];
@@ -201,60 +138,47 @@ pub(super) async fn handle_http_request(
     let request = String::from_utf8_lossy(peeked);
     let first_line = request.lines().next().unwrap_or("");
     let method = first_line.split_whitespace().next().unwrap_or("GET");
-    let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+    let target = first_line.split_whitespace().nth(1).unwrap_or("/");
+    let (path, _) = split_target(target);
     let command_path = path == "/api/command" || path == "/api/v1/command";
-    let versioned_read_path =
-        matches!(path, "/api/v1/status" | "/api/v1/tabs" | "/api/v1/sessions");
-    let origin = parse_origin(peeked);
+    let api_path = path.starts_with("/api/");
 
+    // Browser metadata first, so a page is told what is wrong with where it
+    // comes from; then the token, which is what decides. The static files
+    // hold nothing private and need neither.
+    let refused = if command_path && (method == "POST" || method == "OPTIONS") {
+        (!is_same_origin_command_request(&request))
+            .then_some("Origin or Referer does not match Host header.")
+    } else {
+        (api_path && !is_loopback_request(&request))
+            .then_some("Origin or Referer does not match loopback Host header.")
+    };
+    if let Some(reason) = refused {
+        write_json_error_response(&mut stream, "403 Forbidden", reason).await;
+        return;
+    }
+
+    // A preflight carries no Authorization header. It reveals nothing, and
+    // only the command relay's same-origin one gets CORS headers back.
     if method == "OPTIONS" {
-        if command_path {
-            if !is_same_origin_command_request(&request) {
-                write_json_error_response_no_cors(
-                    &mut stream,
-                    "403 Forbidden",
-                    "Origin or Referer does not match Host header.",
-                )
-                .await;
-                return;
-            }
-
-            let cors_headers = command_cors_headers(&request);
-            let response = format!(
-                "HTTP/1.1 204 No Content\r\n{cors_headers}Access-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-            let _ = stream.write_all(response.as_bytes()).await;
-            return;
-        }
-
-        if versioned_read_path && !is_safe_versioned_read_request(&request) {
-            write_json_error_response_no_cors(
-                &mut stream,
-                "403 Forbidden",
-                "Origin or Referer does not match loopback Host header.",
-            )
-            .await;
-            return;
-        }
-
+        let cors_headers = if command_path {
+            command_cors_headers(&request)
+        } else {
+            String::new()
+        };
         let response = format!(
-            "HTTP/1.1 204 No Content\r\n{CORS_HEADERS}Access-Control-Max-Age: 86400\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 204 No Content\r\n{cors_headers}Content-Length: 0\r\nConnection: close\r\n\r\n"
         );
         let _ = stream.write_all(response.as_bytes()).await;
         return;
     }
 
-    if method == "POST" {
-        if command_path && !is_same_origin_command_request(&request) {
-            write_json_error_response_no_cors(
-                &mut stream,
-                "403 Forbidden",
-                "Origin or Referer does not match Host header.",
-            )
-            .await;
-            return;
-        }
+    if api_path && !token.authorizes(header_value(&request, "authorization"), None) {
+        write_unauthorized(&mut stream).await;
+        return;
+    }
 
+    if method == "POST" {
         let full_body = read_full_body(&mut stream, peeked).await;
         if full_body.is_none() && (path == "/api/chat" || path == "/api/sessions" || command_path) {
             let mut payload = crate::error_envelope::error_value("Request body too large");
@@ -263,7 +187,7 @@ pub(super) async fn handle_http_request(
             let cors_headers = if command_path {
                 command_cors_headers(&request)
             } else {
-                CORS_HEADERS.to_string()
+                String::new()
             };
             let response = format!(
                 "HTTP/1.1 413 Payload Too Large\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n{cors_headers}\r\n",
@@ -285,7 +209,7 @@ pub(super) async fn handle_http_request(
                 ),
             };
             let response = format!(
-                "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n{CORS_HEADERS}\r\n",
+                "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 resp_body.len()
             );
             let _ = stream.write_all(response.as_bytes()).await;
@@ -326,23 +250,13 @@ pub(super) async fn handle_http_request(
         }
 
         if path == "/api/chat" {
-            handle_chat_request(&mut stream, body_str, origin.as_deref()).await;
+            handle_chat_request(&mut stream, body_str).await;
             return;
         }
     }
 
     if method == "GET" && path == "/api/models" {
-        handle_models_request(&mut stream, origin.as_deref()).await;
-        return;
-    }
-
-    if method == "GET" && versioned_read_path && !is_safe_versioned_read_request(&request) {
-        write_json_error_response_no_cors(
-            &mut stream,
-            "403 Forbidden",
-            "Origin or Referer does not match loopback Host header.",
-        )
-        .await;
+        handle_models_request(&mut stream).await;
         return;
     }
 
@@ -380,7 +294,7 @@ pub(super) async fn handle_http_request(
         };
 
     let response = format!(
-        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n{CORS_HEADERS}\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         status,
         content_type,
         body.len()
@@ -397,13 +311,9 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 }
 
 fn parse_content_length_bytes(headers: &[u8]) -> Option<usize> {
-    let header_str = std::str::from_utf8(headers).ok()?;
-    for line in header_str.lines() {
-        if line.len() > 16 && line[..16].eq_ignore_ascii_case("content-length: ") {
-            return line[16..].trim().parse().ok();
-        }
-    }
-    None
+    header_value(&String::from_utf8_lossy(headers), "content-length")?
+        .parse()
+        .ok()
 }
 
 const MAX_BODY_SIZE: usize = 10 * 1024 * 1024;
@@ -538,7 +448,23 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::sync::oneshot;
 
+    /// Sends `request` as written, with the session's token added.
     async fn send_request_to_handler(request: &str, session_name: &str) -> String {
+        send_with(request, session_name, |token| Some(token.to_string())).await
+    }
+
+    async fn send_with(
+        request: &str,
+        session_name: &str,
+        present: impl Fn(&str) -> Option<String>,
+    ) -> String {
+        let token = AccessToken::generate().unwrap();
+        let request = &match present(token.as_str()) {
+            Some(value) => {
+                request.replacen("\r\n", &format!("\r\nAuthorization: Bearer {value}\r\n"), 1)
+            }
+            None => request.to_string(),
+        };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let peeked = request.as_bytes().to_vec();
@@ -548,7 +474,15 @@ mod tests {
 
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
-            handle_http_request(stream, &peeked, &last_tabs, &last_engine, &session_name).await;
+            handle_http_request(
+                stream,
+                &peeked,
+                &last_tabs,
+                &last_engine,
+                &session_name,
+                &token,
+            )
+            .await;
         });
 
         let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
@@ -693,6 +627,90 @@ mod tests {
             "unexpected response: {response}"
         );
         assert!(response.contains(r#""engine":"chrome""#), "{response}");
+    }
+
+    /// Every API route, old and new, needs the token; loopback alone and
+    /// forged headers are not enough.
+    #[tokio::test(flavor = "current_thread")]
+    async fn api_routes_need_the_token() {
+        let same_origin = "Host: localhost:7777\r\nOrigin: http://localhost:7777\r\n";
+        for (method, path) in [
+            ("GET", "/api/tabs"),
+            ("GET", "/api/v1/tabs"),
+            ("GET", "/api/status"),
+            ("GET", "/api/v1/status"),
+            ("GET", "/api/sessions"),
+            ("GET", "/api/v1/sessions"),
+            ("GET", "/api/models"),
+            ("GET", "/api/chat/status"),
+            ("GET", "/api/unknown"),
+            ("POST", "/api/sessions"),
+            ("POST", "/api/chat"),
+            ("POST", "/api/command"),
+            ("POST", "/api/v1/command"),
+        ] {
+            let request =
+                format!("{method} {path} HTTP/1.1\r\n{same_origin}Content-Length: 2\r\n\r\n{{}}");
+            for guess in [None, Some("0".repeat(64))] {
+                let response = send_with(&request, "x", |_| guess.clone()).await;
+                assert!(
+                    response.starts_with("HTTP/1.1 401 "),
+                    "{method} {path}: {response}"
+                );
+            }
+            // A URL is logged and remembered, so it does not count there.
+            let in_url = send_with(
+                &request.replacen(path, &format!("{path}?token=T"), 1),
+                "x",
+                |_| None,
+            )
+            .await;
+            assert!(in_url.starts_with("HTTP/1.1 401 "), "{path}: {in_url}");
+        }
+        let request = format!("GET /api/tabs?x=1 HTTP/1.1\r\n{same_origin}\r\n");
+        let response = send_request_to_handler(&request, "x").await;
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.ends_with("[]"), "{response}");
+    }
+
+    /// No route hands its answer to another origin, and none accepts a
+    /// request from one, token or not.
+    #[tokio::test(flavor = "current_thread")]
+    async fn other_origins_are_refused_and_get_no_cors_headers() {
+        for origin in [
+            "https://evil.example",
+            "http://localhost:3000",
+            "http://127.0.0.1:7777",
+            "null",
+        ] {
+            for (method, path) in [
+                ("GET", "/api/tabs"),
+                ("GET", "/api/models"),
+                ("OPTIONS", "/api/tabs"),
+                ("POST", "/api/sessions"),
+                ("POST", "/api/chat"),
+                ("OPTIONS", "/api/chat"),
+            ] {
+                let response = send_request_to_handler(
+                    &format!("{method} {path} HTTP/1.1\r\nHost: localhost:7777\r\nOrigin: {origin}\r\nContent-Length: 2\r\n\r\n{{}}"),
+                    "x",
+                )
+                .await;
+                assert!(
+                    response.starts_with("HTTP/1.1 403 "),
+                    "{method} {path} from {origin}: {response}"
+                );
+                assert!(!response.contains("Access-Control-"), "{response}");
+            }
+        }
+        for path in ["/", "/api/tabs"] {
+            let response = send_request_to_handler(
+                &format!("GET {path} HTTP/1.1\r\nHost: localhost:7777\r\n\r\n"),
+                "x",
+            )
+            .await;
+            assert!(!response.contains("Access-Control-"), "{path}: {response}");
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]

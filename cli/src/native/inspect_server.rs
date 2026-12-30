@@ -3,12 +3,16 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use futures_util::{SinkExt, StreamExt};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::cdp::client::InspectProxyHandle;
+use super::local_auth::{
+    header_value, host_authority, is_websocket_upgrade, peek_request_headers, url_authority,
+    AccessToken, MAX_HEADER_BYTES,
+};
 
 /// Counter for unique attach IDs so concurrent connections don't collide.
 static ATTACH_ID: AtomicI64 = AtomicI64::new(-1000);
@@ -16,12 +20,18 @@ static ATTACH_ID: AtomicI64 = AtomicI64::new(-1000);
 /// Lightweight HTTP + WebSocket server for `chrome-use inspect`.
 ///
 /// Serves two purposes:
-/// - `GET /` redirects to Chrome's built-in DevTools frontend with `ws=` pointing to this server
+/// - The page link redirects to Chrome's built-in DevTools frontend with `ws=` pointing to this server
 /// - WebSocket connections create a dedicated CDP session via `Target.attachToTarget` and proxy
 ///   CDP messages through the daemon's existing browser-level connection, injecting/stripping
 ///   `sessionId` so the DevTools frontend sees a page-level view
+///
+/// The proxy is raw CDP, so both need a secret from the URL. The one in the
+/// page URL works once: opening it puts it on the command line of `open` or
+/// `xdg-open`, where other OS users can read it. The WebSocket's own secret
+/// only ever appears in the redirect.
 pub struct InspectServer {
     port: u16,
+    ticket: AccessToken,
     _handle: tokio::task::JoinHandle<()>,
 }
 
@@ -45,17 +55,19 @@ impl InspectServer {
             .port();
 
         let proxy = Arc::new(proxy_handle);
-
-        let handle = tokio::spawn(accept_loop(
-            listener,
-            proxy,
-            target_id,
+        let ticket = AccessToken::generate()?;
+        let gate = Arc::new(Gate {
+            ticket: std::sync::Mutex::new(Some(ticket.clone())),
+            socket: AccessToken::generate()?,
             chrome_host_port,
             port,
-        ));
+        });
+
+        let handle = tokio::spawn(accept_loop(listener, proxy, target_id, gate));
 
         Ok(Self {
             port,
+            ticket,
             _handle: handle,
         })
     }
@@ -64,8 +76,91 @@ impl InspectServer {
         self.port
     }
 
+    /// The page to open. It works once.
+    pub fn url(&self) -> String {
+        format!(
+            "http://127.0.0.1:{}/?token={}",
+            self.port,
+            self.ticket.as_str()
+        )
+    }
+
     pub fn shutdown(self) {
         self._handle.abort();
+    }
+}
+
+/// What a request to the proxy is checked against.
+struct Gate {
+    ticket: std::sync::Mutex<Option<AccessToken>>,
+    socket: AccessToken,
+    chrome_host_port: String,
+    port: u16,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    /// Bridge this connection to the page.
+    Proxy,
+    /// Send the browser to DevTools at this address.
+    Redirect(String),
+    Refuse(&'static str, &'static str),
+}
+
+impl Gate {
+    fn route(&self, request: &str) -> Route {
+        let forbidden = Route::Refuse(
+            "403 Forbidden",
+            "This DevTools link is not valid, or was already used. Run `chrome-use inspect` again.",
+        );
+        let mut line = request.split_whitespace();
+        let (method, target) = (line.next(), line.next().unwrap_or("/"));
+        if method != Some("GET") {
+            return Route::Refuse("404 Not Found", "Not found.");
+        }
+        // Our own address only: a name that resolves here is DNS rebinding.
+        let host = header_value(request, "host").map(host_authority);
+        let own = [
+            format!("127.0.0.1:{}", self.port),
+            format!("localhost:{}", self.port),
+        ];
+        if !host.is_some_and(|host| own.contains(&host)) {
+            return forbidden;
+        }
+
+        if let Some(candidate) = target.strip_prefix("/ws/") {
+            // The only page with a reason to connect is the DevTools frontend
+            // the redirect leads to, which Chrome's debug server hosts.
+            let origin_ok = match header_value(request, "origin") {
+                Some(origin) => {
+                    url_authority(origin) == Some(host_authority(&self.chrome_host_port))
+                }
+                None => true,
+            };
+            return if origin_ok && is_websocket_upgrade(request) && self.socket.matches(candidate) {
+                Route::Proxy
+            } else {
+                forbidden
+            };
+        }
+
+        if let Some(candidate) = target.strip_prefix("/?token=") {
+            let mut ticket = self.ticket.lock().unwrap_or_else(|e| e.into_inner());
+            if !ticket.as_ref().is_some_and(|t| t.matches(candidate)) {
+                return forbidden;
+            }
+            *ticket = None;
+            return Route::Redirect(format!(
+                "http://{}/devtools/devtools_app.html?ws=127.0.0.1:{}/ws/{}",
+                self.chrome_host_port,
+                self.port,
+                self.socket.as_str()
+            ));
+        }
+        if target == "/" || target.starts_with("/ws") {
+            return forbidden;
+        }
+        Route::Refuse("404 Not Found", "Not found.")
     }
 }
 
@@ -73,8 +168,7 @@ async fn accept_loop(
     listener: TcpListener,
     proxy: Arc<InspectProxyHandle>,
     target_id: String,
-    chrome_host_port: String,
-    proxy_port: u16,
+    gate: Arc<Gate>,
 ) {
     loop {
         let (stream, _) = match listener.accept().await {
@@ -84,10 +178,10 @@ async fn accept_loop(
 
         let proxy = proxy.clone();
         let tid = target_id.clone();
-        let chp = chrome_host_port.clone();
+        let gate = gate.clone();
 
         tokio::spawn(async move {
-            if let Err(e) = handle_connection(stream, proxy, tid, chp, proxy_port).await {
+            if let Err(e) = handle_connection(stream, proxy, tid, &gate).await {
                 let _ = writeln!(std::io::stderr(), "[inspect] connection error: {}", e);
             }
         });
@@ -95,81 +189,42 @@ async fn accept_loop(
 }
 
 async fn handle_connection(
-    stream: tokio::net::TcpStream,
+    mut stream: tokio::net::TcpStream,
     proxy: Arc<InspectProxyHandle>,
     target_id: String,
-    chrome_host_port: String,
-    proxy_port: u16,
+    gate: &Gate,
 ) -> Result<(), String> {
-    // Peek at the request line to determine routing WITHOUT consuming bytes.
+    // Peek at the request to determine routing WITHOUT consuming bytes.
     // This is critical: tokio_tungstenite::accept_async needs to read the full
     // HTTP upgrade request itself, so we must not consume anything for WS paths.
-    let mut peek_buf = [0u8; 32];
-    let n = stream
-        .peek(&mut peek_buf)
-        .await
-        .map_err(|e| e.to_string())?;
-    let peek = String::from_utf8_lossy(&peek_buf[..n]);
-
-    if peek.starts_with("GET /ws") {
-        return handle_ws_proxy(stream, proxy, target_id).await;
+    let mut buf = vec![0u8; MAX_HEADER_BYTES];
+    let n = peek_request_headers(&stream, &mut buf).await;
+    if n == 0 {
+        return Ok(());
     }
-
-    if peek.starts_with("GET / ") {
-        let buf_reader = BufReader::new(stream);
-        return handle_http_redirect(buf_reader, chrome_host_port, proxy_port).await;
-    }
-
-    // Unknown request -- consume and respond 404
-    let mut stream = stream;
-    let mut discard = [0u8; 4096];
-    let _ = stream.read(&mut discard).await;
-    let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    let (status, extra, body) = match gate.route(&String::from_utf8_lossy(&buf[..n])) {
+        Route::Proxy => return handle_ws_proxy(stream, proxy, target_id).await,
+        Route::Redirect(location) => (
+            "302 Found",
+            // Neither this answer nor its address belongs in a cache or in
+            // another page's Referer.
+            format!("Location: {location}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n"),
+            String::new(),
+        ),
+        Route::Refuse(status, reason) => (status, String::new(), reason.to_string()),
+    };
     stream
-        .write_all(resp.as_bytes())
+        .read_exact(&mut buf[..n])
         .await
         .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-const MAX_HEADER_BYTES: usize = 8192;
-
-async fn handle_http_redirect(
-    buf_reader: BufReader<tokio::net::TcpStream>,
-    chrome_host_port: String,
-    proxy_port: u16,
-) -> Result<(), String> {
-    let mut br = buf_reader;
-    let mut total_bytes = 0usize;
-    loop {
-        let mut line = String::new();
-        let n = br.read_line(&mut line).await.map_err(|e| e.to_string())?;
-        total_bytes += n;
-        if line == "\r\n" || line == "\n" || line.is_empty() || total_bytes > MAX_HEADER_BYTES {
-            break;
-        }
-    }
-
-    let location = format!(
-        "http://{}/devtools/devtools_app.html?ws=127.0.0.1:{}/ws",
-        chrome_host_port, proxy_port
-    );
-    let body = format!(
-        "<html><body>Redirecting to <a href=\"{url}\">{url}</a></body></html>",
-        url = location
-    );
     let resp = format!(
-        "HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-        location,
-        body.len(),
-        body
+        "HTTP/1.1 {status}\r\n{extra}Content-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     );
-    let mut stream = br.into_inner();
     stream
         .write_all(resp.as_bytes())
         .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
+        .map_err(|e| e.to_string())
 }
 
 async fn handle_ws_proxy(
@@ -323,6 +378,62 @@ fn strip_session_id(json: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gate() -> (Gate, String, String) {
+        let gate = Gate {
+            ticket: std::sync::Mutex::new(Some(AccessToken::generate().unwrap())),
+            socket: AccessToken::generate().unwrap(),
+            chrome_host_port: "127.0.0.1:9222".into(),
+            port: 5000,
+        };
+        let ticket = gate.ticket.lock().unwrap().clone().unwrap();
+        let (ticket, socket) = (ticket.as_str().into(), gate.socket.as_str().into());
+        (gate, ticket, socket)
+    }
+
+    fn request(target: &str, headers: &str) -> String {
+        format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1:5000\r\n{headers}\r\n")
+    }
+
+    fn refused(route: Route) -> bool {
+        matches!(route, Route::Refuse("403 Forbidden", _))
+    }
+
+    #[test]
+    fn the_page_link_works_once_and_leads_to_the_socket() {
+        let (gate, ticket, socket) = gate();
+        assert!(refused(gate.route(&request("/", ""))));
+        assert!(refused(
+            gate.route(&request(&format!("/?token={socket}"), ""))
+        ));
+        let link = request(&format!("/?token={ticket}"), "");
+        assert_eq!(
+            gate.route(&link),
+            Route::Redirect(format!(
+                "http://127.0.0.1:9222/devtools/devtools_app.html?ws=127.0.0.1:5000/ws/{socket}"
+            ))
+        );
+        assert!(refused(gate.route(&link)));
+    }
+
+    #[test]
+    fn the_raw_socket_needs_its_secret_and_the_devtools_origin() {
+        let (gate, ticket, socket) = gate();
+        let up = "Upgrade: websocket\r\n";
+        let devtools = format!("{up}Origin: http://127.0.0.1:9222\r\n");
+        let path = format!("/ws/{socket}");
+        assert_eq!(gate.route(&request(&path, up)), Route::Proxy);
+        assert_eq!(gate.route(&request(&path, &devtools)), Route::Proxy);
+        for target in ["/ws", "/ws/", &format!("/ws/{ticket}")] {
+            assert!(refused(gate.route(&request(target, &devtools))), "{target}");
+        }
+        for origin in ["https://evil.example", "http://localhost:3000", "null"] {
+            let headers = format!("{up}Origin: {origin}\r\n");
+            assert!(refused(gate.route(&request(&path, &headers))), "{origin}");
+        }
+        let rebinding = request(&path, &devtools).replace("127.0.0.1:5000", "evil.example:5000");
+        assert!(refused(gate.route(&rebinding)));
+    }
 
     #[test]
     fn test_inject_session_id() {

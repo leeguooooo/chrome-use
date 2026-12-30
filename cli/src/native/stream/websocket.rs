@@ -8,8 +8,12 @@ use tokio::sync::{broadcast, watch, Mutex, Notify, RwLock};
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::native::cdp::client::CdpClient;
+use crate::native::local_auth::{
+    header_value, is_websocket_upgrade, peek_request_headers, split_target, AccessToken,
+    MAX_HEADER_BYTES,
+};
 
-use super::http::handle_http_request;
+use super::http::{handle_http_request, write_unauthorized};
 use super::{is_allowed_origin, timestamp_ms};
 
 #[allow(clippy::too_many_arguments)]
@@ -29,6 +33,7 @@ pub(super) async fn accept_loop(
     recording: Arc<Mutex<bool>>,
     mut shutdown_rx: watch::Receiver<bool>,
     session_name: String,
+    token: Arc<AccessToken>,
 ) {
     let session_name: Arc<str> = Arc::from(session_name);
     loop {
@@ -56,6 +61,7 @@ pub(super) async fn accept_loop(
                 let rec = recording.clone();
                 let shutdown_rx = shutdown_rx.clone();
                 let sn = session_name.clone();
+                let token = token.clone();
 
                 tokio::spawn(async move {
                     handle_connection(
@@ -75,23 +81,13 @@ pub(super) async fn accept_loop(
                         rec,
                         shutdown_rx,
                         sn,
+                        token,
                     )
                     .await;
                 });
             }
         }
     }
-}
-
-fn is_websocket_upgrade(request: &str) -> bool {
-    request.lines().any(|line| {
-        if let Some((name, value)) = line.split_once(':') {
-            name.trim().eq_ignore_ascii_case("upgrade")
-                && value.trim().eq_ignore_ascii_case("websocket")
-        } else {
-            false
-        }
-    })
 }
 
 /// Peek at the TCP stream to dispatch between WebSocket upgrade and plain HTTP.
@@ -113,15 +109,30 @@ async fn handle_connection(
     recording: Arc<Mutex<bool>>,
     shutdown_rx: watch::Receiver<bool>,
     session_name: Arc<str>,
+    token: Arc<AccessToken>,
 ) {
-    let mut buf = [0u8; 4096];
-    let n = match stream.peek(&mut buf).await {
-        Ok(n) => n,
-        Err(_) => return,
-    };
+    let mut stream = stream;
+    let mut buf = vec![0u8; MAX_HEADER_BYTES];
+    let n = peek_request_headers(&stream, &mut buf).await;
+    if n == 0 {
+        return;
+    }
     let request = String::from_utf8_lossy(&buf[..n]);
 
     if is_websocket_upgrade(&request) {
+        let target = request.split_whitespace().nth(1).unwrap_or("/");
+        let (_, query) = split_target(target);
+        // A page from elsewhere is turned away for its origin in the handshake.
+        if is_allowed_origin(header_value(&request, "origin"))
+            && !token.authorizes(header_value(&request, "authorization"), query)
+        {
+            // Consume the request, or closing would reset the connection
+            // before the client has read the answer.
+            use tokio::io::AsyncReadExt;
+            let _ = stream.read_exact(&mut buf[..n]).await;
+            write_unauthorized(&mut stream).await;
+            return;
+        }
         handle_ws_client(
             stream,
             addr,
@@ -141,7 +152,15 @@ async fn handle_connection(
         )
         .await;
     } else {
-        handle_http_request(stream, &buf[..n], &last_tabs, &last_engine, &session_name).await;
+        handle_http_request(
+            stream,
+            &buf[..n],
+            &last_tabs,
+            &last_engine,
+            &session_name,
+            &token,
+        )
+        .await;
     }
 }
 

@@ -284,7 +284,28 @@ impl CloseReport {
     /// The error a `close` that left tabs behind returns. Names each tab and
     /// the next step; the session and its ownership record are kept, so the
     /// retry has everything the first attempt had.
-    pub fn incomplete_error(&self) -> String {
+    pub fn incomplete_error(&self, recovery_requested: bool) -> String {
+        // An old identity is still evidence of ownership even if the relay
+        // could not follow a replacement. Do not offer a target-only recovery.
+        let untracked = |t: &Value| t.get("tabId").is_none();
+        let replaced = |t: &Value| {
+            untracked(t)
+                && t.get("reason").and_then(Value::as_str) == Some(REPLACEMENT_NOT_FOLLOWED)
+        };
+        let has_untracked = self.unverified.iter().any(untracked);
+        let cannot_forget = has_untracked
+            && (recovery_requested
+                || self
+                    .unverified
+                    .iter()
+                    .filter(|t| untracked(t))
+                    .all(replaced));
+        let session = DAEMON_SESSION.get().map_or("<session>", String::as_str);
+        let give_up = format!(
+            "`chrome-use session stop {session} --force` ends the session: it tries once more \
+             to close its tabs, then drops the record of any it could not close and leaves those \
+             open. Look at `chrome-use tab list` first and `chrome-use keep` a tab to save"
+        );
         let closed_now = self.closed_and_already_gone().0.len();
         let total = self.tabs_closed.len() + self.still_open.len() + self.unverified.len();
         let mut parts = Vec::new();
@@ -312,7 +333,7 @@ impl CloseReport {
                     TAB_PRESENCE_MIN_EXTENSION_VERSION
                 ));
             }
-            if self.unverified.iter().any(|t| t.get("tabId").is_none()) {
+            if !cannot_forget && has_untracked {
                 parts.push(
                     "an (untracked tab) is a tab this session's ownership record still lists \
                      but no open tab of this session matches, so only its target id is known \
@@ -337,7 +358,25 @@ impl CloseReport {
         // send the agent round the same `close` again.
         let only_untracked = self.still_open.is_empty()
             && !self.unverified.is_empty()
-            && self.unverified.iter().all(|t| t.get("tabId").is_none());
+            && self.unverified.iter().all(untracked);
+        if only_untracked && cannot_forget {
+            let next = if self.unverified.iter().any(replaced) {
+                format!(
+                    "Chrome replaced a tab and its replacement could not be found, so it may \
+                     still be open and `close` cannot settle its record. {give_up}"
+                )
+            } else {
+                format!(
+                    "the remaining records could not be checked. Retry `chrome-use close` once; \
+                     if they are still named, {give_up}"
+                )
+            };
+            return format!(
+                "close incomplete: {next}. {}. {} closed and verified absent.",
+                parts.join("; "),
+                closed_now
+            );
+        }
         if only_untracked {
             // The one thing to do goes first (#937): agents stopped reading
             // before the end of the explanation and ran `done` again.
@@ -350,9 +389,16 @@ impl CloseReport {
                 closed_now
             );
         }
-        let next = "The session and its tab ownership were kept: retry `chrome-use close`; run \
+        let mut next =
+            "The session and its tab ownership were kept: retry `chrome-use close`; run \
              `chrome-use tab list` to see the tabs, or `chrome-use tab <id>` then \
-             `chrome-use keep` to leave one to the user.";
+             `chrome-use keep` to leave one to the user."
+                .to_string();
+        if cannot_forget {
+            next.push_str(&format!(
+                " If only an (untracked tab) is left after that, {give_up}."
+            ));
+        }
         format!(
             "close incomplete: {}. {} closed and verified absent. {next}",
             parts.join("; "),
@@ -1431,14 +1477,23 @@ pub const NO_CURRENT_TAB_NEXT: &str = "Nothing was adopted, and this session has
 /// The session whose adoption record this daemon keeps: the daemon's own.
 fn adoption_session() -> Option<String> {
     #[cfg(test)]
-    if let Some(session) = TEST_ADOPTION_SESSION.lock().ok().and_then(|g| g.clone()) {
+    if let Some(session) = TEST_ADOPTION_SESSION.with_borrow(Clone::clone) {
         return Some(session);
     }
     DAEMON_SESSION.get().cloned()
 }
 
 #[cfg(test)]
-static TEST_ADOPTION_SESSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+thread_local! {
+    static TEST_ADOPTION_SESSION: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Name the session whose adoption record this test's daemons read and write.
+#[cfg(test)]
+pub(crate) fn adoption_session_for_test(session: Option<&str>) {
+    TEST_ADOPTION_SESSION.set(session.map(str::to_string));
+}
 
 fn no_current_tab_path() -> Option<std::path::PathBuf> {
     let session = DAEMON_SESSION.get()?;
@@ -5542,8 +5597,8 @@ impl BrowserManager {
         }
     }
 
-    /// Adopt a specific pre-existing tab matched by `spec` (an exact CDP
-    /// `targetId`, or a case-insensitive substring of the tab URL) WITHOUT opening
+    /// Adopt a specific pre-existing tab matched by `spec` (a relay handle,
+    /// a known `targetId`, or a case-insensitive substring of the URL) WITHOUT opening
     /// a new tab — for `chrome-use adopt`. Attaches it (the relay tags it into our
     /// group), tracks + pins it. Errors if nothing matches (never creates a tab).
     async fn adopt_existing_target(&mut self, spec: &str) -> Result<(), String> {
@@ -5872,7 +5927,8 @@ impl BrowserManager {
     /// the daemon, so it preserves the diagnostic state of a white-screen or
     /// unresponsive page (issue #157).
     pub async fn tab_adopt(&mut self, spec: &str) -> Result<Value, String> {
-        if spec.trim().is_empty() {
+        let spec = spec.trim();
+        if spec.is_empty() {
             return Err("Expected a non-empty URL substring or targetId".to_string());
         }
         self.adopt_existing_target(spec).await?;
@@ -6553,15 +6609,30 @@ impl BrowserManager {
     /// its now-live `TargetInfo`. Needed because the extension no longer eagerly
     /// attaches the user's tabs (keeping the debugger banner off their pages), so
     /// `collect_all_targets` can't see an unattached user tab until we adopt it.
-    /// On no match, surfaces the candidate URLs the extension reported.
+    /// On a miss, report only the eligible tab count, even with an older extension.
     async fn adopt_by_url_on_demand(&self, spec: &str) -> Result<TargetInfo, String> {
         let resp: Value = self
             .client
-            .send_command_typed("ABExt.adoptByUrl", &json!({ "spec": spec }), None)
+            .send_command_typed(
+                "ABExt.adoptByUrl",
+                &json!({ "spec": spec, "acceptsCandidateCount": true }),
+                None,
+            )
             .await
             .map_err(|e| format!("adopt: discovery failed ({e})"))?;
+        Self::adopt_target_from_reply(spec, &resp)
+    }
 
-        if let Some(tid) = resp.get("targetId").and_then(|v| v.as_str()) {
+    fn adopt_target_from_reply(spec: &str, resp: &Value) -> Result<TargetInfo, String> {
+        const RETRY: &str = "Check the selected profile. Retry with part of the current URL or \
+            an attached tab's targetId. If the task calls for listing tabs, use the \
+            `chrome-tab:<id>` handle from `tab list --all`.";
+        let spec = spec.trim();
+        if let Some(tid) = resp
+            .get("targetId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+        {
             let url = resp
                 .get("url")
                 .and_then(|v| v.as_str())
@@ -6573,8 +6644,7 @@ impl BrowserManager {
             // unrelated tab (#357).
             if tid != spec && !url_matches_adopt_spec(&url, spec) {
                 return Err(format!(
-                    "adopt: the extension offered {url:?}, which does not match `{spec}`; \
-                     nothing was adopted. Run `tab list` and pass the exact targetId."
+                    "adopt: the offered tab does not match the request. {RETRY}"
                 ));
             }
             return Ok(TargetInfo {
@@ -6592,39 +6662,23 @@ impl BrowserManager {
             });
         }
 
-        // No match — list what the extension could see (its chrome.tabs view).
-        let profile_info = match (
-            resp.get("profileEmail").and_then(|v| v.as_str()),
-            resp.get("profileId").and_then(|v| v.as_str()),
-        ) {
-            (Some(email), Some(id)) => format!(" (profile: {email} / {id})"),
-            (Some(email), None) => format!(" (profile: {email})"),
-            (None, Some(id)) => format!(" (profile: {id})"),
-            (None, None) => String::new(),
-        };
-
-        let mut open: Vec<String> = resp
-            .get("candidates")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|c| c.get("url").and_then(|u| u.as_str()))
-                    .map(|u| u.chars().take(80).collect::<String>())
-                    .collect()
+        if resp.get("targetId") != Some(&Value::Null) {
+            return Err("adopt: invalid targetId in the extension reply".to_string());
+        }
+        // Store and CLI updates ship separately. Until the minimum extension
+        // reports candidateCount, read only the length of the old array.
+        let count = resp
+            .get("candidateCount")
+            .and_then(Value::as_u64)
+            .or_else(|| {
+                resp.get("candidates")?
+                    .as_array()
+                    .map(|tabs| tabs.len() as u64)
             })
+            .map(|n| format!(" (eligible tabs: {n})"))
             .unwrap_or_default();
-        open.sort();
-        open.dedup();
-        let candidate_list = if open.is_empty() {
-            String::new()
-        } else {
-            format!("\n  {}", open.join("\n  "))
-        };
         Err(format!(
-            "adopt: no open tab matching `{spec}` (by targetId or URL substring).\n\
-             {} tab(s) the extension can see{}:{candidate_list}",
-            open.len(),
-            profile_info
+            "adopt: no open tab matching the requested targetId or URL substring{count}. {RETRY}"
         ))
     }
 
@@ -12373,6 +12427,15 @@ impl BrowserManager {
         }
 
         let target_url = url.unwrap_or("about:blank");
+        // As in `navigate_from`: over the relay no tab can be driven there,
+        // and the extension refuses its own pages.
+        if self.agent_group().is_some() && is_internal_chrome_target(target_url) {
+            return Err(format!(
+                "refusing to open a privileged Chrome page ({target_url}) in an agent tab. The \
+                 extension relay cannot attach to chrome:// / chrome-extension:// / devtools:// \
+                 pages. Open it by hand if you need it."
+            ));
+        }
         let opens_window = self
             .require_open_profile_window_by(
                 tokio::time::Instant::now() + first_tab::WINDOW_CHECK_TIMEOUT,
@@ -14662,7 +14725,7 @@ mod honest_close_tests {
             verified_by: Some("extension-tabs"),
             ..Default::default()
         };
-        let e = report.incomplete_error();
+        let e = report.incomplete_error(false);
         assert!(
             e.contains("1 of the 2 tab(s) could not be confirmed closed (unverified): (untracked tab) (targetId C, the target is not listed"),
             "{e}"
@@ -14679,6 +14742,39 @@ mod honest_close_tests {
             "{e}"
         );
         assert!(!e.contains("retry `chrome-use close`"), "{e}");
+    }
+
+    #[test]
+    fn recovery_never_recommends_itself_or_forgetting_a_possible_replacement() {
+        for (requested, reason) in [
+            (true, "target not listed"),
+            (true, super::REPLACEMENT_NOT_FOLLOWED),
+            (false, super::REPLACEMENT_NOT_FOLLOWED),
+        ] {
+            let report = CloseReport {
+                unverified: vec![json!({"targetId": "C", "reason": reason})],
+                ..Default::default()
+            };
+            let error = report.incomplete_error(requested);
+            assert!(!error.contains("--forget-untracked"), "{error}");
+            assert!(error.contains("session stop"), "{error}");
+            assert!(error.contains("--force"), "{error}");
+            assert!(error.contains("tab list"), "{error}");
+            assert!(error.contains(reason), "{error}");
+            let replaced = reason == super::REPLACEMENT_NOT_FOLLOWED;
+            assert_eq!(error.contains("Retry `chrome-use close` once"), !replaced);
+        }
+        // A tab that is still open keeps its own way forward.
+        let mixed = CloseReport {
+            still_open: vec![json!({"tabId": "t3", "targetId": "A", "reason": "open"})],
+            unverified: vec![json!({"targetId": "C", "reason": super::REPLACEMENT_NOT_FOLLOWED})],
+            ..Default::default()
+        };
+        let error = mixed.incomplete_error(false);
+        assert!(error.contains("retry `chrome-use close`"), "{error}");
+        assert!(error.contains("chrome-use keep"), "{error}");
+        assert!(error.contains("--force"), "{error}");
+        assert!(!error.contains("--forget-untracked"), "{error}");
     }
 
     #[test]
@@ -14709,7 +14805,7 @@ mod honest_close_tests {
         };
         assert!(!report.is_complete());
         assert_eq!(report.to_json()["verifiedAbsent"], false);
-        let e = report.incomplete_error();
+        let e = report.incomplete_error(false);
         assert!(e.starts_with("close incomplete:"), "{e}");
         assert!(
             e.contains("1 of the 3 tab(s) this session created are still open"),
@@ -14731,7 +14827,7 @@ mod honest_close_tests {
                                     "extensionUpdate": true})],
             ..Default::default()
         };
-        let e = old.incomplete_error();
+        let e = old.incomplete_error(false);
         assert!(e.contains("update it to 0.5.33 or newer"), "{e}");
     }
 
@@ -15044,6 +15140,56 @@ mod tests {
             spec
         ));
         assert!(!url_matches_adopt_spec("https://anything/", "   "));
+    }
+
+    #[test]
+    fn adopt_miss_reports_only_the_eligible_tab_count() {
+        let miss =
+            |reply| super::BrowserManager::adopt_target_from_reply("missing", &reply).unwrap_err();
+        let legacy = json!({
+            "targetId": null,
+            "candidates": [
+                {"url": "https://private.example/", "title": "First"},
+                {"url": "https://private.example/", "title": "Second"}
+            ],
+            "profileEmail": "person@example.org",
+            "profileId": "profile-123"
+        });
+        let current = miss(json!({"targetId": null, "candidateCount": 2}));
+        assert!(current.contains("eligible tabs: 2"), "{current}");
+        assert!(
+            current.contains("attached tab") && current.contains("targetId"),
+            "{current}"
+        );
+        assert!(
+            current.contains("chrome-tab:<id>") && current.contains("tab list --all"),
+            "{current}"
+        );
+        assert_eq!(miss(legacy.clone()), current);
+
+        let mut mixed = legacy;
+        mixed["candidateCount"] = json!(0);
+        assert!(miss(mixed).contains("eligible tabs: 0"));
+        let unknown = miss(json!({"targetId": null, "candidateCount": "unknown"}));
+        assert!(unknown.contains("no open tab matching"), "{unknown}");
+        assert!(!unknown.contains("eligible tabs:"), "{unknown}");
+        let invalid = miss(json!({"targetId": "", "url": "https://missing.example/"}));
+        assert!(invalid.contains("invalid targetId"), "{invalid}");
+    }
+
+    #[test]
+    fn adopt_checks_the_offered_tab_without_printing_an_unrelated_url() {
+        let reply = json!({"targetId": "T1", "url": "https://private.example/", "title": "Inbox"});
+        let parse = |spec| super::BrowserManager::adopt_target_from_reply(spec, &reply);
+        let error = parse("missing").unwrap_err();
+        assert!(error.contains("does not match"), "{error}");
+        assert!(
+            !error.contains("private.example") && !error.contains("Inbox"),
+            "{error}"
+        );
+        assert_eq!(parse("T1").unwrap().title, "Inbox");
+        assert_eq!(parse(" T1 ").unwrap().target_id, "T1");
+        assert_eq!(parse("PRIVATE.example").unwrap().target_id, "T1");
     }
 
     use super::to_ai_friendly_error;
@@ -18021,6 +18167,37 @@ mod first_tab_custody_tests {
         );
     }
 
+    /// `tab new`, `open --new-tab` and `click --new-tab` all end here.
+    #[tokio::test]
+    async fn a_relay_session_opens_no_privileged_page() {
+        let (chrome, url) = start().await;
+        for (relay, refused) in [(true, true), (false, false)] {
+            relay_for_test(relay);
+            let mut mgr = BrowserManager::connect_cdp(&url).await.unwrap();
+            chrome.0.lock().unwrap().methods.clear();
+            let mut errors = Vec::new();
+            for page in [
+                "chrome-extension://ciiljdlhdpfckdcfkphgmfalanpdejep/options.html",
+                " Chrome://settings",
+            ] {
+                errors.push(mgr.tab_new(Some(page), None).await.err());
+            }
+            relay_for_test(false);
+            let created = chrome
+                .0
+                .lock()
+                .unwrap()
+                .methods
+                .iter()
+                .any(|m| m == "Target.createTarget");
+            assert_eq!(created, !refused, "relay {relay}");
+            for error in errors {
+                let error = error.unwrap_or_default();
+                assert_eq!(error.contains("privileged Chrome page"), refused, "{error}");
+            }
+        }
+    }
+
     /// A tab the session adopted is driven again by its next daemon (same
     /// session, same browser), and by no other session.
     #[tokio::test]
@@ -18035,7 +18212,7 @@ mod first_tab_custody_tests {
         guard.remove("XDG_RUNTIME_DIR");
         let (chrome, url) = start().await;
         chrome.0.lock().unwrap().targets = vec!["USER".to_string()];
-        *TEST_ADOPTION_SESSION.lock().unwrap() = Some("adopter".to_string());
+        adoption_session_for_test(Some("adopter"));
 
         // First daemon: nothing recorded, so the tab is listed, not driven;
         // `tab adopt` takes it and the record keeps it.
@@ -18056,11 +18233,11 @@ mod first_tab_custody_tests {
         let active = second.active_session_id().map(str::to_string);
 
         // Another session on the same browser does not inherit it.
-        *TEST_ADOPTION_SESSION.lock().unwrap() = Some("someone-else".to_string());
+        adoption_session_for_test(Some("someone-else"));
         relay_for_test(true);
         let other = BrowserManager::connect_cdp(&url).await;
         relay_for_test(false);
-        *TEST_ADOPTION_SESSION.lock().unwrap() = None;
+        adoption_session_for_test(None);
         let other = other.unwrap();
 
         assert!(owned.contains("USER"), "{owned:?}");
@@ -19735,7 +19912,7 @@ fn inspect_tab_method_unsupported(error: &str) -> bool {
     extension_method_unsupported(error, "ABExt.inspectTab")
 }
 
-fn extension_method_unsupported(error: &str, method: &str) -> bool {
+pub(super) fn extension_method_unsupported(error: &str, method: &str) -> bool {
     let prefix = format!("CDP error ({method}): ");
     let detail = error.strip_prefix(prefix.as_str()).unwrap_or(error);
     let parsed = serde_json::from_str::<Value>(detail).ok();

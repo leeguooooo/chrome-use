@@ -121,7 +121,7 @@
       </p>
       <p>
         The first command to a session finds no socket, so the CLI forks the daemon and retries. Beside the daemon sit a few sidecar files:
-        <code>&lt;session&gt;.pid</code>, <code>&lt;session&gt;.version</code>, <code>&lt;session&gt;.stream</code> (the real-time stream server's port).
+        <code>&lt;session&gt;.pid</code>, <code>&lt;session&gt;.version</code>, <code>&lt;session&gt;.stream</code> (the real-time stream server's port), <code>&lt;session&gt;.stream-token</code> (its access token, readable only by you).
       </p>
       <p>The daemon holds three things across commands:</p>
       <ol>
