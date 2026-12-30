@@ -18220,8 +18220,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 
     // Collect the initiating tab's frame IDs before clicking so Browser-domain
     // download events from unrelated background tabs are ignored.
-    let mut allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
-    allowed_frames.extend(state.iframe_sessions.keys().cloned());
+    let allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
 
     // Subscribe to CDP events before clicking so we don't miss the download event
     let rx = mgr.client.subscribe();
@@ -18770,6 +18769,7 @@ async fn download_blob_url(
     iframe_sessions: &HashMap<String, String>,
     url: &str,
     dest: &std::path::Path,
+    deadline: tokio::time::Instant,
 ) -> Result<Value, String> {
     let js = format!(
         r#"(async () => {{
@@ -18861,9 +18861,25 @@ async fn download_blob_url(
         .get("b64")
         .and_then(Value::as_str)
         .ok_or("blob: download returned no data")?;
+    let check_deadline = || {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("blob: download timed out before finalization".to_string());
+        }
+        Ok(())
+    };
+    check_deadline()?;
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64)
         .map_err(|e| format!("blob: download returned undecodable data: {e}"))?;
-    std::fs::write(dest, &bytes).map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+    check_deadline()?;
+    let mut staged =
+        tempfile::NamedTempFile::new_in(dest.parent().ok_or("Missing download directory")?)
+            .map_err(|e| format!("Failed to stage {}: {e}", dest.display()))?;
+    std::io::Write::write_all(&mut staged, &bytes)
+        .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+    check_deadline()?;
+    staged
+        .persist(dest)
+        .map_err(|e| format!("Failed to finalize {}: {e}", dest.display()))?;
 
     Ok(json!({
         "path": dest.to_string_lossy(),
@@ -18901,9 +18917,10 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
              `download-url <blob:…> <path>`",
         )?;
         let (_, dest) = prepare_download_destination(path_str)?;
-        return tokio::time::timeout(
-            Duration::from_millis(timeout_ms),
-            download_blob_url(mgr, &state.iframe_sessions, url, &dest),
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+        return tokio::time::timeout_at(
+            deadline,
+            download_blob_url(mgr, &state.iframe_sessions, url, &dest, deadline),
         )
         .await
         .map_err(|_| format!("blob: download timed out after {}ms", timeout_ms))?;
@@ -23981,8 +23998,7 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         mgr.set_download_behavior(dir.to_str().ok_or("Invalid download directory")?)
             .await?;
     }
-    let mut frames = active_page_frame_ids(mgr, &session_id).await?;
-    frames.extend(state.iframe_sessions.keys().cloned());
+    let frames = active_page_frame_ids(mgr, &session_id).await?;
     let (dir, dest) = destination
         .as_ref()
         .map(|(d, p)| (Some(d.as_path()), Some(p.as_path())))
