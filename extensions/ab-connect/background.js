@@ -27,6 +27,7 @@ import { TeachController } from './teach-controller.js';
 import { configureAgentPanel } from './sidepanel-entry.js';
 import { cliSwitchPending, compareVersions } from './version-notice.js';
 import { t } from './i18n.js';
+import { extensionPageError, isExtensionPage } from './own-pages.js';
 import { STEALTH_DEFAULT, cursorAllowed, stealthBlockReason } from './stealth-mode.js';
 import { createCursorOverlay } from './cursor-overlay.js';
 import { extensionInstallIdentity } from './relay-identity.js';
@@ -375,6 +376,7 @@ try {
     void sitePermissions.onNotificationButton(id, index).catch(() => {});
   });
 } catch {}
+const onExtensionPage = url => isExtensionPage(url, chrome.runtime.getURL(''));
 const SKIP_URL = /^(chrome|chrome-extension|devtools|chrome-untrusted|edge|about):/i;
 
 /** @type {chrome.runtime.Port|null} */
@@ -2206,6 +2208,8 @@ async function handleForwardCdpCommand(msg) {
     // After a service-worker restart the persisted ownership set is loaded
     // lazily; a mutation arriving before that would be refused as "not owned".
     await loadOwnedTabs();
+    if (params?.namespace === 'tabs' && onExtensionPage(params?.args?.[1]?.url))
+      throw extensionPageError('navigating to this page');
     // An agent raising its own tab is not the user switching to it.
     if (params?.namespace === 'tabs' && params?.method === 'update' && params?.args?.[1]?.active === true) {
       for (const id of [params.args[0]].flat()) if (Number.isInteger(id)) userTouched.agentActivating(id);
@@ -2312,6 +2316,7 @@ async function handleForwardCdpCommand(msg) {
   // Browser-level Target methods that map onto chrome.tabs.
   if (method === 'Target.createTarget') {
     const url = typeof params?.url === 'string' && params.url ? params.url : 'about:blank';
+    if (onExtensionPage(url)) throw extensionPageError('opening this page');
     // `dedicatedWindow` (opt-in daemon hint): put agent tabs in a separate
     // window in the same profile instead of the user's active window.
     const dedicated = params?.dedicatedWindow === true;
@@ -2534,6 +2539,14 @@ async function dispatchToTab(tabId, method, params, childSid, agentSession = '')
   guardTab(tabId, agentSession);
   if (isAttachmentCleanup(method, params) && tabs.get(tabId)?.attached !== true)
     throw new Error('background cleanup requires the existing attachment; it was not reattached');
+  if (method === 'Page.navigate' && onExtensionPage(params?.url))
+    throw extensionPageError('navigating to this page');
+  if (childSid && extensionFrameTabs.has(tabId)) {
+    // A frame keeps its session when it navigates, so ask where it is now.
+    const child = await trackedDebuggerCommand({ tabId, sessionId: childSid }, 'Target.getTargetInfo');
+    if (onExtensionPage(child?.targetInfo?.url))
+      throw extensionPageError('driving this frame');
+  }
   void conversationWindows.observe(agentSession, tabId).catch(() => {});
   // Re-enabling Runtime can leave a stale state; bounce it (matches upstream).
   if (method === 'Runtime.enable') {
@@ -2592,6 +2605,7 @@ async function attachTabOnce(tabId, transactionIsActive) {
     const msg = String((e && e.message) || e);
     if (transactionIsActive || !/already attached|already being debugged/i.test(msg)) throw e;
   }
+  await requireNoExtensionPage(tabId);
   // Resolve identity through Chrome's browser-level target registry first.
   // Unlike Target.getTargetInfo on the page session, getTargets does not wait
   // for the renderer main thread. A white-screen tab with an infinite JS loop
@@ -2712,6 +2726,7 @@ async function reattachTab(tabId, entry) {
       const msg = String((e && e.message) || e);
       if (!/already attached|already being debugged/i.test(msg)) throw e;
     }
+    await requireNoExtensionPage(tabId);
     entry.attached = true;
     void cursorOverlay.attached(tabId);
     entry.userDetached = false;
@@ -3039,6 +3054,8 @@ chrome.debugger.onEvent.addListener(
       const entry = tabs.get(tabId);
       if (!entry) return;
       if (method === 'Target.attachedToTarget' && params?.sessionId) {
+        // Unannounced and unmapped, an extension's frame cannot be addressed.
+        if (onExtensionPage(params.targetInfo?.url)) return;
         childSessionToTab.set(String(params.sessionId), tabId);
         // Auto-attach reaches only immediate related targets. Each OOP frame
         // must arm its own descendants before nested frames can be routed.
@@ -3295,6 +3312,36 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   }
   recordNavigationCommit(reloadState, details.url);
 });
+
+// Tabs whose page has, or had, an extension's frame in it.
+const extensionFrameTabs = new Set();
+
+// An attached tab can still reach an extension page on its own (history, a
+// link the user follows). Before the page is there, and again once it is:
+// a re-attach may have happened in between.
+function leaveExtensionPage({ tabId, frameId, url }) {
+  if (!onExtensionPage(url)) return;
+  if (frameId !== 0) {
+    extensionFrameTabs.add(tabId);
+    return;
+  }
+  if (!tabs.has(tabId)) return;
+  detachTab(tabId, true);
+  void withRelayTimeout(chrome.debugger.detach({ tabId }), 'detach extension page').catch(() => {});
+}
+chrome.webNavigation.onBeforeNavigate.addListener(leaveExtensionPage);
+chrome.webNavigation.onCommitted.addListener((details) => {
+  if (details.frameId === 0) extensionFrameTabs.delete(details.tabId);
+  leaveExtensionPage(details);
+});
+
+// After an attach, before anything can be sent through it.
+async function requireNoExtensionPage(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!onExtensionPage(tab?.url) && !onExtensionPage(tab?.pendingUrl)) return;
+  await withRelayTimeout(chrome.debugger.detach({ tabId }), 'detach extension page').catch(() => {});
+  throw extensionPageError('attaching to this page');
+}
 
 // ---- bootstrap + keepalive ------------------------------------------------
 

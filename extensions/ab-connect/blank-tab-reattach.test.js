@@ -53,7 +53,7 @@ function relay(url, { missing = false } = {}) {
     tabCommandDependencies: () => ({}), resetReloadLoop() {}, activeReloadLoop: () => null,
     reattachTab: async () => {}, rememberReplayable() {}, maybeDriveCursor() {}, markerWatchdog: { forget() {}, observe() {} },
     conversationWindows: { observe: async () => {} },
-    withRelayTimeout: promise => promise,
+    onExtensionPage: () => false, extensionFrameTabs: new Set(), requireNoExtensionPage: async () => {}, withRelayTimeout: promise => promise,
     loadReplacedTabs: async () => {}, saveReplacedTabs() {}, transferReloadState() {},
     isRelayTimeoutError: () => false, isDebuggerAccessDenied: () => false,
     isPermanentAttachError: () => false,
