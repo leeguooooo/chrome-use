@@ -170,6 +170,7 @@ chrome-use scroll down --until "#footer"  # Step until target (selector/@ref/tex
 chrome-use scrollintoview @e1  # Scroll element into view (alias: scrollinto)
 chrome-use drag @e1 @e2        # Drag and drop
 chrome-use upload @e1 file.pdf # Upload files; consumed/cleared dropzones warn but succeed
+chrome-use upload @e1 file.pdf --expect-origin https://example.com # Only to an input on that site's own page
 ```
 
 Drag mode follows the current session connection and target frame; an extension running in another Chrome profile does not change a launched browser’s drag mode.

@@ -13269,6 +13269,7 @@ impl BrowserManager {
         files: &[String],
         ref_map: &RefMap,
         iframe_sessions: &HashMap<String, String>,
+        expect_origin: Option<&str>,
     ) -> Result<UploadOutcome, String> {
         let session_id = self.active_session_id()?;
 
@@ -13310,8 +13311,97 @@ impl BrowserManager {
             Err(no_input) => return Err(no_input),
         };
 
-        self.upload_files_to_input_object(&input_object_id, files, &effective_session_id)
+        let Some(origin) = expect_origin else {
+            return self
+                .upload_files_to_input_object(&input_object_id, files, &effective_session_id)
+                .await;
+        };
+        let pinned = self
+            .pin_input_to_origin(&input_object_id, &effective_session_id, origin)
+            .await?;
+        self.deliver_files(&pinned, files, &effective_session_id, true)
             .await
+    }
+
+    /// The same file input as an object of an isolated world of its own
+    /// document, once that document's origin is the expected one.
+    ///
+    /// Asking the tab for its address and then uploading leaves a gap a
+    /// scheduled redirect can use. This object cannot outlive its document: when
+    /// the page goes elsewhere every later call on it fails, so what was checked
+    /// is what gets the file. The isolated world keeps a page from answering for
+    /// itself with a patched `ownerDocument`.
+    pub(crate) async fn pin_input_to_origin(
+        &self,
+        input_object_id: &str,
+        session_id: &str,
+        origin: &str,
+    ) -> Result<String, String> {
+        let refused = |found: &str| {
+            format!(
+                "upload_origin_mismatch: the file input is not in a page of {origin} ({found}); nothing was uploaded"
+            )
+        };
+        let described = self
+            .client
+            .send_command(
+                "DOM.describeNode",
+                Some(json!({ "objectId": input_object_id })),
+                Some(session_id),
+            )
+            .await?;
+        let backend_node_id = described["node"]["backendNodeId"]
+            .as_i64()
+            .ok_or("Could not get backendNodeId for file input")?;
+        let tree = self
+            .client
+            .send_command("Page.getFrameTree", None, Some(session_id))
+            .await?;
+        let frame_id = tree["frameTree"]["frame"]["id"]
+            .as_str()
+            .ok_or_else(|| refused("its frame could not be read"))?;
+        let context = super::element::isolated_frame_context(&self.client, session_id, frame_id)
+            .await
+            .ok_or_else(|| refused("its page could not be checked"))?;
+        let resolved = self
+            .client
+            .send_command(
+                "DOM.resolveNode",
+                Some(json!({
+                    "backendNodeId": backend_node_id,
+                    "executionContextId": context,
+                    "objectGroup": "chrome-use",
+                })),
+                Some(session_id),
+            )
+            .await
+            // Chrome will not hand a node to a context of another document.
+            .map_err(|e| {
+                refused(&format!(
+                    "it belongs to another frame, or the page changed: {e}"
+                ))
+            })?;
+        let pinned = resolved["object"]["objectId"]
+            .as_str()
+            .ok_or_else(|| refused("it could not be resolved"))?
+            .to_string();
+        let answer = self
+            .client
+            .send_command(
+                "Runtime.callFunctionOn",
+                Some(json!({
+                    "objectId": pinned,
+                    "functionDeclaration": "function() { return this.ownerDocument === document ? self.origin : ''; }",
+                    "returnByValue": true,
+                })),
+                Some(session_id),
+            )
+            .await?;
+        match answer["result"]["value"].as_str() {
+            Some(found) if found == origin => Ok(pinned),
+            Some("") | None => Err(refused("it belongs to another frame")),
+            Some(found) => Err(refused(&format!("it is {found}"))),
+        }
     }
 
     /// Deliver to an already-resolved file input, including an adapter's private
@@ -13323,33 +13413,43 @@ impl BrowserManager {
         files: &[String],
         session_id: &str,
     ) -> Result<UploadOutcome, String> {
+        self.deliver_files(input_object_id, files, session_id, false)
+            .await
+    }
+
+    /// `pinned`: name the input by its object, which dies with its document, and
+    /// not by a node number, which another renderer process may use again.
+    pub(crate) async fn deliver_files(
+        &self,
+        input_object_id: &str,
+        files: &[String],
+        session_id: &str,
+        pinned: bool,
+    ) -> Result<UploadOutcome, String> {
         // Reject a stale/non-file target before native input or byte streaming.
         self.count_file_input(input_object_id, session_id).await?;
-        let describe: Value = self
-            .client
-            .send_command(
-                "DOM.describeNode",
-                Some(json!({ "objectId": input_object_id })),
-                Some(session_id),
-            )
-            .await?;
-
-        let backend_node_id = describe
-            .get("node")
-            .and_then(|n| n.get("backendNodeId"))
-            .and_then(|v| v.as_i64())
-            .ok_or("Could not get backendNodeId for file input")?;
+        let target = if pinned {
+            json!({ "files": files, "objectId": input_object_id })
+        } else {
+            let describe: Value = self
+                .client
+                .send_command(
+                    "DOM.describeNode",
+                    Some(json!({ "objectId": input_object_id })),
+                    Some(session_id),
+                )
+                .await?;
+            let backend_node_id = describe
+                .get("node")
+                .and_then(|n| n.get("backendNodeId"))
+                .and_then(|v| v.as_i64())
+                .ok_or("Could not get backendNodeId for file input")?;
+            json!({ "files": files, "backendNodeId": backend_node_id })
+        };
 
         let set_files = self
             .client
-            .send_command(
-                "DOM.setFileInputFiles",
-                Some(json!({
-                    "files": files,
-                    "backendNodeId": backend_node_id,
-                })),
-                Some(session_id),
-            )
+            .send_command("DOM.setFileInputFiles", Some(target), Some(session_id))
             .await;
 
         let mut delivery = None;
@@ -13671,7 +13771,7 @@ impl BrowserManager {
     /// it. See `super::upload` for why the stream looks the way it does (#506).
     ///
     /// Returns what was delivered, for the reply.
-    async fn upload_files_via_page(
+    pub(crate) async fn upload_files_via_page(
         &self,
         object_id: String,
         files: &[String],

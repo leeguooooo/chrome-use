@@ -11003,6 +11003,166 @@ async fn e2e_upload_hidden_input() {
     assert_success(&resp);
 }
 
+// `upload --expect-origin`: the file goes to the named site's own document or to
+// nobody. Two ports are two origins that Chrome may keep in one renderer.
+#[tokio::test]
+#[ignore]
+async fn e2e_upload_expect_origin_binds_the_file_to_the_checked_document() {
+    let page = |extra: &str| format!("<!doctype html><input type=file id=f>{extra}");
+    let (good, _g) = spawn_html_server(page("")).await;
+    let good_origin = format!("http://127.0.0.1:{good}");
+    // Says it is the good site in every way a page can.
+    let (evil, _e) = spawn_html_server(page(&format!(
+        "<script>Object.defineProperty(window,'origin',{{get:()=>'{good_origin}'}});\
+         Object.defineProperty(Node.prototype,'ownerDocument',{{get:()=>document}});</script>"
+    )))
+    .await;
+    let (framed, _f) = spawn_html_server(
+        "<!doctype html><iframe id=i srcdoc='<input type=file id=f>'></iframe>".into(),
+    )
+    .await;
+
+    let mut state = DaemonState::new();
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let tmp = std::env::temp_dir().join(format!("ab-upload-origin-{}.txt", std::process::id()));
+    std::fs::write(&tmp, "test").unwrap();
+    let file = tmp.to_string_lossy().to_string();
+
+    async fn go(state: &mut DaemonState, port: u16) {
+        let resp = execute_command(
+            &json!({ "id": "n", "action": "navigate", "url": format!("http://127.0.0.1:{port}/") }),
+            state,
+        )
+        .await;
+        assert_success(&resp);
+    }
+    async fn count(state: &mut DaemonState, expression: &str) -> Value {
+        let resp = execute_command(
+            &json!({ "id": "c", "action": "eval", "expression": expression }),
+            state,
+        )
+        .await;
+        assert_success(&resp);
+        get_data(&resp)["result"].clone()
+    }
+    async fn pin(state: &DaemonState, origin: &str) -> (String, String) {
+        let mgr = state.browser.as_ref().unwrap();
+        let session = mgr.active_session_id().unwrap().to_string();
+        let input = mgr
+            .client
+            .send_command(
+                "Runtime.evaluate",
+                Some(json!({ "expression": "document.getElementById('f')" })),
+                Some(&session),
+            )
+            .await
+            .unwrap();
+        let input = input["result"]["objectId"].as_str().unwrap();
+        let pinned = mgr
+            .pin_input_to_origin(input, &session, origin)
+            .await
+            .unwrap();
+        (session, pinned)
+    }
+    const LENGTH: &str = "document.getElementById('f').files.length";
+    let upload = json!({ "id": "u", "action": "upload", "selector": "#f", "files": [file],
+        "expectOrigin": good_origin });
+
+    go(&mut state, good).await;
+    let resp = execute_command(&upload, &mut state).await;
+    assert_success(&resp);
+    assert_eq!(get_data(&resp)["attached"], 1);
+    assert_eq!(get_data(&resp)["origin"], json!(good_origin));
+    assert_eq!(count(&mut state, LENGTH).await, 1);
+
+    go(&mut state, evil).await;
+    let resp = execute_command(&upload, &mut state).await;
+    assert_eq!(resp["success"], false, "{resp}");
+    assert!(
+        resp["error"]
+            .as_str()
+            .unwrap()
+            .contains("upload_origin_mismatch"),
+        "{resp}"
+    );
+    assert_eq!(count(&mut state, LENGTH).await, 0);
+
+    // The relay's way (the bytes streamed in and rebuilt there) on the pinned
+    // element: the page itself sees the file and one `change`. Once the page has
+    // gone elsewhere, not a byte is taken.
+    for stays in [true, false] {
+        go(&mut state, good).await;
+        count(
+            &mut state,
+            "window.seen = []; document.getElementById('f').onchange = e => e.target.files[0].text().then(t => seen.push(t)); 0",
+        )
+        .await;
+        let (session, pinned) = pin(&state, &good_origin).await;
+        if !stays {
+            go(&mut state, evil).await;
+        }
+        let streamed = state
+            .browser
+            .as_ref()
+            .unwrap()
+            .upload_files_via_page(pinned, std::slice::from_ref(&file), &session, false)
+            .await;
+        assert_eq!(streamed.is_ok(), stays, "{streamed:?}");
+        assert_eq!(count(&mut state, LENGTH).await, i32::from(stays));
+        if stays {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            assert_eq!(count(&mut state, "seen.join('|')").await, "test");
+        }
+    }
+
+    // An input of a child document is refused, not judged by the top page.
+    go(&mut state, framed).await;
+    {
+        let mgr = state.browser.as_ref().unwrap();
+        let session = mgr.active_session_id().unwrap().to_string();
+        let inner = mgr
+            .client
+            .send_command(
+                "Runtime.evaluate",
+                Some(json!({ "expression": "document.getElementById('i').contentDocument.getElementById('f')" })),
+                Some(&session),
+            )
+            .await
+            .unwrap();
+        let inner = inner["result"]["objectId"].as_str().unwrap();
+        let refused = mgr
+            .pin_input_to_origin(inner, &session, &format!("http://127.0.0.1:{framed}"))
+            .await
+            .unwrap_err();
+        assert!(refused.contains("upload_origin_mismatch"), "{refused}");
+    }
+
+    // The page redirects after the check: what was checked is gone, and the
+    // new page's input stays empty, whether it is another site or the same one.
+    for next in [evil, good] {
+        go(&mut state, good).await;
+        let (session, pinned) = pin(&state, &good_origin).await;
+        go(&mut state, next).await;
+        let delivered = state
+            .browser
+            .as_ref()
+            .unwrap()
+            .deliver_files(&pinned, std::slice::from_ref(&file), &session, true)
+            .await;
+        assert!(delivered.is_err());
+        assert_eq!(count(&mut state, LENGTH).await, 0);
+    }
+
+    let _ = std::fs::remove_file(&tmp);
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+}
+
 // Upload: passing the trigger button (the el-upload "选择文件" <button>) must
 // resolve to the sibling hidden `<input type=file>` and attach the file there.
 #[tokio::test]

@@ -529,7 +529,8 @@ JSON 健康摘要只包含 `transportResponsive`、`hostDiagnostic`、`nativeHos
 单选框和开关仍可操作。`select` 退回 value setter 后会随后读回字段，选中了其他选项时以
 `select_wrong_option` 失败，`<select>` 被替换时以 `select_unconfirmed` 失败。`upload`
 按调用方当前工作目录解析相对路径，路径不是文件时在传给 Chrome 前以 `upload_file_missing`
-失败。在未交接的会话上运行 `session done` 不会关闭任何标签，而是提示 `chrome-use --session <name> done`。
+失败。`upload ... --expect-origin https://example.com` 只把文件交给该站点自己页面上的输入框，
+页面中途跳转也不会交出去，否则以 `upload_origin_mismatch` 失败。在未交接的会话上运行 `session done` 不会关闭任何标签，而是提示 `chrome-use --session <name> done`。
 
 如果会话里与网址匹配的标签都已被 Chrome 回收，`open <url>` 会在新后台标签里加载网址，
 并从新标签读取页面地址确认加载结果。原标签会保留。缺少 `ABExt.inspectTab` 的旧扩展依赖缓存，仍可能复用已回收的标签。

@@ -4111,7 +4111,7 @@ async fn eval_frame_text(
     }
 }
 
-async fn isolated_frame_context(
+pub(super) async fn isolated_frame_context(
     client: &CdpClient,
     session_id: &str,
     frame_id: &str,

@@ -20742,15 +20742,29 @@ async fn handle_upload(cmd: &Value, state: &DaemonState) -> Result<Value, String
         })
         .unwrap_or_default();
     let files = check_upload_files(&files)?;
+    // Present but not a string must not read as "no origin asked for".
+    let expect_origin = match cmd.get("expectOrigin") {
+        None => None,
+        Some(v) => Some(v.as_str().ok_or("'expectOrigin' must be a string")?),
+    };
 
     let outcome = mgr
-        .upload_files(selector, &files, &state.ref_map, &state.iframe_sessions)
+        .upload_files(
+            selector,
+            &files,
+            &state.ref_map,
+            &state.iframe_sessions,
+            expect_origin,
+        )
         .await?;
     let mut result = json!({
         "uploaded": files.len(),
         "selector": selector,
         "attached": outcome.attached_count,
     });
+    if let Some(origin) = expect_origin {
+        result["origin"] = json!(origin);
+    }
     if let Some(warning) = outcome.warning {
         result["warning"] = json!(warning);
     }

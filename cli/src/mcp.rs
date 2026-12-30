@@ -814,6 +814,7 @@ fn extended_tools() -> Vec<Value> {
             "inputSchema": build_schema(obj(&[
                 ("selector", json!({ "type": "string", "description": "CSS selector or @ref of the file input." })),
                 ("files", json!({ "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Local file path(s) to attach." })),
+                ("expectOrigin", json!({ "type": "string", "description": "Site the file input must be on, such as https://example.com. Anything else is refused and gets no file, also when the page redirects meanwhile." })),
             ]), &["selector", "files"]),
         }),
         json!({
@@ -2515,6 +2516,9 @@ fn call_upload(arguments: &Value) -> Result<Value, ProtocolError> {
     let selector = required_string(arguments, "selector")?;
     let files = required_string_array(arguments, "files")?;
     let mut args = vec!["upload".to_string(), selector];
+    if let Some(origin) = optional_string(arguments, "expectOrigin")? {
+        args.extend(["--expect-origin".to_string(), origin]);
+    }
     args.extend(files);
     run_tool(arguments, args)
 }
