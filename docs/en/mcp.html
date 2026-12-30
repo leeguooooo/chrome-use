@@ -300,12 +300,11 @@ mcp</code></pre>
 
       <h2>Session isolation: the session argument</h2>
       <p>
-        Every tool takes an optional <code>session</code> argument that maps to the CLI's
-        <code>--session &lt;name&gt;</code>. <strong>Omit it and every call shares one default
-        session</strong> — successive calls from the same host reuse one background daemon and one set of
-        tabs, so a navigation or login from an earlier call is still there on the next. To run parallel,
-        non-interfering flows, pass a distinct <code>session</code> name per flow; each gets its own
-        daemon and tab group. A daemon auto-exits after 10 minutes idle and closes the tabs it created
+        The optional <code>session</code> argument maps to the CLI's
+        <code>--session &lt;name&gt;</code>. Calls that omit it on the same server use the same default
+        session. When sharing a server, pass a distinct session id per agent on every call. Each
+        session has its own daemon and element refs. Sessions that join the same project group share its title.
+        Sessions on the same profile share login state. A daemon auto-exits after 10 minutes idle and closes the tabs it created
         (<code>AGENT_BROWSER_IDLE_TIMEOUT_MS</code> overrides, 0 disables).
       </p>
 

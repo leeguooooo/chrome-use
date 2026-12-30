@@ -376,7 +376,8 @@
       <div class="du-callout note">
         <div class="du-callout-title">ℹ️ 每 agent 隔离是自动的</div>
         session <strong>名字</strong>就是隔离键：它映射到<strong>一个专属 daemon</strong>（端口从名字派生）和这个 session
-        拥有的标签页。标签组属于项目：session 加入所在项目的标签组，并一直留在它第一次加入的组里，之后从别的项目再用也不变。
+        拥有的标签页。默认扩展连接通常会加入项目组，用 <code>--browser</code> 启动新会话会跳过这一步。
+        加入后，<code>session name &lt;名字&gt;</code> 会更新共享组名，并请求 Chrome 给已打开的组改名。用 <code>session name --json</code> 查看本会话设的名字和编组时使用的组名。
         不传 <code>--session</code> / <code>AGENT_BROWSER_SESSION</code> 时，chrome-use 会<strong>自动派生一个按 agent 区分的默认值</strong>——
         <code>cu-&lt;repo&gt;-&lt;id&gt;</code>，其中 <code>&lt;id&gt;</code> 是稳定的、按 agent 区分的终端/agent 环境 id
         （<code>CMUX_SURFACE_ID</code>、<code>TERM_SESSION_ID</code>、<code>ITERM_SESSION_ID</code>、<code>TMUX_PANE</code> …）的短哈希。

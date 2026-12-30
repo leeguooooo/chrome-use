@@ -6012,6 +6012,7 @@ chrome-use session - Manage sessions
 Usage:
   chrome-use session [status|handoff|resume|last|list|prune]
   chrome-use session stop [name]
+  chrome-use session name [<title> | --clear]
 
 Manage isolated browser sessions, daemon lifecycle, and ownership handoff.
 If a registered daemon loses its socket, the next browser command stops the
@@ -6022,13 +6023,13 @@ command asks you to reconnect with the original options and run close.
 
 Operations:
   (none)               Show the current session owner
-  name --clear         Drop the label; the group shows the session id again
-  name [title]         Label this session's tab group in the user's Chrome
-                       (no title: show the current one). Set it at the start of
-                       a task, before opening tabs — already-open tabs keep the
-                       old label unless the live extension can rename the group.
-                       A short, task-relevant name with a leading emoji reads
-                       best in the tab strip: `session name "🔎 track a parcel"`
+  name                 Show the name set by this session. Use --json to
+                       read both name and the effective group label.
+  name <title>         Set a name. Once the session joins its project group
+                       this updates its shared title. Renaming open groups
+                       is best effort.
+                       Put -- before a title starting with a dash.
+  name --clear         Clear only this session's name. A shared title persists.
   last                 What happened to this session's recent commands
                        (completed | failed | running | unknown), newest first,
                        without running anything. After a command that was sent
@@ -6071,6 +6072,7 @@ Examples:
   chrome-use session list
   chrome-use session status
   chrome-use session last --json
+  chrome-use --session work session name --json
   chrome-use session handoff
   chrome-use session handoff --until-url "**/dashboard" --note "Sign in, then approve the 2FA prompt"
   chrome-use session handoff --until-gone "iframe[src*=captcha]" --timeout 10m

@@ -100,12 +100,20 @@ chrome-use read <url> --llms index     # Nearest llms.txt (or --llms full); --ra
 ## Sessions
 
 ```bash
-chrome-use session name "🔎 track a parcel"   # label this session's tab group
-chrome-use session name                        # show the current label
+chrome-use --session work session name --json                   # read the name and label
+chrome-use --session work session name "Order tracking" --json  # set the name
+chrome-use --session work session name --clear                  # clear this session's name only
 ```
 
-Set the label first thing in a task, before opening tabs. Without one the group
-shows the session id, which is meaningless to the person whose browser it is.
+The first browser command over the default extension connection normally joins
+the project group. A fresh session started with `--browser` skips that step.
+Once joined, setting a name updates the shared title. In JSON, `name` is this
+session's own name (or null) and `label` is the stored title requested for new
+tabs, including the ✦ mark. Renaming open groups is best effort. On a label
+change, `renamedExistingGroup` reports whether the extension renamed at least
+one group. It is also true if the label stayed the same, without a live check.
+For a literal title starting with a dash, use `session name -- --draft` only
+when `chrome-use session --help` documents this separator.
 
 ## Accessibility actions (beyond a click)
 

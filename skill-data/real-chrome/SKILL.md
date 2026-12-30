@@ -1,6 +1,6 @@
 ---
 name: real-chrome
-description: Drive the user's real, already-open logged-in Chrome via the chrome-use extension + native messaging relay (no debug port). Use for connecting to the user's live Chrome, multi-profile selection (browsers/--browser), relay-drop recovery, OAuth/SSO cross-process handoff, strict multi-agent tab-group isolation, adopting an existing tab, anti-detection ranking, silent background operation, --humanize behavioural stealth, and Cloudflare cf-status. Load when the task needs the user's real session rather than a launched browser.
+description: Drive the user's real, already-open logged-in Chrome via the chrome-use extension + native messaging relay (no debug port). Use for connecting to the user's live Chrome, multi-profile selection (browsers/--browser), relay-drop recovery, OAuth/SSO cross-process handoff, per-session tab ownership, adopting an existing tab, anti-detection ranking, silent background operation, --humanize behavioural stealth, and Cloudflare cf-status. Load when the task needs the user's real session rather than a launched browser.
 allowed-tools: Bash(chrome-use:*), Bash(npx chrome-use:*)
 ---
 
@@ -165,27 +165,21 @@ the session to the running Chrome without any reinstall.
 > cross-origin Google GSI iframe — the "Continue as <user>" button — is pierced
 > only on Chrome 125+; on older Chrome that one button may stay unreachable.)
 
-Each `--session` that connects gets its **own colored Chrome tab group** (named
-after the session) and drives only its own tabs — multiple agents share the one
-real browser without cross-talk, and the user's own tabs are never grouped. CDP
-drives the page without moving the user's mouse/keyboard, so it doesn't fight
-them for control.
+CDP drives the page without moving the user's mouse or keyboard.
+Each distinct `--session` has its own daemon and current tab. The default
+extension connection normally joins the project group. A fresh session started
+with `--browser` skips that step. Once joined, setting a name updates the shared
+title and asks Chrome to rename open groups. Check `renamedExistingGroup` on
+a change (also true for an unchanged label). `session name --json` reads the
+session's own name and the stored grouping label, including the ✦ mark.
 
-> **Per-agent isolation is automatic.** The session *name* is the isolation key:
-> it maps to a dedicated tab group **and a dedicated daemon** (the port is derived
-> from the name). With no `--session` / `AGENT_BROWSER_SESSION`, the name is
-> derived per agent — **the derivation rules live in the core skill** (`chrome-use
-> skills get core/connection`, "Per-agent isolation"), so there is one description of them
-> rather than two that drift apart. What matters here: when each agent has a
-> per-agent id in its environment (the usual case under an agent harness), **two
-> agents in the same repo get different tab groups** and do not stomp each
-> other's active tab, and the name is stable across one agent's commands. That
-> prerequisite is real: with neither a per-agent nor a per-terminal id — two
-> plain shells, or two agents sharing one terminal tab — the derivation falls
-> back to the shared `default` session and they *do* share a tab group. When
-> separation has to be guaranteed rather than derived, pass `--session <name>` /
-> `AGENT_BROWSER_SESSION` explicitly; setting them to the **same** value across
-> agents makes them deliberately *share* one tab group.
+> **Per-agent isolation is automatic** when the runner supplies distinct agent
+> ids and the session is derived. An explicit `--session`, an inherited
+> `AGENT_BROWSER_SESSION` or a configured session takes precedence, in that
+> order. An empty `AGENT_BROWSER_SESSION` skips the configured session and
+> falls back to derivation. Agents with the same session share a daemon and current tab.
+> Use distinct `--session` values when sharing a runner. See
+> `chrome-use skills get core/connection` for the derivation rules.
 
 **Strict multi-agent isolation.** A session over the relay drives **only the tabs
 it created or explicitly adopted**. A pop-up that **your own action
