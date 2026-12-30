@@ -70,6 +70,8 @@
       <p class="du-lede">On the Chrome extension relay, AI tabs open as background tabs in the window you are using, with one tab group per project in each window; sessions whose daemon starts with <code>--window dedicated</code> share one background window instead, and the user keeps their own window. Login state belongs to the shared profile. Only browsers started separately with <code>--launch</code> have isolated cookies and storage.</p>
       <p>With <code>--window dedicated</code>, existing windows containing only verified agent tabs are reused, including fullscreen windows. Lost records recover an existing agent window before creating another. User tabs are never moved or deleted to reclaim a window. A window with your own tabs mixed in becomes yours: its agent tabs keep working, and new agent tabs go to one fresh agent window that later sessions share. Failed placeholder cleanup retains its identity and reports failure. Even the first <code>tab list --all</code> call starts no daemon and creates no window, tab or page attachment.</p>
 
+      <p>If t2 is a nonblank tab the session created, <code>done --keep t2</code> protects it from cleanup even if a relay handoff step fails. Blank task tabs close even when named with <code>--keep</code>. Check <code>notes</code> for details. A browser started with <code>--launch</code> closes with the session, so <code>done --keep</code> refuses to end it. Save the pages before running <code>done</code>.</p>
+
       <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively. It creates no driving connection and does not bypass mixed-window guards.</p>
 
       <div class="du-callout note">

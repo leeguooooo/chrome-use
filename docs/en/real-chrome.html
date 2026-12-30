@@ -511,8 +511,9 @@
         it. Chrome applies the mute to the entire tab, including audio from cross-origin players. The extension mutes
         popups after Chrome reports the agent tab that opened them and native <code>tab duplicate</code> results after
         Chrome returns the new tab ID. Personal and adopted tabs keep their audio settings. Turn off the setting to
-        allow audio in future agent tabs and popups. Both <code>keep</code> and <code>done --keep</code> clear the
-        automatic mute when handing a tab back. Reclaiming it with <code>keep --release</code> preserves its current
+        allow audio in future agent tabs and popups. Both <code>keep</code> and <code>done --keep</code> try to clear
+        only the automatic mute. On the relay, run <code>chrome-use --json done --keep t2</code> to see
+        <code>kept[].audioRestored</code> and <code>notes</code>. Reclaiming it with <code>keep --release</code> preserves its current
         audio settings.
       </p>
 

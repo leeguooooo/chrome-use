@@ -29,18 +29,30 @@ window, tab or page attachment is created.
 
 ```bash
 chrome-use done                      # close every tab this session opened
-chrome-use done --keep t3            # leave t3 for the user, close the rest
+chrome-use --json done --keep t3     # keep nonblank t3 and read the handoff result
 chrome-use done --keep --keep docs   # the active tab and the tab labelled docs
 ```
 
 Run it at the end of every task that opened tabs, and decide yourself what to
 keep; the user should never be asked. Keep only what they need to see or
 continue: a page they asked to open, a result to act on, a logged-in page left
-for them. A kept tab leaves the group and becomes a plain tab (extension
-0.5.77+ also detaches from it); the rest close and are read back like `close`.
-Tabs you adopted or the user lent stay open either way, and a `--keep` that
-names one (or a blank tab) is not kept; the reply's `notes` say so. `done` is
-safe to repeat: with nothing open it closes nothing and succeeds. After the
+for them. Each kept tab leaves the session's close list before relay handoff.
+The rest close and are read back like `close`. With `--launch`, `done --keep`
+refuses to end the session because that would close the entire browser.
+
+On the relay, include `--json` when running `done --keep` to see `notes`
+and each `kept[]` entry. Check `ungrouped`,
+`audioRestored` (automatic mute only), `released` (extension ownership) and
+`detached` (debugger). Each is true on confirmation, false on failure and
+null if unverified, including older replies. `unsupported` lists missing
+extension methods. A partial handoff still protects the tab from cleanup.
+
+Tabs you adopted or the user lent stay open either way. The JSON reply lists
+adopted tabs left open in `adoptedTabsLeftOpen`. Blank task tabs close even
+when selected with `--keep`. You get a `notes` entry for an adopted, lent
+or blank tab only if `--keep` selected it.
+
+`done` is safe to repeat: with nothing open it closes nothing and succeeds. After the
 daemon's idle exit, `done --keep` reconnects first so it can find the tab. The MCP form is
 `chrome_use_tabs` with `action: "done"` and `keep: ["t3"]`.
 

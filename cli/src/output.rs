@@ -2241,7 +2241,7 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
                         .unwrap_or(0);
                     format!(
                         "Done: closed {closed} tab(s) this session opened{}{already}, left {kept} \
-                         for the user outside the tab group{}",
+                         for the user{}",
                         // Dropped records make `verifiedAbsent` false; the tabs
                         // it closed were still read back absent.
                         if closed > 0
@@ -6934,15 +6934,21 @@ Usage: chrome-use done [--keep [<tab>]]...
 
 Run it at the end of every task that opened tabs. Each `--keep <tab>` (a tab
 id such as t2, a label, a target id or a chrome-tab:<id> handle; bare
-`--keep` is the active tab) is left open for the user, outside the session's
-tab group, the way `keep` leaves it. Every other tab this session opened is
-closed and read back, like `close`, and the session ends. Tabs the user lent
+`--keep` is the active tab) leaves a nonblank task tab open for the user.
+Blank task tabs close even when named with --keep.
+Every other tab this session opened is closed and read back, like `close`,
+and the session ends. Tabs the user lent
 or you adopted are theirs and stay open either way; naming one with --keep
 keeps nothing and the reply's notes say so. Running `done` again, or with
 nothing open, does nothing and succeeds.
 
-Extension versions with "Mute new task tabs" clear their automatic mute on
-tabs handed back to the user.
+On the relay, check notes for incomplete handoffs. Include --json when
+running done to see each kept[] entry. The fields are
+ungrouped, audioRestored (automatic mute only), released (extension ownership)
+and detached (debugger). true means confirmed, false means failed, null means
+unverified. The unsupported field lists missing extension methods. A failed
+step still leaves the tab out of cleanup. With --launch, save the pages first.
+`done --keep` refuses to end a session that would close the entire browser.
 
 Decide yourself; do not ask the user which tabs to keep. Keep a page the user
 asked to see, a result they will act on, or a logged-in page left for them to
@@ -6956,7 +6962,7 @@ Manual `chrome-use tabs cleanup` closes tabs of ended sessions immediately.
 
 Examples:
   chrome-use done
-  chrome-use done --keep t3
+  chrome-use --json done --keep t3
   chrome-use done --keep            # keep the active tab
 "##
         }
@@ -6969,11 +6975,11 @@ chrome-use keep - Leave the active tab for the user
 Usage: chrome-use keep [--as deliverable|handoff]
        chrome-use keep --release
 
-Exempts the active tab from the daemon's auto-close and removes it from the
-session's tab group, so it survives after the session ends.
+Exempts the active tab from the daemon's auto-close and asks the extension
+to remove it from the session's tab group.
 
-Extension versions with "Mute new task tabs" clear their automatic mute when
-handing the tab back.
+Extension versions with "Mute new task tabs" try to clear their automatic
+mute when handing the tab back.
 
 Keeping works by dropping ownership: the tab leaves the session's created-tab
 record, which is what exempts it. That erases the only trace we had, so
@@ -7316,11 +7322,12 @@ Core Commands:
                              default, this session); --who: which look signed in to a site
   connect --browser <name>   Connect one more Chrome profile (requests a window;
                              one "Add to Chrome" click if the extension is missing)
-  keep                       Leave the active tab for the user — exempt it from
-                             auto-close/idle cleanup + remove it from the session
-                             tab group (so scratch tabs get cleaned, this one stays)
-  done [--keep [<tab>]]...   End the task: leave the named tabs for the user
-                             (ungrouped), close every other tab the session opened
+  keep                       Exempt the active task tab from cleanup and ask
+                             the extension to remove it from the group
+  done [--keep [<tab>]]...   Keep named nonblank task tabs, close the other
+                             tabs this session opened and end the session.
+                             The relay tries to ungroup kept tabs. Check
+                             kept[].ungrouped with --json.
   tabs cleanup               Close the tab groups of ended sessions now (a tab the
                              user is looking at or switched to is left, ungrouped)
   close [--all]              Close browser (--all closes every session; refuses
@@ -7582,9 +7589,10 @@ Sessions:
   session's tabs. A daemon auto-shuts-down after 10 min idle (no commands) —
   AGENT_BROWSER_IDLE_TIMEOUT_MS overrides, 0 disables. A launched browser closes
   then; tabs in your own Chrome stay open so the session can pick them up again.
-  End a task with `done [--keep <tab>]`: the kept tabs stay for the user, the
-  rest close. Untouched, verified background tabs of ended sessions become
-  eligible after 30 idle minutes (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
+  End a task with `done`. On an external browser, add `--keep <tab>` to leave
+  a result open and check the handoff notes. Untouched, verified background
+  tabs of ended sessions become eligible after 30 idle minutes
+  (AGENT_BROWSER_GROUP_CLEANUP_MS, 0 disables).
   Manual `tabs cleanup` checks all ended sessions immediately. Tabs
   are grouped per project (git repository or working directory): when a
   project's last session idles out its tabs leave the group, so Chrome keeps

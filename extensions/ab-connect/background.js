@@ -83,7 +83,7 @@ import { safeToSleep, sleepDuplicates } from './tab-sleep.js';
 import { idleTabs } from './idle-tabs.js';
 import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
-import { createTaskTabAudio, shouldMuteTaskTabs } from './agent-tab-audio.js';
+import { createTaskTabAudio, shouldMuteTaskTabs, UnverifiedTaskAudioError } from './agent-tab-audio.js';
 import { createAttachmentHealth, isAttachmentCleanup, markTimedOut, sendTabCommand } from './tab-command.js';
 import { prepareScreenshotWindow } from './screenshot-window.js';
 import { HostConnectionState, HostReconnectScheduler } from './host-connection.js';
@@ -568,7 +568,7 @@ function persistAgentPopups() {
   return chrome.storage.session.set({
     [AGENT_POPUPS_KEY]: [...agentPopups],
     [NAVIGATION_POPUPS_KEY]: [...navigationPopups],
-  }).catch(() => {});
+  }).then(() => true, () => false);
 }
 
 function logTaskAudioError(error) {
@@ -621,15 +621,51 @@ async function migrateAgentPopup(removedTabId, addedTabId) {
 }
 
 async function releaseTaskTab(tabId) {
-  await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio');
-  await unmarkOwned(tabId);
-  navigationPopups.delete(tabId);
-  await forgetAgentPopup(tabId);
+  // Keep the automatic-mute record and attachment available for a retry.
+  const audioRestored = await restoreTaskAudio(tabId);
+  if (!audioRestored) return { tabId, released: false, audioRestored, detached: null };
+  // This tab stays open. Do not put a released popup into the recently
+  // removed sets that transfer ownership to a replacement.
+  const popup = navigationPopups.delete(tabId);
+  const savePopup = agentPopups.delete(tabId) || popup;
+  const writes = Promise.all([unmarkOwned(tabId), savePopup ? persistAgentPopups() : true]);
+  const released = await withRelayTimeout(writes, 'release task tab ownership')
+    .then(results => results.every(Boolean), () => null);
   if (userTouched.removed(tabId)) saveUserTouched();
   releasedTabs.add(tabId);
   setTimeout(() => releasedTabs.delete(tabId), 10_000);
   detachTab(tabId, true);
-  await chrome.debugger.detach({ tabId }).catch(() => {});
+  // Dropping our relay entry does not prove that Chrome detached. A timed
+  // out operation can still complete, so leave its outcome unknown.
+  let detached;
+  try {
+    await withRelayTimeout(chrome.debugger.detach({ tabId }), 'chrome.debugger.detach');
+    detached = true;
+  } catch (error) {
+    detached = isRelayTimeoutError(error) ? null : false;
+  }
+  return { tabId, released, audioRestored, detached };
+}
+
+async function restoreTaskAudio(tabId) {
+  try {
+    await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio');
+    return true;
+  } catch (error) {
+    logTaskAudioError(error);
+    return isRelayTimeoutError(error) || error instanceof UnverifiedTaskAudioError ? null : false;
+  }
+}
+
+async function ungroupTaskTab(tabId) {
+  if (!chrome.tabs.ungroup) return null;
+  try {
+    await withRelayTimeout(chrome.tabs.ungroup(tabId), 'chrome.tabs.ungroup');
+  } catch (error) {
+    return isRelayTimeoutError(error) ? null : false;
+  }
+  const tab = await withRelayTimeout(chrome.tabs.get(tabId), 'verify task tab group').catch(() => null);
+  return tab?.id === tabId && Number.isInteger(tab.groupId) ? tab.groupId === -1 : null;
 }
 
 // The queue bounds every Chrome/storage step and owns late-result cleanup.
@@ -757,10 +793,13 @@ async function loadOwnedTabs() {
 // Eagerly initiate loading on worker startup
 void loadOwnedTabs();
 
-function persistOwnedTabs() {
+async function persistOwnedTabs() {
   try {
-    chrome.storage.local.set({ ab_owned_tabs: [...ownedTabs] });
-  } catch {}
+    await chrome.storage.local.set({ ab_owned_tabs: [...ownedTabs] });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function markOwned(tabId) {
@@ -775,7 +814,8 @@ async function unmarkOwned(tabId) {
   idleLeases.forget(tabId);
   blankTargetRecovery.forget(tabId);
   await loadOwnedTabs();
-  if (ownedTabs.delete(tabId)) persistOwnedTabs();
+  if (ownedTabs.delete(tabId)) return persistOwnedTabs();
+  return true;
 }
 
 // A tab in a group chrome-use titled is the agent's even when the owned set no
@@ -1703,40 +1743,26 @@ async function handleForwardCdpCommand(msg) {
     if (Number.isInteger(params?.chromeTabId)) guardTab(params.chromeTabId, agentSession);
   }
 
-  // Non-CDP extension commands (ABExt.*) the daemon sends. `ungroupTab` removes a
-  // tab from its per-session tab group so a `keep`-marked tab is left for the user
-  // as a normal, ungrouped tab (the group can then be cleaned up). Best-effort.
-  if (method === 'ABExt.ungroupTab') {
-    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
-    if (tabId != null && chrome.tabs.ungroup) {
-      await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
-      if (ownedTabs.has(tabId) || navigationPopups.has(tabId)) {
-        await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio').catch(logTaskAudioError);
-      }
-      try {
-        await chrome.tabs.ungroup(tabId);
-      } catch {}
-    }
-    return { ungrouped: tabId ?? null };
-  }
-
-  // `done --keep` (0.5.77): a tab the agent created is handed to the user. It
-  // stops being the extension's: no longer re-attached after a worker restart
-  // (so no debugging banner on it), no longer closable through the agent
-  // ownership gate. Only an agent-created tab; anything else is not ours to
-  // hand over.
-  if (method === 'ABExt.releaseOwnedTab') {
+  // Both keep commands ungroup a task tab. Only done also releases ownership
+  // and the debugger. Never change a borrowed tab's group or audio.
+  if (method === 'ABExt.ungroupTab' || method === 'ABExt.releaseOwnedTab') {
     await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
     const tid = typeof params?.targetId === 'string' ? params.targetId : '';
-    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab) ?? (tid ? tabForTarget(tid) : null);
+    const byTarget = tid ? tabForTarget(tid) : null;
+    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab) ?? byTarget;
     if (tabId == null) return { released: false, reason: 'not-attached' };
+    if (byTarget != null && byTarget !== tabId) {
+      return { released: false, tabId, reason: 'target-mismatch' };
+    }
     if (!ownedTabs.has(tabId) && !navigationPopups.has(tabId)) {
       return { released: false, tabId, reason: 'not-owned' };
     }
-    // Keep ownership and the automatic-mute record available if Chrome rejects
-    // restoration, so a subsequent release can still complete the handoff.
-    await releaseTaskTab(tabId);
-    return { released: true, tabId };
+    if (method === 'ABExt.ungroupTab') {
+      const audioRestored = await restoreTaskAudio(tabId);
+      const ungrouped = await ungroupTaskTab(tabId);
+      return { tabId, ungrouped, audioRestored };
+    }
+    return releaseTaskTab(tabId);
   }
 
   // Relabel this session's existing tab group. `session name` writes the new
