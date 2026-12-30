@@ -3682,7 +3682,7 @@ pub fn to_ai_friendly_error(error: &str) -> String {
     }
     // Names two sites, either of which may contain a word matched below
     // (`https://timeout.example`).
-    if error.starts_with(UPLOAD_ORIGIN_MISMATCH) {
+    if error.starts_with(UPLOAD_ORIGIN_MISMATCH) || error.starts_with(UPLOAD_ORIGIN_UNVERIFIED) {
         return error.to_string();
     }
     // A first-tab refusal (#486) already says what happened to the tab and
@@ -17816,6 +17816,8 @@ mod tests {
     fn test_to_ai_friendly_error_ignores_non_element_not_found() {
         let err = "Chrome not found. Install Chrome or use --executable-path.";
         assert_eq!(to_ai_friendly_error(err), err);
+        let origin = "upload_origin_unverified: invalid [intercept= selector";
+        assert_eq!(to_ai_friendly_error(origin), origin);
     }
 
     #[test]

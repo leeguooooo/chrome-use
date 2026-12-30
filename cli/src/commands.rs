@@ -1432,11 +1432,22 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
             }
         }
         "upload" => {
-            let sel = rest.first().ok_or_else(|| ParseError::MissingArguments {
-                context: "upload".to_string(),
-                usage: UPLOAD_USAGE,
-            })?;
-            let mut args: Vec<&str> = rest[1..].to_vec();
+            let (before, literal) = match rest.iter().position(|a| *a == "--") {
+                Some(i) => (&rest[..i], &rest[i + 1..]),
+                None => (&rest[..], &rest[rest.len()..]),
+            };
+            let (positional, literal) = if before.is_empty() {
+                literal.split_at(literal.len().min(1))
+            } else {
+                (before, literal)
+            };
+            let sel = positional
+                .first()
+                .ok_or_else(|| ParseError::MissingArguments {
+                    context: "upload".to_string(),
+                    usage: UPLOAD_USAGE,
+                })?;
+            let mut args: Vec<&str> = positional[1..].to_vec();
             let expect_origin = match args
                 .iter()
                 .position(|a| *a == "--expect-origin" || a.starts_with("--expect-origin="))
@@ -1461,6 +1472,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     usage: UPLOAD_USAGE,
                 });
             }
+            args.extend_from_slice(literal);
             // A relative path is the caller's: the daemon and Chrome run in
             // another directory, so resolve it here.
             let cwd = std::env::current_dir().ok();
@@ -6850,6 +6862,21 @@ mod tests {
             .unwrap()
             .get("expectOrigin")
             .is_none());
+        for line in [
+            "upload @e1 -- --expect-origin",
+            "upload -- @e1 --expect-origin",
+            "upload @e1 --expect-origin=https://example.com -- --expect-origin",
+        ] {
+            let cmd =
+                parse_command(&crate::flags::clean_args(&words(line)), &default_flags()).unwrap();
+            assert_eq!(cmd["selector"], "@e1");
+            assert_eq!(cmd["files"].as_array().unwrap().len(), 1);
+            assert!(cmd["files"][0]
+                .as_str()
+                .unwrap()
+                .ends_with("--expect-origin"));
+            assert_eq!(cmd.get("expectOrigin").is_some(), line.contains("https://"));
+        }
         for bad in [
             "upload @e1 a --expect-origin",
             "upload @e1 a --expect-origin=null",

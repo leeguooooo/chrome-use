@@ -2523,6 +2523,7 @@ fn call_upload(arguments: &Value) -> Result<Value, ProtocolError> {
         let origin = required_string(arguments, "expectOrigin")?;
         args.extend(["--expect-origin".to_string(), origin]);
     }
+    args.push("--".into());
     args.extend(files);
     run_tool(arguments, args)
 }

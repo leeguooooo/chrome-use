@@ -1728,7 +1728,7 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
             || result.first().is_some_and(|s| {
                 matches!(
                     s.as_str(),
-                    "find" | "fill" | "download" | "download-url" | "download-start"
+                    "find" | "fill" | "upload" | "download" | "download-url" | "download-start"
                 ) || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
             })
         {
