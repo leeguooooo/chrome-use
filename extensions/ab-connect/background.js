@@ -48,7 +48,7 @@ import { NativeFocusBridge, prepareNativeFocusRecovery } from './native-focus.js
 import { SITE_ACCESS_NOTIFICATION, SITE_ACCESS_OPTIONS_PAGE, hasSiteAccess, isSiteAccessError, notifySiteAccessNeeded } from './site-access.js';
 import { DWELL_MS, UserTouchedTabs } from './user-touched.js';
 import { removeAgentTab } from './remove-agent-tab.js';
-import { shouldForwardEvent } from './cdp-event-filter.js';
+import { shouldForwardEvent, sseForwarding } from './cdp-event-filter.js';
 import { createMarkerWatchdog } from './position-marker-watchdog.js';
 import { clearDownloads, listDownloads, startDownload } from './download-manager.js';
 import { isRelayTimeoutError, relayUnresolvedOperations, withRelayTimeout } from './relay-timeout.js';
@@ -1412,6 +1412,7 @@ function connectHost() {
 // (`disconnect()` from this side fires no onDisconnect): forget it and retry.
 function hostGone(connectedPort, error) {
   if (port !== connectedPort) return;
+  sseForwarding.clear();
   const wasConnected = hostConnection.snapshot().connected;
   hostConnection.end(connectedPort, error);
   nativeFocusBridge.disconnect();
@@ -1736,6 +1737,10 @@ async function handleForwardCdpCommand(msg) {
   const sessionId = typeof msg?.params?.sessionId === 'string' ? msg.params.sessionId : undefined;
   // The relay session that sent this (CLI 1.5.221+), for lent tabs.
   const agentSession = typeof msg?.params?.agentSession === 'string' ? msg.params.agentSession : '';
+  if (method === 'ABExt.setSseCapture') {
+    sseForwarding.set(agentSession, params?.id, params?.active === true);
+    return {};
+  }
   await tabGrants.load();
   if (!TAB_READS.has(method)) {
     if (sessionId) guardTab(resolveSessionTab(sessionId, sessionToTab, childSessionToTab), agentSession);
@@ -2602,6 +2607,15 @@ async function dispatchToTab(tabId, method, params, childSid, agentSession = '')
   }
   if (method === 'Page.enable' && !childSid)
     return blankTargetRecovery.pageEnable(tabId, agentSession, () => sendCdpToTab(tabId, method, params, childSid));
+  if (method === 'Network.streamResourceContent' && params?.captureId) {
+    const undo = sseForwarding.arm(agentSession, params.captureId, { tabId, sessionId: childSid }, params.requestId);
+    try {
+      return await sendCdpToTab(tabId, method, { requestId: params.requestId }, childSid);
+    } catch (error) {
+      undo();
+      throw error;
+    }
+  }
   return await sendCdpToTab(tabId, method, params, childSid);
 }
 
@@ -3079,7 +3093,7 @@ async function reannounceAttachedTabs() {
 
 chrome.debugger.onEvent.addListener(
   (source, method, params) => {
-    if (!shouldForwardEvent(method, params)) return;
+    if (!shouldForwardEvent(method, params, source)) return;
     void whenReady(() => {
       const tabId = source.tabId;
       if (!tabId) return;
@@ -3885,6 +3899,7 @@ const bringBack = tabId => { if (Number.isInteger(tabId)) void chrome.tabs.updat
 void chrome.tabs.query({ active: true }).then(list => { for (const tab of list) frontTabGuard.activated(tab.windowId, tab.id); }).catch(() => {});
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => bringBack(frontTabGuard.activated(windowId, tabId)));
 chrome.tabs.onRemoved.addListener(tabId => frontTabGuard.removed(tabId));
+chrome.debugger.onDetach.addListener(({ tabId }) => sseForwarding.detach(tabId));
 chrome.tabs.onActivated.addListener(({ tabId }) => blankTargetRecovery.forget(tabId));
 chrome.tabs.onRemoved.addListener(tabId => blankTargetRecovery.forget(tabId));
 chrome.tabs.onReplaced.addListener((added, removed) => {

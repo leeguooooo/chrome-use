@@ -349,6 +349,10 @@ pub fn classify_sse_arm_error(err: &str) -> &'static str {
     }
 }
 
+fn event_millis(event: &CdpEvent) -> u64 {
+    now_millis().saturating_sub(event.received_at.elapsed().as_millis() as u64)
+}
+
 fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -614,7 +618,7 @@ fn process_ws_event(state: &mut WsCaptureInner, event: &CdpEvent) {
                 kind: "created",
                 request_id,
                 url,
-                timestamp: now_millis(),
+                timestamp: event_millis(event),
                 opcode: None,
                 status: None,
                 status_text: None,
@@ -640,7 +644,7 @@ fn process_ws_event(state: &mut WsCaptureInner, event: &CdpEvent) {
                 kind: "handshake",
                 request_id,
                 url,
-                timestamp: now_millis(),
+                timestamp: event_millis(event),
                 opcode: None,
                 status,
                 status_text,
@@ -673,7 +677,7 @@ fn process_ws_event(state: &mut WsCaptureInner, event: &CdpEvent) {
                 kind,
                 request_id,
                 url,
-                timestamp: now_millis(),
+                timestamp: event_millis(event),
                 opcode,
                 status: None,
                 status_text: None,
@@ -699,7 +703,7 @@ fn process_ws_event(state: &mut WsCaptureInner, event: &CdpEvent) {
                 kind: "error",
                 request_id,
                 url,
-                timestamp: now_millis(),
+                timestamp: event_millis(event),
                 opcode: None,
                 status: None,
                 status_text: None,
@@ -719,7 +723,7 @@ fn process_ws_event(state: &mut WsCaptureInner, event: &CdpEvent) {
                 kind: "closed",
                 request_id,
                 url,
-                timestamp: now_millis(),
+                timestamp: event_millis(event),
                 opcode: None,
                 status: None,
                 status_text: None,
@@ -742,6 +746,7 @@ struct SseRequestState {
     url: String,
     live: bool,
     finished: bool,
+    terminal_at: Option<u64>,
     failure: Option<String>,
     queued: Vec<StreamEvent>,
     utf8_tail: Vec<u8>,
@@ -760,6 +765,7 @@ struct SseCaptureInner {
 
 #[derive(Default)]
 pub struct SseCaptureController {
+    relay: Option<(Arc<CdpClient>, String)>,
     inner: Arc<Mutex<SseCaptureInner>>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
     task: Option<tokio::task::JoinHandle<()>>,
@@ -771,7 +777,19 @@ impl Drop for SseCaptureController {
     }
 }
 
+async fn relay_capture(client: &CdpClient, id: &str, active: bool) -> Result<(), String> {
+    client
+        .send_command(
+            "ABExt.setSseCapture",
+            Some(json!({"id":id, "active":active})),
+            None,
+        )
+        .await?;
+    Ok(())
+}
+
 fn spawn_sse_subscriber(
+    capture_id: Option<String>,
     inner: Arc<Mutex<SseCaptureInner>>,
     gen: u64,
     client: Option<Arc<CdpClient>>,
@@ -800,12 +818,16 @@ fn spawn_sse_subscriber(
                                 (client.as_ref().map(Arc::clone), arm_target)
                             {
                                 let arm_inner = inner.clone();
+                                let mut params = json!({ "requestId": request_id });
+                                if let Some(id) = &capture_id {
+                                    params["captureId"] = json!(id);
+                                }
                                 tokio::spawn(async move {
                                     let res = tokio::time::timeout(
                                         SSE_ARM_TIMEOUT,
                                         arm_client.send_command(
                                             "Network.streamResourceContent",
-                                            Some(json!({ "requestId": request_id })),
+                                            Some(params),
                                             session_id.as_deref(),
                                         ),
                                     )
@@ -895,7 +917,22 @@ impl SseCaptureController {
         }
     }
 
+    pub async fn end_forwarding(&mut self) -> Result<(), String> {
+        if let Some((client, id)) = &self.relay {
+            relay_capture(client, id, false).await?;
+            self.relay = None;
+        }
+        Ok(())
+    }
+
     pub fn abort_task(&mut self) {
+        if let Some((client, id)) = self.relay.take() {
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                runtime.spawn(async move {
+                    let _ = relay_capture(&client, &id, false).await;
+                });
+            }
+        }
         self.stop_tx.take();
         if let Some(t) = self.task.take() {
             t.abort();
@@ -908,14 +945,31 @@ impl SseCaptureController {
         }
     }
 
-    pub fn start(
+    pub async fn start(
         &mut self,
         client: Arc<CdpClient>,
         allowed_sessions: HashSet<String>,
         url_pattern: Option<&str>,
-    ) {
+        on_relay: bool,
+    ) -> Result<(), String> {
+        self.end_forwarding().await?;
+        let id = if on_relay {
+            let id = uuid::Uuid::new_v4().to_string();
+            relay_capture(&client, &id, true).await?;
+            Some(id)
+        } else {
+            None
+        };
         let rx = client.subscribe();
-        self.start_with_receiver(Some(client), rx, allowed_sessions, url_pattern);
+        self.start_with_receiver(
+            Some(client.clone()),
+            rx,
+            allowed_sessions,
+            url_pattern,
+            id.clone(),
+        );
+        self.relay = id.map(|id| (client, id));
+        Ok(())
     }
 
     fn start_with_receiver(
@@ -924,6 +978,7 @@ impl SseCaptureController {
         rx: tokio::sync::broadcast::Receiver<CdpEvent>,
         allowed_sessions: HashSet<String>,
         url_pattern: Option<&str>,
+        capture_id: Option<String>,
     ) {
         self.abort_task();
 
@@ -943,6 +998,7 @@ impl SseCaptureController {
         let (stop_tx, stop_rx) = tokio::sync::oneshot::channel();
         self.stop_tx = Some(stop_tx);
         self.task = Some(spawn_sse_subscriber(
+            capture_id,
             self.inner.clone(),
             gen,
             client,
@@ -1037,6 +1093,7 @@ fn process_sse_event(
                     url: url.clone(),
                     live: false,
                     finished: false,
+                    terminal_at: None,
                     failure: None,
                     queued: Vec::new(),
                     utf8_tail: Vec::new(),
@@ -1061,7 +1118,7 @@ fn process_sse_event(
                 kind: "chunk",
                 request_id: request_id.clone(),
                 url: req.url.clone(),
-                timestamp: now_millis(),
+                timestamp: event_millis(event),
                 opcode: None,
                 status: None,
                 status_text: None,
@@ -1102,7 +1159,7 @@ fn process_sse_event(
                         kind: "finished",
                         request_id,
                         url,
-                        timestamp: now_millis(),
+                        timestamp: event_millis(event),
                         opcode: None,
                         status: None,
                         status_text: None,
@@ -1115,6 +1172,7 @@ fn process_sse_event(
                     state.queued_bytes,
                 );
             } else {
+                req.terminal_at = Some(event_millis(event));
                 req.finished = true;
             }
             None
@@ -1146,7 +1204,7 @@ fn process_sse_event(
                         kind: "error",
                         request_id,
                         url,
-                        timestamp: now_millis(),
+                        timestamp: event_millis(event),
                         opcode: None,
                         status: None,
                         status_text: None,
@@ -1159,6 +1217,7 @@ fn process_sse_event(
                     state.queued_bytes,
                 );
             } else {
+                req.terminal_at = Some(event_millis(event));
                 req.failure = Some(reason);
             }
             None
@@ -1206,7 +1265,7 @@ fn handle_sse_channel_closed(state: &mut SseCaptureInner) {
                 kind: "error",
                 request_id,
                 url: req.url,
-                timestamp: now_millis(),
+                timestamp: req.terminal_at.unwrap_or_else(now_millis),
                 opcode: None,
                 status: None,
                 status_text: None,
@@ -1246,7 +1305,7 @@ fn flush_pending_sse_requests_on_stop(state: &mut SseCaptureInner) -> usize {
                     kind: "error",
                     request_id: request_id.clone(),
                     url: req.url.clone(),
-                    timestamp: now_millis(),
+                    timestamp: req.terminal_at.unwrap_or_else(now_millis),
                     opcode: None,
                     status: None,
                     status_text: None,
@@ -1287,7 +1346,7 @@ fn flush_pending_sse_requests_on_stop(state: &mut SseCaptureInner) -> usize {
                         kind: "finished",
                         request_id,
                         url: req.url,
-                        timestamp: now_millis(),
+                        timestamp: req.terminal_at.unwrap_or_else(now_millis),
                         opcode: None,
                         status: None,
                         status_text: None,
@@ -1360,7 +1419,7 @@ fn complete_sse_arm(
                         kind: "error",
                         request_id: request_id.to_string(),
                         url: url.to_string(),
-                        timestamp: now_millis(),
+                        timestamp: req.terminal_at.unwrap_or_else(now_millis),
                         opcode: None,
                         status: None,
                         status_text: None,
@@ -1381,7 +1440,7 @@ fn complete_sse_arm(
                         kind: "finished",
                         request_id: request_id.to_string(),
                         url: url.to_string(),
-                        timestamp: now_millis(),
+                        timestamp: req.terminal_at.unwrap_or_else(now_millis),
                         opcode: None,
                         status: None,
                         status_text: None,
@@ -1474,6 +1533,13 @@ mod tests {
             session_id: session_id.map(String::from),
             received_at: std::time::Instant::now(),
         }
+    }
+
+    #[test]
+    fn delayed_delivery_keeps_receive_time() {
+        let mut ev = cdp_ev("Network.dataReceived", json!({}), None);
+        ev.received_at -= Duration::from_secs(2);
+        assert!(event_millis(&ev) + 1900 <= now_millis());
     }
 
     #[test]
@@ -1938,7 +2004,7 @@ mod tests {
     async fn sse_stop_drains_unread_response_and_channel_close_reports_live_interruption() {
         let (tx, rx) = tokio::sync::broadcast::channel(16);
         let mut ctrl = SseCaptureController::default();
-        ctrl.start_with_receiver(None, rx, HashSet::from(["sid-1".to_string()]), None);
+        ctrl.start_with_receiver(None, rx, HashSet::from(["sid-1".to_string()]), None, None);
 
         tx.send(cdp_ev(
             "Network.responseReceived",
@@ -1952,7 +2018,7 @@ mod tests {
 
         // Live stream interrupted by channel close must emit channel-closed error and active=false.
         let (tx2, rx2) = tokio::sync::broadcast::channel(16);
-        ctrl.start_with_receiver(None, rx2, HashSet::from(["sid-1".to_string()]), None);
+        ctrl.start_with_receiver(None, rx2, HashSet::from(["sid-1".to_string()]), None, None);
         {
             let mut g = ctrl.inner.lock().unwrap();
             g.requests.insert(
@@ -1961,6 +2027,7 @@ mod tests {
                     url: "https://example.com/live-sse".to_string(),
                     live: true,
                     finished: false,
+                    terminal_at: None,
                     failure: None,
                     queued: Vec::new(),
                     utf8_tail: Vec::new(),

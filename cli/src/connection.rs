@@ -154,6 +154,18 @@ fn same_file_identity(file: &fs::File, path: &Path) -> bool {
     }
 }
 
+// Only Unix checks for unlink/replacement while acquiring a lock.
+// Keep the retry decision consistent for blocking, nonblocking and shared locks.
+#[cfg(unix)]
+fn lock_needs_retry(file: &fs::File, path: &Path) -> bool {
+    !same_file_identity(file, path)
+}
+
+#[cfg(not(unix))]
+fn lock_needs_retry(_file: &fs::File, _path: &Path) -> bool {
+    false
+}
+
 /// Acquire a cross-platform, cross-process exclusive advisory lock on `path`,
 /// blocking until it's available.
 ///
@@ -195,8 +207,7 @@ fn acquire_file_lock(path: &std::path::Path, label: &str) -> Result<FileLockGuar
                 .map_err(|e| format!("Failed to acquire {label} lock {}: {}", path.display(), e))?;
         }
         let guard = FileLockGuard { file };
-        #[cfg(unix)]
-        if !same_file_identity(&guard.file, path) {
+        if lock_needs_retry(&guard.file, path) {
             // Another process (such as stale-session GC) unlinked this lock
             // file while we waited; re-open and lock the live directory entry.
             continue;
@@ -225,8 +236,7 @@ pub fn try_lock_session_lifecycle(session: &str) -> Option<SessionLifecycleLock>
             .ok()?;
         file.try_lock().ok()?;
         let guard = FileLockGuard { file };
-        #[cfg(unix)]
-        if !same_file_identity(&guard.file, &path) {
+        if lock_needs_retry(&guard.file, &path) {
             continue;
         }
         return Some(SessionLifecycleLock { _file: guard });
@@ -259,8 +269,7 @@ pub fn hold_client_presence(session: &str) -> Option<ClientPresence> {
             .ok()?;
         file.lock_shared().ok()?;
         let guard = FileLockGuard { file };
-        #[cfg(unix)]
-        if !same_file_identity(&guard.file, &path) {
+        if lock_needs_retry(&guard.file, &path) {
             continue;
         }
         return Some(ClientPresence { _file: guard });
@@ -3784,18 +3793,32 @@ pub(crate) fn ends_session(cmd: &Value, success: bool, data: Option<&Value>) -> 
 /// and reported a healthy daemon as stuck (#506).
 fn client_overall_ceiling(cmd: &Value, read_to: Duration) -> Duration {
     let base = read_to.max(Duration::from_secs(180));
-    if cmd.get("action").and_then(|v| v.as_str()) != Some("upload") {
-        return base;
+    let action = cmd.get("action").and_then(|v| v.as_str()).unwrap_or("");
+    if action == "upload" {
+        let files = cmd
+            .get("files")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str());
+        return base.max(crate::native::upload::client_ceiling(
+            crate::native::upload::total_size(files),
+        ));
     }
-    let files = cmd
-        .get("files")
-        .and_then(|v| v.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str());
-    base.max(crate::native::upload::client_ceiling(
-        crate::native::upload::total_size(files),
-    ))
+    if matches!(
+        action,
+        "download" | "download_url" | "waitfordownload" | "wait" | "script"
+    ) {
+        if let Some(ms) = cmd
+            .get("timeout")
+            .or_else(|| cmd.get("timeout_ms"))
+            .and_then(|v| v.as_u64())
+            .filter(|&ms| ms > 0)
+        {
+            return base.max(Duration::from_millis(ms).saturating_add(Duration::from_secs(30)));
+        }
+    }
+    base
 }
 
 fn exchange_command(
@@ -4262,6 +4285,16 @@ mod tests {
         );
         assert!(big_ceiling > small_ceiling);
         let _ = std::fs::remove_dir_all(&dir);
+
+        // Explicit long timeout on download / waitfordownload / script raises the ceiling
+        // past the 180s default with a 30s grace buffer.
+        for action in ["download", "download_url", "waitfordownload", "script"] {
+            let dl_ceiling = super::client_overall_ceiling(
+                &json!({ "action": action, "timeout": 300_000 }),
+                read_to,
+            );
+            assert_eq!(dl_ceiling, Duration::from_secs(330), "action={action}");
+        }
     }
 
     #[test]

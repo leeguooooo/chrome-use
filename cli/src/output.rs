@@ -234,8 +234,8 @@ fn format_stream_capture_text(
 
     if omitted > 0 {
         out_lines.push(format!(
-            "  ... {} more events omitted in text view (re-run with --cursor {} or --json)",
-            omitted, display_next_cursor
+            "  ... {} more events omitted in text view. Read the retained buffer with chrome-use network {} read --cursor {} --json (remove --max-output if set).",
+            omitted, label.to_ascii_lowercase(), display_next_cursor
         ));
     }
 
@@ -4086,7 +4086,7 @@ Examples:
             r##"
 chrome-use download - Download a file by clicking an element
 
-Usage: chrome-use download <selector> <path>
+Usage: chrome-use download <selector> <path> [--timeout <ms>]
 
 Clicks an element that triggers a download and saves the file to the specified path.
 For HTTP(S) anchors in an ab-connect session, chrome-use resolves the href and
@@ -4097,13 +4097,16 @@ Arguments:
   selector             Element to click (CSS selector or @ref)
   path                 Path where the downloaded file will be saved
 
+Options:
+  --timeout <ms>       Maximum wait time in milliseconds (default: 30000)
+
 Global Options:
   --json               Output as JSON
   --session <name>     Use specific session
 
 Examples:
   chrome-use download "#download-btn" ./file.pdf
-  chrome-use download @e5 ./report.xlsx
+  chrome-use download @e5 ./report.xlsx --timeout 300000
   chrome-use download "a[href$='.zip']" ./archive.zip
 "##
         }
@@ -4111,7 +4114,7 @@ Examples:
             r##"
 chrome-use download-url - Start a Chrome download from a URL
 
-Usage: chrome-use download-url <url> [path]
+Usage: chrome-use download-url <url> [path] [--timeout <ms>]
 
 Starts an HTTP(S) download through ab-connect. When path is provided, the
 completed file is moved there. Without path, Chrome keeps it in the profile's
@@ -4126,13 +4129,16 @@ Max 32 MB, since the bytes travel back through a CDP message.
 
 Alias: download-start
 
+Options:
+  --timeout <ms>       Maximum wait time in milliseconds (default: max(action timeout, 30000))
+
 Global Options:
   --json               Output as JSON
   --session <name>     Use specific session
 
 Examples:
   chrome-use download-url "https://example.com/report.pdf"
-  chrome-use download-url "https://example.com/video.mp4" ./video.mp4
+  chrome-use download-url "https://example.com/video.mp4" ./video.mp4 --timeout 300000
   chrome-use download-url "blob:https://example.com/9f2c-…" ./generated.png
 "##
         }
@@ -9157,7 +9163,24 @@ mod stream_capture_output_tests {
         .unwrap();
         assert!(text.contains("nextCursor=41"), "{text}");
         assert!(text.contains("5 more events omitted"), "{text}");
-        assert!(text.contains("--cursor 41"), "{text}");
+        assert!(
+            text.contains("network ws read --cursor 41 --json"),
+            "{text}"
+        );
+        let (stop, _) = format_stream_capture_text(
+            Some("sse_stop"),
+            &json!({"events":[{"seq":7, "kind":"chunk", "payload":"test"}]}),
+            &OutputOptions {
+                max_output: Some(1),
+                ..OutputOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            stop.contains("network sse read --cursor 7 --json"),
+            "{stop}"
+        );
+        assert!(stop.contains("remove --max-output"));
         assert!(!text.contains("msg-41"), "{text}");
     }
 }
