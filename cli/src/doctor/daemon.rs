@@ -2,7 +2,7 @@
 //! CLI, and stale sidecar files cleaned up as a side effect of the walk.
 
 use super::{Check, Status};
-use crate::connection::{walk_daemons, CleanReason};
+use crate::connection::{get_socket_dir, walk_daemons, CleanReason};
 
 pub(super) fn check(checks: &mut Vec<Check>) {
     let category = "Daemons";
@@ -58,13 +58,27 @@ pub(super) fn check(checks: &mut Vec<Check>) {
     }
 
     if let Some(dashboard) = inventory.dashboard {
-        if dashboard.alive {
+        let token_path = crate::native::local_auth::dashboard_token_path(&get_socket_dir());
+        if dashboard.alive && token_path.exists() {
             checks.push(Check::new(
                 "daemon.dashboard",
                 category,
                 Status::Pass,
                 format!("Dashboard server running (pid {})", dashboard.pid),
             ));
+        } else if dashboard.alive {
+            checks.push(
+                Check::new(
+                    "daemon.dashboard",
+                    category,
+                    Status::Warn,
+                    format!(
+                        "Dashboard server (pid {}) is from an older version and does not check access tokens",
+                        dashboard.pid
+                    ),
+                )
+                .with_fix("chrome-use dashboard stop, then chrome-use dashboard start".to_string()),
+            );
         }
     }
 }

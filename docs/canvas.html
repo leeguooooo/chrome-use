@@ -249,7 +249,7 @@
       <p>
         要真正做<span class="mark">实时</span>驱动，就彻底抛开 CLI，改用 WebSocket。
         <code>chrome-use stream enable</code> 打开一条双向 WS（<code>stream status</code> 会打印
-        <code>ws://127.0.0.1:&lt;port&gt;</code>）。连上一次，你就同时拿到 ~60fps 的实时投屏，
+        <code>ws://127.0.0.1:&lt;port&gt;</code> 和访问令牌所在的文件）。连上一次，你就同时拿到 ~60fps 的实时投屏，
         <strong>并且能在同一条 socket 上发输入</strong>——没有逐动作的进程启动、没有往返，而且能跨扩展 relay 工作。
       </p>
       <div class="du-code">
@@ -266,7 +266,7 @@
           <span class="du-code-name">node —— 实时帧 + 本地计时输入</span>
         </div>
 <pre><code><span class="du-cmt">// node（全局 WebSocket）：实时帧 + 本地计时输入</span>
-<span class="du-kw">const</span> ws = <span class="du-kw">new</span> WebSocket(<span class="du-str">"ws://127.0.0.1:PORT"</span>)
+<span class="du-kw">const</span> ws = <span class="du-kw">new</span> WebSocket(<span class="du-str">"ws://127.0.0.1:PORT/?token=TOKEN"</span>)   <span class="du-cmt">// 端口和令牌文件见 stream status --json</span>
 ws.onmessage = e =&gt; { <span class="du-kw">const</span> m = JSON.parse(e.data); <span class="du-kw">if</span> (m.type===<span class="du-str">"frame"</span>) {<span class="du-cmt">/* base64 jpeg */</span>} }
 <span class="du-kw">const</span> k = (eventType,key,code,vk) =&gt; ws.send(JSON.stringify({type:<span class="du-str">"input_keyboard"</span>,eventType,key,code,windowsVirtualKeyCode:vk}))
 k(<span class="du-str">"keyDown"</span>,<span class="du-str">" "</span>,<span class="du-str">"Space"</span>,32); setTimeout(()=&gt;k(<span class="du-str">"keyUp"</span>,<span class="du-str">" "</span>,<span class="du-str">"Space"</span>,32), 80)   <span class="du-cmt">// 一次跳跃</span>

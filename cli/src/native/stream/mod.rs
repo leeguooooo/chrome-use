@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch, Mutex, Notify, RwLock};
 
 use super::cdp::client::CdpClient;
+use super::local_auth::{session_token_path, AccessToken};
 
 /// Frame metadata from CDP Page.screencastFrame events.
 #[derive(Debug, Clone)]
@@ -44,6 +45,8 @@ impl Default for FrameMetadata {
 
 pub struct StreamServer {
     port: u16,
+    /// What a client has to present; see `local_auth`.
+    token: Arc<AccessToken>,
     session_name: String,
     frame_tx: broadcast::Sender<String>,
     client_count: Arc<Mutex<usize>>,
@@ -179,6 +182,7 @@ impl StreamServer {
             .local_addr()
             .map_err(|e| format!("Failed to get stream address: {}", e))?;
         let port = actual_addr.port();
+        let token = Arc::new(AccessToken::generate()?);
 
         let (frame_tx, _) = broadcast::channel::<String>(64);
         let client_count = Arc::new(Mutex::new(0usize));
@@ -208,6 +212,7 @@ impl StreamServer {
         let recording_clone = recording.clone();
         let accept_shutdown_rx = shutdown_rx.clone();
         let session_name_clone = session_id.clone();
+        let token_clone = token.clone();
         let accept_task = tokio::spawn(async move {
             websocket::accept_loop(
                 listener,
@@ -225,6 +230,7 @@ impl StreamServer {
                 recording_clone,
                 accept_shutdown_rx,
                 session_name_clone,
+                token_clone,
             )
             .await;
         });
@@ -263,6 +269,7 @@ impl StreamServer {
         Ok((
             Self {
                 port,
+                token,
                 session_name: session_id,
                 frame_tx,
                 client_count,
@@ -286,6 +293,23 @@ impl StreamServer {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    pub(crate) fn token(&self) -> &AccessToken {
+        &self.token
+    }
+
+    /// Write the files through which other processes find this server. The
+    /// token goes first: whoever sees the port can already authenticate. When
+    /// it cannot be written the port is not announced, since every request
+    /// would be refused.
+    pub(crate) fn publish(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        self.token
+            .write(&session_token_path(dir, &self.session_name))?;
+        std::fs::write(
+            dir.join(format!("{}.stream", self.session_name)),
+            self.port.to_string(),
+        )
     }
 
     /// Broadcast a raw frame string (legacy).
@@ -545,6 +569,71 @@ mod tests {
         let fresh = DaemonState::new_with_stream(Some(slot), Some(server.clone()));
         fresh.update_stream_client().await;
         assert!(server.last_frame.read().await.is_none());
+        server.shutdown().await;
+    }
+
+    /// A viewer from an allowed origin still needs the session's token, in the
+    /// header or, as browsers cannot set one, in the URL.
+    #[tokio::test]
+    async fn stream_viewers_need_the_token() {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        use tokio_tungstenite::tungstenite::Error;
+        let (server, _slot) = StreamServer::start_without_client(0, "viewer".into(), false)
+            .await
+            .unwrap();
+        let base = format!("ws://127.0.0.1:{}/", server.port());
+        let token = server.token().as_str().to_string();
+        let connect = |url: String, origin: Option<&'static str>, bearer: Option<String>| async move {
+            let mut request = url.into_client_request().unwrap();
+            if let Some(origin) = origin {
+                request
+                    .headers_mut()
+                    .insert("origin", origin.parse().unwrap());
+            }
+            if let Some(bearer) = bearer {
+                let value = format!("Bearer {bearer}").parse().unwrap();
+                request.headers_mut().insert("authorization", value);
+            }
+            match tokio_tungstenite::connect_async(request).await {
+                Ok(_) => 101,
+                Err(Error::Http(response)) => response.status().as_u16(),
+                Err(other) => panic!("{other}"),
+            }
+        };
+        let local = Some("http://localhost:3000");
+        assert_eq!(connect(base.clone(), None, None).await, 401);
+        assert_eq!(connect(base.clone(), local, None).await, 401);
+        let wrong = format!("{base}?token={}", "0".repeat(64));
+        assert_eq!(connect(wrong, local, None).await, 401);
+        let right = format!("{base}?token={token}");
+        assert_eq!(connect(right.clone(), local, None).await, 101);
+        assert_eq!(connect(base, None, Some(token)).await, 101);
+        assert_eq!(
+            connect(right, Some("https://evil.example"), None).await,
+            403
+        );
+        server.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn the_token_is_published_with_the_port() {
+        let dir = tempfile::tempdir().unwrap();
+        let (server, _slot) = StreamServer::start_without_client(0, "pub".into(), false)
+            .await
+            .unwrap();
+        server.publish(dir.path()).unwrap();
+        let port = std::fs::read_to_string(dir.path().join("pub.stream")).unwrap();
+        assert_eq!(port, server.port().to_string());
+        let path = session_token_path(dir.path(), "pub");
+        let written = AccessToken::read(&path).unwrap();
+        assert!(server.token().matches(written.as_str()));
+
+        // No token file, no announcement.
+        std::fs::remove_file(dir.path().join("pub.stream")).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(server.publish(dir.path()).is_err());
+        assert!(!dir.path().join("pub.stream").exists());
         server.shutdown().await;
     }
 

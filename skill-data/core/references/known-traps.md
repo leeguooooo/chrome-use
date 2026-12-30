@@ -114,12 +114,13 @@ fallback. Chrome may still load the duplicate while it is in the background.
 
 ### Run multiple browsers in parallel / reset stuck daemons
 
-Each `--session <name>` is an isolated browser (own cookies, tabs, refs), and
-concurrent agents MUST each use a distinct one; `AGENT_BROWSER_SESSION=myapp` sets
-the shell default. Codex tasks get distinct defaults automatically through
-`CODEX_THREAD_ID`; other runners can set `AGENT_BROWSER_SESSION_ID`. True
-multi-agent isolation needs the **extension-connect path**
-(per-session tab groups) — raw `--cdp <port>` does NOT isolate. Reach a specific tab
+Concurrent agents need distinct `--session <name>` values. Set a shell default
+with `AGENT_BROWSER_SESSION=myapp`. Without an explicit or configured session,
+Codex tasks get distinct defaults through
+`CODEX_THREAD_ID`; other runners can set `AGENT_BROWSER_SESSION_ID`. The
+**extension connection** tracks tab ownership per session, even in a shared
+project group. Cookies belong to the Chrome profile. Raw `--cdp <port>`
+sessions can drive the same targets. Reach a specific tab
 across sessions via its stable CDP `targetId` (`tab list --full` →
 `tab adopt <targetId>`, without reload); `--reuse-tab` avoids duplicate tabs on
 rebind.
@@ -161,8 +162,10 @@ The session stream port also serves a versioned localhost API. Discover it with
 `/api/v1/sessions` are read endpoints. `POST /api/v1/command` accepts the same
 daemon command object used internally by CLI and MCP.
 
-Versioned reads require a loopback Host and reject mismatched browser origins.
-Command POSTs additionally require matching Origin or Referer. Errors across
+Every request needs `Authorization: Bearer <token>`, with the token from the file
+that `stream status --json` names as `data.tokenFile`; HTTP 401 means it is
+missing or outdated (a restarted daemon has a new one). Requests also need a
+loopback Host, and mismatched browser origins are rejected. Command POSTs additionally require matching Origin or Referer. Errors across
 CLI, MCP, and HTTP include stable `code` and `retryable` fields in addition to
 `success` and `error`.
 

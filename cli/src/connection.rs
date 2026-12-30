@@ -9,7 +9,9 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::native::local_auth::{dashboard_token_path, session_token_path};
 
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
@@ -140,6 +142,18 @@ impl Drop for FileLockGuard {
     }
 }
 
+/// Whether `path` still names the file that is open as `file`.
+#[cfg(unix)]
+fn same_file_identity(file: &fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (file.metadata(), fs::metadata(path)) {
+        (Ok(fd_meta), Ok(path_meta)) => {
+            fd_meta.dev() == path_meta.dev() && fd_meta.ino() == path_meta.ino()
+        }
+        _ => false,
+    }
+}
+
 /// Acquire a cross-platform, cross-process exclusive advisory lock on `path`,
 /// blocking until it's available.
 ///
@@ -161,21 +175,34 @@ fn acquire_file_lock(path: &std::path::Path, label: &str) -> Result<FileLockGuar
         fs::create_dir_all(parent)
             .map_err(|e| format!("Failed to create {label} lock directory: {e}"))?;
     }
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(path)
-        .map_err(|e| format!("Failed to open {label} lock {}: {e}", path.display()))?;
-    if file.try_lock().is_err() {
-        eprintln!(
-            "{} waiting for another chrome-use process to release the {label} lock...",
-            crate::color::warning_indicator()
-        );
-        file.lock()
-            .map_err(|e| format!("Failed to acquire {label} lock {}: {}", path.display(), e))?;
+    let mut announced_wait = false;
+    loop {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(path)
+            .map_err(|e| format!("Failed to open {label} lock {}: {e}", path.display()))?;
+        if file.try_lock().is_err() {
+            if !announced_wait {
+                eprintln!(
+                    "{} waiting for another chrome-use process to release the {label} lock...",
+                    crate::color::warning_indicator()
+                );
+                announced_wait = true;
+            }
+            file.lock()
+                .map_err(|e| format!("Failed to acquire {label} lock {}: {}", path.display(), e))?;
+        }
+        let guard = FileLockGuard { file };
+        #[cfg(unix)]
+        if !same_file_identity(&guard.file, path) {
+            // Another process (such as stale-session GC) unlinked this lock
+            // file while we waited; re-open and lock the live directory entry.
+            continue;
+        }
+        return Ok(guard);
     }
-    Ok(FileLockGuard { file })
 }
 
 pub fn lock_session_lifecycle(session: &str) -> Result<SessionLifecycleLock, String> {
@@ -189,16 +216,22 @@ pub fn lock_session_lifecycle(session: &str) -> Result<SessionLifecycleLock, Str
 pub fn try_lock_session_lifecycle(session: &str) -> Option<SessionLifecycleLock> {
     let path = get_socket_dir().join(format!("{session}.lifecycle.lock"));
     fs::create_dir_all(get_socket_dir()).ok()?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(path)
-        .ok()?;
-    file.try_lock().ok()?;
-    Some(SessionLifecycleLock {
-        _file: FileLockGuard { file },
-    })
+    for _ in 0..3 {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .ok()?;
+        file.try_lock().ok()?;
+        let guard = FileLockGuard { file };
+        #[cfg(unix)]
+        if !same_file_identity(&guard.file, &path) {
+            continue;
+        }
+        return Some(SessionLifecycleLock { _file: guard });
+    }
+    None
 }
 
 /// Held (shared) by every CLI process while it works with a session, from
@@ -215,17 +248,24 @@ fn client_presence_path(session: &str) -> PathBuf {
 /// Mark this process as a client of `session`. Best effort: `None` when the
 /// lock file cannot be opened.
 pub fn hold_client_presence(session: &str) -> Option<ClientPresence> {
+    let path = client_presence_path(session);
     fs::create_dir_all(get_socket_dir()).ok()?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(client_presence_path(session))
-        .ok()?;
-    file.lock_shared().ok()?;
-    Some(ClientPresence {
-        _file: FileLockGuard { file },
-    })
+    for _ in 0..3 {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .ok()?;
+        file.lock_shared().ok()?;
+        let guard = FileLockGuard { file };
+        #[cfg(unix)]
+        if !same_file_identity(&guard.file, &path) {
+            continue;
+        }
+        return Some(ClientPresence { _file: guard });
+    }
+    None
 }
 
 /// Whether some CLI process is working with `session` right now: a command
@@ -1517,6 +1557,553 @@ fn write_created_targets_with_tabs_in(
     result
 }
 
+/// Atomically replace `to` with `from` across Unix and Windows (where
+/// `fs::rename` fails with `AlreadyExists` when the destination exists).
+pub(crate) fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    match fs::rename(from, to) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(to);
+            fs::rename(from, to)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Rotate `path` to `<path>.1` when its size reaches `max_bytes`.
+/// Never follows symlinks. Returns `true` when rotation occurred.
+pub(crate) fn rotate_log_if_oversized(path: &Path, max_bytes: u64) -> bool {
+    if max_bytes == 0 {
+        return false;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() < max_bytes {
+        return false;
+    }
+    let mut rotated = path.as_os_str().to_owned();
+    rotated.push(".1");
+    replace_file(path, Path::new(&rotated)).is_ok()
+}
+
+/// Environment variable overriding the stale session sidecar GC TTL in seconds.
+/// Default is 86400 (24 hours); `0` disables automatic stale-session GC.
+pub const SESSION_GC_TTL_ENV: &str = "AGENT_BROWSER_SESSION_GC_TTL_SECS";
+const DEFAULT_SESSION_GC_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const SESSION_GC_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const SESSION_GC_STAMP_FILE: &str = ".session-gc";
+
+/// Summary of one stale-session garbage-collection pass.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct SessionGcReport {
+    pub sessions_pruned: usize,
+    pub files_removed: usize,
+}
+
+const PROTECTED_SESSION_SUFFIXES: &[&str] = &[
+    ".created-targets.json",
+    ".adopted-targets.json",
+    ".carried-tabs.json",
+    ".kept-tabs.json",
+    ".handoff.json",
+    ".owner",
+    // A session with its own launched browser that nobody closed (`close`
+    // clears the marker). Without it the next command would go to the user's
+    // Chrome instead.
+    ".launched",
+];
+
+/// A session's choice of Chrome profile, kept until the session has ended.
+const PROFILE_PIN_SUFFIXES: &[&str] = &[".relay-profile", ".profile"];
+
+/// What a session coming back after a while still needs: the project group it
+/// joined, and the notes that say another session closed or took its tabs.
+const LONG_LIVED_SUFFIXES: &[&str] = &[".group", ".reaped", ".moved-to"];
+const LONG_LIVED_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+
+/// Lock files locked in canonical order before deleting a stale session's files.
+const SESSION_LOCK_SUFFIXES: &[&str] = &[".lifecycle.lock", ".binding.lock", ".clients.lock"];
+
+/// Non-ownership per-session sidecar suffixes (longest-first). `.title` is
+/// left out: the name the user gave a session outlives its daemon.
+const PRUNABLE_SESSION_SUFFIXES: &[&str] = &[
+    ".upgrade-handoff.json",
+    ".last-commands.json",
+    ".browser-profile",
+    ".daemon-version",
+    ".relay-profile",
+    ".no-current-tab",
+    ".legacy-label",
+    ".handoff-done",
+    ".restore-url",
+    ".origin.json",
+    ".stream-token",
+    ".extensions",
+    ".activity",
+    ".moved-to",
+    ".provider",
+    ".version",
+    ".profile",
+    ".reaped",
+    ".stream",
+    ".engine",
+    ".ended",
+    ".group",
+    ".caps",
+    ".sock",
+    ".port",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SidecarKind {
+    Pid,
+    Protected,
+    Lock,
+    Prunable { is_socket: bool },
+    DebugLog,
+    TempFile { pid: u32 },
+}
+
+fn classify_session_entry(name: &str) -> Option<(&str, SidecarKind)> {
+    if let Some((session, pid)) = name.rsplit_once(".stream-token.tmp.") {
+        let pid = pid.parse().ok()?;
+        return (!session.is_empty()).then_some((session, SidecarKind::TempFile { pid }));
+    }
+    if let Some(without_tmp) = name.strip_suffix(".tmp") {
+        if let Some((prefix, pid_str)) = without_tmp.rsplit_once('.') {
+            if let Ok(pid) = pid_str.parse::<u32>() {
+                let session = prefix
+                    .strip_suffix(".last-commands.json")
+                    .or_else(|| prefix.strip_suffix(".created-targets.json"))
+                    .filter(|s| !s.is_empty() && *s != "dashboard")?;
+                return Some((session, SidecarKind::TempFile { pid }));
+            }
+        }
+        return None;
+    }
+
+    for suffix in PROTECTED_SESSION_SUFFIXES {
+        if let Some(session) = name.strip_suffix(suffix) {
+            if !session.is_empty() && session != "dashboard" {
+                return Some((session, SidecarKind::Protected));
+            }
+            return None;
+        }
+    }
+
+    for suffix in SESSION_LOCK_SUFFIXES {
+        if let Some(session) = name.strip_suffix(suffix) {
+            if !session.is_empty() && session != "dashboard" {
+                return Some((session, SidecarKind::Lock));
+            }
+            return None;
+        }
+    }
+
+    if let Some(session) = name.strip_suffix(".pid") {
+        if !session.is_empty() && session != "dashboard" {
+            return Some((session, SidecarKind::Pid));
+        }
+        return None;
+    }
+
+    for suffix in PRUNABLE_SESSION_SUFFIXES {
+        if let Some(session) = name.strip_suffix(suffix) {
+            if !session.is_empty() && session != "dashboard" {
+                return Some((
+                    session,
+                    SidecarKind::Prunable {
+                        is_socket: *suffix == ".sock",
+                    },
+                ));
+            }
+            return None;
+        }
+    }
+
+    if let Some(session) = name.strip_suffix(".log") {
+        if !session.is_empty()
+            && !matches!(
+                session,
+                "dashboard" | "nm-host" | "connect-mode" | "gui-setup"
+            )
+        {
+            return Some((session, SidecarKind::DebugLog));
+        }
+    }
+
+    None
+}
+
+fn session_gc_ttl_from(raw: Option<&str>) -> Option<Duration> {
+    match raw.map(str::trim) {
+        None | Some("") => Some(DEFAULT_SESSION_GC_TTL),
+        Some(raw) => match raw.parse::<u64>() {
+            Ok(0) => None,
+            Ok(secs) => Some(Duration::from_secs(secs)),
+            // A typo keeps the default rather than silently turning GC off.
+            Err(_) => Some(DEFAULT_SESSION_GC_TTL),
+        },
+    }
+}
+
+fn session_gc_ttl() -> Option<Duration> {
+    session_gc_ttl_from(env::var(SESSION_GC_TTL_ENV).ok().as_deref())
+}
+
+fn unix_secs(time: SystemTime) -> u64 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn stamp_due(last_secs: Option<u64>, now_secs: u64, interval: Duration) -> bool {
+    match last_secs {
+        None => true,
+        Some(last) => match now_secs.checked_sub(last) {
+            Some(elapsed) => elapsed >= interval.as_secs(),
+            // Clock moved backward; run and refresh the stamp so GC is never wedged.
+            None => true,
+        },
+    }
+}
+
+/// Fast check (one file read, no lock) for whether periodic stale-session GC is due.
+pub fn session_gc_due() -> bool {
+    if session_gc_ttl().is_none() {
+        return false;
+    }
+    let dir = get_socket_dir();
+    if !dir.is_dir() {
+        return false;
+    }
+    let last = fs::read_to_string(dir.join(SESSION_GC_STAMP_FILE))
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    stamp_due(last, unix_secs(SystemTime::now()), SESSION_GC_INTERVAL)
+}
+
+/// Periodically prune stale sidecar files left behind by ended sessions (#1018).
+/// Throttled to once per hour via `<socket_dir>/.session-gc` so normal commands
+/// never pay for directory walks.
+pub fn maybe_gc_stale_sessions(exclude_session: Option<&str>) -> Option<SessionGcReport> {
+    let ttl = session_gc_ttl()?;
+    let dir = get_socket_dir();
+    maybe_gc_stale_sessions_in(
+        &dir,
+        SystemTime::now(),
+        ttl,
+        SESSION_GC_INTERVAL,
+        exclude_session,
+    )
+}
+
+/// Unthrottled stale-session GC pass (used by explicit `chrome-use session prune`).
+pub fn gc_stale_sessions_now(exclude_session: Option<&str>) -> SessionGcReport {
+    let ttl = session_gc_ttl().unwrap_or(DEFAULT_SESSION_GC_TTL);
+    gc_stale_sessions_in(&get_socket_dir(), SystemTime::now(), ttl, exclude_session)
+}
+
+fn maybe_gc_stale_sessions_in(
+    dir: &Path,
+    now: SystemTime,
+    ttl: Duration,
+    interval: Duration,
+    exclude_session: Option<&str>,
+) -> Option<SessionGcReport> {
+    if !dir.is_dir() {
+        return None;
+    }
+    let now_secs = unix_secs(now);
+    let stamp_path = dir.join(SESSION_GC_STAMP_FILE);
+    let last = fs::read_to_string(&stamp_path)
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    if !stamp_due(last, now_secs, interval) {
+        return None;
+    }
+
+    let mut stamp_opts = fs::OpenOptions::new();
+    stamp_opts
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        stamp_opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let stamp_file = stamp_opts.open(&stamp_path).ok()?;
+    // Non-blocking: if another daemon is sweeping right now, skip.
+    stamp_file.try_lock().ok()?;
+    // Wrap in FileLockGuard so Drop explicitly unlocks even if another thread
+    // forked a child between open and exec.
+    let mut stamp_guard = FileLockGuard { file: stamp_file };
+    let mut raw = String::new();
+    let _ = stamp_guard.file.read_to_string(&mut raw);
+    let locked_last = raw.trim().parse::<u64>().ok();
+    if !stamp_due(locked_last, now_secs, interval) {
+        return None;
+    }
+
+    let report = gc_stale_sessions_in(dir, now, ttl, exclude_session);
+    let _ = stamp_guard.file.set_len(0);
+    let _ = std::io::Seek::seek(&mut stamp_guard.file, std::io::SeekFrom::Start(0));
+    let _ = write!(stamp_guard.file, "{now_secs}");
+    Some(report)
+}
+
+#[derive(Default)]
+struct SessionGcCandidate {
+    non_lock_files: Vec<PathBuf>,
+    has_protected_record: bool,
+    has_live_pid: bool,
+    latest_mtime: Option<SystemTime>,
+    unreadable_mtime: bool,
+}
+
+impl SessionGcCandidate {
+    fn observe_mtime(&mut self, meta: &fs::Metadata) {
+        match meta.modified() {
+            Ok(mtime) => {
+                self.latest_mtime = Some(match self.latest_mtime {
+                    Some(prev) if prev > mtime => prev,
+                    _ => mtime,
+                });
+            }
+            Err(_) => self.unreadable_mtime = true,
+        }
+    }
+}
+
+fn is_older_than(mtime: SystemTime, now: SystemTime, ttl: Duration) -> bool {
+    now.duration_since(mtime).is_ok_and(|age| age >= ttl)
+}
+
+fn meta_matches_sidecar(meta: &fs::Metadata, kind: SidecarKind) -> bool {
+    if meta.is_dir() || meta.file_type().is_symlink() {
+        return false;
+    }
+    match kind {
+        SidecarKind::Prunable { is_socket: true } => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::FileTypeExt;
+                meta.is_file() || meta.file_type().is_socket()
+            }
+            #[cfg(not(unix))]
+            {
+                meta.is_file()
+            }
+        }
+        _ => meta.is_file(),
+    }
+}
+
+/// Remove stale per-session sidecar files under `dir` whose sessions have no
+/// live daemon, no active CLI client, no tab-ownership or handoff records, and
+/// no sidecar modified within `ttl`.
+pub fn gc_stale_sessions_in(
+    dir: &Path,
+    now: SystemTime,
+    ttl: Duration,
+    exclude_session: Option<&str>,
+) -> SessionGcReport {
+    let mut report = SessionGcReport::default();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return report;
+    };
+
+    let mut candidates: BTreeMap<String, SessionGcCandidate> = BTreeMap::new();
+    let mut debug_logs: HashMap<String, (PathBuf, fs::Metadata)> = HashMap::new();
+
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let Some((session, kind)) = classify_session_entry(&name) else {
+            continue;
+        };
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta_matches_sidecar(&meta, kind) {
+            continue;
+        }
+        if kind == SidecarKind::DebugLog {
+            debug_logs.insert(session.to_string(), (path, meta));
+            continue;
+        }
+
+        let cand = candidates.entry(session.to_string()).or_default();
+        cand.observe_mtime(&meta);
+        match kind {
+            SidecarKind::Protected => {
+                cand.has_protected_record = true;
+            }
+            SidecarKind::Pid => {
+                if let Some(pid) = fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u32>().ok())
+                {
+                    if is_pid_alive(pid) {
+                        cand.has_live_pid = true;
+                    }
+                }
+                cand.non_lock_files.push(path);
+            }
+            SidecarKind::TempFile { pid } => {
+                if is_pid_alive(pid) {
+                    cand.has_live_pid = true;
+                }
+                cand.non_lock_files.push(path);
+            }
+            SidecarKind::Lock => {}
+            SidecarKind::Prunable { .. } => {
+                cand.non_lock_files.push(path);
+            }
+            SidecarKind::DebugLog => unreachable!(),
+        }
+    }
+
+    // Only attach `<session>.log` to sessions discovered via unambiguous
+    // sidecars so unrelated `*.log` files are never touched.
+    for (session, (path, meta)) in debug_logs {
+        if let Some(cand) = candidates.get_mut(&session) {
+            cand.observe_mtime(&meta);
+            cand.non_lock_files.push(path);
+        }
+    }
+
+    for (session, cand) in candidates {
+        if exclude_session == Some(session.as_str()) {
+            continue;
+        }
+        if cand.has_live_pid || cand.has_protected_record || cand.unreadable_mtime {
+            continue;
+        }
+        let Some(latest) = cand.latest_mtime else {
+            continue;
+        };
+        if !is_older_than(latest, now, ttl) {
+            continue;
+        }
+
+        // Acquire non-blocking exclusive locks on every existing session lock
+        // file in canonical order so we never collide with a concurrent CLI or
+        // daemon starting up for this session.
+        let mut locked_paths: Vec<(PathBuf, FileLockGuard)> = Vec::new();
+        let mut busy = false;
+        for suffix in SESSION_LOCK_SUFFIXES {
+            let lock_path = dir.join(format!("{session}{suffix}"));
+            let Ok(meta) = fs::symlink_metadata(&lock_path) else {
+                continue;
+            };
+            if !meta.is_file() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let file = match fs::OpenOptions::new().write(true).open(&lock_path) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    busy = true;
+                    break;
+                }
+            };
+            if file.try_lock().is_err() {
+                busy = true;
+                break;
+            }
+            let guard = FileLockGuard { file };
+            #[cfg(unix)]
+            if !same_file_identity(&guard.file, &lock_path) {
+                busy = true;
+                break;
+            }
+            locked_paths.push((lock_path, guard));
+        }
+        if busy {
+            continue;
+        }
+
+        // Re-verify under the locks that the session did not become active,
+        // gain ownership records, or receive any fresh writes.
+        let became_protected = PROTECTED_SESSION_SUFFIXES
+            .iter()
+            .any(|suffix| fs::symlink_metadata(dir.join(format!("{session}{suffix}"))).is_ok());
+        if became_protected {
+            continue;
+        }
+        let pid_path = dir.join(format!("{session}.pid"));
+        if let Some(pid) = fs::read_to_string(&pid_path)
+            .ok()
+            .and_then(|s| s.trim().parse::<u32>().ok())
+        {
+            if is_pid_alive(pid) {
+                continue;
+            }
+        }
+        let still_stale = cand
+            .non_lock_files
+            .iter()
+            .chain(locked_paths.iter().map(|(p, _)| p))
+            .all(|path| match fs::symlink_metadata(path) {
+                Ok(meta) => meta
+                    .modified()
+                    .is_ok_and(|mtime| is_older_than(mtime, now, ttl)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+                Err(_) => false,
+            });
+        if !still_stale {
+            continue;
+        }
+
+        let ended = dir.join(format!("{session}.ended")).exists();
+        let mut removed = 0usize;
+        for path in &cand.non_lock_files {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !ended && PROFILE_PIN_SUFFIXES.iter().any(|s| name.ends_with(s)) {
+                continue;
+            }
+            if LONG_LIVED_SUFFIXES.iter().any(|s| name.ends_with(s))
+                && !fs::symlink_metadata(path)
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|mtime| is_older_than(mtime, now, ttl.max(LONG_LIVED_TTL)))
+            {
+                continue;
+            }
+            if fs::remove_file(path).is_ok() {
+                removed += 1;
+            }
+        }
+
+        // Remove lock files last (.clients.lock, .binding.lock, .lifecycle.lock).
+        #[cfg(unix)]
+        {
+            for (lock_path, _) in locked_paths.iter().rev() {
+                if fs::remove_file(lock_path).is_ok() {
+                    removed += 1;
+                }
+            }
+            drop(locked_paths);
+        }
+        // Elsewhere a waiter cannot tell that the file it locked was removed,
+        // and two processes could each hold "the" lock. Empty files stay.
+        #[cfg(not(unix))]
+        drop(locked_paths);
+
+        if removed > 0 {
+            report.sessions_pruned += 1;
+            report.files_removed += removed;
+        }
+    }
+
+    report
+}
+
 /// Clean up stale socket and PID files for a session
 pub fn cleanup_stale_files(session: &str) {
     cleanup_stale_runtime_files(session);
@@ -1548,6 +2135,7 @@ fn cleanup_stale_runtime_files(session: &str) {
     ));
     let stream_path = get_socket_dir().join(format!("{}.stream", session));
     let _ = fs::remove_file(&stream_path);
+    let _ = fs::remove_file(session_token_path(&get_socket_dir(), session));
     // Drop the ownership sidecar too (issue #89): a dead session's handoff
     // state must not leak into a fresh same-named session, which would start
     // silently blocked. Absence ⇒ agent-owned, the right default.
@@ -1750,6 +2338,7 @@ pub fn walk_daemons() -> DaemonInventory {
                     inventory.dashboard = Some(DashboardInfo { pid, alive });
                     if !alive {
                         let _ = fs::remove_file(entry.path());
+                        let _ = fs::remove_file(dashboard_token_path(&get_socket_dir()));
                         inventory.cleaned.push(CleanedSession {
                             name: "dashboard".to_string(),
                             reason: CleanReason::DashboardGone,
@@ -2276,11 +2865,12 @@ fn clear_binding_at_exit_with(session: &str, pid: u32, after_first_look: impl Fn
         return false;
     }
     after_first_look();
+    let gate_path = binding_gate_path(session);
     let Ok(file) = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(binding_gate_path(session))
+        .open(&gate_path)
     else {
         return false;
     };
@@ -2289,6 +2879,10 @@ fn clear_binding_at_exit_with(session: &str, pid: u32, after_first_look: impl Fn
         return false;
     }
     let _gate = FileLockGuard { file };
+    #[cfg(unix)]
+    if !same_file_identity(&_gate.file, &gate_path) {
+        return false;
+    }
     if !registered_as(&pid_path, pid) {
         return false;
     }
@@ -5914,5 +6508,297 @@ mod private_focus_reply_tests {
             error.starts_with(OUTCOME_UNKNOWN) && error.contains("exceeds 4 KiB"),
             "{error}"
         );
+    }
+}
+
+#[cfg(test)]
+mod session_gc_tests {
+    use super::*;
+
+    fn write_file_with_mtime(path: &Path, body: &str, mtime: SystemTime) {
+        let mut file = fs::File::create(path).unwrap();
+        file.write_all(body.as_bytes()).unwrap();
+        let times = fs::FileTimes::new().set_modified(mtime);
+        file.set_times(times).unwrap();
+    }
+
+    #[test]
+    fn session_gc_ttl_parses_default_zero_and_custom() {
+        assert_eq!(session_gc_ttl_from(None), Some(DEFAULT_SESSION_GC_TTL));
+        assert_eq!(session_gc_ttl_from(Some("")), Some(DEFAULT_SESSION_GC_TTL));
+        assert_eq!(session_gc_ttl_from(Some("0")), None);
+        assert_eq!(
+            session_gc_ttl_from(Some("3600")),
+            Some(Duration::from_secs(3600))
+        );
+        assert_eq!(
+            session_gc_ttl_from(Some("invalid")),
+            Some(DEFAULT_SESSION_GC_TTL)
+        );
+    }
+
+    #[test]
+    fn gc_prunes_stale_ended_session_sidecars_and_keeps_global_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(25 * 3600);
+        let ttl = Duration::from_secs(24 * 3600);
+
+        // Stale ended session (including dotted name and every #1018 suffix).
+        for suffix in [
+            ".lifecycle.lock",
+            ".clients.lock",
+            ".binding.lock",
+            ".last-commands.json",
+            ".origin.json",
+            ".daemon-version",
+            ".activity",
+            ".ended",
+            ".stream-token",
+            ".stream-token.tmp.99999999",
+            ".relay-profile",
+            ".reaped",
+            ".browser-profile",
+            ".group",
+            ".moved-to",
+            ".log",
+            ".last-commands.json.99999999.tmp",
+        ] {
+            write_file_with_mtime(&dir.path().join(format!("job.1{suffix}")), "stale", old);
+        }
+
+        // Global files and directories in ~/.chrome-use must NEVER be deleted.
+        for global in [
+            "config.json",
+            "site-usage.json",
+            "relay-profile-dirs.json",
+            "auto-upgrade-last.json",
+            "relay-recovery.lock",
+            "nm-host.log",
+            "connect-mode.log",
+            "gui-setup.log",
+            "friction.jsonl",
+            "timing.jsonl",
+            "dashboard.pid",
+            "unrelated.log",
+        ] {
+            write_file_with_mtime(&dir.path().join(global), "keep", old);
+        }
+        let groups_dir = dir.path().join("groups");
+        fs::create_dir(&groups_dir).unwrap();
+        write_file_with_mtime(&groups_dir.join("abc123.json"), "keep", old);
+
+        let report = gc_stale_sessions_in(dir.path(), now, ttl, None);
+        assert_eq!(report.sessions_pruned, 1);
+        assert_eq!(report.files_removed, if cfg!(unix) { 14 } else { 11 });
+
+        assert!(!dir.path().join("job.1.ended").exists());
+        #[cfg(unix)]
+        assert!(!dir.path().join("job.1.lifecycle.lock").exists());
+        assert!(!dir.path().join("job.1.stream-token").exists());
+        assert!(!dir.path().join("job.1.log").exists());
+        assert!(!dir
+            .path()
+            .join("job.1.last-commands.json.99999999.tmp")
+            .exists());
+
+        for global in [
+            "config.json",
+            "site-usage.json",
+            "relay-profile-dirs.json",
+            "auto-upgrade-last.json",
+            "relay-recovery.lock",
+            "nm-host.log",
+            "connect-mode.log",
+            "gui-setup.log",
+            "friction.jsonl",
+            "timing.jsonl",
+            "dashboard.pid",
+            "unrelated.log",
+        ] {
+            assert!(
+                dir.path().join(global).exists(),
+                "global file {global} must not be deleted"
+            );
+        }
+        assert!(groups_dir.join("abc123.json").exists());
+    }
+
+    #[test]
+    fn gc_protects_live_pid_ownership_recent_excluded_and_locked_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(48 * 3600);
+        let recent = now - Duration::from_secs(60);
+        let ttl = Duration::from_secs(24 * 3600);
+
+        // 1. Live daemon PID (current process is alive) — must keep even if old.
+        write_file_with_mtime(
+            &dir.path().join("live-sess.pid"),
+            &std::process::id().to_string(),
+            old,
+        );
+        write_file_with_mtime(&dir.path().join("live-sess.origin.json"), "{}", old);
+
+        // 2. Dead daemon with persisted tab ownership — must keep.
+        write_file_with_mtime(
+            &dir.path().join("owned-sess.created-targets.json"),
+            "{}",
+            old,
+        );
+        write_file_with_mtime(&dir.path().join("owned-sess.origin.json"), "{}", old);
+        write_file_with_mtime(&dir.path().join("owned-sess.activity"), "1", old);
+
+        // 3. Human handoff active — must keep.
+        write_file_with_mtime(&dir.path().join("handoff-sess.owner"), "user", old);
+        write_file_with_mtime(&dir.path().join("handoff-sess.ended"), "ended", old);
+
+        // 4. Recent sidecar within TTL — must keep whole session.
+        write_file_with_mtime(&dir.path().join("recent-sess.origin.json"), "{}", old);
+        write_file_with_mtime(&dir.path().join("recent-sess.ended"), "ended", recent);
+
+        // 5. Excluded session — must keep.
+        write_file_with_mtime(&dir.path().join("self-sess.ended"), "ended", old);
+
+        // 6. Active client holding shared lock on .clients.lock — must keep.
+        let lock_path = dir.path().join("busy-sess.clients.lock");
+        write_file_with_mtime(&lock_path, "", old);
+        write_file_with_mtime(&dir.path().join("busy-sess.ended"), "ended", old);
+        let held = fs::OpenOptions::new().write(true).open(&lock_path).unwrap();
+        held.lock_shared().unwrap();
+        let _held_guard = FileLockGuard { file: held };
+
+        // 7. Truly stale ended session — must be pruned.
+        write_file_with_mtime(&dir.path().join("stale-sess.ended"), "ended", old);
+        write_file_with_mtime(&dir.path().join("stale-sess.daemon-version"), "1.7.9", old);
+
+        let report = gc_stale_sessions_in(dir.path(), now, ttl, Some("self-sess"));
+        drop(_held_guard);
+
+        assert_eq!(report.sessions_pruned, 1);
+        assert_eq!(report.files_removed, 2);
+        assert!(!dir.path().join("stale-sess.ended").exists());
+        assert!(!dir.path().join("stale-sess.daemon-version").exists());
+
+        assert!(dir.path().join("live-sess.origin.json").exists());
+        assert!(dir.path().join("owned-sess.origin.json").exists());
+        assert!(dir.path().join("handoff-sess.ended").exists());
+        assert!(dir.path().join("recent-sess.origin.json").exists());
+        assert!(dir.path().join("self-sess.ended").exists());
+        assert!(dir.path().join("busy-sess.ended").exists());
+    }
+
+    /// Idle timeout closes a launched browser and leaves these. Dropping them
+    /// would send the session's next command to the user's Chrome.
+    #[test]
+    fn gc_keeps_an_unclosed_launched_session_and_what_the_user_chose() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(48 * 3600);
+        for name in [
+            "own.launched",
+            "own.reaped",
+            "pinned.relay-profile",
+            "pinned.activity",
+            "named.title",
+            "named.ended",
+            "back.group",
+            "back.reaped",
+            "back.moved-to",
+        ] {
+            write_file_with_mtime(&dir.path().join(name), "x", old);
+        }
+        gc_stale_sessions_in(dir.path(), now, Duration::from_secs(24 * 3600), None);
+        let exists = |name: &str| dir.path().join(name).exists();
+        for kept in [
+            "own.launched",
+            "own.reaped",
+            "pinned.relay-profile",
+            "named.title",
+            "back.group",
+            "back.reaped",
+            "back.moved-to",
+        ] {
+            assert!(exists(kept), "{kept}");
+        }
+        let month = now + Duration::from_secs(31 * 24 * 3600);
+        gc_stale_sessions_in(dir.path(), month, Duration::from_secs(24 * 3600), None);
+        assert!(!exists("back.group") && !exists("back.reaped"));
+        assert!(exists("own.launched") && exists("own.reaped"));
+        assert!(!exists("pinned.activity") && !exists("named.ended"));
+    }
+
+    #[test]
+    fn maybe_gc_throttles_runs_via_stamp_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = SystemTime::now();
+        let old = t0 - Duration::from_secs(48 * 3600);
+        let ttl = Duration::from_secs(24 * 3600);
+        let interval = Duration::from_secs(3600);
+
+        write_file_with_mtime(&dir.path().join("s1.ended"), "ended", old);
+        let first = maybe_gc_stale_sessions_in(dir.path(), t0, ttl, interval, None).unwrap();
+        assert_eq!(first.sessions_pruned, 1);
+        assert!(!dir.path().join("s1.ended").exists());
+
+        // Within interval: skipped even if another stale file appears.
+        write_file_with_mtime(&dir.path().join("s2.ended"), "ended", old);
+        let skipped = maybe_gc_stale_sessions_in(
+            dir.path(),
+            t0 + Duration::from_secs(600),
+            ttl,
+            interval,
+            None,
+        );
+        assert!(skipped.is_none());
+        assert!(dir.path().join("s2.ended").exists());
+
+        // Past interval: runs again and prunes s2.
+        let second = maybe_gc_stale_sessions_in(
+            dir.path(),
+            t0 + Duration::from_secs(3601),
+            ttl,
+            interval,
+            None,
+        )
+        .unwrap();
+        assert_eq!(second.sessions_pruned, 1);
+        assert!(!dir.path().join("s2.ended").exists());
+    }
+
+    #[test]
+    fn rotate_log_if_oversized_rotates_regular_files_and_skips_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("test.log");
+        fs::write(&log, "0123456789").unwrap();
+        assert!(!rotate_log_if_oversized(&log, 20));
+        assert!(log.exists());
+        assert!(!dir.path().join("test.log.1").exists());
+
+        assert!(rotate_log_if_oversized(&log, 10));
+        assert!(!log.exists());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("test.log.1")).unwrap(),
+            "0123456789"
+        );
+
+        // Overwriting an existing .1 succeeds across Unix and Windows.
+        fs::write(&log, "abcdefghij").unwrap();
+        assert!(rotate_log_if_oversized(&log, 10));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("test.log.1")).unwrap(),
+            "abcdefghij"
+        );
+
+        #[cfg(unix)]
+        {
+            let target = dir.path().join("target.txt");
+            fs::write(&target, "0123456789").unwrap();
+            let link = dir.path().join("sym.log");
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            assert!(!rotate_log_if_oversized(&link, 5));
+            assert!(target.exists());
+            assert!(!dir.path().join("sym.log.1").exists());
+        }
     }
 }

@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, Notify, RwLock};
 
 use super::actions::DaemonState;
 use super::cdp::client::CdpClient;
+use super::local_auth::session_token_path;
 use super::state;
 use super::stream::StreamServer;
 
@@ -202,6 +203,16 @@ pub async fn run_daemon(session: &str) {
     let pid_path = socket_dir.join(format!("{}.pid", session));
     let _ = fs::write(&pid_path, process::id().to_string());
 
+    // Periodically garbage-collect stale sidecar files left behind by ended
+    // sessions (#1018). Throttled to once per hour and executed on a blocking
+    // thread so daemon startup never waits on directory walks.
+    if crate::connection::session_gc_due() {
+        let gc_session = session.to_string();
+        tokio::task::spawn_blocking(move || {
+            crate::connection::maybe_gc_stale_sessions(Some(&gc_session));
+        });
+    }
+
     // Kept after exit: the only link from this session's tabs to its agent.
     let _ = fs::write(
         socket_dir.join(format!("{}.origin.json", session)),
@@ -233,6 +244,8 @@ pub async fn run_daemon(session: &str) {
 
     let stream_path = socket_dir.join(format!("{}.stream", session));
     let _ = fs::remove_file(&stream_path);
+    let stream_token_path = session_token_path(&socket_dir, session);
+    let _ = fs::remove_file(&stream_token_path);
     let _ = fs::remove_file(socket_dir.join(format!("{}.engine", session)));
     let _ = fs::remove_file(socket_dir.join(format!("{}.provider", session)));
     let _ = fs::remove_file(socket_dir.join(format!("{}.extensions", session)));
@@ -254,7 +267,7 @@ pub async fn run_daemon(session: &str) {
     match StreamServer::start_without_client(preferred_port, session.to_string(), true).await {
         Ok((stream_server, client_slot)) => {
             stream_client = Some(client_slot.clone());
-            if let Err(e) = fs::write(&stream_path, stream_server.port().to_string()) {
+            if let Err(e) = stream_server.publish(&socket_dir) {
                 let _ = writeln!(std::io::stderr(), "Failed to write .stream file: {}", e);
             }
             stream_server_instance = Some(Arc::new(stream_server));
@@ -300,6 +313,10 @@ pub async fn run_daemon(session: &str) {
     #[cfg(windows)]
     {
         let _ = fs::remove_file(socket_dir.join(format!("{}.port", session)));
+    }
+    // A successor that is already registered has written its own token.
+    if fs::read_to_string(&pid_path).is_ok_and(|pid| pid.trim() == process::id().to_string()) {
+        let _ = fs::remove_file(&stream_token_path);
     }
     let _ = fs::remove_file(&pid_path);
     let _ = fs::remove_file(&version_path);

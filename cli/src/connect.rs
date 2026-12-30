@@ -4128,8 +4128,12 @@ fn write_relay_endpoint(path: &Path, url: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-fn append_host_log(dir: &Path, line: &str) -> std::io::Result<()> {
-    prepare_relay_dir(dir, true)?;
+const NM_HOST_LOG_ROTATE_BYTES: u64 = 5 << 20;
+const CONNECT_MODE_LOG_ROTATE_BYTES: u64 = 5 << 20;
+static NM_HOST_LOG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static CONNECT_MODE_LOG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn open_private_append_file(path: &Path) -> std::io::Result<std::fs::File> {
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).append(true);
     #[cfg(unix)]
@@ -4138,7 +4142,7 @@ fn append_host_log(dir: &Path, line: &str) -> std::io::Result<()> {
         opts.mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let mut file = opts.open(dir.join("nm-host.log"))?;
+    let file = opts.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -4148,6 +4152,42 @@ fn append_host_log(dir: &Path, line: &str) -> std::io::Result<()> {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
         file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(file)
+}
+
+fn append_host_log(dir: &Path, line: &str) -> std::io::Result<()> {
+    append_host_log_with_limit(dir, line, NM_HOST_LOG_ROTATE_BYTES)
+}
+
+fn append_host_log_with_limit(dir: &Path, line: &str, max_bytes: u64) -> std::io::Result<()> {
+    let _guard = NM_HOST_LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    prepare_relay_dir(dir, true)?;
+    let log_path = dir.join("nm-host.log");
+    let mut file = open_private_append_file(&log_path)?;
+    let needs_rotate = max_bytes > 0 && file.metadata().is_ok_and(|m| m.len() >= max_bytes);
+    if needs_rotate {
+        drop(file);
+        let safe_to_rotate = std::fs::symlink_metadata(&log_path).is_ok_and(|meta| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                meta.is_file()
+                    && meta.len() >= max_bytes
+                    && meta.nlink() == 1
+                    // SAFETY: geteuid has no arguments or preconditions.
+                    && meta.uid() == unsafe { libc::geteuid() }
+            }
+            #[cfg(not(unix))]
+            {
+                meta.is_file() && meta.len() >= max_bytes
+            }
+        });
+        if safe_to_rotate {
+            let rotated = dir.join("nm-host.log.1");
+            let _ = crate::connection::replace_file(&log_path, &rotated);
+        }
+        file = open_private_append_file(&log_path)?;
     }
     writeln!(file, "{line}")
 }
@@ -4190,6 +4230,59 @@ fn relay_files_private_on_creation_and_upgrade() {
     symlink(&other, log).unwrap();
     assert!(append_host_log(&dir, "restart").is_err());
     assert_eq!(std::fs::read_to_string(other).unwrap(), "untouched");
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn nm_host_log_rotates_and_preserves_private_permissions() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("state");
+    let log = dir.join("nm-host.log");
+    let rotated = dir.join("nm-host.log.1");
+    let other = root.path().join("other");
+    std::fs::write(&other, "untouched").unwrap();
+
+    let first = "x".repeat(40);
+    append_host_log_with_limit(&dir, &first, 32).unwrap();
+    assert!(log.exists());
+    assert!(!rotated.exists());
+
+    // Even if nm-host.log.1 was pre-planted as a symlink, rotation replaces the
+    // link entry rather than writing through to `other`.
+    symlink(&other, &rotated).unwrap();
+    append_host_log_with_limit(&dir, "second", 32).unwrap();
+
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&log), 0o600);
+    assert_eq!(mode(&rotated), 0o600);
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "second\n");
+    assert_eq!(
+        std::fs::read_to_string(&rotated).unwrap(),
+        format!("{first}\n")
+    );
+    assert_eq!(std::fs::read_to_string(&other).unwrap(), "untouched");
+}
+
+#[cfg(test)]
+#[test]
+fn connect_mode_log_rotates_when_oversized() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(".chrome-use").join("connect-mode.log");
+    let rotated = root.path().join(".chrome-use").join("connect-mode.log.1");
+
+    append_connect_mode_line(&path, "session=a mode=relay ws=ws://127.0.0.1\n", 32);
+    assert!(path.exists());
+    assert!(!rotated.exists());
+
+    append_connect_mode_line(&path, "session=b mode=relay ws=ws://127.0.0.1\n", 32);
+    assert!(rotated.exists());
+    assert!(std::fs::read_to_string(&rotated)
+        .unwrap()
+        .contains("session=a"));
+    assert!(std::fs::read_to_string(&path)
+        .unwrap()
+        .contains("session=b"));
 }
 
 fn random_guid() -> String {
@@ -5028,14 +5121,27 @@ pub fn log_connect_mode(ws_url: &str, launched: bool, session: &str, headless: O
     );
     if let Some(home) = dirs::home_dir() {
         let path = home.join(".chrome-use").join("connect-mode.log");
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
-            let _ = f.write_all(line.as_bytes());
-        }
+        append_connect_mode_line(&path, &line, CONNECT_MODE_LOG_ROTATE_BYTES);
+    }
+}
+
+fn append_connect_mode_line(path: &Path, line: &str, max_bytes: u64) {
+    let _guard = CONNECT_MODE_LOG_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    crate::connection::rotate_log_if_oversized(path, max_bytes);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    if let Ok(mut f) = opts.open(path) {
+        let _ = f.write_all(line.as_bytes());
     }
 }
 

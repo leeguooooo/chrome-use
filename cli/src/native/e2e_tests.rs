@@ -49,6 +49,18 @@ fn get_data(resp: &Value) -> &Value {
     resp.get("data").expect("Missing 'data' in response")
 }
 
+/// The token of the stream a `stream_enable` reply announces.
+fn stream_token(resp: &Value) -> String {
+    let path = get_data(resp)["tokenFile"].as_str().expect("tokenFile");
+    std::fs::read_to_string(path).expect("the token file should be readable")
+}
+
+/// Its WebSocket address, token included.
+fn stream_url(resp: &Value) -> String {
+    let port = &get_data(resp)["port"];
+    format!("ws://127.0.0.1:{port}/?token={}", stream_token(resp))
+}
+
 /// What an `--observe` reply says changed, whichever form it took: the
 /// unified `delta` of a large page, or the compact `changes` that ride with a
 /// small page's whole tree.
@@ -1041,7 +1053,7 @@ async fn e2e_runtime_stream_enable_before_launch_attaches_and_disables() {
         "runtime enable should create .stream metadata"
     );
 
-    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}"))
+    let (mut ws, _) = tokio_tungstenite::connect_async(stream_url(&resp))
         .await
         .expect("websocket client should connect to runtime stream");
 
@@ -1148,6 +1160,7 @@ async fn e2e_stream_command_requires_same_origin_before_daemon_relay() {
     let port = get_data(&resp)["port"]
         .as_u64()
         .expect("stream enable should report the bound port");
+    let token = stream_token(&resp);
 
     let mut daemon_command = spawn_fake_daemon_socket(socket_dir.path(), "x").await;
     let body = r#"{"action":"tabs"}"#;
@@ -1174,7 +1187,7 @@ async fn e2e_stream_command_requires_same_origin_before_daemon_relay() {
     );
 
     let same_origin_request = format!(
-        "POST /api/command HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+        "POST /api/command HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
         body.len(),
         body
     );
@@ -10749,9 +10762,7 @@ async fn e2e_stream_frame_metadata_respects_custom_viewport() {
     )
     .await;
     assert_success(&resp);
-    let port = get_data(&resp)["port"]
-        .as_u64()
-        .expect("stream enable should report the bound port");
+    let stream = stream_url(&resp);
 
     // Set a custom viewport before launching the browser
     let resp = execute_command(
@@ -10762,7 +10773,7 @@ async fn e2e_stream_frame_metadata_respects_custom_viewport() {
     assert_success(&resp);
 
     // Connect a WebSocket client
-    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}"))
+    let (mut ws, _) = tokio_tungstenite::connect_async(stream)
         .await
         .expect("websocket client should connect to runtime stream");
 

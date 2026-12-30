@@ -508,13 +508,6 @@ fn session_command_route(sub: Option<&str>) -> SessionCommandRoute {
     }
 }
 
-/// `session name [title]` — set or show this session's tab-group label.
-///
-/// The label is written to a sidecar so a tab opened after a daemon recycle
-/// still carries it. Tabs that are *already* open keep the old label until the
-/// extension renames the group, so the daemon is asked to do that; when it
-/// cannot (no daemon yet, or an older extension), the reply says which tabs the
-/// new name applies to rather than implying it applied to all of them.
 /// Resolve a profile named in `~/.chrome-use/config.json` (`profiles`) to its
 /// relay endpoint, or stop with the reason — the user wrote that rule, so a
 /// silent fallback to another profile would be the wrong account (#437).
@@ -711,119 +704,89 @@ fn send_remember_request(request: &str, host: &str, profile: &str) {
     }
 }
 
-fn run_session_name(session: &str, json_mode: bool, zh: bool) {
-    let requested: Vec<String> = std::env::args()
-        .skip_while(|a| a != "name")
-        .skip(1)
-        .collect();
-    // `--clear` drops the label so the group falls back to the session id.
-    // Without it a name could be set but never taken back, which matters when
-    // a long-lived session moves on to unrelated work and the old label would
-    // otherwise keep describing the wrong task.
-    let clearing = requested.iter().any(|a| a == "--clear");
-    let requested = requested
-        .iter()
-        .filter(|a| !a.starts_with("--"))
-        .cloned()
-        .collect::<Vec<_>>()
-        .join(" ");
-
-    if clearing {
-        let previous = session_title::display_name(session);
-        session_title::clear_title(session);
-        let restored = session_title::display_name(session);
-        let renamed = connection::rename_session_group(session, &previous, &restored);
-        if json_mode {
-            println!(
-                "{}",
-                serde_json::json!({
-                    "ok": true,
-                    "session": session,
-                    "name": serde_json::Value::Null,
-                    "renamedExistingGroup": renamed,
-                })
-            );
-        } else if zh {
-            println!("✓ 会话 '{session}' 的标签组名已清除，恢复显示会话 id");
-        } else {
-            println!("✓ tab group for session '{session}' shows the session id again");
+/// Work only with the arguments left after global option parsing. Re-reading
+/// argv here used to write option values (even headers) into the group title.
+fn run_session_name(flags: &flags::Flags, args: &[String]) {
+    let session = &flags.session;
+    let zh = connect::ui_zh();
+    let clearing = args == ["--clear"];
+    let mut words = Vec::new();
+    let mut literal = false;
+    for word in args {
+        if !literal && word == "--" {
+            literal = true;
+            continue;
         }
-        return;
+        if !literal && !clearing && word.starts_with('-') && word != "-" {
+            fail_command(
+                flags,
+                "Usage: session name [<title> | --clear]. Put -- before a title starting with '-'.",
+            );
+        }
+        words.push(word.as_str());
     }
-
+    let requested = words.join(" ");
     if requested.trim().is_empty() {
         let current = session_title::title_of(session);
-        if json_mode {
+        let label = session_title::display_name(session);
+        if flags.json {
             println!(
                 "{}",
-                serde_json::json!({
-                    "session": session,
-                    "name": current,
-                    "label": session_title::display_name(session),
-                })
+                json!({"session": session, "name": current, "label": label})
             );
+        } else if let Some(title) = current {
+            println!("{title}");
+        } else if zh {
+            println!("本会话未命名，编组时使用 {label}");
         } else {
-            match current {
-                Some(t) => println!("{t}"),
-                None if zh => println!(
-                    "（未命名，标签组显示会话 id：{session}）\n  设置：chrome-use session name \"🔎 任务名\""
-                ),
-                None => println!(
-                    "(unnamed — the tab group shows the session id: {session})\n  set one with: chrome-use session name \"🔎 task name\""
-                ),
-            }
+            println!("Session unnamed. Group label: {label}");
         }
         return;
     }
 
     let previous = session_title::display_name(session);
-    let title = match session_title::set_title(session, &requested) {
-        Ok(t) => t,
-        Err(e) => {
-            if json_mode {
-                print_json_error(e);
-            } else {
-                eprintln!("{}", color::red(&e));
-            }
-            exit(1);
-        }
+    let title = if clearing {
+        session_title::clear_title(session).unwrap_or_else(|e| fail_command(flags, &e));
+        None
+    } else {
+        Some(
+            session_title::set_title(session, &requested)
+                .unwrap_or_else(|e| fail_command(flags, &e)),
+        )
     };
 
-    // Best effort: an existing group only changes label if a daemon is up and
-    // the live extension knows the command. Anything else leaves already-open
-    // tabs under the old label, which the caller is told rather than left to
-    // discover.
+    // A project title takes precedence even after this session clears its name.
+    // Renaming an already-open Chrome group is best effort.
     let label = session_title::display_name(session);
     let renamed = connection::rename_session_group(session, &previous, &label);
-
-    if json_mode {
+    if flags.json {
         println!(
             "{}",
-            serde_json::json!({
+            json!({
                 "ok": true,
                 "session": session,
                 "name": title,
+                "label": label,
                 "renamedExistingGroup": renamed,
             })
         );
         return;
     }
-    if zh {
-        println!("✓ 会话 '{session}' 的标签组名为 {label}");
-        if !renamed {
-            println!(
-                "  {}",
-                color::dim("已经打开的标签仍在原来的组里；新开的标签会用这个名字。")
-            );
+    match (zh, clearing) {
+        (true, true) => println!("✓ 已清除会话 '{session}' 的名字，编组时使用 {label}"),
+        (true, false) => println!("✓ 会话 '{session}' 编组时使用 {label}"),
+        (false, true) => {
+            println!("✓ Cleared the name of session '{session}'. Group label: {label}")
         }
-    } else {
-        println!("✓ tab group for session '{session}' is now {label}");
-        if !renamed {
-            println!(
-                "  {}",
-                color::dim("already-open tabs stay in the old group; new tabs use this name.")
-            );
-        }
+        (false, false) => println!("✓ Group label for session '{session}': {label}"),
+    }
+    if !renamed {
+        let note = if zh {
+            "未确认已打开的标签组是否改名。"
+        } else {
+            "Could not confirm a rename of an existing group."
+        };
+        println!("  {}", color::dim(note));
     }
 }
 
@@ -1022,10 +985,6 @@ fn run_session_ownership(
                 println!("✓ Told the agent the step is done.");
             }
         }
-        // `session name [title]` — label this session's tab group with
-        // something the human can read in their own browser, instead of the
-        // routing id. With no argument it reports the current label.
-        Some("name") => run_session_name(session, json_mode, zh),
         Some("last") => run_session_last(session, json_mode),
         Some("handoff") => {
             let recorded = handoff_wait::record_plain(session);
@@ -1477,17 +1436,33 @@ fn run_session_lifecycle(args: &[String], session: &str, json_mode: bool) {
                 }
                 exit(1);
             }
+            let gc = connection::gc_stale_sessions_now(Some(session));
             if json_mode {
-                print_json_value(json!({ "success": true, "data": { "pruned": sessions } }));
-            } else if sessions.is_empty() {
+                let mut data = json!({ "pruned": sessions });
+                if gc.files_removed > 0 {
+                    data["staleSessionsPruned"] = json!(gc.sessions_pruned);
+                    data["staleFilesRemoved"] = json!(gc.files_removed);
+                }
+                print_json_value(json!({ "success": true, "data": data }));
+            } else if sessions.is_empty() && gc.files_removed == 0 {
                 println!("No session daemons to prune");
             } else {
-                println!(
-                    "{} pruned {} session daemon(s): {}",
-                    color::success_indicator(),
-                    sessions.len(),
-                    sessions.join(", ")
-                );
+                if !sessions.is_empty() {
+                    println!(
+                        "{} pruned {} session daemon(s): {}",
+                        color::success_indicator(),
+                        sessions.len(),
+                        sessions.join(", ")
+                    );
+                }
+                if gc.files_removed > 0 {
+                    println!(
+                        "{} removed {} stale session file(s) from {} ended session(s)",
+                        color::success_indicator(),
+                        gc.files_removed,
+                        gc.sessions_pruned
+                    );
+                }
             }
         }
         _ => unreachable!("session lifecycle route only accepts stop or prune"),
@@ -2068,26 +2043,54 @@ fn get_dashboard_pid_path() -> std::path::PathBuf {
     get_socket_dir().join("dashboard.pid")
 }
 
+fn dashboard_start_failed(json_mode: bool, reason: &str) -> ! {
+    if json_mode {
+        print_json_error(reason);
+    } else {
+        eprintln!("{} {}", color::error_indicator(), reason);
+    }
+    exit(1);
+}
+
 fn run_dashboard_start(port: u16, json_mode: bool) {
     let pid_path = get_dashboard_pid_path();
+    let token_path = native::local_auth::dashboard_token_path(&get_socket_dir());
 
     // Check if already running
     if let Ok(pid_str) = fs::read_to_string(&pid_path) {
         if let Ok(pid) = pid_str.trim().parse::<u32>() {
             if is_pid_alive(pid) {
+                // Without a token file it is a dashboard from before access
+                // tokens, still serving anyone who asks. Not stopped from
+                // here: after a reboot the pid may be another program's.
+                if !token_path.exists() {
+                    dashboard_start_failed(
+                        json_mode,
+                        "A dashboard from an older chrome-use is running and does not check \
+                         access tokens. Run `chrome-use dashboard stop`, then start it again.",
+                    );
+                }
                 if json_mode {
                     print_json_value(json!({
                         "success": true,
-                        "data": { "port": port, "pid": pid, "already_running": true },
+                        "data": {
+                            "port": port,
+                            "pid": pid,
+                            "already_running": true,
+                            "tokenFile": token_path,
+                        },
                     }));
                 } else {
                     println!("Dashboard already running at http://localhost:{}", port);
+                    println!("Access token: {}", token_path.display());
                 }
                 return;
             }
         }
         let _ = fs::remove_file(&pid_path);
     }
+    // The server writes a new one once it listens.
+    let _ = fs::remove_file(&token_path);
 
     let socket_dir = get_socket_dir();
     if !socket_dir.exists() {
@@ -2139,17 +2142,37 @@ fn run_dashboard_start(port: u16, json_mode: bool) {
         .stderr(std::process::Stdio::null())
         .spawn()
     {
-        Ok(child) => {
+        Ok(mut child) => {
             let pid = child.id();
+            // The token file appears once the server listens and can be used.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !token_path.exists() {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    dashboard_start_failed(
+                        json_mode,
+                        &format!(
+                            "The dashboard exited at start. Port {port} may be in use (choose \
+                             another with --port), or {} cannot be written.",
+                            token_path.display()
+                        ),
+                    );
+                }
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    dashboard_start_failed(json_mode, "The dashboard did not start within 10s.");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
             let _ = fs::write(&pid_path, pid.to_string());
 
             if json_mode {
                 print_json_value(json!({
                     "success": true,
-                    "data": { "port": port, "pid": pid },
+                    "data": { "port": port, "pid": pid, "tokenFile": token_path },
                 }));
             } else {
                 println!("Dashboard started at http://localhost:{}", port);
+                println!("Access token: {}", token_path.display());
             }
         }
         Err(e) => {
@@ -2217,6 +2240,7 @@ fn run_dashboard_stop(json_mode: bool) {
     }
 
     let _ = fs::remove_file(&pid_path);
+    let _ = fs::remove_file(native::local_auth::dashboard_token_path(&get_socket_dir()));
 
     if json_mode {
         print_json_value(json!({ "success": true, "data": { "stopped": true } }));
@@ -2554,13 +2578,17 @@ fn main() {
         exit(mobile::run_cli(&args[at + 1..]));
     }
 
+    let naming =
+        clean.first().is_some_and(|s| s == "session") && clean.get(1).is_some_and(|s| s == "name");
+
     // Loudly warn when launching a fresh browser with no profile: it gets a
     // temporary EMPTY profile (no cookies / no login). For logged-in sites the
     // user almost always wants --profile auto (their real Chrome profile).
     // Skipped under CI (force_launch is implicit there and login isn't expected).
     // Only when this call is the one that launches: repeated on every command
     // of a running session it was the noise that taught agents `2>/dev/null`.
-    if flags.force_launch
+    if !naming
+        && flags.force_launch
         && flags.profile.is_none()
         && env::var("CI").is_err()
         && !connection::daemon_ready(&flags.session)
@@ -2599,7 +2627,10 @@ fn main() {
         }
         return;
     }
-    let has_help = args.iter().any(|a| a == "--help" || a == "-h");
+    let has_help = args
+        .iter()
+        .take_while(|a| !naming || *a != "--")
+        .any(|a| a == "--help" || a == "-h");
     let has_version = flags::wants_version(&args, &clean);
 
     if has_help {
@@ -2623,6 +2654,13 @@ fn main() {
 
     if clean.is_empty() {
         print_help();
+        return;
+    }
+
+    // Naming never switches browsers. In particular, a query with --cdp
+    // must leave a launched session's marker intact for its next command.
+    if naming {
+        run_session_name(&flags, &clean[2..]);
         return;
     }
 
@@ -5341,8 +5379,7 @@ fn main() {
                             .unwrap_or("");
 
                         // A per-site gate (#781) names its site and can be
-                        // allowed for good: "always" lands in the extension's
-                        // approved-sites list.
+                        // allowed for as long as the daemon runs.
                         let site = data.get("site").and_then(|v| v.as_str()).unwrap_or("");
                         eprintln!("[chrome-use] Action requires confirmation:");
                         eprintln!("  {}: {}", category, desc);

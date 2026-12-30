@@ -346,10 +346,16 @@ fn fail(flags: &Flags, msg: &str) -> i32 {
 
 /// The first of `names` on PATH.
 fn find_on_path(names: &[&str]) -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    find_in(&std::env::var_os("PATH")?, names)
+}
+
+/// The first of `names` in the directories of `path`, under the file name the
+/// platform gives programs (`bwu.exe` on Windows).
+fn find_in(path: &std::ffi::OsStr, names: &[&str]) -> Option<std::path::PathBuf> {
     for name in names {
-        for dir in std::env::split_paths(&path) {
-            let p = dir.join(name);
+        let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        for dir in std::env::split_paths(path) {
+            let p = dir.join(&file);
             if p.is_file() {
                 return Some(p);
             }
@@ -1300,6 +1306,24 @@ mod tests {
 
     fn c(id: &str, name: &str) -> Value {
         json!({ "id": id, "name": name, "folder": null, "uses": 0, "last_used": null })
+    }
+
+    #[test]
+    fn finds_programs_under_the_platform_file_name() {
+        let first = tempfile::tempdir().unwrap();
+        let second = tempfile::tempdir().unwrap();
+        let path = std::env::join_paths([first.path(), second.path()]).unwrap();
+        assert_eq!(find_in(&path, &["bwu", "bitwarden-use"]), None);
+
+        let exe = |name: &str| format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        let long = first.path().join(exe("bitwarden-use"));
+        std::fs::write(&long, "").unwrap();
+        assert_eq!(find_in(&path, &["bwu", "bitwarden-use"]), Some(long));
+
+        // an earlier name wins over an earlier directory
+        let short = second.path().join(exe("bwu"));
+        std::fs::write(&short, "").unwrap();
+        assert_eq!(find_in(&path, &["bwu", "bitwarden-use"]), Some(short));
     }
 
     fn pick(cands: &[Value], item: Option<&str>, host: &str) -> Result<Value, String> {

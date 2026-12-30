@@ -27,6 +27,7 @@ import { TeachController } from './teach-controller.js';
 import { configureAgentPanel } from './sidepanel-entry.js';
 import { cliSwitchPending, compareVersions } from './version-notice.js';
 import { t } from './i18n.js';
+import { extensionPageError, isExtensionPage } from './own-pages.js';
 import { STEALTH_DEFAULT, cursorAllowed, stealthBlockReason } from './stealth-mode.js';
 import { createCursorOverlay } from './cursor-overlay.js';
 import { extensionInstallIdentity } from './relay-identity.js';
@@ -82,7 +83,7 @@ import { safeToSleep, sleepDuplicates } from './tab-sleep.js';
 import { idleTabs } from './idle-tabs.js';
 import { creationReceipts } from './creation-receipts.js';
 import { createAgentTabQueue } from './agent-tab-queue.js';
-import { createTaskTabAudio, shouldMuteTaskTabs } from './agent-tab-audio.js';
+import { createTaskTabAudio, shouldMuteTaskTabs, UnverifiedTaskAudioError } from './agent-tab-audio.js';
 import { createAttachmentHealth, isAttachmentCleanup, markTimedOut, sendTabCommand } from './tab-command.js';
 import { prepareScreenshotWindow } from './screenshot-window.js';
 import { HostConnectionState, HostReconnectScheduler } from './host-connection.js';
@@ -375,6 +376,7 @@ try {
     void sitePermissions.onNotificationButton(id, index).catch(() => {});
   });
 } catch {}
+const onExtensionPage = url => isExtensionPage(url, chrome.runtime.getURL(''));
 const SKIP_URL = /^(chrome|chrome-extension|devtools|chrome-untrusted|edge|about):/i;
 
 /** @type {chrome.runtime.Port|null} */
@@ -566,7 +568,7 @@ function persistAgentPopups() {
   return chrome.storage.session.set({
     [AGENT_POPUPS_KEY]: [...agentPopups],
     [NAVIGATION_POPUPS_KEY]: [...navigationPopups],
-  }).catch(() => {});
+  }).then(() => true, () => false);
 }
 
 function logTaskAudioError(error) {
@@ -619,15 +621,51 @@ async function migrateAgentPopup(removedTabId, addedTabId) {
 }
 
 async function releaseTaskTab(tabId) {
-  await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio');
-  await unmarkOwned(tabId);
-  navigationPopups.delete(tabId);
-  await forgetAgentPopup(tabId);
+  // Keep the automatic-mute record and attachment available for a retry.
+  const audioRestored = await restoreTaskAudio(tabId);
+  if (!audioRestored) return { tabId, released: false, audioRestored, detached: null };
+  // This tab stays open. Do not put a released popup into the recently
+  // removed sets that transfer ownership to a replacement.
+  const popup = navigationPopups.delete(tabId);
+  const savePopup = agentPopups.delete(tabId) || popup;
+  const writes = Promise.all([unmarkOwned(tabId), savePopup ? persistAgentPopups() : true]);
+  const released = await withRelayTimeout(writes, 'release task tab ownership')
+    .then(results => results.every(Boolean), () => null);
   if (userTouched.removed(tabId)) saveUserTouched();
   releasedTabs.add(tabId);
   setTimeout(() => releasedTabs.delete(tabId), 10_000);
   detachTab(tabId, true);
-  await chrome.debugger.detach({ tabId }).catch(() => {});
+  // Dropping our relay entry does not prove that Chrome detached. A timed
+  // out operation can still complete, so leave its outcome unknown.
+  let detached;
+  try {
+    await withRelayTimeout(chrome.debugger.detach({ tabId }), 'chrome.debugger.detach');
+    detached = true;
+  } catch (error) {
+    detached = isRelayTimeoutError(error) ? null : false;
+  }
+  return { tabId, released, audioRestored, detached };
+}
+
+async function restoreTaskAudio(tabId) {
+  try {
+    await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio');
+    return true;
+  } catch (error) {
+    logTaskAudioError(error);
+    return isRelayTimeoutError(error) || error instanceof UnverifiedTaskAudioError ? null : false;
+  }
+}
+
+async function ungroupTaskTab(tabId) {
+  if (!chrome.tabs.ungroup) return null;
+  try {
+    await withRelayTimeout(chrome.tabs.ungroup(tabId), 'chrome.tabs.ungroup');
+  } catch (error) {
+    return isRelayTimeoutError(error) ? null : false;
+  }
+  const tab = await withRelayTimeout(chrome.tabs.get(tabId), 'verify task tab group').catch(() => null);
+  return tab?.id === tabId && Number.isInteger(tab.groupId) ? tab.groupId === -1 : null;
 }
 
 // The queue bounds every Chrome/storage step and owns late-result cleanup.
@@ -755,10 +793,13 @@ async function loadOwnedTabs() {
 // Eagerly initiate loading on worker startup
 void loadOwnedTabs();
 
-function persistOwnedTabs() {
+async function persistOwnedTabs() {
   try {
-    chrome.storage.local.set({ ab_owned_tabs: [...ownedTabs] });
-  } catch {}
+    await chrome.storage.local.set({ ab_owned_tabs: [...ownedTabs] });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function markOwned(tabId) {
@@ -773,7 +814,8 @@ async function unmarkOwned(tabId) {
   idleLeases.forget(tabId);
   blankTargetRecovery.forget(tabId);
   await loadOwnedTabs();
-  if (ownedTabs.delete(tabId)) persistOwnedTabs();
+  if (ownedTabs.delete(tabId)) return persistOwnedTabs();
+  return true;
 }
 
 // A tab in a group chrome-use titled is the agent's even when the owned set no
@@ -1701,40 +1743,31 @@ async function handleForwardCdpCommand(msg) {
     if (Number.isInteger(params?.chromeTabId)) guardTab(params.chromeTabId, agentSession);
   }
 
-  // Non-CDP extension commands (ABExt.*) the daemon sends. `ungroupTab` removes a
-  // tab from its per-session tab group so a `keep`-marked tab is left for the user
-  // as a normal, ungrouped tab (the group can then be cleaned up). Best-effort.
-  if (method === 'ABExt.ungroupTab') {
-    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab);
-    if (tabId != null && chrome.tabs.ungroup) {
-      await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
-      if (ownedTabs.has(tabId) || navigationPopups.has(tabId)) {
-        await withRelayTimeout(taskTabAudio.leaveForUser(tabId), 'restore task tab audio').catch(logTaskAudioError);
-      }
-      try {
-        await chrome.tabs.ungroup(tabId);
-      } catch {}
-    }
-    return { ungrouped: tabId ?? null };
-  }
-
-  // `done --keep` (0.5.77): a tab the agent created is handed to the user. It
-  // stops being the extension's: no longer re-attached after a worker restart
-  // (so no debugging banner on it), no longer closable through the agent
-  // ownership gate. Only an agent-created tab; anything else is not ours to
-  // hand over.
-  if (method === 'ABExt.releaseOwnedTab') {
+  // Both keep commands ungroup a task tab. Only done also releases ownership
+  // and the debugger. Never change a borrowed tab's group or audio.
+  if (method === 'ABExt.ungroupTab' || method === 'ABExt.releaseOwnedTab') {
     await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
     const tid = typeof params?.targetId === 'string' ? params.targetId : '';
-    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab) ?? (tid ? tabForTarget(tid) : null);
+    const byTarget = tid ? tabForTarget(tid) : null;
+    const tabId = resolveSessionTab(sessionId, sessionToTab, childSessionToTab) ?? byTarget;
     if (tabId == null) return { released: false, reason: 'not-attached' };
-    if (!ownedTabs.has(tabId) && !navigationPopups.has(tabId)) {
-      return { released: false, tabId, reason: 'not-owned' };
+    if (byTarget != null && byTarget !== tabId) {
+      return { released: false, tabId, reason: 'target-mismatch' };
     }
-    // Keep ownership and the automatic-mute record available if Chrome rejects
-    // restoration, so a subsequent release can still complete the handoff.
-    await releaseTaskTab(tabId);
-    return { released: true, tabId };
+    // The tab id is a replacement's after Chrome swapped a discarded tab, so
+    // the reply also names the target it answers for.
+    const about = tid ? { targetId: tid } : {};
+    const owned = ownedTabs.has(tabId) || navigationPopups.has(tabId);
+    if (method === 'ABExt.ungroupTab' && (owned || agentPopups.has(tabId) || await tabInAgentGroup(tabId))) {
+      // An update clears the owned set under a running session, and a popup may
+      // be known only as the agent's: both still leave the agent's group. Audio
+      // is ours to restore only on a tab the extension owns.
+      const audioRestored = owned ? await restoreTaskAudio(tabId) : null;
+      const ungrouped = await ungroupTaskTab(tabId);
+      return { ...about, tabId, ungrouped, audioRestored };
+    }
+    if (!owned) return { ...about, released: false, tabId, reason: 'not-owned' };
+    return { ...about, ...await releaseTaskTab(tabId) };
   }
 
   // Relabel this session's existing tab group. `session name` writes the new
@@ -1796,13 +1829,8 @@ async function handleForwardCdpCommand(msg) {
     return { applied: await cursorOverlay.visible(tabId, !!params?.visible) };
   }
 
-  // On-demand adopt of a PRE-EXISTING tab (the user's own, or another session's).
-  // Since we no longer eagerly attach the user's tabs (banner!), `adopt <spec>`
-  // can't find them via the already-attached target list — so discover by
-  // chrome.tabs metadata (no debugger, no banner), and attach ONLY the one match
-  // (which announces it to the daemon and makes it ours). `spec` is a targetId or
-  // a URL substring. On no match, return the candidate URLs so the daemon can
-  // print a useful error.
+  // On-demand adoption and release of existing tabs.
+
   // Attach exactly one tab by Chrome tab id (#456): a pop-up the session's own
   // tab opened. No URL lookup, so no other tab can be attached in its place.
   // Not persisted into ownedTabs, like the onCreated pop-up path.
@@ -1854,26 +1882,32 @@ async function handleForwardCdpCommand(msg) {
     });
   }
 
+  // Search live tab metadata so discovery needs no debugger on the user's
+  // tabs. Only the match is attached. On a miss send just the eligible count.
   if (method === 'ABExt.adoptByUrl') {
     const spec = String(params?.spec || '').trim();
     const specL = spec.toLowerCase();
-    let all = [];
+    let all;
     try {
       all = await chrome.tabs.query({});
-    } catch {}
+    } catch {
+      throw new Error('tab search failed');
+    }
+    if (!Array.isArray(all)) throw new Error('tab search failed');
     const candidates = all.filter((t) => eligible(t));
-    // Prefer an already-attached target whose id matches; else match a tab URL.
-    const match =
+    // Prefer an attached targetId. An empty substring would match every URL.
+    const match = spec && (
       candidates.find((t) => tabs.get(t.id)?.targetId === spec) ||
-      candidates.find((t) => (t.url || '').toLowerCase().includes(specL));
-    if (!match || !match.id) {
-      const extra = await buildHelloIdentity();
-      return {
-        targetId: null,
-        candidates: candidates.map((t) => ({ url: t.url || '', title: t.title || '' })),
-        profileId: extra.profileId || null,
-        profileEmail: extra.profileEmail || null,
-      };
+      candidates.find((t) => t.url.toLowerCase().includes(specL))
+    );
+    if (!match) {
+      const candidateCount = candidates.length;
+      // Older daemons read a missing candidates array as zero tabs. Until
+      // they all understand the count, send them the same fact as an error.
+      if (params?.acceptsCandidateCount !== true) {
+        throw new Error(`no open tab matching the request (eligible tabs: ${candidateCount})`);
+      }
+      return { targetId: null, candidateCount };
     }
     guardTab(match.id, agentSession);
     const entry = await attachTab(match.id); // attaches + announces attachedToTarget
@@ -2206,6 +2240,8 @@ async function handleForwardCdpCommand(msg) {
     // After a service-worker restart the persisted ownership set is loaded
     // lazily; a mutation arriving before that would be refused as "not owned".
     await loadOwnedTabs();
+    if (params?.namespace === 'tabs' && onExtensionPage(params?.args?.[1]?.url))
+      throw extensionPageError('navigating to this page');
     // An agent raising its own tab is not the user switching to it.
     if (params?.namespace === 'tabs' && params?.method === 'update' && params?.args?.[1]?.active === true) {
       for (const id of [params.args[0]].flat()) if (Number.isInteger(id)) userTouched.agentActivating(id);
@@ -2312,6 +2348,7 @@ async function handleForwardCdpCommand(msg) {
   // Browser-level Target methods that map onto chrome.tabs.
   if (method === 'Target.createTarget') {
     const url = typeof params?.url === 'string' && params.url ? params.url : 'about:blank';
+    if (onExtensionPage(url)) throw extensionPageError('opening this page');
     // `dedicatedWindow` (opt-in daemon hint): put agent tabs in a separate
     // window in the same profile instead of the user's active window.
     const dedicated = params?.dedicatedWindow === true;
@@ -2534,6 +2571,14 @@ async function dispatchToTab(tabId, method, params, childSid, agentSession = '')
   guardTab(tabId, agentSession);
   if (isAttachmentCleanup(method, params) && tabs.get(tabId)?.attached !== true)
     throw new Error('background cleanup requires the existing attachment; it was not reattached');
+  if (method === 'Page.navigate' && onExtensionPage(params?.url))
+    throw extensionPageError('navigating to this page');
+  if (childSid && extensionFrameTabs.has(tabId)) {
+    // A frame keeps its session when it navigates, so ask where it is now.
+    const child = await trackedDebuggerCommand({ tabId, sessionId: childSid }, 'Target.getTargetInfo');
+    if (onExtensionPage(child?.targetInfo?.url))
+      throw extensionPageError('driving this frame');
+  }
   void conversationWindows.observe(agentSession, tabId).catch(() => {});
   // Re-enabling Runtime can leave a stale state; bounce it (matches upstream).
   if (method === 'Runtime.enable') {
@@ -2592,6 +2637,7 @@ async function attachTabOnce(tabId, transactionIsActive) {
     const msg = String((e && e.message) || e);
     if (transactionIsActive || !/already attached|already being debugged/i.test(msg)) throw e;
   }
+  await requireNoExtensionPage(tabId);
   // Resolve identity through Chrome's browser-level target registry first.
   // Unlike Target.getTargetInfo on the page session, getTargets does not wait
   // for the renderer main thread. A white-screen tab with an infinite JS loop
@@ -2712,6 +2758,7 @@ async function reattachTab(tabId, entry) {
       const msg = String((e && e.message) || e);
       if (!/already attached|already being debugged/i.test(msg)) throw e;
     }
+    await requireNoExtensionPage(tabId);
     entry.attached = true;
     void cursorOverlay.attached(tabId);
     entry.userDetached = false;
@@ -3039,6 +3086,8 @@ chrome.debugger.onEvent.addListener(
       const entry = tabs.get(tabId);
       if (!entry) return;
       if (method === 'Target.attachedToTarget' && params?.sessionId) {
+        // Unannounced and unmapped, an extension's frame cannot be addressed.
+        if (onExtensionPage(params.targetInfo?.url)) return;
         childSessionToTab.set(String(params.sessionId), tabId);
         // Auto-attach reaches only immediate related targets. Each OOP frame
         // must arm its own descendants before nested frames can be routed.
@@ -3295,6 +3344,36 @@ chrome.webNavigation.onCommitted.addListener((details) => {
   }
   recordNavigationCommit(reloadState, details.url);
 });
+
+// Tabs whose page has, or had, an extension's frame in it.
+const extensionFrameTabs = new Set();
+
+// An attached tab can still reach an extension page on its own (history, a
+// link the user follows). Before the page is there, and again once it is:
+// a re-attach may have happened in between.
+function leaveExtensionPage({ tabId, frameId, url }) {
+  if (!onExtensionPage(url)) return;
+  if (frameId !== 0) {
+    extensionFrameTabs.add(tabId);
+    return;
+  }
+  if (!tabs.has(tabId)) return;
+  detachTab(tabId, true);
+  void withRelayTimeout(chrome.debugger.detach({ tabId }), 'detach extension page').catch(() => {});
+}
+chrome.webNavigation.onBeforeNavigate.addListener(leaveExtensionPage);
+chrome.webNavigation.onCommitted.addListener((details) => {
+  if (details.frameId === 0) extensionFrameTabs.delete(details.tabId);
+  leaveExtensionPage(details);
+});
+
+// After an attach, before anything can be sent through it.
+async function requireNoExtensionPage(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!onExtensionPage(tab?.url) && !onExtensionPage(tab?.pendingUrl)) return;
+  await withRelayTimeout(chrome.debugger.detach({ tabId }), 'detach extension page').catch(() => {});
+  throw extensionPageError('attaching to this page');
+}
 
 // ---- bootstrap + keepalive ------------------------------------------------
 

@@ -618,6 +618,26 @@ fn editor_clipboard_args<'a>(
     Ok((rest, allow))
 }
 
+/// A URL for `tab new`: without a scheme it is a web address, as for `open`.
+/// Chrome would read it as a path inside the extension that opens the tab.
+fn with_scheme(url: &str) -> String {
+    let scheme = |s: &str| {
+        s.starts_with(|c: char| c.is_ascii_alphabetic())
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    };
+    let opaque = ["about", "data", "file", "blob", "javascript", "view-source"];
+    let has_scheme = url.split_once("://").is_some_and(|(s, _)| scheme(s))
+        || url
+            .split_once(':')
+            .is_some_and(|(s, _)| opaque.contains(&s.to_ascii_lowercase().as_str()));
+    if has_scheme {
+        url.to_string()
+    } else {
+        format!("https://{url}")
+    }
+}
+
 pub fn parse_command(args: &[String], flags: &Flags) -> Result<Value, ParseError> {
     let mut result = parse_command_inner(args, flags)?;
     stamp_command_flags(&mut result, flags);
@@ -3572,7 +3592,7 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                                 i += 2;
                             }
                             other if !other.starts_with("--") && cmd.get("url").is_none() => {
-                                cmd["url"] = json!(other);
+                                cmd["url"] = json!(with_scheme(other));
                                 i += 1;
                             }
                             other => {
@@ -8294,6 +8314,23 @@ mod tests {
 
     #[test]
     fn test_tab_new_with_url() {
+        for (typed, url) in [
+            (
+                "example.com/a?u=https://b.example",
+                "https://example.com/a?u=https://b.example",
+            ),
+            ("options.html", "https://options.html"),
+            ("localhost:3000", "https://localhost:3000"),
+            ("about:blank", "about:blank"),
+            (
+                "view-source:https://a.example",
+                "view-source:https://a.example",
+            ),
+            ("chrome://version", "chrome://version"),
+        ] {
+            let cmd = parse_command(&args(&format!("tab new {typed}")), &default_flags()).unwrap();
+            assert_eq!(cmd["url"], url, "{typed}");
+        }
         let cmd = parse_command(&args("tab new https://example.com"), &default_flags()).unwrap();
         assert_eq!(cmd["action"], "tab_new");
         assert_eq!(cmd["url"], "https://example.com");
@@ -8810,6 +8847,16 @@ mod tests {
         assert!(c.get("observe").is_none());
         // `--json` inside a step is harmless.
         assert_eq!(step("get url --json").unwrap()["action"], "url");
+        // These are literal editor values even though the top-level CLI also
+        // understands ChooseBrowser switches with the same spelling.
+        assert_eq!(
+            step("fill #editor --remember").unwrap()["value"],
+            "--remember"
+        );
+        assert_eq!(
+            step("type #editor --no-choosebrowser").unwrap()["text"],
+            "--no-choosebrowser"
+        );
         // Session-wide flags cannot change mid-batch: refused, not dropped.
         for bad in ["click @e2 --headed", "open https://x.test --profile Work"] {
             let err = step(bad).expect_err(bad).format();
