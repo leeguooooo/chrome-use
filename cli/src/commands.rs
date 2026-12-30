@@ -30,6 +30,41 @@ pub enum ParseError {
     InvalidSessionName { name: String },
 }
 
+const UPLOAD_USAGE: &str = "upload <selector> <files...> [--expect-origin <https://host>]";
+
+/// The origin `upload --expect-origin` names: scheme and host (and port), as a
+/// page's own `origin` spells it. A path, a login or an unreadable value is
+/// refused rather than trimmed, so nobody believes the path was checked.
+pub(crate) fn upload_origin(value: &str) -> Result<String, ParseError> {
+    let refused = || ParseError::InvalidValue {
+        message: format!(
+            "--expect-origin takes a site such as https://example.com, not \"{value}\""
+        ),
+        usage: UPLOAD_USAGE,
+    };
+    let authority = value.split_once("://").ok_or_else(refused)?.1;
+    if authority.trim_end_matches('/').is_empty()
+        || authority
+            .strip_suffix('/')
+            .unwrap_or(authority)
+            .contains(['/', '@', '\\'])
+        || value.chars().any(char::is_whitespace)
+    {
+        return Err(refused());
+    }
+    let url = url::Url::parse(value).map_err(|_| refused())?;
+    let plain = matches!(url.scheme(), "http" | "https")
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    if !plain {
+        return Err(refused());
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
 const PICK_USAGE: &str =
     "pick <selector|@ref> --option \"<text>\"  (or: pick <selector|@ref> \"<text>\")";
 
@@ -1397,18 +1432,59 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
             }
         }
         "upload" => {
-            let sel = rest.first().ok_or_else(|| ParseError::MissingArguments {
-                context: "upload".to_string(),
-                usage: "upload <selector> <files...>",
-            })?;
+            let (before, literal) = match rest.iter().position(|a| *a == "--") {
+                Some(i) => (&rest[..i], &rest[i + 1..]),
+                None => (&rest[..], &rest[rest.len()..]),
+            };
+            let (positional, literal) = if before.is_empty() {
+                literal.split_at(literal.len().min(1))
+            } else {
+                (before, literal)
+            };
+            let sel = positional
+                .first()
+                .ok_or_else(|| ParseError::MissingArguments {
+                    context: "upload".to_string(),
+                    usage: UPLOAD_USAGE,
+                })?;
+            let mut args: Vec<&str> = positional[1..].to_vec();
+            let expect_origin = match args
+                .iter()
+                .position(|a| *a == "--expect-origin" || a.starts_with("--expect-origin="))
+            {
+                Some(at) if args[at].starts_with("--expect-origin=") => {
+                    Some(upload_origin(args.remove(at).split_once('=').unwrap().1)?)
+                }
+                Some(at) => {
+                    let value = args.get(at + 1).copied().unwrap_or("");
+                    let origin = upload_origin(value)?;
+                    args.drain(at..at + 2);
+                    Some(origin)
+                }
+                None => None,
+            };
+            if args
+                .iter()
+                .any(|a| *a == "--expect-origin" || a.starts_with("--expect-origin="))
+            {
+                return Err(ParseError::InvalidValue {
+                    message: "--expect-origin is given twice".to_string(),
+                    usage: UPLOAD_USAGE,
+                });
+            }
+            args.extend_from_slice(literal);
             // A relative path is the caller's: the daemon and Chrome run in
             // another directory, so resolve it here.
             let cwd = std::env::current_dir().ok();
-            let files: Vec<String> = rest[1..]
+            let files: Vec<String> = args
                 .iter()
                 .map(|f| resolve_upload_path(f, cwd.as_deref()))
                 .collect();
-            Ok(json!({ "id": id, "action": "upload", "selector": sel, "files": files }))
+            let mut cmd = json!({ "id": id, "action": "upload", "selector": sel, "files": files });
+            if let Some(origin) = expect_origin {
+                cmd["expectOrigin"] = json!(origin);
+            }
+            Ok(cmd)
         }
         "solve-slider" | "solve_slider" => {
             // Optional retry count: `solve-slider [retries]` (default 3).
@@ -6764,6 +6840,61 @@ fn parse_teach(rest: &[&str], id: &str) -> Result<Value, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_expect_origin_is_a_bare_site_and_never_a_file() {
+        let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let parse = |s: &str| parse_command(&words(s), &default_flags());
+        for line in [
+            "upload @e1 /tmp/a.png --expect-origin https://Example.com:443",
+            "upload @e1 /tmp/a.png --expect-origin=https://example.com",
+            "upload @e1 --expect-origin https://example.com/ /tmp/a.png",
+        ] {
+            let cmd = parse(line).unwrap();
+            assert_eq!(cmd["expectOrigin"], "https://example.com", "{line}");
+            assert_eq!(cmd["files"], json!(["/tmp/a.png"]), "{line}");
+        }
+        assert_eq!(
+            parse("upload @e1 a --expect-origin http://127.0.0.1:8080").unwrap()["expectOrigin"],
+            "http://127.0.0.1:8080"
+        );
+        assert!(parse("upload @e1 /tmp/a.png")
+            .unwrap()
+            .get("expectOrigin")
+            .is_none());
+        for line in [
+            "upload @e1 -- --expect-origin",
+            "upload -- @e1 --expect-origin",
+            "upload @e1 --expect-origin=https://example.com -- --expect-origin",
+        ] {
+            let cmd =
+                parse_command(&crate::flags::clean_args(&words(line)), &default_flags()).unwrap();
+            assert_eq!(cmd["selector"], "@e1");
+            assert_eq!(cmd["files"].as_array().unwrap().len(), 1);
+            assert!(cmd["files"][0]
+                .as_str()
+                .unwrap()
+                .ends_with("--expect-origin"));
+            assert_eq!(cmd.get("expectOrigin").is_some(), line.contains("https://"));
+        }
+        for bad in [
+            "upload @e1 a --expect-origin",
+            "upload @e1 a --expect-origin=null",
+            "upload @e1 a --expect-origin=https://a.com/..",
+            "upload @e1 a --expect-origin=https://a.com --expect-origin https://b.com",
+            "upload @e1 a --expect-origin example.com",
+            "upload @e1 a --expect-origin https://example.com/console",
+            "upload @e1 a --expect-origin https://u@example.com",
+            "upload @e1 a --expect-origin https://example.com?x",
+            "upload @e1 a --expect-origin file:///tmp",
+            "upload @e1 a --expect-origin https://a.com --expect-origin https://b.com",
+        ] {
+            assert!(
+                matches!(parse(bad), Err(ParseError::InvalidValue { .. })),
+                "{bad}"
+            );
+        }
+    }
 
     #[test]
     fn upload_resolves_a_relative_path_against_the_callers_directory() {

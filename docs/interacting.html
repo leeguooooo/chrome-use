@@ -422,6 +422,9 @@
         它在扩展中继模式下也能工作。
         React dropzone 消费文件后立即清空或替换隐藏 input 时，命令会成功并给出提示，不再误报页面拒绝了上传。
         相对路径按你当前的工作目录解析；路径不是文件时以 <code>upload_file_missing</code> 失败，页面不会收到任何东西。
+        加 <code>--expect-origin https://example.com</code> 时，只有输入框就在该站点自己的页面里才会交出文件；
+        在别的站点上，或输入框在同进程的内嵌框架里，以 <code>upload_origin_mismatch</code> 失败；页面中途跳转时上传也会报错，新页面收不到文件。
+        跨进程 iframe 里的输入框按 iframe 自己的站点核对，一致才会收到文件。
       </p>
 
       <div class="du-code">
@@ -429,7 +432,8 @@
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
           <span class="du-code-name">upload</span>
         </div>
-<pre><code><span class="du-prompt">$</span> chrome-use upload @e5 file1.pdf        <span class="du-cmt"># 上传文件</span></code></pre>
+<pre><code><span class="du-prompt">$</span> chrome-use upload @e5 file1.pdf        <span class="du-cmt"># 上传文件</span>
+<span class="du-prompt">$</span> chrome-use upload @e5 cover.png --expect-origin https://example.com  <span class="du-cmt"># 只交给这个站点</span></code></pre>
       </div>
 
       <div class="du-callout note">

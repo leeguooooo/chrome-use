@@ -4059,13 +4059,24 @@ Examples:
             r##"
 chrome-use upload - Upload files
 
-Usage: chrome-use upload <selector> <files...>
+Usage: chrome-use upload <selector> <files...> [--expect-origin <origin>]
 
 Uploads one or more files to a file input element. Relative paths are resolved
 against your current working directory, and any path that is not a file fails
 with `upload_file_missing` before anything reaches Chrome. If a React-style
 dropzone consumes the FileList and clears/replaces the input, delivery remains
 successful and a warning explains that the live input could not retain the files.
+
+Options:
+  --expect-origin <origin>  Hand the files over only if the input belongs to a
+                       page of this site (https://example.com, no path). The
+                       check and the delivery use one element of one document,
+                       so a redirect in between fails the upload and the new
+                       page gets nothing. Any other site, and an input inside
+                       a same-process iframe, fails with
+                       `upload_origin_mismatch`; an input inside an
+                       out-of-process iframe is checked against that iframe's
+                       own site.
 
 Global Options:
   --json               Output as JSON
@@ -4080,6 +4091,7 @@ file input carries a warning: verify the application's preview before continuing
 Examples:
   chrome-use upload "#file-input" ./document.pdf
   chrome-use upload @e3 ./image1.png ./image2.png
+  chrome-use upload @e3 ./cover.png --expect-origin https://example.com
 "##
         }
         "download" => {
@@ -7435,7 +7447,7 @@ Core Commands:
   solve-slider [retries]    Attempt a NetEase Yidun puzzle (default: 3 retries)
                              For ordered icon clicks and verified CAPTCHA
                              continuation: skills get core/captcha
-  upload <sel> <files...>    Upload files
+  upload <sel> <files...>    Upload files (--expect-origin <origin>: only to that site)
   download <sel> <path>      Download file from an element
   download-url <url> [path]  Start a URL download through ab-connect. A blob:
                              URL is read from inside the page instead (byte-exact,

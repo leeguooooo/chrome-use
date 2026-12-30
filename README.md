@@ -607,7 +607,10 @@ value-setter fallback, `select` reads the field back and fails with
 `select_wrong_option` if another option is selected or `select_unconfirmed` if
 the `<select>` was replaced. `upload` resolves relative paths against the
 caller's working directory and fails with `upload_file_missing` before
-attaching when a path is not a file. Running `session done` on a session that
+attaching when a path is not a file. `upload ... --expect-origin https://example.com`
+hands the file over only to an input on that site's own page. Out-of-process frames use their own origin. Same-process child frames are refused. On another site it
+fails with `upload_origin_mismatch`; when the page redirects meanwhile the upload
+fails too, and the new page gets nothing. Running `session done` on a session that
 is not handed off closes nothing and suggests `chrome-use --session <name> done`.
 
 When `open <url>` finds only discarded copies of that page in the session, it

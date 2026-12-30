@@ -3662,6 +3662,10 @@ pub(crate) fn diagnose_relay_timeout(error: &str, probe: &TabProbe) -> String {
 }
 
 /// Converts common error messages into AI-friendly, actionable descriptions.
+/// Starts the refusal of `upload --expect-origin` on another site.
+pub(crate) const UPLOAD_ORIGIN_UNVERIFIED: &str = "upload_origin_unverified:";
+pub(crate) const UPLOAD_ORIGIN_MISMATCH: &str = "upload_origin_mismatch:";
+
 pub fn to_ai_friendly_error(error: &str) -> String {
     // Keep domain preflight's no-navigation instruction and original cause.
     // The CLI also uses this prefix to suppress fallback adapter execution.
@@ -3674,6 +3678,11 @@ pub fn to_ai_friendly_error(error: &str) -> String {
                  `snapshot` before retrying the site command."
             );
         }
+        return error.to_string();
+    }
+    // Names two sites, either of which may contain a word matched below
+    // (`https://timeout.example`).
+    if error.starts_with(UPLOAD_ORIGIN_MISMATCH) || error.starts_with(UPLOAD_ORIGIN_UNVERIFIED) {
         return error.to_string();
     }
     // A first-tab refusal (#486) already says what happened to the tab and
@@ -13323,12 +13332,22 @@ impl BrowserManager {
         files: &[String],
         ref_map: &RefMap,
         iframe_sessions: &HashMap<String, String>,
+        expect_origin: Option<&str>,
     ) -> Result<UploadOutcome, String> {
         let session_id = self.active_session_id()?;
 
         let (object_id, effective_session_id) =
             resolve_element_object_id(&self.client, session_id, ref_map, selector, iframe_sessions)
-                .await?;
+                .await
+                .map_err(|e| {
+                    if expect_origin.is_some()
+                        && !(e.starts_with("Element not found:") || e.starts_with("Unknown ref:"))
+                    {
+                        format!("{UPLOAD_ORIGIN_UNVERIFIED} {e}")
+                    } else {
+                        e
+                    }
+                })?;
 
         // The selector/ref may point at the *trigger* rather than the file input
         // itself — e.g. Element-Plus `<el-upload>` renders a `display:none`
@@ -13350,6 +13369,12 @@ impl BrowserManager {
                     .is_chooser_trigger(&object_id, &effective_session_id)
                     .await =>
             {
+                // The click is real, so not on another site either. It looks
+                // the selector up again; the input it yields is checked below.
+                if let Some(origin) = expect_origin {
+                    self.pin_input_to_origin(&object_id, &effective_session_id, origin)
+                        .await?;
+                }
                 self.file_input_from_chooser(
                     session_id,
                     &effective_session_id,
@@ -13364,8 +13389,102 @@ impl BrowserManager {
             Err(no_input) => return Err(no_input),
         };
 
-        self.upload_files_to_input_object(&input_object_id, files, &effective_session_id)
+        let Some(origin) = expect_origin else {
+            return self
+                .upload_files_to_input_object(&input_object_id, files, &effective_session_id)
+                .await;
+        };
+        let pinned = self
+            .pin_input_to_origin(&input_object_id, &effective_session_id, origin)
+            .await?;
+        self.deliver_files(&pinned, files, &effective_session_id, true)
             .await
+    }
+
+    /// The same file input as an object of an isolated world of its own
+    /// document, once that document's origin is the expected one.
+    ///
+    /// Asking the tab for its address and then uploading leaves a gap a
+    /// scheduled redirect can use. This object cannot outlive its document: when
+    /// the page goes elsewhere every later call on it fails, so what was checked
+    /// is what gets the file. The isolated world keeps a page from answering for
+    /// itself with a patched `ownerDocument`.
+    pub(crate) async fn pin_input_to_origin(
+        &self,
+        input_object_id: &str,
+        session_id: &str,
+        origin: &str,
+    ) -> Result<String, String> {
+        let unverified =
+            |why: &str| format!("{UPLOAD_ORIGIN_UNVERIFIED} {why}; nothing was uploaded");
+        let refused = |found: &str| {
+            format!(
+                "{UPLOAD_ORIGIN_MISMATCH} the file input is not in a page of {origin} ({found}); nothing was uploaded"
+            )
+        };
+        let described = self
+            .client
+            .send_command(
+                "DOM.describeNode",
+                Some(json!({ "objectId": input_object_id })),
+                Some(session_id),
+            )
+            .await
+            .map_err(|e| unverified(&e))?;
+        let backend_node_id = described["node"]["backendNodeId"]
+            .as_i64()
+            .ok_or_else(|| unverified("Could not get backendNodeId for file input"))?;
+        let tree = self
+            .client
+            .send_command("Page.getFrameTree", None, Some(session_id))
+            .await
+            .map_err(|e| unverified(&e))?;
+        let frame_id = tree["frameTree"]["frame"]["id"]
+            .as_str()
+            .ok_or_else(|| unverified("its frame could not be read"))?;
+        let context = super::element::isolated_frame_context(&self.client, session_id, frame_id)
+            .await
+            .ok_or_else(|| unverified("its page could not be checked"))?;
+        let resolved = self
+            .client
+            .send_command(
+                "DOM.resolveNode",
+                Some(json!({
+                    "backendNodeId": backend_node_id,
+                    "executionContextId": context,
+                    "objectGroup": "chrome-use",
+                })),
+                Some(session_id),
+            )
+            .await
+            // Chrome will not hand a node to a context of another document.
+            .map_err(|e| {
+                unverified(&format!(
+                    "it belongs to another frame, or the page changed: {e}"
+                ))
+            })?;
+        let pinned = resolved["object"]["objectId"]
+            .as_str()
+            .ok_or_else(|| unverified("it could not be resolved"))?
+            .to_string();
+        let answer = self
+            .client
+            .send_command(
+                "Runtime.callFunctionOn",
+                Some(json!({
+                    "objectId": pinned,
+                    "functionDeclaration": "function() { return this.ownerDocument === document ? self.origin : ''; }",
+                    "returnByValue": true,
+                })),
+                Some(session_id),
+            )
+            .await.map_err(|e| unverified(&e))?;
+        match answer["result"]["value"].as_str() {
+            Some(found) if found == origin => Ok(pinned),
+            Some("") => Err(refused("it belongs to another frame")),
+            None => Err(unverified("its document could not be read")),
+            Some(found) => Err(refused(&format!("it is {found}"))),
+        }
     }
 
     /// Deliver to an already-resolved file input, including an adapter's private
@@ -13377,33 +13496,43 @@ impl BrowserManager {
         files: &[String],
         session_id: &str,
     ) -> Result<UploadOutcome, String> {
+        self.deliver_files(input_object_id, files, session_id, false)
+            .await
+    }
+
+    /// `pinned`: name the input by its object, which dies with its document, and
+    /// not by a node number, which another renderer process may use again.
+    pub(crate) async fn deliver_files(
+        &self,
+        input_object_id: &str,
+        files: &[String],
+        session_id: &str,
+        pinned: bool,
+    ) -> Result<UploadOutcome, String> {
         // Reject a stale/non-file target before native input or byte streaming.
         self.count_file_input(input_object_id, session_id).await?;
-        let describe: Value = self
-            .client
-            .send_command(
-                "DOM.describeNode",
-                Some(json!({ "objectId": input_object_id })),
-                Some(session_id),
-            )
-            .await?;
-
-        let backend_node_id = describe
-            .get("node")
-            .and_then(|n| n.get("backendNodeId"))
-            .and_then(|v| v.as_i64())
-            .ok_or("Could not get backendNodeId for file input")?;
+        let target = if pinned {
+            json!({ "files": files, "objectId": input_object_id })
+        } else {
+            let describe: Value = self
+                .client
+                .send_command(
+                    "DOM.describeNode",
+                    Some(json!({ "objectId": input_object_id })),
+                    Some(session_id),
+                )
+                .await?;
+            let backend_node_id = describe
+                .get("node")
+                .and_then(|n| n.get("backendNodeId"))
+                .and_then(|v| v.as_i64())
+                .ok_or("Could not get backendNodeId for file input")?;
+            json!({ "files": files, "backendNodeId": backend_node_id })
+        };
 
         let set_files = self
             .client
-            .send_command(
-                "DOM.setFileInputFiles",
-                Some(json!({
-                    "files": files,
-                    "backendNodeId": backend_node_id,
-                })),
-                Some(session_id),
-            )
+            .send_command("DOM.setFileInputFiles", Some(target), Some(session_id))
             .await;
 
         let mut delivery = None;
@@ -13725,7 +13854,7 @@ impl BrowserManager {
     /// it. See `super::upload` for why the stream looks the way it does (#506).
     ///
     /// Returns what was delivered, for the reply.
-    async fn upload_files_via_page(
+    pub(crate) async fn upload_files_via_page(
         &self,
         object_id: String,
         files: &[String],
@@ -17687,6 +17816,8 @@ mod tests {
     fn test_to_ai_friendly_error_ignores_non_element_not_found() {
         let err = "Chrome not found. Install Chrome or use --executable-path.";
         assert_eq!(to_ai_friendly_error(err), err);
+        let origin = "upload_origin_unverified: invalid [intercept= selector";
+        assert_eq!(to_ai_friendly_error(origin), origin);
     }
 
     #[test]
@@ -18715,6 +18846,8 @@ mod relay_upload_tests {
         invalid_input: bool,
         native_error: Option<String>,
         native_calls: usize,
+        /// Parameters of the last `DOM.setFileInputFiles`.
+        native_params: Value,
         consumed_input: bool,
     }
     type Shared = Arc<std::sync::Mutex<Page>>;
@@ -18840,6 +18973,7 @@ mod relay_upload_tests {
                                 "DOM.setFileInputFiles" => {
                                     let mut p = page.lock().unwrap();
                                     p.native_calls += 1;
+                                    p.native_params = req["params"].clone();
                                     Err(p
                                         .native_error
                                         .clone()
@@ -18956,6 +19090,29 @@ mod relay_upload_tests {
             assert_eq!(result.delivery.as_ref().unwrap()["via"], "relay-stream");
             assert!(p.buffers.is_empty());
             drop(p);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// A node number can be used again by the next page's renderer; the checked
+    /// object cannot.
+    #[tokio::test]
+    async fn a_pinned_delivery_names_the_checked_object_and_no_node_number() {
+        for pinned in [true, false] {
+            let page = Arc::new(std::sync::Mutex::new(Page::default()));
+            let url = start(page.clone()).await;
+            let mgr = manager(&url).await;
+            let dir = scratch();
+            let (path, _) = file_of(&dir, "cover.png", 16);
+            mgr.deliver_files("OBJ", &[path.clone()], "S1", pinned)
+                .await
+                .unwrap();
+            let expected = if pinned {
+                json!({ "files": [path], "objectId": "OBJ" })
+            } else {
+                json!({ "files": [path], "backendNodeId": 42 })
+            };
+            assert_eq!(page.lock().unwrap().native_params, expected);
             let _ = std::fs::remove_dir_all(dir);
         }
     }

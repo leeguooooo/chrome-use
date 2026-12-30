@@ -451,6 +451,10 @@
         the command succeeds with a warning instead of falsely claiming that the page rejected the upload.
         A relative path is resolved against your working directory, and a path that is not a file fails
         with <code>upload_file_missing</code> before anything reaches the page.
+        With <code>--expect-origin https://example.com</code> the file goes only to an input in that site's own page.
+        Another site, or an input inside a same-process embedded frame, fails with <code>upload_origin_mismatch</code>.
+        A redirect in between makes the upload fail as well, and the new page gets nothing.
+        An input inside an out-of-process iframe is checked against that iframe's own site.
       </p>
 
       <div class="du-code">
@@ -458,7 +462,8 @@
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
           <span class="du-code-name">upload</span>
         </div>
-<pre><code><span class="du-prompt">$</span> chrome-use upload @e5 file1.pdf        <span class="du-cmt"># upload a file</span></code></pre>
+<pre><code><span class="du-prompt">$</span> chrome-use upload @e5 file1.pdf        <span class="du-cmt"># upload a file</span>
+<span class="du-prompt">$</span> chrome-use upload @e5 cover.png --expect-origin https://example.com  <span class="du-cmt"># only to this site</span></code></pre>
       </div>
 
       <div class="du-callout note">
