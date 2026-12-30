@@ -11092,6 +11092,24 @@ async fn e2e_upload_expect_origin_binds_the_file_to_the_checked_document() {
     );
     assert_eq!(count(&mut state, LENGTH).await, 0);
 
+    let mut optional = upload.clone();
+    optional["ifPresent"] = json!(true);
+    let denied = execute_command(&optional, &mut state).await;
+    assert_eq!(denied["success"], false, "{denied}");
+    assert!(denied["error"]
+        .as_str()
+        .unwrap()
+        .contains("upload_origin_mismatch"));
+    optional["expectOrigin"] = json!("null");
+    let invalid = execute_command(&optional, &mut state).await;
+    assert_eq!(invalid["success"], false, "{invalid}");
+    assert_eq!(count(&mut state, LENGTH).await, 0);
+    go(&mut state, good).await;
+    optional["expectOrigin"] = json!(good_origin);
+    optional["selector"] = json!("#absent");
+    let skipped = execute_command(&optional, &mut state).await;
+    assert_eq!(get_data(&skipped)["skipped"], true, "{skipped}");
+
     // The relay's way (the bytes streamed in and rebuilt there) on the pinned
     // element: the page itself sees the file and one `change`. Once the page has
     // gone elsewhere, not a byte is taken.

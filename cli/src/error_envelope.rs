@@ -99,6 +99,12 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
     }
     // Names two sites, whose words must not pick a class. The input is where it
     // is, so the same command gets the same answer.
+    if message.starts_with(crate::native::browser::UPLOAD_ORIGIN_UNVERIFIED) {
+        return ErrorMetadata {
+            code: "upload_origin_unverified",
+            retryable: false,
+        };
+    }
     if message.starts_with(crate::native::browser::UPLOAD_ORIGIN_MISMATCH) {
         return ErrorMetadata {
             code: "upload_origin_mismatch",

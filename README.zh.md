@@ -534,7 +534,7 @@ JSON 健康摘要只包含 `transportResponsive`、`hostDiagnostic`、`nativeHos
 单选框和开关仍可操作。`select` 退回 value setter 后会随后读回字段，选中了其他选项时以
 `select_wrong_option` 失败，`<select>` 被替换时以 `select_unconfirmed` 失败。`upload`
 按调用方当前工作目录解析相对路径，路径不是文件时在传给 Chrome 前以 `upload_file_missing`
-失败。`upload ... --expect-origin https://example.com` 只把文件交给该站点自己页面上的输入框，
+失败。`upload ... --expect-origin https://example.com` 只把文件交给该站点自己页面上的输入框，独立进程的 iframe 按自身来源校验，同进程的 iframe 会被拒绝。
 在别的站点上以 `upload_origin_mismatch` 失败；页面中途跳转时上传同样报错，新页面收不到文件。在未交接的会话上运行 `session done` 不会关闭任何标签，而是提示 `chrome-use --session <name> done`。
 
 如果会话里与网址匹配的标签都已被 Chrome 回收，`open <url>` 会在新后台标签里加载网址，

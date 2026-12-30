@@ -3754,7 +3754,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let result = match result {
-        Err(e) if if_present && is_element_absent_error(&e) => {
+        Err(e) if if_present && optional_target_missing(cmd, &e) => {
             Ok(json!({ "skipped": true, "reason": "target not present (--if-present)" }))
         }
         other => other,
@@ -16434,6 +16434,13 @@ async fn handle_form_fill(cmd: &Value, state: &DaemonState) -> Result<Value, Str
 /// failure). Used by the `--if-present`/`--optional` guards to skip rather than
 /// error. Matches the locator/resolve "not found" phrasings; deliberately does
 /// NOT match timeouts, navigation, or transport errors.
+fn optional_target_missing(cmd: &Value, e: &str) -> bool {
+    if cmd["action"] == "upload" && cmd.get("expectOrigin").is_some() {
+        return e.starts_with("Element not found:") || e.starts_with("Unknown ref:");
+    }
+    is_element_absent_error(e)
+}
+
 fn is_element_absent_error(e: &str) -> bool {
     let l = e.to_lowercase();
     l.contains("element not found")
@@ -21143,7 +21150,10 @@ async fn handle_upload(cmd: &Value, state: &DaemonState) -> Result<Value, String
     // Present but not a string must not read as "no origin asked for".
     let expect_origin = match cmd.get("expectOrigin") {
         None => None,
-        Some(v) => Some(v.as_str().ok_or("'expectOrigin' must be a string")?),
+        Some(v) => Some(
+            crate::commands::upload_origin(v.as_str().ok_or("'expectOrigin' must be a string")?)
+                .map_err(|_| "Invalid expectOrigin: expected a bare http(s) origin")?,
+        ),
     };
 
     let outcome = mgr
@@ -21152,7 +21162,7 @@ async fn handle_upload(cmd: &Value, state: &DaemonState) -> Result<Value, String
             &files,
             &state.ref_map,
             &state.iframe_sessions,
-            expect_origin,
+            expect_origin.as_deref(),
         )
         .await?;
     let mut result = json!({
@@ -32378,6 +32388,19 @@ mod tests {
 
     #[test]
     fn test_is_element_absent_error() {
+        let guarded = json!({"action":"upload","expectOrigin":"https://example.com"});
+        assert!(optional_target_missing(
+            &guarded,
+            "Element not found: #missing"
+        ));
+        for err in [
+            "upload_origin_mismatch: cannot find",
+            "upload_origin_unverified: Cannot find context",
+            "Cannot find context with specified id",
+            "Could not resolve object",
+        ] {
+            assert!(!optional_target_missing(&guarded, err));
+        }
         assert!(is_element_absent_error("Element not found in the page DOM"));
         assert!(is_element_absent_error("No element found for css 'x'"));
         assert!(is_element_absent_error("Unknown ref: e9"));

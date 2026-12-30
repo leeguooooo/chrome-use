@@ -35,13 +35,23 @@ const UPLOAD_USAGE: &str = "upload <selector> <files...> [--expect-origin <https
 /// The origin `upload --expect-origin` names: scheme and host (and port), as a
 /// page's own `origin` spells it. A path, a login or an unreadable value is
 /// refused rather than trimmed, so nobody believes the path was checked.
-fn upload_origin(value: &str) -> Result<String, ParseError> {
+pub(crate) fn upload_origin(value: &str) -> Result<String, ParseError> {
     let refused = || ParseError::InvalidValue {
         message: format!(
             "--expect-origin takes a site such as https://example.com, not \"{value}\""
         ),
         usage: UPLOAD_USAGE,
     };
+    let authority = value.split_once("://").ok_or_else(refused)?.1;
+    if authority.trim_end_matches('/').is_empty()
+        || authority
+            .strip_suffix('/')
+            .unwrap_or(authority)
+            .contains(['/', '@', '\\'])
+        || value.chars().any(char::is_whitespace)
+    {
+        return Err(refused());
+    }
     let url = url::Url::parse(value).map_err(|_| refused())?;
     let plain = matches!(url.scheme(), "http" | "https")
         && url.path() == "/"
@@ -1427,7 +1437,13 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 usage: UPLOAD_USAGE,
             })?;
             let mut args: Vec<&str> = rest[1..].to_vec();
-            let expect_origin = match args.iter().position(|a| *a == "--expect-origin") {
+            let expect_origin = match args
+                .iter()
+                .position(|a| *a == "--expect-origin" || a.starts_with("--expect-origin="))
+            {
+                Some(at) if args[at].starts_with("--expect-origin=") => {
+                    Some(upload_origin(args.remove(at).split_once('=').unwrap().1)?)
+                }
                 Some(at) => {
                     let value = args.get(at + 1).copied().unwrap_or("");
                     let origin = upload_origin(value)?;
@@ -1436,7 +1452,10 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                 }
                 None => None,
             };
-            if args.contains(&"--expect-origin") {
+            if args
+                .iter()
+                .any(|a| *a == "--expect-origin" || a.starts_with("--expect-origin="))
+            {
                 return Err(ParseError::InvalidValue {
                     message: "--expect-origin is given twice".to_string(),
                     usage: UPLOAD_USAGE,
@@ -6816,6 +6835,7 @@ mod tests {
         let parse = |s: &str| parse_command(&words(s), &default_flags());
         for line in [
             "upload @e1 /tmp/a.png --expect-origin https://Example.com:443",
+            "upload @e1 /tmp/a.png --expect-origin=https://example.com",
             "upload @e1 --expect-origin https://example.com/ /tmp/a.png",
         ] {
             let cmd = parse(line).unwrap();
@@ -6832,6 +6852,9 @@ mod tests {
             .is_none());
         for bad in [
             "upload @e1 a --expect-origin",
+            "upload @e1 a --expect-origin=null",
+            "upload @e1 a --expect-origin=https://a.com/..",
+            "upload @e1 a --expect-origin=https://a.com --expect-origin https://b.com",
             "upload @e1 a --expect-origin example.com",
             "upload @e1 a --expect-origin https://example.com/console",
             "upload @e1 a --expect-origin https://u@example.com",

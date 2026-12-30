@@ -3663,6 +3663,7 @@ pub(crate) fn diagnose_relay_timeout(error: &str, probe: &TabProbe) -> String {
 
 /// Converts common error messages into AI-friendly, actionable descriptions.
 /// Starts the refusal of `upload --expect-origin` on another site.
+pub(crate) const UPLOAD_ORIGIN_UNVERIFIED: &str = "upload_origin_unverified:";
 pub(crate) const UPLOAD_ORIGIN_MISMATCH: &str = "upload_origin_mismatch:";
 
 pub fn to_ai_friendly_error(error: &str) -> String {
@@ -13337,7 +13338,16 @@ impl BrowserManager {
 
         let (object_id, effective_session_id) =
             resolve_element_object_id(&self.client, session_id, ref_map, selector, iframe_sessions)
-                .await?;
+                .await
+                .map_err(|e| {
+                    if expect_origin.is_some()
+                        && !(e.starts_with("Element not found:") || e.starts_with("Unknown ref:"))
+                    {
+                        format!("{UPLOAD_ORIGIN_UNVERIFIED} {e}")
+                    } else {
+                        e
+                    }
+                })?;
 
         // The selector/ref may point at the *trigger* rather than the file input
         // itself — e.g. Element-Plus `<el-upload>` renders a `display:none`
@@ -13405,6 +13415,8 @@ impl BrowserManager {
         session_id: &str,
         origin: &str,
     ) -> Result<String, String> {
+        let unverified =
+            |why: &str| format!("{UPLOAD_ORIGIN_UNVERIFIED} {why}; nothing was uploaded");
         let refused = |found: &str| {
             format!(
                 "{UPLOAD_ORIGIN_MISMATCH} the file input is not in a page of {origin} ({found}); nothing was uploaded"
@@ -13417,20 +13429,22 @@ impl BrowserManager {
                 Some(json!({ "objectId": input_object_id })),
                 Some(session_id),
             )
-            .await?;
+            .await
+            .map_err(|e| unverified(&e))?;
         let backend_node_id = described["node"]["backendNodeId"]
             .as_i64()
-            .ok_or("Could not get backendNodeId for file input")?;
+            .ok_or_else(|| unverified("Could not get backendNodeId for file input"))?;
         let tree = self
             .client
             .send_command("Page.getFrameTree", None, Some(session_id))
-            .await?;
+            .await
+            .map_err(|e| unverified(&e))?;
         let frame_id = tree["frameTree"]["frame"]["id"]
             .as_str()
-            .ok_or_else(|| refused("its frame could not be read"))?;
+            .ok_or_else(|| unverified("its frame could not be read"))?;
         let context = super::element::isolated_frame_context(&self.client, session_id, frame_id)
             .await
-            .ok_or_else(|| refused("its page could not be checked"))?;
+            .ok_or_else(|| unverified("its page could not be checked"))?;
         let resolved = self
             .client
             .send_command(
@@ -13445,13 +13459,13 @@ impl BrowserManager {
             .await
             // Chrome will not hand a node to a context of another document.
             .map_err(|e| {
-                refused(&format!(
+                unverified(&format!(
                     "it belongs to another frame, or the page changed: {e}"
                 ))
             })?;
         let pinned = resolved["object"]["objectId"]
             .as_str()
-            .ok_or_else(|| refused("it could not be resolved"))?
+            .ok_or_else(|| unverified("it could not be resolved"))?
             .to_string();
         let answer = self
             .client
@@ -13464,10 +13478,11 @@ impl BrowserManager {
                 })),
                 Some(session_id),
             )
-            .await?;
+            .await.map_err(|e| unverified(&e))?;
         match answer["result"]["value"].as_str() {
             Some(found) if found == origin => Ok(pinned),
-            Some("") | None => Err(refused("it belongs to another frame")),
+            Some("") => Err(refused("it belongs to another frame")),
+            None => Err(unverified("its document could not be read")),
             Some(found) => Err(refused(&format!("it is {found}"))),
         }
     }

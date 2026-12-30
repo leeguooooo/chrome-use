@@ -814,7 +814,7 @@ fn extended_tools() -> Vec<Value> {
             "inputSchema": build_schema(obj(&[
                 ("selector", json!({ "type": "string", "description": "CSS selector or @ref of the file input." })),
                 ("files", json!({ "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Local file path(s) to attach." })),
-                ("expectOrigin", json!({ "type": "string", "description": "Site the file input must be on, such as https://example.com. Anything else is refused and gets no file, also when the page redirects meanwhile." })),
+                ("expectOrigin", json!({ "type": "string", "description": "Site the file input must be on, such as https://example.com. Anything else is refused and gets no file, also when the page redirects meanwhile. Out-of-process frames use their own origin. Same-process child frames are refused." })),
             ]), &["selector", "files"]),
         }),
         json!({
