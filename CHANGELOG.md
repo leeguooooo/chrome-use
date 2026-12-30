@@ -1,8 +1,27 @@
 # Changelog
 
-## 1.7.10
+## 1.7.11
 
 <!-- release:start -->
+### Security
+
+- **Local servers require an access token.** The dashboard, each session's stream server (HTTP API and WebSocket) and `chrome-use inspect` now answer only callers that present a token kept in a file private to your user, and refuse web pages from any other origin. Upgrade, then restart a dashboard that was started by an older version: `chrome-use dashboard stop`, then `chrome-use dashboard start`. `chrome-use doctor` points out one that still needs it.
+- **Extension pages are off limits to agents.** `tab new`, `click --new-tab` and direct relay clients can no longer open or drive the extension's own pages, and only you can answer a site approval request. The relay may withdraw one, not approve it. This part needs extension 0.7.3, which reaches you once the Chrome Web Store has reviewed it.
+
+### Changed
+
+- **Clients of the local HTTP API and WebSocket stream must send the token.** Read the file that `chrome-use stream status --json` reports as `tokenFile` and send `Authorization: Bearer <token>`; a WebSocket may use `?token=<token>`. Requests without it get HTTP 401. CLI and MCP use is unchanged.
+- **`chrome-use inspect` links work once.** Run the command again for a new one.
+- **`tab new example.com`** adds `https://` when the address has no scheme, as `open` does.
+
+### Contributors
+
+- @zmievsa
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.10
+
 ### Bug Fixes
 
 - **Windows password manager lookup** now finds `bwu.exe`, `bitwarden-use.exe` and `op.exe` on PATH during login (#1014).
@@ -10,7 +29,6 @@
 ### Contributors
 
 - @aristidew1
-<!-- release:end -->
 
 ## 1.7.9
 
