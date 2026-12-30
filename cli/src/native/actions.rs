@@ -18276,11 +18276,24 @@ async fn active_page_frame_ids(
     mgr: &BrowserManager,
     session_id: &str,
 ) -> Result<HashSet<String>, String> {
+    page_frames_before(
+        mgr,
+        session_id,
+        tokio::time::Instant::now() + Duration::from_secs(2),
+    )
+    .await
+}
+
+async fn page_frames_before(
+    mgr: &BrowserManager,
+    session_id: &str,
+    deadline: tokio::time::Instant,
+) -> Result<HashSet<String>, String> {
     let mut ids = HashSet::new();
     let probe = mgr
         .client
         .send_command_no_params("Page.getFrameTree", Some(session_id));
-    if let Ok(Ok(tree)) = tokio::time::timeout(Duration::from_secs(2), probe).await {
+    if let Ok(Ok(tree)) = tokio::time::timeout_at(deadline, probe).await {
         if let Some(root) = tree.get("frameTree") {
             collect_frame_tree_ids(root, &mut ids);
         }
@@ -24003,6 +24016,7 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         .filter(|&ms| ms > 0)
         .unwrap_or_else(|| state.timeout_ms(cmd));
 
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
     let (rx, pending) = mgr.client.subscribe_downloads();
     let destination = cmd
         .get("path")
@@ -24013,7 +24027,16 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         mgr.set_download_behavior(dir.to_str().ok_or("Invalid download directory")?)
             .await?;
     }
-    let frames = active_page_frame_ids(mgr, &session_id).await?;
+    // A navigation to a slow attachment can block Page.getFrameTree until
+    // Chrome recognizes the response. Keep listening within the same budget.
+    let frames = page_frames_before(mgr, &session_id, deadline).await;
+    let remaining = deadline
+        .saturating_duration_since(tokio::time::Instant::now())
+        .as_millis() as u64;
+    if remaining == 0 {
+        return Err(format!("Timeout waiting for download after {timeout_ms}ms"));
+    }
+    let frames = frames?;
     let (dir, dest) = destination
         .as_ref()
         .map(|(d, p)| (Some(d.as_path()), Some(p.as_path())))
@@ -24023,7 +24046,7 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
     await_cdp_download(
         rx,
         &session_id,
-        timeout_ms,
+        remaining,
         dir,
         dest,
         Some(&frames),
