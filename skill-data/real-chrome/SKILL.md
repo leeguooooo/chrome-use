@@ -218,9 +218,11 @@ session and connected browser endpoint, so interrupted cleanup can resume safely
 > On a miss, the error gives only the eligible tab count when available.
 > The session has no current tab. Check the selected profile and retry with
 > a distinctive part of the current URL or an attached tab's targetId.
-> If the task calls for listing tabs, check for `--host` in `chrome-use tab --help`
-> first. Older CLIs can ignore filters. Use `tab list --all --host docs.example`
-> to get a `chrome-tab:<id>` handle for a matching tab, even if it is unattached.
+> For all tabs, use `tab list --all`. To find tabs on a particular host, first
+> check that `chrome-use tab --help` lists `--host <hostname>`. Older CLIs can
+> ignore filters. For example, `tab list --all --host docs.example` lists tabs on
+> that host and its subdomains. Use the `chrome-tab:<id>` handle even for an
+> unattached tab.
 
 **Anti-detection ranking: this real logged-in Chrome (extension
 connect) > a headed launched browser > headless (forbidden).** A genuine human

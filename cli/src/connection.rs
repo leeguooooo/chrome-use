@@ -3442,18 +3442,40 @@ fn expected_tab_filters(cmd: &Value, session: &str) -> Result<Option<Value>, Str
     Ok(Some(filter.to_json()))
 }
 
+/// A pending command has no inventory or filter echo yet. Return just its
+/// approval metadata. A completed listing must echo the requested filters.
+pub(crate) fn check_tab_list_data(
+    data: &Value,
+    filters: &Value,
+) -> Result<Option<Value>, &'static str> {
+    if data["confirmation_required"] == true {
+        if data["confirmation_id"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty())
+            && data.get("browserTabs").is_none()
+            && data.get("tabs").is_none()
+        {
+            return Ok(Some(crate::native::script::approval_payload(data)));
+        }
+    } else if data.get("filters") == Some(filters) {
+        return Ok(None);
+    }
+    Err(
+        "tab list --all: the daemon did not confirm the requested filters. \
+         Listing withheld. Retry with a compatible daemon or --cdp.",
+    )
+}
+
 /// A stale capabilities file or a daemon replacement between check and send
 /// must not expose an unfiltered reply. Keep errors for passive recovery.
 fn check_tab_filters(expected: Option<&Value>, mut response: Response) -> Result<Response, String> {
     if let Some(filters) = expected {
         if !response.success {
             response.data = None;
-        } else if response.data.as_ref().and_then(|d| d.get("filters")) != Some(filters) {
-            return Err(
-                "tab list --all: the daemon did not confirm the requested filters. \
-                 Listing withheld. Retry with a compatible daemon or --cdp."
-                    .into(),
-            );
+        } else if let Some(gate) =
+            check_tab_list_data(response.data.as_ref().unwrap_or(&Value::Null), filters)?
+        {
+            response.data = Some(gate);
         }
     }
     Ok(response)
@@ -4224,6 +4246,36 @@ mod tests {
         let error = super::check_tab_filters(Some(&expected), error).unwrap();
         assert_eq!(error.error.as_deref(), Some("no browser"));
         assert!(error.data.is_none());
+    }
+
+    #[test]
+    fn filtered_inventory_preserves_pending_approval_without_tab_data() {
+        let filters = json!({"host":["docs.example"]});
+        let check = |data| {
+            super::check_tab_filters(
+                Some(&filters),
+                Response {
+                    success: true,
+                    data: Some(data),
+                    ..Default::default()
+                },
+            )
+        };
+        let gate = json!({
+            "confirmation_required": true, "confirmation_id": "list-1",
+            "action": "tab_list", "category": "tab_list",
+            "description": "Run the requested command", "requestedActions": ["tab_list"]
+        });
+        let mut pending = gate.clone();
+        pending["extra"] = json!("unrelated");
+        assert_eq!(check(pending).unwrap().data, Some(gate.clone()));
+        assert!(check(json!({"confirmation_required":true})).is_err());
+        for field in ["browserTabs", "tabs"] {
+            let mut mixed = gate.clone();
+            mixed[field] = json!([{"title":"unrelated"}]);
+            mixed["filters"] = filters.clone();
+            assert!(check(mixed).is_err());
+        }
     }
 
     #[test]

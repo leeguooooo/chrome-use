@@ -510,6 +510,8 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃。仍有记录无法了结时，先看 `tab list`，要留的标签用 `keep` 留下，再运行 `chrome-use session stop <session> --force`：它再试一次关闭标签，关不掉的只放弃记录，标签保持打开。 |
 | `chrome-use session prune` | 停止所有会话守护进程并关闭它们打开的标签。超过一天没用的会话文件会在守护进程启动时清理，`session prune` 也会清理；仍拥有、保留或借出标签的会话，以及没有关闭的 `--launch` 会话不清理。`AGENT_BROWSER_SESSION_GC_TTL_SECS` 改时长（秒），设 `0` 只关闭自动清理。 |
 
+`tab list --all --owner self` 在只读查询时也会列出已认领的标签页，前提是浏览器和目标 ID 均与本会话的认领记录匹配。若 daemon 要求审批，CLI 和 MCP 会先返回 `confirmation_id` 等审批信息，等待审批时不返回标签列表。
+
 `set device "iPhone 13"` 使用 390 × 844 CSS 视口、3× 缩放和 iOS 15 用户代理。
 `set device off`（别名 `reset`、`none`，也可写 `device off`）清除当前标签页的设备尺寸、
 用户代理和触摸模拟覆盖，新标签页也不再继承模拟的用户代理。

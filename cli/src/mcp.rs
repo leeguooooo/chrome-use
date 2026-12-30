@@ -2123,11 +2123,24 @@ fn checked_tab_result(expected: Option<&Value>, result: Value) -> Value {
         && structured["stdout"]
             .as_str()
             .is_some_and(|s| s.trim().is_empty());
-    if failed_before_output
-        || reply["data"].get("filters") == Some(filters)
-        || (reply["success"] == false && reply["data"].is_null())
-    {
+    if failed_before_output || (reply["success"] == false && reply["data"].is_null()) {
         return result;
+    }
+    if reply["success"] == true {
+        match crate::connection::check_tab_list_data(&reply["data"], filters) {
+            Ok(None) => return result,
+            Ok(Some(gate)) => {
+                // Rebuild all three copies: text, raw stdout and parsed response.
+                return tool_result_from_run(CliRun {
+                    exit_code: structured["exitCode"]
+                        .as_i64()
+                        .and_then(|n| n.try_into().ok()),
+                    stdout: json!({"success":true, "data":gate}).to_string(),
+                    stderr: String::new(),
+                });
+            }
+            Err(_) => {}
+        }
     }
     json!({
         "isError": true,
@@ -3237,6 +3250,20 @@ mod tests {
         }
         let valid = child(json!({"browserTabs":[], "filters": filters}));
         assert_eq!(checked_tab_result(expected.as_ref(), valid.clone()), valid);
+        let mut gate = json!({
+            "confirmation_required": true, "confirmation_id": "list-1",
+            "action": "tab_list", "approval": "user", "site": "docs.example"
+        });
+        let approval = child(gate.clone());
+        gate["extra"] = json!("unrelated");
+        let held = checked_tab_result(expected.as_ref(), child(gate.clone()));
+        assert_eq!(held, approval, "only approval metadata should reach MCP");
+        gate["browserTabs"] = json!([{"title":"unrelated"}]);
+        gate["filters"] = filters;
+        let blocked = checked_tab_result(expected.as_ref(), child(gate));
+        assert_eq!(blocked["isError"], true);
+        assert!(blocked.get("structuredContent").is_none());
+        assert!(!blocked.to_string().contains("unrelated"));
         let error = json!({"isError":true,"structuredContent":{"response":{"success":false,"error":"no daemon"}}});
         assert_eq!(checked_tab_result(expected.as_ref(), error.clone()), error);
         let plain = child(json!({"browserTabs":[]}));

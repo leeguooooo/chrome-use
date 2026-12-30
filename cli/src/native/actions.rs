@@ -17176,6 +17176,7 @@ async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         };
         passive = Some(BrowserManager::connect_cdp_for_inventory(&endpoint).await?);
     }
+    let passive_session = passive.as_ref().map(|_| state.session_id.as_str());
     let mgr = state
         .browser
         .as_mut()
@@ -17190,7 +17191,7 @@ async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             .and_then(Value::as_u64)
             .map(|n| n as usize)
             .unwrap_or(super::browser::ALL_TABS_DEFAULT_LIMIT);
-        let mut out = mgr.list_all_tabs(limit, &filter).await?;
+        let mut out = mgr.list_all_tabs(limit, &filter, passive_session).await?;
         if cmd.get("full").and_then(Value::as_bool) == Some(true) {
             out["full"] = json!(true);
         }

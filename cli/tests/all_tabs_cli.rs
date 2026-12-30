@@ -1395,6 +1395,44 @@ fn direct_cdp_listing_is_observation_and_force_works_in_place() {
 }
 
 #[test]
+fn passive_listings_recognize_adoptions_without_granting_close_rights() {
+    for (relay, handle) in [(false, "UB"), (true, "chrome-tab:102")] {
+        let (fake, url) = Fake::start(relay, relay_profile(), CAPS_0534);
+        let d = Daemon::start("at-passive-adopt", &url, relay);
+        d.ok(&["tab", "new", "https://mine.example/"]);
+        d.ok(&["tab", "adopt", handle]);
+        let mark = fake.mark();
+        let list = |owner| {
+            d.ok(&[
+                "--cdp",
+                &url,
+                "tab",
+                "list",
+                "--all",
+                "--owner",
+                owner,
+                "--host",
+                "docs.example",
+            ])
+        };
+        let mine = list("self");
+        assert_eq!(handles(&mine), [handle], "{mine}");
+        let adopted = &mine["data"]["browserTabs"][0];
+        assert_eq!(adopted["owner"]["kind"], "self");
+        assert_eq!(adopted["ownership"], "adopted");
+        assert!(adopted.get("tabId").is_none());
+        assert!(adopted.get("needsForce").is_none());
+        assert_eq!(list("user")["data"]["total"], 0);
+        no_touch(&fake.since(mark), "listing a recorded adoption");
+        d.ok(&["done"]);
+        assert!(
+            fake.open("UB"),
+            "a passive listing made an adopted tab closable"
+        );
+    }
+}
+
+#[test]
 fn direct_cdp_filters_before_the_pre_cap() {
     let mut tabs: Vec<Tab> = (0..1005)
         .map(|i| {

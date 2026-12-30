@@ -423,8 +423,9 @@
         接管的标签页留在原处，保留原来的分组状态。
         找不到匹配项时，会话没有当前标签页，报错只显示候选标签的数量（如有）。
         请核对选用的 Chrome 配置文件，再用当前网址中有辨识度的片段重试。扩展已连接的标签页也可以用 <code>targetId</code>。
-        如果任务需要列出标签页，先确认 <code>chrome-use tab --help</code> 列出了 <code>--host</code>，旧版 CLI 可能忽略筛选条件。
-        用 <code>tab list --all --host docs.example</code> 查找匹配的标签页，返回的 <code>chrome-tab:&lt;id&gt;</code> 句柄也能精确指定尚未连接的标签页。
+        需要查看全部标签页时，用 <code>tab list --all</code>。按主机名查找时，先确认 <code>chrome-use tab --help</code>
+        列出了 <code>--host &lt;hostname&gt;</code>，旧版 CLI 可能忽略筛选条件。例如，<code>tab list --all --host docs.example</code>
+        只列出该主机及其子域的标签页。返回的 <code>chrome-tab:&lt;id&gt;</code> 句柄也能精确指定尚未连接的标签页。
       </p>
 
       <div class="du-code">

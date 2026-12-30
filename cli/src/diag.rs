@@ -2301,7 +2301,7 @@ pub(crate) fn list_all_tabs(
         .map_err(|_| "tab list --all: diagnostic connection timed out".to_string())??;
         let mut out = tokio::time::timeout(
             Duration::from_secs(15),
-            manager.list_all_tabs(limit, filter),
+            manager.list_all_tabs(limit, filter, Some(&flags.session)),
         )
         .await
         .map_err(|_| "tab list --all: inventory timed out".to_string())??;

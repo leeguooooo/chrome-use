@@ -2075,7 +2075,7 @@ impl TabListFilter {
                     .filter(|s| !s.trim().is_empty() && !s.starts_with('-'))
                     .ok_or_else(|| format!("tab list --all: --{key} needs a value"))?;
                 match key {
-                    "match" => filter.match_terms.push(value.to_lowercase()),
+                    "match" => filter.match_terms.push(fold_tab_text(value)),
                     "host" => filter.hosts.push(normalize_host_filter(value)?),
                     _ => match value {
                         "self" | "session" | "user" => filter.owners.push(value.to_string()),
@@ -2103,8 +2103,8 @@ impl TabListFilter {
     /// Whether a row's original title and url pass the text and host filters.
     pub(crate) fn matches_text(&self, title: &str, url: &str) -> bool {
         if !self.match_terms.is_empty() {
-            let title = title.to_lowercase();
-            let url = url.to_lowercase();
+            let title = fold_tab_text(title);
+            let url = fold_tab_text(url);
             if !self
                 .match_terms
                 .iter()
@@ -2145,6 +2145,18 @@ impl TabListFilter {
         }
         Value::Object(out)
     }
+}
+
+/// Substring matching needs the same mapping at every position. Lowercasing
+/// whole strings would turn Σ into ς at the end of ΟΣ but σ on its own.
+fn fold_tab_text(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .collect()
 }
 
 /// Validate one `--host` value as a single hostname, not a URL or wildcard.
@@ -2205,7 +2217,8 @@ pub(crate) fn session_is_live(session: &str) -> bool {
 /// What this session holds of one tab, for `tab list --all`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HeldTab {
-    pub tab_ref: String,
+    /// Only a live page has a session-local tab reference.
+    pub tab_ref: Option<String>,
     pub target_id: String,
     /// `created`, `adopted` or `foreign` (seen by the session, not owned).
     pub ownership: &'static str,
@@ -2235,7 +2248,9 @@ pub(crate) fn finish_all_tabs_row(
     }
     let owner = all_tabs_row_owner(held, foreign);
     if let Some(held) = held {
-        row["tabId"] = json!(held.tab_ref);
+        if let Some(tab_ref) = &held.tab_ref {
+            row["tabId"] = json!(tab_ref);
+        }
         row["ownership"] = json!(held.ownership);
         if held.ownership != "foreign" && held.forced {
             row["forced"] = json!(true);
@@ -6168,7 +6183,7 @@ impl BrowserManager {
     /// This session's view of `page` for `tab list --all`.
     fn held_tab(&self, page: &PageInfo) -> HeldTab {
         HeldTab {
-            tab_ref: format_tab_id(page.tab_id),
+            tab_ref: Some(format_tab_id(page.tab_id)),
             target_id: page.target_id.clone(),
             ownership: tab_ownership(
                 self.browser_process.is_none(),
@@ -6191,9 +6206,31 @@ impl BrowserManager {
         &self,
         limit: usize,
         filter: &TabListFilter,
+        passive_session: Option<&str>,
     ) -> Result<Value, String> {
         let limit = limit.clamp(1, ALL_TABS_MAX_LIMIT);
-        let records = crate::connection::created_targets_by_other_sessions(&self.session_name());
+        // A passive connection has no pages. Match this session's adoptions
+        // to the browser for display only, without changing manager rights.
+        let mut adoptions = HashMap::new();
+        if let Some(session) = passive_session {
+            for target_id in crate::connection::read_adopted_targets(session, &self.ws_url) {
+                if !self.created_targets.contains(&target_id) {
+                    adoptions.insert(
+                        target_id.clone(),
+                        HeldTab {
+                            tab_ref: None,
+                            target_id,
+                            ownership: "adopted",
+                            forced: false,
+                        },
+                    );
+                }
+            }
+        }
+        let session = self.session_name();
+        let records = crate::connection::created_targets_by_other_sessions(
+            passive_session.unwrap_or(&session),
+        );
         // Whether each session the records name is running, asked once.
         let live: HashMap<String, bool> = records
             .values()
@@ -6202,10 +6239,11 @@ impl BrowserManager {
             .map(|session| (session.clone(), session_is_live(session)))
             .collect();
         let mut out = if self.via_relay() {
-            self.list_all_tabs_relay(limit, &records, &live, filter)
+            self.list_all_tabs_relay(limit, &records, &live, filter, &adoptions)
                 .await
         } else {
-            self.list_all_tabs_cdp(limit, &records, &live, filter).await
+            self.list_all_tabs_cdp(limit, &records, &live, filter, &adoptions)
+                .await
         }?;
         if !filter.is_empty() {
             out["filters"] = filter.to_json();
@@ -6219,6 +6257,7 @@ impl BrowserManager {
         records: &HashMap<String, String>,
         live_sessions: &HashMap<String, bool>,
         filter: &TabListFilter,
+        adoptions: &HashMap<String, HeldTab>,
     ) -> Result<Value, String> {
         let live = |s: &str| live_sessions.get(s).copied().unwrap_or(false);
         let tabs = self
@@ -6308,27 +6347,22 @@ impl BrowserManager {
                     .get("groupId")
                     .and_then(Value::as_i64)
                     .filter(|g| *g >= 0);
-                let foreign = if holdings
-                    .attached
+                let target = holdings.attached.get(&id);
+                let held = held
                     .get(&id)
-                    .is_some_and(|target| self.created_targets.contains(target))
-                {
+                    .or_else(|| target.and_then(|t| adoptions.get(t)));
+                let foreign = if target.is_some_and(|t| self.created_targets.contains(t)) {
                     TabOwner::This
                 } else {
                     holdings.owner_of(id, group, records, live)
                 };
-                let owner = all_tabs_row_owner(held.get(&id), foreign);
+                let owner = all_tabs_row_owner(held, foreign);
                 if !filter.matches_owner(&owner) {
                     return None;
                 }
                 Some((
                     tab,
-                    relay_all_tabs_row(
-                        tab,
-                        held.get(&id),
-                        holdings.attached.get(&id).map(String::as_str),
-                        owner,
-                    )?,
+                    relay_all_tabs_row(tab, held, target.map(String::as_str), owner)?,
                 ))
             })
             .collect();
@@ -6367,6 +6401,7 @@ impl BrowserManager {
         records: &HashMap<String, String>,
         live_sessions: &HashMap<String, bool>,
         filter: &TabListFilter,
+        adoptions: &HashMap<String, HeldTab>,
     ) -> Result<Value, String> {
         let live = |s: &str| live_sessions.get(s).copied().unwrap_or(false);
         let result: GetTargetsResult = self
@@ -6389,7 +6424,9 @@ impl BrowserManager {
             if !filter.matches_text(&target.title, &target.url) {
                 continue;
             }
-            let held = held_targets.get(target.target_id.as_str());
+            let held = held_targets
+                .get(target.target_id.as_str())
+                .or_else(|| adoptions.get(&target.target_id));
             let foreign = if self.created_targets.contains(&target.target_id) {
                 TabOwner::This
             } else {
@@ -18637,7 +18674,7 @@ mod first_tab_custody_tests {
                 .unwrap();
             assert_eq!(manager.page_count(), 0);
             let inventory = manager
-                .list_all_tabs(200, &TabListFilter::default())
+                .list_all_tabs(200, &TabListFilter::default(), None)
                 .await
                 .unwrap();
             assert_eq!(inventory["total"], targets.len());
@@ -18882,7 +18919,7 @@ mod all_tabs_tests {
     #[test]
     fn the_sessions_own_tab_needs_no_force() {
         let held = HeldTab {
-            tab_ref: "t2".to_string(),
+            tab_ref: Some("t2".to_string()),
             target_id: "T2".to_string(),
             ownership: "created",
             forced: false,
@@ -19048,6 +19085,18 @@ mod all_tabs_tests {
     }
 
     #[test]
+    fn substring_matches_do_not_depend_on_the_position_of_greek_sigma() {
+        for term in ["Σ", "σ", "ς"] {
+            let filter = TabListFilter::from_command(&json!({"all":true, "match":[term]})).unwrap();
+            assert!(filter.matches_text("ΟΣ", ""));
+            assert!(filter.matches_text("ος", ""));
+            assert!(filter.matches_text("", "https://example.com/ΟΣ"));
+            assert!(!filter.matches_text("Ο", ""));
+            assert_eq!(filter.to_json()["match"], json!(["σ"]));
+        }
+    }
+
+    #[test]
     fn host_filter_matches_exact_host_and_dot_boundary_subdomains_only() {
         let filter = TabListFilter {
             hosts: vec!["example.com".to_string()],
@@ -19209,7 +19258,7 @@ mod all_tabs_tests {
             relay_all_tabs_row(&chrome_tab(id, window, index), None, None, owner).unwrap()
         };
         let held = HeldTab {
-            tab_ref: "t1".to_string(),
+            tab_ref: Some("t1".to_string()),
             target_id: "M".to_string(),
             ownership: "created",
             forced: false,
@@ -19872,6 +19921,7 @@ mod acting_target_tests {
                 &HashMap::new(),
                 &HashMap::new(),
                 &TabListFilter::default(),
+                &HashMap::new(),
             )
             .await
             .unwrap();
@@ -20284,6 +20334,7 @@ mod acting_target_tests {
                     &HashMap::new(),
                     &HashMap::new(),
                     &TabListFilter::default(),
+                    &HashMap::new(),
                 )
                 .await
                 .unwrap();

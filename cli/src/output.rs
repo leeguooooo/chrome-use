@@ -5629,11 +5629,13 @@ Every tab (`tab list --all`):
   Supply nonblank text that does not start with a hyphen.
   `--host <hostname>` matches the host and its subdomains on a dot boundary.
   `--owner self|session|user` selects this session, other sessions, or the user.
+  `self` includes tabs this session created or adopted on this browser.
   Combine different filters to narrow the result. Repeat one for alternatives.
   Filters run before clipping and `--limit`. The counts refer to matches.
   Direct CDP sorts the first 1000 matches. `windowsPartial` means the window
   count is a lower bound. A running daemon must advertise tab-list-filters
   and confirm the requested filters before the CLI shows the result.
+  If approval is pending, the reply gives a confirmation ID before any listing.
 
 Reading another tab without selecting it first:
   read --tab t1, extract --tab t1 ..., snapshot --tab t1, get text h1 --tab t1

@@ -79,10 +79,10 @@ In a project group, `session name <title>` sets the shared label. Check
 `renamedExistingGroup` for best-effort renames of open groups (`core/commands`).
 
 `tab list` shows stable ids. Use `tab select t2` or `open --new-tab <url>`.
-Run `wait --text` in the background. Use `--activate`,
-`--front` or `bringToFront` only when the user asks to see the tab. Never touch
-tabs you didn't open or adopt. Filter `tab list --all` with `--match`, `--host`
-or `--owner` (`core/tabs` covers `--force`).
+Keep `wait --text` in the background. Use `--activate`, `--front` or
+`bringToFront` only when asked to show the tab. Never touch tabs you didn't open or adopt.
+Filter `tab list --all` (`--match`, `--host`, `--owner`) only if
+`chrome-use tab --help` lists `--host <hostname>`. See `core/tabs` for `--force`.
 
 **End every task that opened tabs with `done`.** Decide yourself; do not ask.
 In the user's browser, `done --keep <tab>` (repeatable, bare for active)

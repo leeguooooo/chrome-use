@@ -518,9 +518,11 @@
         <code>--host &lt;主机名&gt;</code> 匹配该主机名及其子域。例如 <code>docs.example</code> 匹配
         <code>www.docs.example</code>，排除 <code>baddocs.example</code>。
         <code>--owner self|session|user</code> 依次指本会话、其他会话或用户。不同条件须同时满足，同一参数的多个值匹配任一即可。
+        只读查询时，若浏览器和目标 ID 均与本会话的认领记录匹配，已认领的标签页也归入 <code>self</code>。
         筛选在显示裁剪和 <code>--limit</code> 之前进行，<code>total</code>、<code>shown</code>、<code>omitted</code> 均按匹配结果计数。
         直连 CDP 对前 1,000 个匹配项排序。<code>windowsPartial</code> 表示窗口数仅为下限。
         若使用运行中的 daemon，CLI 只在其声明 <code>tab-list-filters</code> 且回传的条件一致时展示筛选结果。
+        若 daemon 要求审批，CLI 和 MCP 会先返回 <code>confirmation_id</code> 等审批信息，等待审批时不返回标签列表。
         URL 按 Chrome 原样给出，可能带会话 token。
        扩展重启时保留会话标签页。Chrome 替换休眠标签后，确认新标签身份再沿用原编号。列出全部标签时会复核未加载标签的休眠状态，不激活页面。
        扩展已跟随到的替换标签按本会话的编号列出。</p>
