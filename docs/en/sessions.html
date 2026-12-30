@@ -77,7 +77,7 @@
       <div class="du-callout note">
         <p>With ab-connect 0.5.50+, a native host disconnect schedules a first retry after 1 second. Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; confirmation resets the backoff. Chrome's alarm remains the worker-restart fallback. Command and event waits end when the old socket closes, even while a session or inspector holds its client. Old replies are not replayed into a replacement host; reconnect rebuilds current validated tab records. Failed sends or lost replies report <code>action_outcome_unknown</code> with <code>retryable: false</code>. Inspect the page before repeating an interrupted write.</p>
         <p>For stale ownership records with only a targetId and no tab identity, <code>close --forget-untracked</code> explicitly abandons untracked records omitted by two valid Chrome registry reads. It never guesses another tab to close. JSON <code>ownershipDropped</code> names those records; <code>verifiedAbsent: false</code> and <code>tabClosureUnverified: true</code> mean the original tabs were not confirmed closed. Ordinary close remains strict, with one exception: a record taken over from an ended session of the project, with no tab id, is dropped by <code>close</code> and <code>done</code> themselves after the same two reads, and listed in <code>ownershipDropped</code>, never as closed. Requires the extension relay and refuses a tab argument or <code>--all</code>.</p>
-        <p>If recovery leaves an unverified record, inspect <code>tab list</code> in the same session. Stop sending commands to let the relay daemon exit after its idle timeout (10 minutes by default unless changed or disabled). This preserves ownership and does not confirm tab closure.</p>
+        <p>If a record still cannot be settled, look at <code>tab list</code>, then run <code>chrome-use session stop &lt;session&gt; --force</code>: it ends the session, drops its record of every tab still listed and leaves those tabs open.</p>
         <div class="du-callout-title">ℹ️ Know which path you're on</div>
         <code>state save</code> / <code>--state</code> / <code>--session-name</code> are for the browsers chrome-use
         <strong>launches itself</strong> and for <code>--session</code> <strong>isolated browsers</strong> — those
@@ -364,7 +364,7 @@
       </p>
       <p>
         <code>chrome-use --session work session name --json</code> reads the name set by the
-        <code>work</code> session. Keep global options first on v1.7.10 and earlier, where trailing
+        <code>work</code> session. Keep global options first on v1.7.11 and earlier, where trailing
         values can overwrite the name. Use trailing global options or a literal title such as
         <code>session name -- --draft</code> only if <code>chrome-use session --help</code>
         documents the separator.

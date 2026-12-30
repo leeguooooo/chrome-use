@@ -102,7 +102,7 @@ chrome-use 让**任意** agent（Claude Code、Cursor、Codex、你自己的脚�
 
 每个项目拿到**自己的彩色标签组** `✦ <项目名>`：项目是工作目录所在的 git 仓库，否则是工作目录（侧栏对话若有项目文件夹且该文件夹存在，就用它）。同一项目的会话共用这个组；会话一直留在它第一次加入的组里，之后从别的项目再用也不变。Chrome 的标签组只在一个窗口内，所以项目的标签分在两个窗口时，每个窗口各有一个组；一个窗口里也可能有这个项目的不止一个组，比如改名之后。扩展怎样找组、怎样改名，见会话指南。默认每个 `--session` 只操作自己的标签：它打开的标签（放进组里）、用 `tab adopt` 或 `--tab <handle> --force` 拿到的标签（留在原处），以及 daemon 启动时它的记录里写着的标签（包括同项目已结束的会话打开的标签）。daemon 启动时已经记在项目名下、但没有任何记录写着的标签（比如别的会话收养的标签，或你自己的标签进了这个组）只列出、不操作：会话没有自己的标签时，页面命令直接报错，不会落到这类标签上，要用 `tab adopt` 才能拿。daemon 运行期间才加入项目的标签（比如会话自己的操作弹出的标签），会在重新读取标签时（比如 `tab list`）拿走。仍在工作的别的会话打开的标签、留给用户的标签（比如用 `keep` 留下的），不管在哪里都不拿。由 `chrome-use adopt <spec>` 启动的 daemon 启动时只拿它指明的那个标签；会话之前已加入项目组的，之后重新读取标签时照上面的规则拿，以这种方式启动的新会话则不加入项目组，而是用以会话命名的组。其他标签只有用针对那个标签的命令才会拿到：`tab adopt` 收养用户的或别的会话的标签（那个会话在运行也一样），`--tab <handle> --force`（在用户要求时用）原地拿到它，并在上面执行这条命令。之后的命令不用再指明，也能操作这个标签。会话收养的标签只能操作、不能关闭；`tab close <handle> --force`（同样在用户要求时用）关闭不属于本会话的标签。所以不同会话的 agent 可以同时共用同一个真实浏览器；除了上面这些情况，谁也不会操作别人的标签，也不动你自己的标签页。会话依次取自 `--session`、`AGENT_BROWSER_SESSION`、配置里的 `session`（当前目录下的 `chrome-use.json` 优先于 `~/.chrome-use/config.json`；`--config` 或 `AGENT_BROWSER_CONFIG` 指定的文件取代这两个）。`AGENT_BROWSER_SESSION` 设为空值时，配置里的 `session` 也会被跳过。否则 chrome-use 按 agent 的 id（比如 Codex 的 `CODEX_THREAD_ID`）派生稳定的会话，没有的话按终端的 id（比如 `TMUX_PANE`），再没有就用 `default` 会话。落到同一个会话的 agent（比如共用配置里的会话的，或同一个终端窗格里两个没有 agent id 的）共用它的 daemon 和当前标签，所以要给它们各用一个不同的 `--session`。会话命名、`session list` / `stop` / `prune`、所有权交接与 daemon 恢复见[会话指南](https://chrome-use.leeguoo.com/sessions.html)。
 
-用 `chrome-use --session work session name --json` 查看会话自己设的 `name` 和编组时使用的 `label`。v1.7.10 及更早版本请把全局选项放在命令前面，写在后面的选项值可能覆盖会话名。加入项目组后，`chrome-use --session work session name "查订单"` 会更新共享组名，并请求 Chrome 给已打开的组改名。`chrome-use --session work session name --clear` 只清除这个会话设的名字。
+用 `chrome-use --session work session name --json` 查看会话自己设的 `name` 和编组时使用的 `label`。v1.7.11 及更早版本请把全局选项放在命令前面，写在后面的选项值可能覆盖会话名。加入项目组后，`chrome-use --session work session name "查订单"` 会更新共享组名，并请求 Chrome 给已打开的组改名。`chrome-use --session work session name --clear` 只清除这个会话设的名字。
 
 ## 安装
 
@@ -502,7 +502,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use auth login --bwu --passkey` | 在 `--launch` 浏览器中用 passkey 登录（bwu 0.9.0+） |
 | `chrome-use auth login --1password [--item <id\|name>]` | 从 1Password 填写当前登录页（用户名、密码和 TOTP；不含 passkey） |
 | `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；中断的写操作须先检查页面再决定是否重复 |
-| `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃 恢复后仍有无法确认的记录时，在同一会话查看 `tab list`。停止发送命令，等待中继守护进程空闲退出（默认 10 分钟，可修改或禁用）。退出后保留归属记录，无法据此确认标签已关闭。 |
+| `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃。仍有记录无法了结时，先看 `tab list`，再运行 `chrome-use session stop <session> --force`：结束会话，放弃它对仍列出的全部标签的归属记录，这些标签保持打开。 |
 
 `set device "iPhone 13"` 使用 390 × 844 CSS 视口、3× 缩放和 iOS 15 用户代理。
 `set device off`（别名 `reset`、`none`，也可写 `device off`）清除当前标签页的设备尺寸、

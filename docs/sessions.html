@@ -77,7 +77,7 @@
       <div class="du-callout note">
         <p>ab-connect 0.5.50+ 在 native host 断线后，首次重试定时为 1 秒；连续失败按 2、4、8、16 秒退避，最多 30 秒，确认连接后重置。Chrome alarm 仍用于恢复重启的 worker。旧 socket 关闭时，命令与事件等待会结束，session 或 inspector 保留旧 client 也不会维持失效的事件流。旧回复不重放到新 host，重连时重建当前已核验的标签记录。发送失败或回复丢失报告 <code>action_outcome_unknown</code> 和 <code>retryable: false</code>。中断的写操作须先检查页面，再决定是否重复。</p>
         <p>旧归属记录只有 targetId、没有标签身份，导致 close 一直无法完成时，可显式运行 <code>close --forget-untracked</code>。它仅放弃两次有效 Chrome registry 查询都未列出的无身份记录，不猜测或关闭其他标签。JSON 的 <code>ownershipDropped</code> 列出放弃的记录，<code>verifiedAbsent: false</code> 和 <code>tabClosureUnverified: true</code> 表示原来的标签未被确认关闭。普通 close 仍保留严格核验，只有一个例外：从项目里已结束会话接手、没有标签 id 的记录，在同样两次查询都未列出后由 <code>close</code> 和 <code>done</code> 自行放弃，同样列在 <code>ownershipDropped</code>，不算作已关闭。该选项仅用于扩展中继，不能与单个标签或 <code>--all</code> 合用。</p>
-        <p>恢复后仍有无法确认的记录时，在同一会话查看 <code>tab list</code>。停止发送命令，等待中继守护进程空闲退出（默认 10 分钟，可修改或禁用）。退出后保留归属记录，无法据此确认标签已关闭。</p>
+        <p>仍有记录无法了结时，先看 <code>tab list</code>，再运行 <code>chrome-use session stop &lt;session&gt; --force</code>：结束会话，放弃它对仍列出的全部标签的归属记录，这些标签保持打开。</p>
         <div class="du-callout-title">ℹ️ 先分清哪条路径</div>
         <code>state save</code> / <code>--state</code> / <code>--session-name</code> 是给 chrome-use <strong>自己启动的浏览器</strong>和 <code>--session</code> <strong>隔离浏览器</strong>用的——它们开局没有登录态，得靠状态文件跨运行续上。走<strong>扩展连接</strong>驱动你<strong>真实 Chrome</strong> 时用不到这些：登录态本来就在你真实 profile 里、原生持久化，重启也还在。见 <a href="/real-chrome.html">真实 Chrome</a>。
       </div>
@@ -312,7 +312,7 @@
       </p>
       <p>
         <code>chrome-use --session work session name --json</code> 查询 <code>work</code> 会话自己设的名字。
-        v1.7.10 及更早版本请把全局选项放在命令前面，写在后面的选项值可能覆盖会话名。
+        v1.7.11 及更早版本请把全局选项放在命令前面，写在后面的选项值可能覆盖会话名。
         确认 <code>chrome-use session --help</code> 写明支持分隔符后，才可以把全局选项写在后面，
         或用 <code>session name -- --draft</code> 设置以短横线开头的名字。
         <code>session name --clear</code> 只清除本会话设的名字，项目共享的组名会保留。

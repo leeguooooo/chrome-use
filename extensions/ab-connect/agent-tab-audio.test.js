@@ -4,6 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { resolveSessionTab } from './tab-liveness.js';
 import { isRelayTimeoutError } from './relay-timeout.js';
+import { isAgentGroupTitle } from './restored-groups.js';
 import {
   createTaskTabAudio,
   MUTE_TASK_TABS,
@@ -136,7 +137,7 @@ test('missing mute metadata cannot erase an automatic mute record', async () => 
 });
 
 // Run the actual extension command paths with a synthetic Chrome boundary.
-function handoff({ groupId = -1, ungroup = async () => {}, detach = async () => {}, save = async () => {} } = {}) {
+function handoff({ groupId = -1, groupTitle = '', ungroup = async () => {}, detach = async () => {}, save = async () => {} } = {}) {
   const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
   const section = (start, end) => {
     const from = source.indexOf(start);
@@ -149,10 +150,11 @@ function handoff({ groupId = -1, ungroup = async () => {}, detach = async () => 
   const context = vm.createContext({
     chrome: {
       tabs: { ungroup, get: async id => ({ ...await tabs.get(id), groupId }) },
+      tabGroups: { get: async () => ({ title: groupTitle }) },
       debugger: { detach },
       storage: { local: { set: save }, session: { set: save } },
     },
-    taskTabAudio: audio, UnverifiedTaskAudioError, ownedTabs,
+    taskTabAudio: audio, UnverifiedTaskAudioError, ownedTabs, isAgentGroupTitle,
     agentPopups: new Set(), navigationPopups: new Set(), releasedTabs: new Set(),
     AGENT_POPUPS_KEY: 'popups', NAVIGATION_POPUPS_KEY: 'navigation',
     loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
@@ -163,7 +165,7 @@ function handoff({ groupId = -1, ungroup = async () => {}, detach = async () => 
     resolveSessionTab, sessionToTab: new Map(), childSessionToTab: new Map(),
     tabForTarget: () => null,
   });
-  vm.runInContext(section('async function persistOwnedTabs(', '// A tab in a group'), context);
+  vm.runInContext(section('async function persistOwnedTabs(', '// Closing an agent tab ungroups'), context);
   vm.runInContext(section('function persistAgentPopups(', 'function logTaskAudioError'), context);
   vm.runInContext(section('async function releaseTaskTab(', '// The queue bounds'), context);
   vm.runInContext(section('function guardTab(', 'async function dispatchToTab('), context);
@@ -205,6 +207,24 @@ test('a tab outside extension ownership is neither ungrouped nor detached', asyn
   assert.equal((await send('ABExt.ungroupTab', personalId)).reason, 'not-owned');
   assert.equal((await send('ABExt.releaseOwnedTab', personalId)).reason, 'not-owned');
   assert.deepEqual(calls, []);
+});
+
+test('an agent tab the owned set no longer lists still leaves the agent group', async () => {
+  // After an extension update the owned set is empty; a popup may be known
+  // only as the agent's.
+  for (const viaPopup of [false, true]) {
+    const calls = [];
+    const { send, ownedTabs, context } = handoff({
+      ungroup: id => calls.push(id), groupId: 42, groupTitle: viaPopup ? 'Mine' : '✦ work',
+    });
+    ownedTabs.clear();
+    if (viaPopup) context.agentPopups.add(taskId);
+    const reply = await send('ABExt.ungroupTab');
+    assert.equal(reply.reason, undefined);
+    assert.equal(reply.targetId, 'T1');
+    assert.equal(reply.audioRestored, null);
+    assert.deepEqual(calls, [taskId]);
+  }
 });
 
 test('the extension keeps ownership and attachment until release restores audio', async () => {

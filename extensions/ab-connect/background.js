@@ -1754,15 +1754,20 @@ async function handleForwardCdpCommand(msg) {
     if (byTarget != null && byTarget !== tabId) {
       return { released: false, tabId, reason: 'target-mismatch' };
     }
-    if (!ownedTabs.has(tabId) && !navigationPopups.has(tabId)) {
-      return { released: false, tabId, reason: 'not-owned' };
-    }
-    if (method === 'ABExt.ungroupTab') {
-      const audioRestored = await restoreTaskAudio(tabId);
+    // The tab id is a replacement's after Chrome swapped a discarded tab, so
+    // the reply also names the target it answers for.
+    const about = tid ? { targetId: tid } : {};
+    const owned = ownedTabs.has(tabId) || navigationPopups.has(tabId);
+    if (method === 'ABExt.ungroupTab' && (owned || agentPopups.has(tabId) || await tabInAgentGroup(tabId))) {
+      // An update clears the owned set under a running session, and a popup may
+      // be known only as the agent's: both still leave the agent's group. Audio
+      // is ours to restore only on a tab the extension owns.
+      const audioRestored = owned ? await restoreTaskAudio(tabId) : null;
       const ungrouped = await ungroupTaskTab(tabId);
-      return { tabId, ungrouped, audioRestored };
+      return { ...about, tabId, ungrouped, audioRestored };
     }
-    return releaseTaskTab(tabId);
+    if (!owned) return { ...about, released: false, tabId, reason: 'not-owned' };
+    return { ...about, ...await releaseTaskTab(tabId) };
   }
 
   // Relabel this session's existing tab group. `session name` writes the new

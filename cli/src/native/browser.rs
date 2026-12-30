@@ -288,11 +288,23 @@ impl CloseReport {
         // An old identity is still evidence of ownership even if the relay
         // could not follow a replacement. Do not offer a target-only recovery.
         let untracked = |t: &Value| t.get("tabId").is_none();
-        let cannot_forget = self.unverified.iter().any(untracked)
+        let replaced = |t: &Value| {
+            untracked(t)
+                && t.get("reason").and_then(Value::as_str) == Some(REPLACEMENT_NOT_FOLLOWED)
+        };
+        let has_untracked = self.unverified.iter().any(untracked);
+        let cannot_forget = has_untracked
             && (recovery_requested
-                || self.unverified.iter().filter(|t| untracked(t)).all(|t| {
-                    t.get("reason").and_then(Value::as_str) == Some(REPLACEMENT_NOT_FOLLOWED)
-                }));
+                || self
+                    .unverified
+                    .iter()
+                    .filter(|t| untracked(t))
+                    .all(replaced));
+        let session = DAEMON_SESSION.get().map_or("<session>", String::as_str);
+        let give_up = format!(
+            "`chrome-use session stop {session} --force` ends the session: it drops its record of \
+             every tab still listed and leaves those tabs open. Look at `chrome-use tab list` first"
+        );
         let closed_now = self.closed_and_already_gone().0.len();
         let total = self.tabs_closed.len() + self.still_open.len() + self.unverified.len();
         let mut parts = Vec::new();
@@ -320,7 +332,7 @@ impl CloseReport {
                     TAB_PRESENCE_MIN_EXTENSION_VERSION
                 ));
             }
-            if !cannot_forget && self.unverified.iter().any(untracked) {
+            if !cannot_forget && has_untracked {
                 parts.push(
                     "an (untracked tab) is a tab this session's ownership record still lists \
                      but no open tab of this session matches, so only its target id is known \
@@ -345,14 +357,21 @@ impl CloseReport {
         // send the agent round the same `close` again.
         let only_untracked = self.still_open.is_empty()
             && !self.unverified.is_empty()
-            && self.unverified.iter().all(|t| t.get("tabId").is_none());
-        if cannot_forget {
+            && self.unverified.iter().all(untracked);
+        if only_untracked && cannot_forget {
+            let next = if self.unverified.iter().any(replaced) {
+                format!(
+                    "Chrome replaced a tab and its replacement could not be found, so it may \
+                     still be open and `close` cannot settle its record. {give_up}"
+                )
+            } else {
+                format!(
+                    "the remaining records could not be checked. Retry `chrome-use close` once; \
+                     if they are still named, {give_up}"
+                )
+            };
             return format!(
-                "close incomplete: remaining ownership records cannot be dropped automatically. \
-                 A replacement tab may still exist. Inspect `chrome-use tab list` in this session. \
-                 To let the relay daemon exit, stop sending commands to this session for its idle \
-                 timeout (10 minutes by default unless changed or disabled). Idle exit keeps \
-                 tab ownership and does not confirm closure. {}. {} closed and verified absent.",
+                "close incomplete: {next}. {}. {} closed and verified absent.",
                 parts.join("; "),
                 closed_now
             );
@@ -369,9 +388,16 @@ impl CloseReport {
                 closed_now
             );
         }
-        let next = "The session and its tab ownership were kept: retry `chrome-use close`; run \
+        let mut next =
+            "The session and its tab ownership were kept: retry `chrome-use close`; run \
              `chrome-use tab list` to see the tabs, or `chrome-use tab <id>` then \
-             `chrome-use keep` to leave one to the user.";
+             `chrome-use keep` to leave one to the user."
+                .to_string();
+        if cannot_forget {
+            next.push_str(&format!(
+                " If only an (untracked tab) is left after that, {give_up}."
+            ));
+        }
         format!(
             "close incomplete: {}. {} closed and verified absent. {next}",
             parts.join("; "),
@@ -1450,14 +1476,23 @@ pub const NO_CURRENT_TAB_NEXT: &str = "Nothing was adopted, and this session has
 /// The session whose adoption record this daemon keeps: the daemon's own.
 fn adoption_session() -> Option<String> {
     #[cfg(test)]
-    if let Some(session) = TEST_ADOPTION_SESSION.lock().ok().and_then(|g| g.clone()) {
+    if let Some(session) = TEST_ADOPTION_SESSION.with_borrow(Clone::clone) {
         return Some(session);
     }
     DAEMON_SESSION.get().cloned()
 }
 
 #[cfg(test)]
-static TEST_ADOPTION_SESSION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+thread_local! {
+    static TEST_ADOPTION_SESSION: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Name the session whose adoption record this test's daemons read and write.
+#[cfg(test)]
+pub(crate) fn adoption_session_for_test(session: Option<&str>) {
+    TEST_ADOPTION_SESSION.set(session.map(str::to_string));
+}
 
 fn no_current_tab_path() -> Option<std::path::PathBuf> {
     let session = DAEMON_SESSION.get()?;
@@ -14721,10 +14756,24 @@ mod honest_close_tests {
             };
             let error = report.incomplete_error(requested);
             assert!(!error.contains("--forget-untracked"), "{error}");
-            assert!(error.contains("idle timeout"), "{error}");
+            assert!(error.contains("session stop"), "{error}");
+            assert!(error.contains("--force"), "{error}");
             assert!(error.contains("tab list"), "{error}");
             assert!(error.contains(reason), "{error}");
+            let replaced = reason == super::REPLACEMENT_NOT_FOLLOWED;
+            assert_eq!(error.contains("Retry `chrome-use close` once"), !replaced);
         }
+        // A tab that is still open keeps its own way forward.
+        let mixed = CloseReport {
+            still_open: vec![json!({"tabId": "t3", "targetId": "A", "reason": "open"})],
+            unverified: vec![json!({"targetId": "C", "reason": super::REPLACEMENT_NOT_FOLLOWED})],
+            ..Default::default()
+        };
+        let error = mixed.incomplete_error(false);
+        assert!(error.contains("retry `chrome-use close`"), "{error}");
+        assert!(error.contains("chrome-use keep"), "{error}");
+        assert!(error.contains("--force"), "{error}");
+        assert!(!error.contains("--forget-untracked"), "{error}");
     }
 
     #[test]
@@ -18162,7 +18211,7 @@ mod first_tab_custody_tests {
         guard.remove("XDG_RUNTIME_DIR");
         let (chrome, url) = start().await;
         chrome.0.lock().unwrap().targets = vec!["USER".to_string()];
-        *TEST_ADOPTION_SESSION.lock().unwrap() = Some("adopter".to_string());
+        adoption_session_for_test(Some("adopter"));
 
         // First daemon: nothing recorded, so the tab is listed, not driven;
         // `tab adopt` takes it and the record keeps it.
@@ -18183,11 +18232,11 @@ mod first_tab_custody_tests {
         let active = second.active_session_id().map(str::to_string);
 
         // Another session on the same browser does not inherit it.
-        *TEST_ADOPTION_SESSION.lock().unwrap() = Some("someone-else".to_string());
+        adoption_session_for_test(Some("someone-else"));
         relay_for_test(true);
         let other = BrowserManager::connect_cdp(&url).await;
         relay_for_test(false);
-        *TEST_ADOPTION_SESSION.lock().unwrap() = None;
+        adoption_session_for_test(None);
         let other = other.unwrap();
 
         assert!(owned.contains("USER"), "{owned:?}");

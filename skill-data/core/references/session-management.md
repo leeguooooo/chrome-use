@@ -108,7 +108,7 @@ One exception: a record taken over from an ended session that has no tab id is
 dropped by `close`/`done` itself when the same two reads omit its target. Such
 targets are listed in `ownershipDropped` and never in `tabsClosed`.
 
-If recovery leaves an unverified record, inspect `tab list` in the same session. Stop sending commands to let the relay daemon exit after its idle timeout (10 minutes by default unless changed or disabled). This preserves ownership and does not confirm tab closure.
+If a record still cannot be settled, look at `tab list`, then run `chrome-use session stop <session> --force`: it ends the session, drops its record of every tab still listed and leaves those tabs open.
 
 After upgrading with Chrome open, the running native host may still be the
 previous binary. Installed-file checks do not refresh it. When agent sessions

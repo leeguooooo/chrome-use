@@ -8496,7 +8496,18 @@ fn done_handoff(
     let mut row = json!({ "targetId": target, "wasOwned": true });
     let tab_id = super::browser::relay_chrome_tab_id(session);
     let mut unsupported = Vec::new();
+    // ab-connect 0.7.3 and older answer `{ungrouped: <tab id>}` and
+    // `{released: true, tabId}`: the steps ran, their outcomes are not told.
+    let old_reply = |r: &Result<Value, String>, key: &str| {
+        r.as_ref()
+            .is_ok_and(|v| v.get("audioRestored").is_none() && !v[key].is_null())
+    };
+    let unreported = old_reply(&group, "ungrouped")
+        && release
+            .as_ref()
+            .is_ok_and(|v| v["released"] == true && v.get("detached").is_none());
     let mut reply = |method: &'static str, result: Result<Value, String>| match result {
+        Ok(v) if v["targetId"] == target => v,
         Ok(v) if tab_id.is_some() && v["tabId"].as_i64() == tab_id => v,
         Ok(v) if v["released"] == false && v["reason"] == "not-attached" => {
             json!({"released": false, "reason": "not-attached"})
@@ -8552,8 +8563,16 @@ fn done_handoff(
         match value.as_bool() {
             Some(true) => {}
             Some(false) => issues.push(format!("{label} failed")),
+            None if unreported => {}
             None => issues.push(format!("{label} unverified")),
         }
+    }
+    if unreported {
+        issues.push(
+            "this chrome-use extension does not report the handoff steps; update it to have \
+             them confirmed"
+                .to_string(),
+        );
     }
     if !issues.is_empty() {
         notes.push(format!("{target} kept: {}", issues.join(", ")));
@@ -8617,6 +8636,15 @@ async fn handle_done(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
             // lent or the agent adopted is the user's already and stays as it
             // is; a blank tab is nothing the user needs.
             if !owned.contains(&target_id) {
+                if session
+                    .as_deref()
+                    .is_some_and(|s| crate::connection::read_kept_tabs(s).contains_key(&target_id))
+                {
+                    notes.push(format!(
+                        "{target_id} was already kept by an earlier command"
+                    ));
+                    continue;
+                }
                 notes.push(format!(
                     "{target_id} left open as it was: it is not a tab this session opened, so \
                      `done` neither kept nor closed it"
@@ -8659,7 +8687,19 @@ async fn handle_done(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
             kept.push(done_handoff(&target, &session, group, release, &mut notes));
         }
     }
-    let mut out = handle_close(&json!({ "action": "close" }), state).await?;
+    let mut out = match handle_close(&json!({ "action": "close" }), state).await {
+        Ok(out) => out,
+        // The kept tabs are already the user's; only the rest is unfinished.
+        Err(error) if !kept.is_empty() => {
+            let names: Vec<&str> = kept.iter().filter_map(|k| k["targetId"].as_str()).collect();
+            let mut said = format!("{error} Already kept for the user: {}.", names.join(", "));
+            if !notes.is_empty() {
+                said.push_str(&format!(" {}.", notes.join("; ")));
+            }
+            return Err(said);
+        }
+        Err(error) => return Err(error),
+    };
     out["done"] = json!(true);
     out["kept"] = json!(kept);
     if !notes.is_empty() {
@@ -30109,6 +30149,30 @@ mod tests {
         );
         assert_eq!(restored["audioRestored"], true);
         assert!(notes.is_empty());
+        // Chrome replaced the tab: another id, the same target.
+        let replaced = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"targetId":"T1","tabId":8,"ungrouped":true,"audioRestored":true})),
+            Ok(
+                json!({"targetId":"T1","tabId":8,"released":true,"audioRestored":true,"detached":true}),
+            ),
+            &mut notes,
+        );
+        assert_eq!(replaced["ungrouped"], true);
+        assert!(notes.is_empty(), "{notes:?}");
+        // The published extension: one note, not one per step.
+        let published = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"ungrouped":7})),
+            Ok(json!({"released":true,"tabId":7})),
+            &mut notes,
+        );
+        assert!(published["detached"].is_null());
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("update it"), "{notes:?}");
+        assert!(!notes[0].contains("unverified"), "{notes:?}");
     }
 
     #[tokio::test]
@@ -31310,8 +31374,8 @@ mod tests {
         assert_eq!(state.active_frame_id.as_deref(), Some("frame-1"));
     }
 
-    /// A relay that drops its first connection when asked for the page's
-    /// title, and answers on the next one.
+    /// A relay that drops its first connection when a command reaches the page,
+    /// and answers on the next one.
     #[tokio::test]
     async fn a_read_is_repeated_once_when_the_relay_connection_drops() {
         use crate::native::browser::{relay_for_test, PageInfo};
@@ -31327,8 +31391,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
         guard.remove("XDG_RUNTIME_DIR");
+        crate::native::browser::adoption_session_for_test(Some("reader"));
         for (action, extra, connections, success) in [
-            ("evaluate", json!({"script":"document.title"}), 1, false),
+            (
+                "evaluate",
+                json!({"script":"document.querySelector('#x').click()"}),
+                1,
+                false,
+            ),
             ("innertext", json!({"selector":"#x"}), 2, true),
         ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -31343,7 +31413,7 @@ mod tests {
                     while let Some(Ok(Message::Text(raw))) = socket.next().await {
                         let request: Value = serde_json::from_str(&raw).unwrap();
                         let method = request["method"].as_str().unwrap();
-                        if nth == 0 && method == "Runtime.evaluate" {
+                        if nth == 0 && raw.contains("#x") {
                             break;
                         }
                         let target = json!({"targetId":"T1","type":"page","url":"https://a.test/","title":"A","attached":true});
@@ -31357,8 +31427,8 @@ mod tests {
                                 json!({"frameTree":{"frame":{"id":"main","url":"https://a.test/"}}})
                             }
                             "Page.createIsolatedWorld" => json!({"executionContextId":42}),
-                            "Runtime.evaluate" => {
-                                json!({"result":{"type":"string","value":"read"}})
+                            "Runtime.evaluate" | "Runtime.callFunctionOn" => {
+                                json!({"result":{"type":"string","value":"read","objectId":"o1"}})
                             }
                             _ => json!({}),
                         };
@@ -31384,6 +31454,8 @@ mod tests {
             )
             .await;
             browser.reown_target("T1").unwrap();
+            let tab = HashSet::from(["T1".to_string()]);
+            crate::connection::write_adopted_targets("reader", &endpoint, &tab, &tab).unwrap();
             let mut state = DaemonState::new();
             state.browser = Some(browser);
             let mut cmd = extra;
