@@ -131,8 +131,14 @@ fn format_stream_status_text(action: Option<&str>, data: &serde_json::Value) -> 
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
 
+            let token = data
+                .get("tokenFile")
+                .and_then(|v| v.as_str())
+                .map(|path| format!("\nAccess token: {path}"))
+                .unwrap_or_default();
+
             Some(format!(
-                "Streaming enabled on ws://127.0.0.1:{port}\nConnected: {connected}\nScreencasting: {screencasting}"
+                "Streaming enabled on ws://127.0.0.1:{port}\nConnected: {connected}\nScreencasting: {screencasting}{token}"
             ))
         }
         _ => None,
@@ -4889,7 +4895,8 @@ chrome-use inspect link|unlink|list - Route Inspect & Ask requests to a session
 Starts a local WebSocket proxy and opens Chrome's DevTools frontend in your
 default browser. The proxy routes DevTools traffic through the daemon's
 existing CDP connection, so both DevTools and chrome-use commands work
-simultaneously.
+simultaneously. The printed link works once; run the command again for a
+new one.
 
 Usage: chrome-use inspect
 
@@ -6327,6 +6334,11 @@ or a Coder workspace URL. The browser stays on the dashboard origin;
 session tabs, status, and stream traffic are proxied internally, so
 session ports do not need to be exposed.
 
+Every API request needs the dashboard's access token, as
+'Authorization: Bearer <token>' (or '?token=<token>' on a WebSocket). 'start'
+reports the file that holds it; each start makes a new one. List a reverse
+proxy's hostname in AGENT_BROWSER_DASHBOARD_ALLOWED_HOSTS.
+
 Options:
   --port <n>           Port for the dashboard server (default: 4848)
 
@@ -6481,6 +6493,9 @@ Notes:
   - WebSocket clients trigger frame streaming automatically.
   - The same localhost port exposes the versioned HTTP API at /api/v1.
     POST /api/v1/command accepts the daemon command JSON used by CLI/MCP.
+  - Clients need the access token in the file 'stream status' reports, as
+    'Authorization: Bearer <token>', or as '?token=<token>' on the WebSocket
+    address. A restarted daemon has a new token.
   - 'screencast_start' and 'screencast_stop' still control explicit CDP screencasts.
   - Streaming is always enabled. Set AGENT_BROWSER_STREAM_PORT to bind to a
     specific port instead of the default OS-assigned port.
@@ -8645,7 +8660,7 @@ mod tests {
 
     #[test]
     fn test_format_stream_status_text_for_enabled_stream() {
-        let data = json!({
+        let mut data = json!({
             "enabled": true,
             "port": 9223,
             "connected": true,
@@ -8657,6 +8672,13 @@ mod tests {
         assert_eq!(
             rendered,
             "Streaming enabled on ws://127.0.0.1:9223\nConnected: true\nScreencasting: false"
+        );
+
+        data["tokenFile"] = json!("/run/x.stream-token");
+        let rendered = super::format_stream_status_text(Some("stream_status"), &data).unwrap();
+        assert!(
+            rendered.ends_with("\nAccess token: /run/x.stream-token"),
+            "{rendered}"
         );
     }
 

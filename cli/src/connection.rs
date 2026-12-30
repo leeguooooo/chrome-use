@@ -11,6 +11,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use crate::native::local_auth::{dashboard_token_path, session_token_path};
+
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 
@@ -1548,6 +1550,7 @@ fn cleanup_stale_runtime_files(session: &str) {
     ));
     let stream_path = get_socket_dir().join(format!("{}.stream", session));
     let _ = fs::remove_file(&stream_path);
+    let _ = fs::remove_file(session_token_path(&get_socket_dir(), session));
     // Drop the ownership sidecar too (issue #89): a dead session's handoff
     // state must not leak into a fresh same-named session, which would start
     // silently blocked. Absence ⇒ agent-owned, the right default.
@@ -1750,6 +1753,7 @@ pub fn walk_daemons() -> DaemonInventory {
                     inventory.dashboard = Some(DashboardInfo { pid, alive });
                     if !alive {
                         let _ = fs::remove_file(entry.path());
+                        let _ = fs::remove_file(dashboard_token_path(&get_socket_dir()));
                         inventory.cleaned.push(CleanedSession {
                             name: "dashboard".to_string(),
                             reason: CleanReason::DashboardGone,
