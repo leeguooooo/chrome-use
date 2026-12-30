@@ -99,3 +99,10 @@ debug = 0
 debug-assertions = false
 overflow-checks = false
 incremental = false
+
+# The panel service fingerprints its own executable before it answers. Hashing
+# an unoptimized 130 MB test binary with an unoptimized sha2 took 3.2 s on an
+# M3 and, on hosted Intel Macs, ran past the service's 8 s start limit; this
+# takes 0.3 s. The ci profile inherits it.
+[profile.dev.package.sha2]
+opt-level = 3
