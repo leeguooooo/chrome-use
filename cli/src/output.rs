@@ -5364,6 +5364,9 @@ Operations:
                              picked. Prefer the id: positions shift
   adopt <url|targetId> [--activate]
                              Attach an existing tab without navigating it
+                             On the relay, use a URL substring, an attached
+                             tab's targetId or a `chrome-tab:<id>` handle.
+                             A miss gives the eligible tab count when available.
   --force                    With --activate: bring the tab forward even though
                              another session's tab is in front of that window
                              (refused without it, since that tab would be hidden)
@@ -7416,8 +7419,11 @@ Tabs:
                              and the app links to it (falls back to navigating)
   adopt <url|targetId>       Read a PRE-EXISTING tab (the user's own, or another
                              session's) WITHOUT opening a new one — matches by URL
-                             substring or stable targetId, then drives it. e.g.
+                             substring, attached tab's targetId or a relay
+                             handle (`chrome-tab:<id>`), then drives it. e.g.
                              `adopt "github.com/owner/repo"`
+                             On a miss, the error gives the eligible tab count
+                             when available and the session has no current tab.
 
 Diff:
   diff snapshot              Compare current vs last snapshot

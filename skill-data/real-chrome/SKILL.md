@@ -220,10 +220,12 @@ session and connected browser endpoint, so interrupted cleanup can resume safely
 > **Need to read a tab the user already has open?** Use `chrome-use adopt
 > <url-substring|targetId>` — it finds that pre-existing tab (the user's own, or
 > another session's) across groups and drives it **without opening a new tab**.
-> e.g. `adopt "claude.ai/design"` then `snapshot`/`eval`/`get text` on it. On no
-> match it errors and lists the tabs it can see. This is the explicit, opt-in way
-> through the isolation above (it tags the adopted tab into your group). Great for
-> "read/extract from the page I'm looking at" without disturbing it.
+> e.g. `adopt "claude.ai/design"` then `snapshot`/`eval`/`get text` on it.
+> On a miss, the error gives only the eligible tab count when available.
+> The session has no current tab. Check the selected profile and retry with
+> a distinctive part of the current URL or an attached tab's targetId.
+> If the task calls for listing tabs, `tab list --all` gives a `chrome-tab:<id>`
+> handle that also works for an unattached tab.
 
 **Anti-detection ranking: this real logged-in Chrome (extension
 connect) > a headed launched browser > headless (forbidden).** A genuine human

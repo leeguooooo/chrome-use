@@ -464,9 +464,12 @@
       <p>
         Need to read a tab the user already has open? Use <code>chrome-use adopt &lt;url-substring|targetId&gt;</code>—it
         finds that existing tab across tab groups (the user's own, or another session's) and drives it, <strong>without
-        opening a new tab</strong>. When nothing matches it errors and lists the tabs it can see. This is the explicit,
-        opt-in way to cross the isolation layer above: your session drives the adopted tab, which stays where it
-        is, in its existing tab group or ungrouped.
+        opening a new tab</strong>. The adopted tab stays where it is, in its existing group or ungrouped.
+        If nothing matches, the session has no current tab. The error gives only the eligible tab count
+        when available. Check the selected Chrome profile and retry with a distinctive part of the current
+        URL or an attached tab's <code>targetId</code>. If the task calls for listing tabs,
+        <code>tab list --all</code> gives a <code>chrome-tab:&lt;id&gt;</code> handle that also works
+        for an unattached tab.
       </p>
 
       <div class="du-code">

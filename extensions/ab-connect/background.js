@@ -1798,13 +1798,8 @@ async function handleForwardCdpCommand(msg) {
     return { applied: await cursorOverlay.visible(tabId, !!params?.visible) };
   }
 
-  // On-demand adopt of a PRE-EXISTING tab (the user's own, or another session's).
-  // Since we no longer eagerly attach the user's tabs (banner!), `adopt <spec>`
-  // can't find them via the already-attached target list — so discover by
-  // chrome.tabs metadata (no debugger, no banner), and attach ONLY the one match
-  // (which announces it to the daemon and makes it ours). `spec` is a targetId or
-  // a URL substring. On no match, return the candidate URLs so the daemon can
-  // print a useful error.
+  // On-demand adoption and release of existing tabs.
+
   // Attach exactly one tab by Chrome tab id (#456): a pop-up the session's own
   // tab opened. No URL lookup, so no other tab can be attached in its place.
   // Not persisted into ownedTabs, like the onCreated pop-up path.
@@ -1856,26 +1851,32 @@ async function handleForwardCdpCommand(msg) {
     });
   }
 
+  // Search live tab metadata so discovery needs no debugger on the user's
+  // tabs. Only the match is attached. On a miss send just the eligible count.
   if (method === 'ABExt.adoptByUrl') {
     const spec = String(params?.spec || '').trim();
     const specL = spec.toLowerCase();
-    let all = [];
+    let all;
     try {
       all = await chrome.tabs.query({});
-    } catch {}
+    } catch {
+      throw new Error('tab search failed');
+    }
+    if (!Array.isArray(all)) throw new Error('tab search failed');
     const candidates = all.filter((t) => eligible(t));
-    // Prefer an already-attached target whose id matches; else match a tab URL.
-    const match =
+    // Prefer an attached targetId. An empty substring would match every URL.
+    const match = spec && (
       candidates.find((t) => tabs.get(t.id)?.targetId === spec) ||
-      candidates.find((t) => (t.url || '').toLowerCase().includes(specL));
-    if (!match || !match.id) {
-      const extra = await buildHelloIdentity();
-      return {
-        targetId: null,
-        candidates: candidates.map((t) => ({ url: t.url || '', title: t.title || '' })),
-        profileId: extra.profileId || null,
-        profileEmail: extra.profileEmail || null,
-      };
+      candidates.find((t) => t.url.toLowerCase().includes(specL))
+    );
+    if (!match) {
+      const candidateCount = candidates.length;
+      // Older daemons read a missing candidates array as zero tabs. Until
+      // they all understand the count, send them the same fact as an error.
+      if (params?.acceptsCandidateCount !== true) {
+        throw new Error(`no open tab matching the request (eligible tabs: ${candidateCount})`);
+      }
+      return { targetId: null, candidateCount };
     }
     guardTab(match.id, agentSession);
     const entry = await attachTab(match.id); // attaches + announces attachedToTarget
