@@ -94,7 +94,7 @@ worker. Command and event waits end when their socket closes, even if a session
 or inspector still holds the old client. Old replies are not queued into a
 replacement host; reconnect rebuilds current validated tab records.
 Send failures and lost command replies report `action_outcome_unknown` with
-`retryable: false`, because earlier parts of the operation may already have run.
+`retryable: false`, because earlier parts of the operation may already have run. On the extension relay, a read-only command whose reply is lost reconnects and reads again once by itself.
 For an interrupted write, inspect the page before deciding whether to repeat it.
 
 If `close` remains incomplete because an old ownership record has only a
@@ -108,7 +108,7 @@ One exception: a record taken over from an ended session that has no tab id is
 dropped by `close`/`done` itself when the same two reads omit its target. Such
 targets are listed in `ownershipDropped` and never in `tabsClosed`.
 
-If a record still cannot be settled, look at `tab list`, then run `chrome-use session stop <session> --force`: it ends the session, drops its record of every tab still listed and leaves those tabs open.
+If a record still cannot be settled, look at `tab list` and `keep` any tab worth saving, then run `chrome-use session stop <session> --force`: it tries once more to close the tabs, drops the record of any it could not close and leaves those open.
 
 After upgrading with Chrome open, the running native host may still be the
 previous binary. Installed-file checks do not refresh it. When agent sessions

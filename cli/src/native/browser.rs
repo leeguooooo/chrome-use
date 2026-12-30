@@ -302,8 +302,9 @@ impl CloseReport {
                     .all(replaced));
         let session = DAEMON_SESSION.get().map_or("<session>", String::as_str);
         let give_up = format!(
-            "`chrome-use session stop {session} --force` ends the session: it drops its record of \
-             every tab still listed and leaves those tabs open. Look at `chrome-use tab list` first"
+            "`chrome-use session stop {session} --force` ends the session: it tries once more \
+             to close its tabs, then drops the record of any it could not close and leaves those \
+             open. Look at `chrome-use tab list` first and `chrome-use keep` a tab to save"
         );
         let closed_now = self.closed_and_already_gone().0.len();
         let total = self.tabs_closed.len() + self.still_open.len() + self.unverified.len();

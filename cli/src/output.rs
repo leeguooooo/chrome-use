@@ -4869,10 +4869,11 @@ Options:
                       no tab identity after two valid registry absence reads.
                       No tab closure is claimed for dropped records. Refuses
                       with --all or a tab argument; requires the relay.
-                      If a record still cannot be settled, look at tab list,
-                      then run `session stop <session> --force`: it ends the
-                      session, drops its record of every tab still listed
-                      and leaves those tabs open.
+                      If a record still cannot be settled, look at tab list
+                      and keep any tab worth saving, then run
+                      `session stop <session> --force`: it tries once more to
+                      close the tabs, drops the record of any it could not
+                      close and leaves those open.
                       Records taken over from an ended session of the
                       project need no flag: `close` and `done` drop them
                       after the same two reads (`ownershipDropped`).

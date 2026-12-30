@@ -140,9 +140,10 @@ fn append_record_with_limits(
     // process compacts would vanish with the file it replaces.
     let lock = std::fs::OpenOptions::new()
         .create(true)
-        .append(true)
-        .open(path.with_extension("jsonl.lock"))?;
-    lock.lock()?;
+        .write(true)
+        .truncate(false)
+        .open(path.with_extension("jsonl.lock"))
+        .and_then(|lock| lock.lock().map(|()| lock));
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -153,7 +154,10 @@ fn append_record_with_limits(
             .metadata()
             .is_ok_and(|meta| meta.len() >= trigger_bytes);
     drop(file);
-    if needs_compact && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+    if needs_compact
+        && lock.is_ok()
+        && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file())
+    {
         let _ = compact_log_file(path, max_lines, target_bytes);
     }
     Ok(())

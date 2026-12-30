@@ -1617,6 +1617,11 @@ const PROTECTED_SESSION_SUFFIXES: &[&str] = &[
 /// A session's choice of Chrome profile, kept until the session has ended.
 const PROFILE_PIN_SUFFIXES: &[&str] = &[".relay-profile", ".profile"];
 
+/// What a session coming back after a while still needs: the project group it
+/// joined, and the notes that say another session closed or took its tabs.
+const LONG_LIVED_SUFFIXES: &[&str] = &[".group", ".reaped", ".moved-to"];
+const LONG_LIVED_TTL: Duration = Duration::from_secs(30 * 24 * 3600);
+
 /// Lock files locked in canonical order before deleting a stale session's files.
 const SESSION_LOCK_SUFFIXES: &[&str] = &[".lifecycle.lock", ".binding.lock", ".clients.lock"];
 
@@ -2061,6 +2066,13 @@ pub fn gc_stale_sessions_in(
         for path in &cand.non_lock_files {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if !ended && PROFILE_PIN_SUFFIXES.iter().any(|s| name.ends_with(s)) {
+                continue;
+            }
+            if LONG_LIVED_SUFFIXES.iter().any(|s| name.ends_with(s))
+                && !fs::symlink_metadata(path)
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|mtime| is_older_than(mtime, now, ttl.max(LONG_LIVED_TTL)))
+            {
                 continue;
             }
             if fs::remove_file(path).is_ok() {
@@ -6554,7 +6566,7 @@ mod session_gc_tests {
 
         let report = gc_stale_sessions_in(dir.path(), now, ttl, None);
         assert_eq!(report.sessions_pruned, 1);
-        assert_eq!(report.files_removed, if cfg!(unix) { 17 } else { 14 });
+        assert_eq!(report.files_removed, if cfg!(unix) { 14 } else { 11 });
 
         assert!(!dir.path().join("job.1.ended").exists());
         #[cfg(unix)]
@@ -6666,6 +6678,9 @@ mod session_gc_tests {
             "pinned.activity",
             "named.title",
             "named.ended",
+            "back.group",
+            "back.reaped",
+            "back.moved-to",
         ] {
             write_file_with_mtime(&dir.path().join(name), "x", old);
         }
@@ -6676,9 +6691,16 @@ mod session_gc_tests {
             "own.reaped",
             "pinned.relay-profile",
             "named.title",
+            "back.group",
+            "back.reaped",
+            "back.moved-to",
         ] {
             assert!(exists(kept), "{kept}");
         }
+        let month = now + Duration::from_secs(31 * 24 * 3600);
+        gc_stale_sessions_in(dir.path(), month, Duration::from_secs(24 * 3600), None);
+        assert!(!exists("back.group") && !exists("back.reaped"));
+        assert!(exists("own.launched") && exists("own.reaped"));
         assert!(!exists("pinned.activity") && !exists("named.ended"));
     }
 

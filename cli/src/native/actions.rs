@@ -20096,14 +20096,22 @@ async fn execute_command_recovering_inner(cmd: &Value, state: &mut DaemonState) 
             }
         }
     }
-    let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay);
+    // Nor for a read allowed to touch the clipboard or the user's window.
+    let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay)
+        && !["allowClipboardFallback", "allowWindowRestore"]
+            .iter()
+            .any(|flag| cmd[*flag] == true);
     let mut first = execute_command(cmd, state).await;
     // The connection to the user's Chrome dropped under a read: nothing can
     // have happened twice, so reconnect (every command does when it finds the
     // connection dead, and refuses if this session's tab is not there) and
     // read again, once (#1020). Not for a browser this session launched: that
     // one is gone, and its replacement would be read as if it were the page.
-    if relay && only_reads(action) && connection_dropped(&first) {
+    if relay
+        && only_reads(action)
+        && connection_dropped(&first)
+        && !clipboard_fallback_stopped(&first)
+    {
         first = Box::pin(execute_command(cmd, state)).await;
     }
     if is_kept_ref_refusal(&first) || clipboard_fallback_stopped(&first) {
