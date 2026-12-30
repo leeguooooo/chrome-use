@@ -29274,9 +29274,9 @@ async fn wait_for_site_decision(state: &DaemonState, request_id: &str) -> Option
     }
 }
 
-/// Tell the extension what the terminal prompt decided (so "always" lands in
-/// its approved-sites list and history), or that the request was withdrawn.
-/// Without an extension, "always" lasts as long as this daemon.
+/// Tell the extension that a request it holds was withdrawn: the one answer
+/// it takes from this side. An "always" typed at a terminal prompt comes only
+/// where no extension holds the request, and lasts as long as this daemon.
 async fn record_site_decision(state: &mut DaemonState, site: &SitePending, decision: &str) {
     let mut stored = false;
     if site.user_approval {

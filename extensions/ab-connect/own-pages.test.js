@@ -158,3 +158,27 @@ test('a tab with an extension frame is marked until its page changes', () => {
   f.listeners.committed({ tabId: 7, frameId: 0, url: 'https://example.com/' });
   assert.deepEqual([...f.extensionFrameTabs], []);
 });
+
+test('an attach that lands on an extension page registers nothing and sends nothing', async () => {
+  const run = async (code, call) => {
+    const calls = [], entry = { attached: false, replay: new Map([['Network.enable', { method: 'Network.enable' }]]) };
+    const context = {
+      calls, entry, console, tabs: new Map(), port: {}, removedTabs: new Set(), sessionToTab: new Map(), sessionTargets: new Map(),
+      createTabAttachmentQueue: attach => attach,
+      tabGrants: { load: async () => {}, isRefused: () => false, get: () => null },
+      withRelayTimeout: promise => promise, targetInfoForTab: () => ({ targetId: 'T1' }), tabScopeHints: async () => ({}),
+      newTabEntry: () => ({}), rememberSessionTarget() {}, setBadge() {}, stealthBlockReason: () => null, cursorSettings: {},
+      announceAttachedTab: async () => calls.push('announce'), cursorOverlay: { attached: async () => {} },
+      trackedDebuggerCommand: async (_dbg, method) => calls.push(method),
+      chrome: { debugger: { attach: async () => {}, getTargets: async () => [] } },
+      requireNoExtensionPage: async id => { calls.push(['checked', id]); throw new Error('extension page'); },
+    };
+    vm.createContext(context);
+    vm.runInContext(code, context);
+    await assert.rejects(vm.runInContext(call, context), /extension page/);
+    assert.deepEqual(calls, [['checked', 1]]);
+    assert.deepEqual([context.tabs.size, entry.attached], [0, false]);
+  };
+  await run(part('const attachTab = createTabAttachmentQueue', 'function newTabEntry('), 'attachTab(1)');
+  await run(part('async function reattachTab(', '\n}\n') + '\n}', 'reattachTab(1, entry)');
+});

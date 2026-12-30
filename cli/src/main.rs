@@ -5390,8 +5390,7 @@ fn main() {
                             .unwrap_or("");
 
                         // A per-site gate (#781) names its site and can be
-                        // allowed for good: "always" lands in the extension's
-                        // approved-sites list.
+                        // allowed for as long as the daemon runs.
                         let site = data.get("site").and_then(|v| v.as_str()).unwrap_or("");
                         eprintln!("[chrome-use] Action requires confirmation:");
                         eprintln!("  {}: {}", category, desc);
