@@ -18220,7 +18220,14 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 
     // Collect the initiating tab's frame IDs before clicking so Browser-domain
     // download events from unrelated background tabs are ignored.
-    let allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
+    let mut allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
+    if let Some(frame) = super::element::parse_ref(selector)
+        .and_then(|r| state.ref_map.get(&r))
+        .and_then(|e| e.frame_id.as_ref())
+        .filter(|f| state.iframe_sessions.contains_key(*f))
+    {
+        allowed_frames.insert(frame.clone());
+    }
 
     // Subscribe to CDP events before clicking so we don't miss the download event
     let rx = mgr.client.subscribe();
@@ -18244,6 +18251,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         Some(&download_dir),
         Some(&dest),
         (!allowed_frames.is_empty()).then_some(&allowed_frames),
+        Vec::new(),
     )
     .await
 }
@@ -18280,6 +18288,7 @@ async fn active_page_frame_ids(
     if ids.is_empty() {
         return Err("Cannot identify the initiating download frame".into());
     }
+    ids.extend(mgr.client.child_frame_ids(session_id));
     Ok(ids)
 }
 
@@ -18290,9 +18299,11 @@ async fn await_cdp_download(
     download_dir: Option<&std::path::Path>,
     dest: Option<&std::path::Path>,
     allowed_frames: Option<&HashSet<String>>,
+    pending: Vec<CdpEvent>,
 ) -> Result<Value, String> {
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
     let mut allowed_frames = allowed_frames.cloned();
+    let mut pending = pending.into_iter();
     let mut downloaded_guid: Option<String> = None;
     let mut suggested_filename: Option<String> = None;
     let mut ignored_guids: HashSet<String> = HashSet::new();
@@ -18306,7 +18317,11 @@ async fn await_cdp_download(
             ));
         }
 
-        match tokio::time::timeout(remaining, rx.recv()).await {
+        let next = match pending.next() {
+            Some(begin) => Ok(Ok(begin)),
+            None => tokio::time::timeout(remaining, rx.recv()).await,
+        };
+        match next {
             Ok(Ok(event)) => {
                 // Browser-domain download events may arrive without a sessionId
                 // or with a different sessionId than the page session, so we
@@ -23988,7 +24003,7 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         .filter(|&ms| ms > 0)
         .unwrap_or_else(|| state.timeout_ms(cmd));
 
-    let rx = mgr.client.subscribe();
+    let (rx, pending) = mgr.client.subscribe_downloads();
     let destination = cmd
         .get("path")
         .and_then(Value::as_str)
@@ -24003,15 +24018,25 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         .as_ref()
         .map(|(d, p)| (Some(d.as_path()), Some(p.as_path())))
         .unwrap_or_default();
-    await_cdp_download(rx, &session_id, timeout_ms, dir, dest, Some(&frames))
-        .await
-        .map_err(|e| {
-            e.replacen(
-                "Timeout waiting for download to complete",
-                "Timeout waiting for download",
-                1,
-            )
-        })
+    // A new destination applies only to downloads started after setting it.
+    let pending = if dest.is_none() { pending } else { Vec::new() };
+    await_cdp_download(
+        rx,
+        &session_id,
+        timeout_ms,
+        dir,
+        dest,
+        Some(&frames),
+        pending,
+    )
+    .await
+    .map_err(|e| {
+        e.replacen(
+            "Timeout waiting for download to complete",
+            "Timeout waiting for download",
+            1,
+        )
+    })
 }
 
 async fn handle_window_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -35198,6 +35223,30 @@ mod cdp_download_tests {
     }
 
     #[tokio::test]
+    async fn pathless_wait_recovers_only_the_owning_pages_in_flight_begin() {
+        let (tx, rx) = tokio::sync::broadcast::channel(8);
+        let pending = ["other", "ours"].map(|id| {
+            ev(
+                "Browser.downloadWillBegin",
+                json!({"guid":id,"frameId":id,"suggestedFilename":id}),
+            )
+        });
+        for (guid, status) in [("other", "canceled"), ("ours", "completed")] {
+            tx.send(ev(
+                "Browser.downloadProgress",
+                json!({"guid":guid,"state":status}),
+            ))
+            .unwrap();
+        }
+        let frames = std::collections::HashSet::from(["ours".to_string()]);
+        let result =
+            await_cdp_download(rx, "main", 1000, None, None, Some(&frames), pending.into())
+                .await
+                .unwrap();
+        assert_eq!(result["suggestedFilename"], "ours");
+    }
+
+    #[tokio::test]
     async fn ignores_unrelated_download_progress_events_once_guid_is_tracked() {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("target.bin");
@@ -35207,7 +35256,16 @@ mod cdp_download_tests {
             let download_dir = dir.path().to_path_buf();
             let dest = dest.clone();
             async move {
-                await_cdp_download(rx, "sid-1", 5_000, Some(&download_dir), Some(&dest), None).await
+                await_cdp_download(
+                    rx,
+                    "sid-1",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    None,
+                    Vec::new(),
+                )
+                .await
             }
         });
 
@@ -35259,7 +35317,16 @@ mod cdp_download_tests {
             let download_dir = dir.path().to_path_buf();
             let dest = dest.clone();
             async move {
-                await_cdp_download(rx, "sid-1", 5_000, Some(&download_dir), Some(&dest), None).await
+                await_cdp_download(
+                    rx,
+                    "sid-1",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    None,
+                    Vec::new(),
+                )
+                .await
             }
         });
 
@@ -35300,6 +35367,7 @@ mod cdp_download_tests {
                     Some(&download_dir),
                     Some(&dest),
                     Some(&frames),
+                    Vec::new(),
                 )
                 .await
             }

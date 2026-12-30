@@ -373,7 +373,7 @@ chrome-use storage local clear         # Clear all
 ```bash
 chrome-use download <selector|@ref> <path> [--timeout <ms>] # Download from an element (default timeout: 30000ms)
 chrome-use download-url <url> [path] [--timeout <ms>]       # Start a URL download (ab-connect 0.5.13+)
-chrome-use wait --download [path] [--timeout <ms>]          # Start waiting before triggering the download, optionally saving to path
+chrome-use wait --download [path] [--timeout <ms>]          # Without path, also follows in-flight downloads on this page. Set path before download begins.
 chrome-use downloads [--limit N] [--json]                   # List recent downloads; --json is machine-readable
 chrome-use downloads --clear                                # Clear download history, not files
 ```

@@ -133,7 +133,71 @@ pub struct RawCdpMessage {
     pub session_id: Option<String>,
 }
 
+#[derive(Default)]
+struct ActiveDownloads {
+    begins: std::collections::VecDeque<CdpEvent>,
+    // Child session -> (parent session, OOPIF frame). Never infer ownership
+    // from the set of all attached targets across tabs.
+    children: HashMap<String, (String, String)>,
+}
+
+impl ActiveDownloads {
+    fn observe(&mut self, event: &CdpEvent) {
+        let p = &event.params;
+        match event.method.as_str() {
+            "Target.attachedToTarget" if p["targetInfo"]["type"] == "iframe" => {
+                if let (Some(parent), Some(child), Some(frame)) = (
+                    &event.session_id,
+                    p["sessionId"].as_str(),
+                    p["targetInfo"]["targetId"].as_str(),
+                ) {
+                    self.children
+                        .insert(child.into(), (parent.clone(), frame.into()));
+                }
+            }
+            "Target.detachedFromTarget" => {
+                if let Some(child) = p["sessionId"].as_str() {
+                    self.children.remove(child);
+                }
+            }
+            "Browser.downloadWillBegin" | "Page.downloadWillBegin" => {
+                if p["guid"].as_str().is_some_and(|s| !s.is_empty()) {
+                    self.begins
+                        .retain(|e| e.params["guid"] != p["guid"] || e.method != event.method);
+                    if self.begins.len() >= 128 {
+                        self.begins.pop_front();
+                    }
+                    self.begins.push_back(event.clone());
+                }
+            }
+            "Browser.downloadProgress" | "Page.downloadProgress"
+                if matches!(p["state"].as_str(), Some("completed" | "canceled")) =>
+            {
+                self.begins.retain(|e| e.params["guid"] != p["guid"]);
+            }
+            _ => {}
+        }
+    }
+
+    fn children_of(&self, root: &str) -> Vec<String> {
+        self.children
+            .values()
+            .filter_map(|(parent, frame)| {
+                let mut current = parent;
+                for _ in 0..=self.children.len() {
+                    if current == root {
+                        return Some(frame.clone());
+                    }
+                    current = &self.children.get(current)?.0;
+                }
+                None
+            })
+            .collect()
+    }
+}
+
 pub struct CdpClient {
+    downloads: Arc<std::sync::Mutex<ActiveDownloads>>,
     #[cfg(all(
         windows,
         target_arch = "x86_64",
@@ -287,6 +351,16 @@ impl crate::native::position_marker::Link for RawLink {
 }
 
 impl CdpClient {
+    pub fn child_frame_ids(&self, root: &str) -> Vec<String> {
+        self.downloads.lock().unwrap().children_of(root)
+    }
+
+    pub fn subscribe_downloads(&self) -> (broadcast::Receiver<CdpEvent>, Vec<CdpEvent>) {
+        // Snapshot and subscribe under the same lock as the CDP reader.
+        let active = self.downloads.lock().unwrap();
+        (self.subscribe(), active.begins.iter().cloned().collect())
+    }
+
     pub async fn connect(url: &str) -> Result<Self, String> {
         Self::connect_with_headers(url, None).await
     }
@@ -344,6 +418,8 @@ impl CdpClient {
         let reader_worlds = quiet_worlds.clone();
         let pending_clone = pending.clone();
         let event_tx_clone = event_tx.clone();
+        let downloads = Arc::new(std::sync::Mutex::new(ActiveDownloads::default()));
+        let reader_downloads = Arc::clone(&downloads);
         let raw_tx_clone = raw_tx.clone();
 
         // Notify used to stop the keepalive task when the reader loop exits.
@@ -434,7 +510,21 @@ impl CdpClient {
                         received_at: std::time::Instant::now(),
                     };
                     reader_worlds.on_event(&event);
-                    let _ = event_tx_clone.send(event);
+                    if matches!(
+                        method.as_str(),
+                        "Target.attachedToTarget"
+                            | "Target.detachedFromTarget"
+                            | "Browser.downloadWillBegin"
+                            | "Page.downloadWillBegin"
+                            | "Browser.downloadProgress"
+                            | "Page.downloadProgress"
+                    ) {
+                        let mut active = reader_downloads.lock().unwrap();
+                        active.observe(&event);
+                        let _ = event_tx_clone.send(event);
+                    } else {
+                        let _ = event_tx_clone.send(event);
+                    }
                 }
             }
 
@@ -496,6 +586,7 @@ impl CdpClient {
             marker,
             quiet_worlds,
             fetch_sessions: Default::default(),
+            downloads,
             event_tx: event_tx.downgrade(),
             raw_tx: raw_tx.downgrade(),
             _reader_handle: reader_handle,
@@ -1416,5 +1507,57 @@ mod focus_transport_tests {
         close_second.send(()).unwrap();
         server_first.await.unwrap();
         server_second.await.unwrap();
+    }
+}
+
+#[cfg(test)]
+mod download_tracking_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn child_ownership_and_in_flight_guids_follow_their_lifetimes() {
+        let ev = |method: &str, parent: &str, params| CdpEvent {
+            method: method.into(),
+            session_id: Some(parent.into()),
+            params,
+            received_at: std::time::Instant::now(),
+        };
+        let mut active = ActiveDownloads::default();
+        for (parent, child) in [("page", "child"), ("child", "nested"), ("other", "foreign")] {
+            active.observe(&ev(
+                "Target.attachedToTarget",
+                parent,
+                json!({"sessionId":child,"targetInfo":{"targetId":child,"type":"iframe"}}),
+            ));
+        }
+        let mut ids = active.children_of("page");
+        ids.sort();
+        assert_eq!(ids, ["child", "nested"]);
+        active.observe(&ev(
+            "Target.detachedFromTarget",
+            "page",
+            json!({"sessionId":"child"}),
+        ));
+        assert!(active.children_of("page").is_empty());
+        for guid in ["a", "b"] {
+            active.observe(&ev(
+                "Browser.downloadWillBegin",
+                "page",
+                json!({"frameId":"page","guid":guid}),
+            ));
+        }
+        active.observe(&ev(
+            "Browser.downloadProgress",
+            "page",
+            json!({"guid":"b","state":"completed"}),
+        ));
+        assert_eq!(active.begins.len(), 1);
+        assert_eq!(active.begins[0].params["guid"], "a");
+        active.observe(&ev(
+            "Browser.downloadProgress",
+            "page",
+            json!({"guid":"a","state":"canceled"}),
+        ));
+        assert!(active.begins.is_empty());
     }
 }
