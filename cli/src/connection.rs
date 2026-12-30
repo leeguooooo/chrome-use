@@ -154,6 +154,18 @@ fn same_file_identity(file: &fs::File, path: &Path) -> bool {
     }
 }
 
+// Only Unix checks for unlink/replacement while acquiring a lock.
+// Keep the retry decision consistent for blocking, nonblocking and shared locks.
+#[cfg(unix)]
+fn lock_needs_retry(file: &fs::File, path: &Path) -> bool {
+    !same_file_identity(file, path)
+}
+
+#[cfg(not(unix))]
+fn lock_needs_retry(_file: &fs::File, _path: &Path) -> bool {
+    false
+}
+
 /// Acquire a cross-platform, cross-process exclusive advisory lock on `path`,
 /// blocking until it's available.
 ///
@@ -195,8 +207,7 @@ fn acquire_file_lock(path: &std::path::Path, label: &str) -> Result<FileLockGuar
                 .map_err(|e| format!("Failed to acquire {label} lock {}: {}", path.display(), e))?;
         }
         let guard = FileLockGuard { file };
-        #[cfg(unix)]
-        if !same_file_identity(&guard.file, path) {
+        if lock_needs_retry(&guard.file, path) {
             // Another process (such as stale-session GC) unlinked this lock
             // file while we waited; re-open and lock the live directory entry.
             continue;
@@ -225,8 +236,7 @@ pub fn try_lock_session_lifecycle(session: &str) -> Option<SessionLifecycleLock>
             .ok()?;
         file.try_lock().ok()?;
         let guard = FileLockGuard { file };
-        #[cfg(unix)]
-        if !same_file_identity(&guard.file, &path) {
+        if lock_needs_retry(&guard.file, &path) {
             continue;
         }
         return Some(SessionLifecycleLock { _file: guard });
@@ -259,8 +269,7 @@ pub fn hold_client_presence(session: &str) -> Option<ClientPresence> {
             .ok()?;
         file.lock_shared().ok()?;
         let guard = FileLockGuard { file };
-        #[cfg(unix)]
-        if !same_file_identity(&guard.file, &path) {
+        if lock_needs_retry(&guard.file, &path) {
             continue;
         }
         return Some(ClientPresence { _file: guard });
