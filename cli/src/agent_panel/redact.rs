@@ -2619,19 +2619,29 @@ mod tests {
                 json!({"requestId": "r", "method": "can_use_tool", "params": Value::Object(body)})
             };
             let input = data.to_string().len();
-            let started = std::time::Instant::now();
-            let out = event(kind, data, &mut Secrets::default())
-                .unwrap()
-                .into_value();
             // Debug build, about 7 MB/s on these trees; release is
             // several times faster. The bound only catches a pathological
             // (quadratic) slowdown, so it leaves room for a busy CI runner.
+            // A runner can also stall for a second in any one round: only an
+            // input that is slow every time counts.
             let limit = std::time::Duration::from_millis(1000 + (input / 1000) as u64);
-            assert!(
-                started.elapsed() < limit,
-                "round {round} slow: {input} bytes in, {:?}",
-                started.elapsed()
-            );
+            let mut attempts = 0;
+            let out = loop {
+                let data = data.clone();
+                let started = std::time::Instant::now();
+                let out = event(kind, data, &mut Secrets::default())
+                    .unwrap()
+                    .into_value();
+                let elapsed = started.elapsed();
+                if elapsed < limit {
+                    break out;
+                }
+                attempts += 1;
+                assert!(
+                    attempts < 3,
+                    "round {round} slow: {input} bytes in, {elapsed:?}"
+                );
+            };
             let text = out.to_string();
             assert!(
                 text.len() <= EVENT_BUDGET,

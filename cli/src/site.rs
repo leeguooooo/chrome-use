@@ -1263,9 +1263,9 @@ pub async fn update() -> Result<usize, String> {
     }
     // OpenCLI's adapters run from its own package (see opencli.rs); a failure
     // here never fails the update.
-    let opencli = match tokio::task::spawn_blocking(crate::opencli::sync).await {
-        Ok(outcome) => outcome,
-        Err(e) => Err(format!("opencli: {e}")),
+    let opencli = match on_own_thread(crate::opencli::sync).await {
+        Some(outcome) => outcome,
+        None => Err("opencli: the install did not finish".to_string()),
     };
     if let Err(e) = &opencli {
         eprintln!("site update: {e}");
@@ -1279,6 +1279,22 @@ pub async fn update() -> Result<usize, String> {
         let _ = std::fs::write(p, now_secs().to_string());
     }
     Ok(count)
+}
+
+/// Run blocking work that the process may exit without: `None` when it could
+/// not start or panicked. A runtime waits for its `spawn_blocking` tasks when
+/// it is dropped, so a daemon whose first sync was still in `npm install`
+/// stayed around for up to half a minute after `close`. The next sync picks up
+/// whatever this one did not finish.
+async fn on_own_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (done, result) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("site-sync".into())
+        .spawn(move || {
+            let _ = done.send(work());
+        })
+        .ok()?;
+    result.await.ok()
 }
 
 /// What the last [`update`] in this process did about the OpenCLI package,
@@ -2870,6 +2886,25 @@ mod tests {
         let args = map_args(&adapter, &[], &[("id".into(), "42".into())]);
         assert_eq!(args["id"], "42");
         assert!(args.get("optional").is_none());
+    }
+
+    #[test]
+    fn a_daemon_does_not_wait_for_a_running_sync_when_it_exits() {
+        let runtime = || tokio::runtime::Runtime::new().unwrap();
+        assert_eq!(runtime().block_on(on_own_thread(|| 7)), Some(7));
+
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (started, running) = std::sync::mpsc::channel();
+        let rt = runtime();
+        rt.spawn(on_own_thread(move || {
+            started.send(()).unwrap();
+            let _ = held.recv_timeout(std::time::Duration::from_secs(60));
+        }));
+        running.recv().unwrap();
+        let exit = std::time::Instant::now();
+        drop(rt);
+        assert!(exit.elapsed() < std::time::Duration::from_secs(20));
+        drop(release);
     }
 
     #[test]
