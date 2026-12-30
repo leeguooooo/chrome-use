@@ -20,7 +20,7 @@ static ATTACH_ID: AtomicI64 = AtomicI64::new(-1000);
 /// Lightweight HTTP + WebSocket server for `chrome-use inspect`.
 ///
 /// Serves two purposes:
-/// - `GET /` redirects to Chrome's built-in DevTools frontend with `ws=` pointing to this server
+/// - The page link redirects to Chrome's built-in DevTools frontend with `ws=` pointing to this server
 /// - WebSocket connections create a dedicated CDP session via `Target.attachToTarget` and proxy
 ///   CDP messages through the daemon's existing browser-level connection, injecting/stripping
 ///   `sessionId` so the DevTools frontend sees a page-level view

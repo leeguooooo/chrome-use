@@ -597,18 +597,8 @@ async fn read_post_body(stream: &mut tokio::net::TcpStream, initial: &[u8], n: u
     };
 
     let header_str = String::from_utf8_lossy(&initial[..header_end]);
-    let content_length: usize = header_str
-        .lines()
-        .find_map(|l| {
-            if l.len() > 16 && l[..16].eq_ignore_ascii_case("content-length: ") {
-                l[16..].trim().parse::<usize>().ok()
-            } else {
-                let lower = l.to_lowercase();
-                lower
-                    .strip_prefix("content-length:")
-                    .and_then(|v| v.trim().parse::<usize>().ok())
-            }
-        })
+    let content_length: usize = header_value(&header_str, "content-length")
+        .and_then(|v| v.parse().ok())
         .unwrap_or(0);
 
     if content_length == 0 {
@@ -877,6 +867,18 @@ mod tests {
                 assert!(!response.contains("Access-Control-"), "{response}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_header_in_another_script_does_not_drop_the_request() {
+        let token = AccessToken::generate().unwrap();
+        // The accent sits where a prefix of 16 bytes would cut it in two.
+        let headers = format!(
+            "X-Fifteen-Bytes\u{e9}: 1\r\nAuthorization: Bearer {}\r\n",
+            token.as_str()
+        );
+        let response = ask(&token, api_request("POST", "/api/exec", &headers)).await;
+        assert!(response.contains("Missing \\\"args\\\""), "{response}");
     }
 
     #[tokio::test]

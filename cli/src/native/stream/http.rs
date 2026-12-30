@@ -311,13 +311,9 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 }
 
 fn parse_content_length_bytes(headers: &[u8]) -> Option<usize> {
-    let header_str = std::str::from_utf8(headers).ok()?;
-    for line in header_str.lines() {
-        if line.len() > 16 && line[..16].eq_ignore_ascii_case("content-length: ") {
-            return line[16..].trim().parse().ok();
-        }
-    }
-    None
+    header_value(&String::from_utf8_lossy(headers), "content-length")?
+        .parse()
+        .ok()
 }
 
 const MAX_BODY_SIZE: usize = 10 * 1024 * 1024;
