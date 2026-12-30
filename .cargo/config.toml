@@ -6,3 +6,6 @@
 # cli/Cargo.toml` (CI) and to cargo run from cli/.
 [env]
 RUST_MIN_STACK = "8388608"
+# Tests start daemons with an empty home, and each one then downloaded the site
+# adapters and ran `npm install` in the background. `cargo run` gets this too.
+AGENT_BROWSER_SITES_NO_AUTO_UPDATE = "1"
