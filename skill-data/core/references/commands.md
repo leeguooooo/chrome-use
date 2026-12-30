@@ -548,7 +548,8 @@ Direct CDP sorts the first 1,000 matches. When `windowsPartial` is true,
 `windows` is a lower bound. The CLI verifies the `tab-list-filters`
 capability and the daemon's filter echo before showing filtered results.
 The MCP server checks the CLI's reply too, in case the binary changed after
-the server started.
+the server started. If the child fails with empty stdout, MCP preserves its
+exit code and stderr. It withholds partial, unconfirmed listings.
 
 For a running hosted Chrome, pass the full browser-level WebSocket URL:
 `chrome-use --cdp "$CDP_URL" --json tab list --all`. Keep the URL's path
@@ -962,6 +963,8 @@ EOF
 ### Script results
 
 When switching builds, use a daemon that advertises `tab-list-filters` for JavaScript, nested scripts and filtered `tab_list` steps. These programs can use a listing before the CLI sees it, so the CLI refuses them on older daemons.
+
+To filter a `tab_list` step, set `all: true` and pass `match`, `host` or `owner` as nonempty arrays of strings. Unknown arguments such as `hosts` cause the step to fail before it queries the profile.
 
 Ordinary CLI `--json` replies use a `success`/`data`/`timing` envelope; `--no-timing` (or `AGENT_BROWSER_TIMING=0`) leaves `timing` out for a compact reply, and `timing.jsonl` is still written. `batch --json` prints an array of `{command,success,result,error}` entries; `script --json` prints the bare program result (`ok`, `return`, `logs`, `error`, `advisories`, and other program fields). Batch and script CLI output have no top-level `timing`. A pending confirmation stops the batch immediately, with or without `--bail`, and exits 3. The last result keeps the approval instructions and confirmation ID; later steps are not sent. After approval, inspect the result and start a new batch for any remaining work. A batch step takes its own per-command flags (`--observe`, `--no-settle`, `--settle-ms`, `--with-screenshot`, `--if-present`, `--new-tab`, `--tab`): `batch "fill @e1 Ada" "click @e2 --observe"` puts `observed` in that step's `result`. Session-wide flags (`--headed`, `--profile`, ...) go before `batch`; a step carrying one is refused. An explicit `--observe false` / `--if-present false` in a step overrides the batch's flag, and a step's `--tab` never replaces a tab the command names itself (`tab close t1 --tab t2` is refused).
 

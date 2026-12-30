@@ -1034,14 +1034,18 @@ fn json_and_js_scripts_only_bind_matching_tabs() {
     let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
     let d = Daemon::start("at-script-filters", &url, true);
     d.ok(&["tab", "list"]);
+    let file = d.sock.path().join("list");
+    let run = |source: &str| {
+        std::fs::write(&file, source).unwrap();
+        d.json(&["script", file.to_str().unwrap()])
+    };
     let programs = [
         r#"[{"do":"tab_list","all":true,"host":["docs.example"],"bind":"hits"},{"return":"{{hits}}"}]"#,
         r#"return cu._call("tab_" + "list", {all:true, host:["docs.example"]});"#,
     ];
-    for (i, source) in programs.iter().enumerate() {
-        let file = d.sock.path().join(format!("list-{i}"));
-        std::fs::write(&file, source).unwrap();
-        let result = d.json(&["script", file.to_str().unwrap()]);
+    let mark = fake.mark();
+    for source in programs {
+        let result = run(source);
         assert_eq!(result["ok"], true, "{result}");
         assert_eq!(result["return"]["total"], 1, "{result}");
         assert_eq!(
@@ -1050,11 +1054,36 @@ fn json_and_js_scripts_only_bind_matching_tabs() {
         );
         assert!(!result.to_string().contains("mail.example"));
     }
+    no_touch(&fake.since(mark), "filtered JSON and JS listings");
+
+    let typos = [
+        r#"[{"do":"tab_list","all":true,"hosts":["docs.example"],"bind":"hits"}]"#,
+        r#"return cu._call("tab_list", {all:true, hosts:["docs.example"]});"#,
+    ];
+    let mark = fake.mark();
+    for source in typos {
+        let result = run(source);
+        assert_eq!(result["ok"], false, "{result}");
+        assert!(
+            result["error"].as_str().unwrap().contains("hosts"),
+            "{result}"
+        );
+        assert!(!result.to_string().contains("mail.example"));
+    }
+    let calls = fake.since(mark);
+    no_touch(&calls, "misspelled tab filters");
+    assert!(
+        !calls.iter().any(|(method, params)| {
+            method == "ABExt.call" && params["namespace"] == "tabs" && params["method"] == "query"
+        }),
+        "queried tabs despite an unknown argument: {calls:?}"
+    );
+
     let caps = d.sock.path().join(format!("{}.caps", d.session));
     std::fs::write(caps, "upgrade-handoff").unwrap();
-    for i in 0..programs.len() {
-        let file = d.sock.path().join(format!("list-{i}"));
-        let result = d.json(&["script", file.to_str().unwrap()]);
+    let mark = fake.mark();
+    for source in programs.into_iter().chain(typos) {
+        let result = run(source);
         assert_eq!(result["success"], false, "{result}");
         assert!(result["error"]
             .as_str()
@@ -1062,6 +1091,11 @@ fn json_and_js_scripts_only_bind_matching_tabs() {
             .contains("tab-list-filters"));
         assert!(!result.to_string().contains("mail.example"));
     }
+    let calls = fake.since(mark);
+    assert!(
+        calls.is_empty(),
+        "unexpected browser calls with a legacy daemon: {calls:?}"
+    );
 }
 
 #[test]

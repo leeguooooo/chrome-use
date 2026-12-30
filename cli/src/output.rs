@@ -7733,6 +7733,8 @@ Batch:
   script <file|->             Run JSON or JS steps in one daemon round trip.
                               JS, nested scripts and filtered tab_list steps
                               require a daemon advertising tab-list-filters.
+                              Use all: true with match, host or owner arrays.
+                              Unknown tab_list arguments fail before listing.
                               --arg k=v / --arg-env k=ENV_VAR seed variables;
                               a do step's "or": [...] lists fallbacks.
                               Script ok:false fails even if transport succeeded.

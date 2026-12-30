@@ -2114,8 +2114,17 @@ fn checked_tab_result(expected: Option<&Value>, result: Value) -> Value {
     let Some(filters) = expected else {
         return result;
     };
-    let reply = &result["structuredContent"]["response"];
-    if reply["data"].get("filters") == Some(filters)
+    let structured = &result["structuredContent"];
+    let reply = &structured["response"];
+    // A child that failed before writing a reply has no listing to withhold.
+    // Preserve its exit code and stderr so the panel can recognize timeouts.
+    let failed_before_output = result["isError"] == true
+        && reply.is_null()
+        && structured["stdout"]
+            .as_str()
+            .is_some_and(|s| s.trim().is_empty());
+    if failed_before_output
+        || reply["data"].get("filters") == Some(filters)
         || (reply["success"] == false && reply["data"].is_null())
     {
         return result;
@@ -3210,10 +3219,20 @@ mod tests {
         for reply in [
             child(json!({"browserTabs":[{"title":"unrelated"}]})),
             child(json!({"browserTabs":[{"title":"unrelated"}], "filters":{"match":["report"]}})),
-            json!({"structuredContent":{"stdout":"partial unrelated output"},"isError":true}),
+            tool_result_from_run(CliRun {
+                exit_code: None,
+                stdout: "partial unrelated output".into(),
+                stderr: append_timeout_message(String::new(), 50),
+            }),
+            tool_result_from_run(CliRun {
+                exit_code: Some(0),
+                stdout: String::new(),
+                stderr: String::new(),
+            }),
         ] {
             let blocked = checked_tab_result(expected.as_ref(), reply);
             assert_eq!(blocked["isError"], true);
+            assert!(blocked.get("structuredContent").is_none());
             assert!(!blocked.to_string().contains("unrelated"));
         }
         let valid = child(json!({"browserTabs":[], "filters": filters}));
@@ -3222,6 +3241,26 @@ mod tests {
         assert_eq!(checked_tab_result(expected.as_ref(), error.clone()), error);
         let plain = child(json!({"browserTabs":[]}));
         assert_eq!(checked_tab_result(None, plain.clone()), plain);
+    }
+
+    #[test]
+    fn filtered_tabs_preserve_child_errors_without_stdout() {
+        let filters = json!({"host":["docs.example"]});
+        for run in [
+            CliRun {
+                exit_code: None,
+                stdout: String::new(),
+                stderr: append_timeout_message(String::new(), 50),
+            },
+            CliRun {
+                exit_code: Some(1),
+                stdout: " \n".into(),
+                stderr: "could not connect".into(),
+            },
+        ] {
+            let result = tool_result_from_run(run);
+            assert_eq!(checked_tab_result(Some(&filters), result.clone()), result);
+        }
     }
 
     #[test]

@@ -65,16 +65,28 @@ impl Ctx {
 fn may_filter_tabs(steps: &Value) -> bool {
     steps.as_array().is_some_and(|steps| {
         steps.iter().any(|step| {
+            let Some(fields) = step.as_object() else {
+                return false;
+            };
             step["do"] == "script"
                 || (step["do"] == "tab_list"
-                    && ["match", "host", "owner"]
-                        .iter()
-                        .any(|key| step.get(*key).is_some()))
+                    && fields.keys().any(|key| {
+                        // A typo can silently widen a listing on an older daemon.
+                        !is_step_control(key)
+                            && !super::browser::TabListFilter::is_unfiltered_field(key)
+                    }))
                 || may_filter_tabs(&step["body"])
                 || may_filter_tabs(&step["or"])
         })
     })
 }
+
+fn is_step_control(key: &str) -> bool {
+    matches!(key, "do" | "bind" | "optional" | "or")
+}
+
+// Only interpreters that reject unknown listing fields should see this body.
+const CHECKED_SCRIPT: &str = "_checkedTabListScript";
 
 /// Keep executable input out of the legacy source/program fields. Even if
 /// the daemon changes after the capability check, a legacy interpreter will
@@ -97,13 +109,13 @@ pub(crate) fn guard_tab_filters(cmd: &mut Value, supported: bool) -> Result<(), 
                 body.insert(key.into(), value);
             }
         }
-        fields.insert("_tabFilterScript".into(), Value::Object(body));
+        fields.insert(CHECKED_SCRIPT.into(), Value::Object(body));
     }
     Ok(())
 }
 
 fn script_body(cmd: &Value) -> &Value {
-    cmd.get("_tabFilterScript").unwrap_or(cmd)
+    cmd.get(CHECKED_SCRIPT).unwrap_or(cmd)
 }
 
 /// Entry point wired into `execute_command`'s match as the `"script"` action.
@@ -470,7 +482,7 @@ async fn run_action(
 
     let mut sub = Map::new();
     for (k, v) in obj {
-        if matches!(k.as_str(), "do" | "bind" | "optional" | "or") {
+        if is_step_control(k) {
             continue;
         }
         sub.insert(normalize_key(k), resolve(v, &ctx.vars));
@@ -891,6 +903,8 @@ mod tests {
         let list = json!({"do":"tab_list", "all":true, "host":["docs.example"]});
         for original in [
             json!({"program":[list]}),
+            json!({"program":[{"do":"tab_list","all":true,"hosts":["docs.example"]}]}),
+            json!({"program":[{"do":"click","or":[{"do":"tab_list","all":true,"hots":null}]}]}),
             json!({"program":[{"forEach":"{{rows}}","max":2,"body":[list]}]}),
             json!({"program":[{"do":"click","or":[list]}]}),
             json!({"program":[{"do":"script","program":"{{steps}}"}]}),
@@ -913,6 +927,8 @@ mod tests {
     fn ordinary_json_and_context_management_keep_their_wire_format() {
         for original in [
             json!({"program":[{"do":"tab_list","all":true}]}),
+            json!({"program":[{"do":"tab_list","full":true,"all":true,"limit":2,
+                "bind":"tabs","optional":true,"or":[{"do":"tab_list"}]}]}),
             json!({"program":[{"do":"click","selector":"#submit"}]}),
             json!({"program":[{"do":"tab_list","host":["a.example"]}],"dryRun":true}),
             json!({"listContexts":true}),

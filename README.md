@@ -510,6 +510,8 @@ Scripts retain these hints in `advisories` (top-level in CLI `script --json`; `d
 
 When switching builds, use a daemon that advertises `tab-list-filters` for JavaScript, nested scripts and filtered `tab_list` steps. These programs can use a listing before the CLI sees it, so the CLI refuses them on older daemons.
 
+To filter a `tab_list` step, set `all: true` and pass `match`, `host` or `owner` as nonempty arrays of strings. Unknown arguments such as `hosts` cause the step to fail before it queries the profile.
+
 Scripts pause at approval with `ok:false`, `confirmation_required:true`, the approval ID and prior operation trace; the CLI exits 3. JSON `optional`/`or` and JavaScript catches cannot advance past a held gate. Later bridge calls are blocked for that execution, including raw bridge calls. Existing `autoConfirm` may answer a command prompt, but a second native gate or refusal stops the program. Approve outside the paused execution, then continue only the remaining operations. A named JavaScript context starts a fresh execution next time; this does not approve or consume the held request.
 
 JSON refusals after `autoConfirm` carry `approval_refused:true` through nested programs; outer optional steps and catches also stop further browser calls. Ordinary errors and initial direct denials retain explicit optional/catch handling.

@@ -447,6 +447,8 @@ Ant Design / rc-picker 日期范围请先填开始时间，再填结束时间。
 
 切换构建版本后，JavaScript、嵌套脚本和带筛选条件的 `tab_list` 步骤需要声明了 `tab-list-filters` 的 daemon。这些程序可能在 CLI 收到结果前就使用标签列表，CLI 会拒绝把它们交给旧 daemon 执行。
 
+在脚本中筛选标签时，传入 `all: true`，并用非空字符串数组指定 `match`、`host` 或 `owner`。如果把 `host` 写成 `hosts` 等未知参数，`tab_list` 步骤会在查询标签前报错。
+
 脚本遇到审批时返回 `ok:false`、`confirmation_required:true`、审批 ID 和此前的操作记录，CLI 退出码为 3。JSON 的 `optional` / `or` 和 JavaScript 的 `catch` 都不能越过待审批步骤，本次执行后续的 bridge 调用也不会发给浏览器。现有 `autoConfirm` 可以回答命令级确认，但后续的原生审批或安全拒绝仍会停止程序。请在脚本外完成审批，再继续剩余操作，不要重跑已经完成的步骤。命名 JavaScript 上下文的下一次执行会重新开始检查，但不会自动批准或消费原来的请求。
 
 JSON 在 `autoConfirm` 后遇到的安全拒绝会以 `approval_refused:true` 向外层传播，外层 `optional` 或 `catch` 也会停止后续浏览器调用。普通错误和最初的直接拒绝仍按显式 `optional` / `catch` 处理。

@@ -2022,13 +2022,46 @@ pub(crate) struct TabListFilter {
 }
 
 impl TabListFilter {
+    /// Fields an unfiltered listing can carry, including stamp_command_flags
+    /// and the transport's private metadata. Scripts use the same boundary
+    /// before deciding whether a legacy daemon can safely run a step.
+    pub(crate) fn is_unfiltered_field(key: &str) -> bool {
+        key.starts_with('_')
+            || matches!(
+                key,
+                "id" | "action"
+                    | "all"
+                    | "full"
+                    | "limit"
+                    | "timeout_ms"
+                    | "allowFocusRecovery"
+                    | "ifPresent"
+                    | "observe"
+                    | "settleMs"
+                    | "withScreenshot"
+                    | "newTab"
+                    | "tab"
+                    | "tabId"
+                    | "forceTab"
+                    | "label"
+            )
+    }
+
     /// Parse and validate the filter fields of a `tab_list` command. Present
     /// fields must be arrays of strings; an absent field means no filter. A
     /// filter without `all: true` is refused rather than silently ignored.
     pub(crate) fn from_command(cmd: &Value) -> Result<Self, String> {
+        let fields = cmd.as_object().ok_or("tab list: expected an object")?;
+        let filters = ["match", "host", "owner"];
+        if let Some(key) = fields
+            .keys()
+            .find(|key| !Self::is_unfiltered_field(key) && !filters.contains(&key.as_str()))
+        {
+            return Err(format!("tab list: unknown argument {key:?}"));
+        }
         let all = cmd.get("all").and_then(Value::as_bool) == Some(true);
         let mut filter = Self::default();
-        for key in ["match", "host", "owner"] {
+        for key in filters {
             let Some(field) = cmd.get(key) else { continue };
             let items = field
                 .as_array()
@@ -18923,6 +18956,21 @@ mod all_tabs_tests {
         assert!(TabListFilter::from_command(&json!({"all": true}))
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn tab_list_rejects_unknown_fields_even_alongside_valid_filters() {
+        for (key, cmd) in [
+            ("hosts", json!({"all":true, "hosts":["docs.example"]})),
+            ("hots", json!({"all":true, "hots":null})),
+            (
+                "domain",
+                json!({"all":true, "match":["report"], "domain":["docs.example"]}),
+            ),
+        ] {
+            let error = TabListFilter::from_command(&cmd).unwrap_err();
+            assert!(error.contains(key), "{error}");
+        }
     }
 
     #[test]

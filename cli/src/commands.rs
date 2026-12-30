@@ -8349,6 +8349,31 @@ mod tests {
     }
 
     #[test]
+    fn tab_list_accepts_the_command_flags_added_after_parsing() {
+        let flags = Flags {
+            allow_focus_recovery: true,
+            if_present: true,
+            observe: true,
+            settle_ms: Some(20),
+            with_screenshot: Some("test.png".into()),
+            new_tab: true,
+            tab: Some("t2".into()),
+            tab_force: true,
+            tab_label: Some("docs".into()),
+            ..default_flags()
+        };
+        let mut cmd = parse_command(
+            &args("tab list --full --all --limit 3 --owner user"),
+            &flags,
+        )
+        .unwrap();
+        cmd["_timing"] = json!(false);
+        cmd["_internal"] = json!(true);
+        let filter = crate::native::browser::TabListFilter::from_command(&cmd).unwrap();
+        assert_eq!(filter.to_json(), json!({"owner":["user"]}));
+    }
+
+    #[test]
     fn tab_close_force_is_explicit_and_keeps_the_ref() {
         let cmd =
             parse_command(&args("tab close chrome-tab:42 --force"), &default_flags()).unwrap();

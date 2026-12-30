@@ -95,6 +95,8 @@
 
       <p>When switching builds, use a daemon that advertises <code>tab-list-filters</code> for JavaScript, nested scripts and filtered <code>tab_list</code> steps. These programs can use a listing before the CLI sees it, so the CLI refuses them on older daemons.</p>
 
+      <p>To filter a <code>tab_list</code> step, set <code>all: true</code> and pass <code>match</code>, <code>host</code> or <code>owner</code> as nonempty arrays of strings. Unknown arguments such as <code>hosts</code> cause the step to fail before it queries the profile.</p>
+
       <h2>JSON op-list form</h2>
       <p>
         The first form is a JSON array of statements — good for a model to emit directly and for a program to assemble.

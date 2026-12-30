@@ -74,17 +74,15 @@ window restoration needs explicit authorization and may change focus
 
 ## Tabs and ending the task
 
-Reuse one `--session <name>` per task. Tabs open in the background by default.
-Once you join a project group, `session name <title>` updates its shared label.
-Renaming open groups is best effort. On a label change, check
-`renamedExistingGroup` (`core/commands`).
+Reuse one `--session <name>` per task. Tabs default to the background.
+In a project group, `session name <title>` sets the shared label. Check
+`renamedExistingGroup` for best-effort renames of open groups (`core/commands`).
 
-`tab list` shows your tabs by stable id. Switch by id with `tab select t2`
-or open another with `open --new-tab <url>`. Use `wait --text` in the
-background. Never `--activate`, `--front`
-or `bringToFront` unless the user asked to see the tab, and never touch tabs
-you did not open or adopt (`tab list --all`; narrow it with `--match`,
-`--host`, `--owner`; `--force`: `core/tabs`).
+`tab list` shows stable ids. Use `tab select t2` or `open --new-tab <url>`.
+Run `wait --text` in the background. Use `--activate`,
+`--front` or `bringToFront` only when the user asks to see the tab. Never touch
+tabs you didn't open or adopt. Filter `tab list --all` with `--match`, `--host`
+or `--owner` (`core/tabs` covers `--force`).
 
 **End every task that opened tabs with `done`.** Decide yourself; do not ask.
 In the user's browser, `done --keep <tab>` (repeatable, bare for active)
