@@ -416,6 +416,7 @@
 <span class="du-cmt"># Kill all session daemon workers</span>
 <span class="du-prompt">$</span> chrome-use daemon restart</code></pre>
       </div>
+      <p>Files of sessions unused for a day are removed when a daemon starts, and by <code>session prune</code>: not a session that still owns, keeps or lent out tabs, nor a <code>--launch</code> session nobody closed. <code>AGENT_BROWSER_SESSION_GC_TTL_SECS</code> changes the age; <code>0</code> turns off the automatic pass only.</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ restart leaves your Chrome and tabs alone</div>

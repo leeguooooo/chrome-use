@@ -31,8 +31,6 @@ const COMPACT_TRIGGER_BYTES: u64 = 2 << 20;
 /// so consecutive writes never enter a compact-every-write loop).
 const COMPACT_TARGET_BYTES: usize = 1 << 20;
 
-static FRICTION_COMPACT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// Coarse, stable category for an error message — the axis aggregation groups by.
 /// Kept small + substring-matched so similar failures bucket together.
 pub fn categorize(error: &str) -> &'static str {
@@ -138,6 +136,13 @@ fn append_record_with_limits(
 ) -> std::io::Result<()> {
     let mut line = rec.to_string();
     line.push('\n');
+    // Every session's daemon appends here, so a line written while another
+    // process compacts would vanish with the file it replaces.
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path.with_extension("jsonl.lock"))?;
+    lock.lock()?;
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -148,15 +153,8 @@ fn append_record_with_limits(
             .metadata()
             .is_ok_and(|meta| meta.len() >= trigger_bytes);
     drop(file);
-    if needs_compact {
-        let _guard = FRICTION_COMPACT_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if std::fs::symlink_metadata(path)
-            .is_ok_and(|meta| meta.is_file() && meta.len() >= trigger_bytes)
-        {
-            let _ = compact_log_file(path, max_lines, target_bytes);
-        }
+    if needs_compact && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_file()) {
+        let _ = compact_log_file(path, max_lines, target_bytes);
     }
     Ok(())
 }

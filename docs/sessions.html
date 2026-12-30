@@ -357,6 +357,7 @@
 <span class="du-cmt"># 杀掉所有会话守护进程 worker</span>
 <span class="du-prompt">$</span> chrome-use daemon restart</code></pre>
       </div>
+      <p>超过一天没用的会话文件会在守护进程启动时清理，<code>session prune</code> 也会清理；仍拥有、保留或借出标签的会话，以及没有关闭的 <code>--launch</code> 会话不清理。<code>AGENT_BROWSER_SESSION_GC_TTL_SECS</code> 改时长（秒），设 <code>0</code> 只关闭自动清理。</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ restart 不动你的 Chrome 和标签</div>

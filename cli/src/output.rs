@@ -7577,6 +7577,8 @@ Sessions:
                              an upgrade/restart), drop the record and leave them open
   session prune              Stop ALL session daemons now (closes their tabs; they
                              respawn clean on next use). For clearing idle daemons.
+                             Also removes files of sessions unused for a day
+                             (AGENT_BROWSER_SESSION_GC_TTL_SECS changes the age).
   sessions                   List running session daemons (alias of daemon status)
   daemon status              List running session daemons (+ relay state)
   daemon restart             Kill all session daemons; keeps the extension relay
@@ -7994,7 +7996,7 @@ Environment:
   AGENT_BROWSER_STREAM_PORT      Override WebSocket streaming port (default: OS-assigned)
   AGENT_BROWSER_IDLE_TIMEOUT_MS  Auto-shutdown daemon after N ms of inactivity (disabled by default)
   AGENT_BROWSER_GROUP_CLEANUP_MS Close an ended session's tabs after N ms idle (default 1800000; 0 disables)
-  AGENT_BROWSER_SESSION_GC_TTL_SECS Prune stale ended-session files older than N secs (default 86400; 0 disables)
+  AGENT_BROWSER_SESSION_GC_TTL_SECS Remove files of sessions unused for N secs (default 86400; 0: only by session prune)
   AGENT_BROWSER_IOS_DEVICE       Default iOS device name
   AGENT_BROWSER_IOS_UDID         Default iOS device UDID
   AGENT_BROWSER_CONTENT_BOUNDARIES Wrap page output in boundary markers

@@ -503,6 +503,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use auth login --1password [--item <id\|name>]` | 从 1Password 填写当前登录页（用户名、密码和 TOTP；不含 passkey） |
 | `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；中断的写操作须先检查页面再决定是否重复 |
 | `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃。仍有记录无法了结时，先看 `tab list`，再运行 `chrome-use session stop <session> --force`：结束会话，放弃它对仍列出的全部标签的归属记录，这些标签保持打开。 |
+| `chrome-use session prune` | 停止所有会话守护进程并关闭它们打开的标签。超过一天没用的会话文件会在守护进程启动时清理，`session prune` 也会清理；仍拥有、保留或借出标签的会话，以及没有关闭的 `--launch` 会话不清理。`AGENT_BROWSER_SESSION_GC_TTL_SECS` 改时长（秒），设 `0` 只关闭自动清理。 |
 
 `set device "iPhone 13"` 使用 390 × 844 CSS 视口、3× 缩放和 iOS 15 用户代理。
 `set device off`（别名 `reset`、`none`，也可写 `device off`）清除当前标签页的设备尺寸、

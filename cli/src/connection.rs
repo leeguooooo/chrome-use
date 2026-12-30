@@ -142,6 +142,18 @@ impl Drop for FileLockGuard {
     }
 }
 
+/// Whether `path` still names the file that is open as `file`.
+#[cfg(unix)]
+fn same_file_identity(file: &fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (file.metadata(), fs::metadata(path)) {
+        (Ok(fd_meta), Ok(path_meta)) => {
+            fd_meta.dev() == path_meta.dev() && fd_meta.ino() == path_meta.ino()
+        }
+        _ => false,
+    }
+}
+
 /// Acquire a cross-platform, cross-process exclusive advisory lock on `path`,
 /// blocking until it's available.
 ///
@@ -158,17 +170,6 @@ impl Drop for FileLockGuard {
 /// and timing out would just replace a wait with the concurrent-spawn race this
 /// exists to prevent. It is announced instead — a silent multi-second stall
 /// during daemon startup is indistinguishable from a hang.
-#[cfg(unix)]
-fn same_file_identity(file: &fs::File, path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    match (file.metadata(), fs::metadata(path)) {
-        (Ok(fd_meta), Ok(path_meta)) => {
-            fd_meta.dev() == path_meta.dev() && fd_meta.ino() == path_meta.ino()
-        }
-        _ => false,
-    }
-}
-
 fn acquire_file_lock(path: &std::path::Path, label: &str) -> Result<FileLockGuard, String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -1607,12 +1608,20 @@ const PROTECTED_SESSION_SUFFIXES: &[&str] = &[
     ".kept-tabs.json",
     ".handoff.json",
     ".owner",
+    // A session with its own launched browser that nobody closed (`close`
+    // clears the marker). Without it the next command would go to the user's
+    // Chrome instead.
+    ".launched",
 ];
+
+/// A session's choice of Chrome profile, kept until the session has ended.
+const PROFILE_PIN_SUFFIXES: &[&str] = &[".relay-profile", ".profile"];
 
 /// Lock files locked in canonical order before deleting a stale session's files.
 const SESSION_LOCK_SUFFIXES: &[&str] = &[".lifecycle.lock", ".binding.lock", ".clients.lock"];
 
-/// Non-ownership per-session sidecar suffixes (longest-first).
+/// Non-ownership per-session sidecar suffixes (longest-first). `.title` is
+/// left out: the name the user gave a session outlives its daemon.
 const PRUNABLE_SESSION_SUFFIXES: &[&str] = &[
     ".upgrade-handoff.json",
     ".last-commands.json",
@@ -1624,8 +1633,8 @@ const PRUNABLE_SESSION_SUFFIXES: &[&str] = &[
     ".handoff-done",
     ".restore-url",
     ".origin.json",
+    ".stream-token",
     ".extensions",
-    ".launched",
     ".activity",
     ".moved-to",
     ".provider",
@@ -1636,7 +1645,6 @@ const PRUNABLE_SESSION_SUFFIXES: &[&str] = &[
     ".engine",
     ".ended",
     ".group",
-    ".title",
     ".caps",
     ".sock",
     ".port",
@@ -1653,6 +1661,10 @@ enum SidecarKind {
 }
 
 fn classify_session_entry(name: &str) -> Option<(&str, SidecarKind)> {
+    if let Some((session, pid)) = name.rsplit_once(".stream-token.tmp.") {
+        let pid = pid.parse().ok()?;
+        return (!session.is_empty()).then_some((session, SidecarKind::TempFile { pid }));
+    }
     if let Some(without_tmp) = name.strip_suffix(".tmp") {
         if let Some((prefix, pid_str)) = without_tmp.rsplit_once('.') {
             if let Ok(pid) = pid_str.parse::<u32>() {
@@ -2044,8 +2056,13 @@ pub fn gc_stale_sessions_in(
             continue;
         }
 
+        let ended = dir.join(format!("{session}.ended")).exists();
         let mut removed = 0usize;
         for path in &cand.non_lock_files {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !ended && PROFILE_PIN_SUFFIXES.iter().any(|s| name.ends_with(s)) {
+                continue;
+            }
             if fs::remove_file(path).is_ok() {
                 removed += 1;
             }
@@ -2061,15 +2078,10 @@ pub fn gc_stale_sessions_in(
             }
             drop(locked_paths);
         }
+        // Elsewhere a waiter cannot tell that the file it locked was removed,
+        // and two processes could each hold "the" lock. Empty files stay.
         #[cfg(not(unix))]
-        {
-            let paths: Vec<PathBuf> = locked_paths.into_iter().map(|(p, _)| p).collect();
-            for lock_path in paths.iter().rev() {
-                if fs::remove_file(lock_path).is_ok() {
-                    removed += 1;
-                }
-            }
-        }
+        drop(locked_paths);
 
         if removed > 0 {
             report.sessions_pruned += 1;
@@ -6506,7 +6518,9 @@ mod session_gc_tests {
             ".daemon-version",
             ".activity",
             ".ended",
-            ".launched",
+            ".stream-token",
+            ".stream-token.tmp.99999999",
+            ".relay-profile",
             ".reaped",
             ".browser-profile",
             ".group",
@@ -6540,10 +6554,12 @@ mod session_gc_tests {
 
         let report = gc_stale_sessions_in(dir.path(), now, ttl, None);
         assert_eq!(report.sessions_pruned, 1);
-        assert_eq!(report.files_removed, 15);
+        assert_eq!(report.files_removed, if cfg!(unix) { 17 } else { 14 });
 
         assert!(!dir.path().join("job.1.ended").exists());
+        #[cfg(unix)]
         assert!(!dir.path().join("job.1.lifecycle.lock").exists());
+        assert!(!dir.path().join("job.1.stream-token").exists());
         assert!(!dir.path().join("job.1.log").exists());
         assert!(!dir
             .path()
@@ -6634,6 +6650,36 @@ mod session_gc_tests {
         assert!(dir.path().join("recent-sess.origin.json").exists());
         assert!(dir.path().join("self-sess.ended").exists());
         assert!(dir.path().join("busy-sess.ended").exists());
+    }
+
+    /// Idle timeout closes a launched browser and leaves these. Dropping them
+    /// would send the session's next command to the user's Chrome.
+    #[test]
+    fn gc_keeps_an_unclosed_launched_session_and_what_the_user_chose() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(48 * 3600);
+        for name in [
+            "own.launched",
+            "own.reaped",
+            "pinned.relay-profile",
+            "pinned.activity",
+            "named.title",
+            "named.ended",
+        ] {
+            write_file_with_mtime(&dir.path().join(name), "x", old);
+        }
+        gc_stale_sessions_in(dir.path(), now, Duration::from_secs(24 * 3600), None);
+        let exists = |name: &str| dir.path().join(name).exists();
+        for kept in [
+            "own.launched",
+            "own.reaped",
+            "pinned.relay-profile",
+            "named.title",
+        ] {
+            assert!(exists(kept), "{kept}");
+        }
+        assert!(!exists("pinned.activity") && !exists("named.ended"));
     }
 
     #[test]

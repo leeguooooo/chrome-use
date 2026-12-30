@@ -311,6 +311,8 @@ chrome-use session stop auth
 chrome-use session prune
 ```
 
+Files of sessions unused for a day are removed when a daemon starts, and by `session prune`: not a session that still owns, keeps or lent out tabs, nor a `--launch` session nobody closed. `AGENT_BROWSER_SESSION_GC_TTL_SECS` changes the age; `0` turns off the automatic pass only.
+
 ## Best Practices
 
 ### 1. Name Sessions Semantically
