@@ -8934,7 +8934,9 @@ async fn handle_close_after_recovery(
             merged
                 .ownership_dropped
                 .extend(closed_here.ownership_dropped.clone());
-            return Err(merged.incomplete_error());
+            return Err(merged.incomplete_error(
+                cmd.get("forgetUntracked").and_then(Value::as_bool) == Some(true),
+            ));
         }
         let earlier = std::mem::replace(&mut report, closed_here);
         report.tabs_closed.splice(0..0, earlier.tabs_closed);
