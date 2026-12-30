@@ -46,6 +46,28 @@ test('recording injects the recorder into the top frame only and collects that f
   await assert.rejects(c.stop(7), /Nothing is being recorded/)
 })
 
+test('disable uninstalls capture but retains events for stop after re-enabling', async () => {
+  const chrome = fakeChrome()
+  let enabled = true
+  const c = new TeachController({ chrome, enabled: () => enabled, now: () => 5 })
+  const sender = { id: 'ext', tab: { id: 7 }, frameId: 0 }
+  await c.start(7)
+  c.onEvent({ event: { t: 'click', loc: { css: '#kept' } } }, sender)
+  enabled = false
+  await c.disable()
+  assert.ok(chrome.calls.at(-1).func, 'disable uninstalls the page recorder')
+  assert.equal(c.onEvent({ event: { t: 'click' } }, sender), false)
+  const calls = chrome.calls.length
+  enabled = true
+  const restarted = new TeachController({ chrome, enabled: () => enabled })
+  await restarted.restore()
+  await restarted.onLoaded({ tabId: 7, frameId: 0 })
+  assert.equal(chrome.calls.length, calls, 're-enabling must not restart capture on navigation')
+  const { recording } = await restarted.stop(7)
+  assert.equal(recording.events.length, 1)
+  assert.equal(recording.events[0].loc.css, '#kept')
+})
+
 test('a site the extension may not script asks for permission; non-web pages are refused', async () => {
   const c = new TeachController({ chrome: fakeChrome({ refuse: true }) })
   assert.deepEqual(await c.start(7), { needsPermission: 'https://shop.test/*' })

@@ -1437,6 +1437,15 @@
   "options_close_restored_locked": {
     "message": "Your organization's policy sets this."
   },
+  "options_agent_panel_name": {
+    "message": "Enable agent side panel"
+  },
+  "options_agent_panel_hint": {
+    "message": "When off, the extension button shows connection status instead. CLI/MCP connections and running tasks are unaffected."
+  },
+  "options_agent_panel_error": {
+    "message": "Could not load or save this setting. Reload the page and try again."
+  },
   "options_work_in_heading": {
     "message": "Side-panel agent"
   },

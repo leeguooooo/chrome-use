@@ -110,8 +110,9 @@ export function deliveryLocked(state) {
 }
 
 export class InspectController {
-  constructor({ chrome, request, hostReady, resolveReady = () => false, repliesReady = () => false }) {
+  constructor({ chrome, request, hostReady, resolveReady = () => false, repliesReady = () => false, enabled = () => true }) {
     this.chrome = chrome;
+    this.enabled = enabled;
     this.request = request;
     this.hostReady = hostReady;
     // Hosts from v1.5.214 resolve path-scoped bindings, claims and tab
@@ -122,10 +123,12 @@ export class InspectController {
     this.registry = new InspectRegistry({ runtimeId: chrome.runtime.id, onRevoke: instance => { void this.directEnded(instance); } });
   }
 
-  install() {
+  install(preferenceReady) {
     const c = this.chrome;
-    c.commands?.onCommand.addListener((command, tab) => {
-      if (command === INSPECT_COMMAND) void this.start(tab).catch(error => console.warn('Inspect start failed:', String(error.message || error)));
+    c.commands?.onCommand.addListener(async (command, tab) => {
+      if (command !== INSPECT_COMMAND) return;
+      if (preferenceReady) await preferenceReady;
+      if (this.enabled()) void this.start(tab).catch(error => console.warn('Inspect start failed:', String(error.message || error)));
     });
     c.runtime.onConnect.addListener(port => {
       if (port.name === INSPECT_PORT_NAME) this.acceptPort(port);
@@ -193,13 +196,16 @@ export class InspectController {
   // Trusted entry points only: keyboard command and the popup button.
   async start(tab) {
     const c = this.chrome;
+    if (!this.enabled()) throw new Error('Inspect is disabled');
     if (!tab?.id) [tab] = await c.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !/^https?:/.test(tab.url || '')) throw new Error(t('inspect_error_http_only'));
     const frame = await c.webNavigation.getFrame({ tabId: tab.id, frameId: 0 });
     if (!frame?.documentId) throw new Error(t('inspect_error_no_document'));
+    if (!this.enabled()) throw new Error('Inspect is disabled');
     const instance = this.registry.create({ tabId: tab.id, windowId: tab.windowId, documentId: frame.documentId, url: tab.url });
     if (!instance) throw new Error(t('inspect_error_cannot_inspect'));
     await c.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['inspect-extract.js', 'inspect-picker.js'] });
+    if (instance.revoked) throw new Error(t('inspect_session_ended'));
     return { started: true };
   }
 
@@ -209,10 +215,12 @@ export class InspectController {
   // host pattern the panel asks the user for, then the panel tries again.
   async startDirect(tabId, { keep = false } = {}) {
     const c = this.chrome;
+    if (!this.enabled()) throw new Error('Inspect is disabled');
     const tab = await c.tabs.get(tabId);
     if (!/^https?:/.test(tab?.url || '')) throw new Error(t('inspect_error_http_only'));
     const frame = await c.webNavigation.getFrame({ tabId, frameId: 0 });
     if (!frame?.documentId) throw new Error(t('inspect_error_no_document'));
+    if (!this.enabled()) throw new Error('Inspect is disabled');
     const instance = this.registry.create({ tabId, windowId: tab.windowId, documentId: frame.documentId, url: tab.url, mode: 'direct', keep });
     if (!instance) throw new Error(t('inspect_error_cannot_inspect'));
     instance.chipIds = new Map();
@@ -221,6 +229,7 @@ export class InspectController {
     instance.imagesSettled = new Set();
     try {
       await c.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['inspect-extract.js', 'inspect-picker.js'] });
+      if (instance.revoked) throw new Error(t('inspect_session_ended'));
     } catch (error) {
       this.registry.revoke(instance, 'failed');
       const message = String(error?.message || error);
@@ -243,6 +252,16 @@ export class InspectController {
       await this.chrome.storage.session?.remove(inspectPickKey(tabId)).catch(() => {});
     }
     return { cancelled: true };
+  }
+
+  /** Disable entry points and revoke every picker, including direct pickers. */
+  async disable() {
+    const instances = [...this.registry.byTab.values()];
+    for (const instance of instances) this.registry.revoke(instance, 'disabled');
+    await Promise.allSettled(instances.map(instance => this.chrome.tabs.sendMessage(
+      instance.tabId, { type: 'inspect:cancel', instanceId: instance.id },
+      { frameId: 0, documentId: instance.topDocumentId },
+    )));
   }
 
   async stopDirect(instance) {
@@ -311,6 +330,7 @@ export class InspectController {
   // Messages from the picker content script (frame 0 of the instance document).
   onPickerMessage(message, sender, sendResponse) {
     const type = message?.type;
+    if (!this.enabled()) { sendResponse({ ok: false, error: 'Inspect is disabled' }); return false; }
     if (type === 'inspect:hello') {
       const handed = this.registry.handSecret(sender);
       if (!handed) { sendResponse({ ok: false }); return false; }

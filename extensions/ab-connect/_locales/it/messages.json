@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "La politica della tua organizzazione lo stabilisce."
   },
+  "options_agent_panel_name": {
+    "message": "Attiva il pannello laterale dell’agente"
+  },
+  "options_agent_panel_hint": {
+    "message": "Se disattivato, il pulsante dell’estensione mostra lo stato della connessione. Le connessioni CLI/MCP e le attività in corso restano invariate."
+  },
+  "options_agent_panel_error": {
+    "message": "Impossibile caricare o salvare questa impostazione. Ricarica la pagina e riprova."
+  },
   "options_work_in_heading": {
     "message": "Agente del pannello laterale"
   },

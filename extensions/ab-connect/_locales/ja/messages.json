@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "これは組織のポリシーによって設定されます。"
   },
+  "options_agent_panel_name": {
+    "message": "エージェントのサイドパネルを有効にする"
+  },
+  "options_agent_panel_hint": {
+    "message": "オフにすると、拡張機能のボタンで接続状態を確認できます。CLI/MCP 接続や実行中のタスクには影響しません。"
+  },
+  "options_agent_panel_error": {
+    "message": "設定の読み込みまたは保存に失敗しました。ページを再読み込みしてもう一度お試しください。"
+  },
   "options_work_in_heading": {
     "message": "サイドパネルエージェント"
   },

@@ -1,5 +1,5 @@
 // Options page for chrome-use.
-// Settings live in chrome.storage.sync; the service worker reads them to decide
+// Most settings live in chrome.storage.sync; the service worker reads them to decide
 // whether to fire connection notifications and whether to draw the agent cursor.
 // Opens standalone (file://) too, with a friendly demo state, so the design is
 // viewable without the extension context.
@@ -44,6 +44,61 @@ function flashSaved() {
   savedTimer = setTimeout(() => saved.classList.remove('show'), 1400)
 }
 
+
+// The panel preference belongs to this profile, not Chrome Sync.
+function followAgentPanel() {
+  const key = 'ab_agent_panel'
+  const box = el('optAgentPanel'), error = el('agentPanelError')
+  const dependent = document.querySelectorAll('[data-panel-only]')
+  let confirmed, writing = false, revision = 0
+  function render(failed = false) {
+    box.disabled = writing || confirmed === undefined
+    box.indeterminate = confirmed === undefined
+    box.checked = confirmed === true
+    error.hidden = !failed
+    dependent.forEach(node => { node.hidden = !confirmed })
+    if (inspectVisible !== !!confirmed) {
+      inspectVisible = !!confirmed
+      if (inspectVisible) {
+        loadInspect()
+        renderBindings()
+      } else {
+        el('inspectBindings').replaceChildren()
+        el('inspectBindingsHint').textContent = t('options_inspect_bindings_loading')
+      }
+    }
+  }
+  if (!hasChrome) {
+    confirmed = true
+    render()
+    box.disabled = true
+    return
+  }
+  chrome.storage.onChanged?.addListener((changes, area) => {
+    if (area !== 'local' || !changes[key]) return
+    revision++
+    confirmed = changes[key].newValue !== false
+    render()
+  })
+  chrome.storage.local.get(key, stored => {
+    const failed = !!chrome.runtime.lastError || !stored
+    if (revision) return // A newer value arrived while loading.
+    if (!failed) confirmed = stored[key] !== false
+    render(failed)
+  })
+  box.addEventListener('change', () => {
+    const requested = box.checked, start = revision
+    writing = box.disabled = true
+    saved.classList.remove('show')
+    chrome.storage.local.set({ [key]: requested }, () => {
+      writing = false
+      const failed = !!chrome.runtime.lastError
+      if (!failed && revision === start) confirmed = requested
+      render(failed)
+      if (!failed && confirmed === requested) flashSaved()
+    })
+  })
+}
 
 // ---- connection status ----
 function renderStatus(state) {
@@ -268,11 +323,15 @@ function editScope(text, binding, bindings) {
   text.replaceChildren(text.firstChild, editor)
   input.focus()
 }
+let inspectVisible = false, bindingsRevision = 0
 async function renderBindings() {
+  if (!inspectVisible) return
+  const revision = ++bindingsRevision
   const hint = el('inspectBindingsHint'), list = el('inspectBindings')
   if (!hasChrome) { hint.textContent = t('options_inspect_bindings_preview'); return }
   try {
     const { bindings, pendingClaims = [] } = await inspectRequest('inspectBindings')
+    if (!inspectVisible || revision !== bindingsRevision) return
     list.replaceChildren()
     hint.textContent = bindings.length || pendingClaims.length ? t('options_inspect_bindings_hint') : t('options_inspect_bindings_empty')
     for (const claim of pendingClaims) {
@@ -305,8 +364,8 @@ async function renderBindings() {
       list.append(row)
     }
   } catch (error) {
+    if (!inspectVisible || revision !== bindingsRevision) return
     hint.textContent = t('options_inspect_bindings_unavailable', error.message)
   }
 }
-loadInspect()
-renderBindings()
+followAgentPanel()

@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "Kebijakan organisasi Anda menetapkan hal ini."
   },
+  "options_agent_panel_name": {
+    "message": "Aktifkan panel samping agen"
+  },
+  "options_agent_panel_hint": {
+    "message": "Jika dinonaktifkan, tombol ekstensi menampilkan status koneksi. Koneksi CLI/MCP dan tugas yang sedang berjalan tidak terpengaruh."
+  },
+  "options_agent_panel_error": {
+    "message": "Gagal memuat atau menyimpan setelan ini. Muat ulang halaman dan coba lagi."
+  },
   "options_work_in_heading": {
     "message": "Agen panel samping"
   },

@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "A política da sua organização define isso."
   },
+  "options_agent_panel_name": {
+    "message": "Ativar o painel lateral do agente"
+  },
+  "options_agent_panel_hint": {
+    "message": "Quando desativado, o botão da extensão mostra o status da conexão. As conexões CLI/MCP e as tarefas em andamento não são afetadas."
+  },
+  "options_agent_panel_error": {
+    "message": "Não foi possível carregar ou salvar esta configuração. Recarregue a página e tente novamente."
+  },
   "options_work_in_heading": {
     "message": "Agente do painel lateral"
   },

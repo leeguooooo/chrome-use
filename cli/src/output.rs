@@ -7849,9 +7849,11 @@ Setup:
                              that Chrome or wait for automatic extension reconnection.
   extension status           Host/relay/extension versions, driving profile, per-profile
                              coverage, and what the install policy currently costs
-                             The extension toolbar opens its agent side panel when
-                             Chrome confirms support; otherwise it keeps the setup
-                             popup. Settings remain accessible in the side panel.
+                             The toolbar opens the panel by default where supported.
+                             For the connection popup instead, turn off:
+                             Extension Options → Side-panel agent → Enable agent side panel
+                             (local to this profile). CLI/MCP and site approvals
+                             still work. Turn it back on there for panel access.
                              If Codex closes before initialization, run its executable
                              with app-server --listen stdio:// to see startup errors.
                              Panel replies preserve fenced code; use longer outer

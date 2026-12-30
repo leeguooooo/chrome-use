@@ -1437,6 +1437,15 @@
   "options_close_restored_locked": {
     "message": "此项由你所在组织的策略设定。"
   },
+  "options_agent_panel_name": {
+    "message": "启用 Agent 侧边栏"
+  },
+  "options_agent_panel_hint": {
+    "message": "关闭后，点击扩展按钮可查看连接状态。CLI/MCP 连接和正在运行的任务不受影响。"
+  },
+  "options_agent_panel_error": {
+    "message": "无法读取或保存此设置。请刷新页面后重试。"
+  },
   "options_work_in_heading": {
     "message": "侧栏 agent"
   },

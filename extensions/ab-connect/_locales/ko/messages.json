@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "조직의 정책에 따라 설정됩니다."
   },
+  "options_agent_panel_name": {
+    "message": "에이전트 사이드 패널 사용"
+  },
+  "options_agent_panel_hint": {
+    "message": "끄면 확장 프로그램 버튼에 연결 상태가 표시됩니다. CLI/MCP 연결과 실행 중인 작업에는 영향이 없습니다."
+  },
+  "options_agent_panel_error": {
+    "message": "설정을 불러오거나 저장할 수 없습니다. 페이지를 새로고침하고 다시 시도하세요."
+  },
   "options_work_in_heading": {
     "message": "사이드 패널 에이전트"
   },

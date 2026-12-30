@@ -24,7 +24,7 @@ import { runPanelCommand } from './panel-command.js';
 import { AgentPanelBridge, isAgentPanelSender, pageOperationAllowed } from './agent-panel-bridge.js';
 import { InspectController } from './inspect-controller.js';
 import { TeachController } from './teach-controller.js';
-import { configureAgentPanel } from './sidepanel-entry.js';
+import { watchAgentPanel } from './sidepanel-entry.js';
 import { cliSwitchPending, compareVersions } from './version-notice.js';
 import { t } from './i18n.js';
 import { extensionPageError, isExtensionPage } from './own-pages.js';
@@ -160,8 +160,15 @@ if (chrome.runtime.getManifest().key) {
   };
 }
 const HOST_NAME = 'com.agent_browser.connect';
-let agentPanelEntry = { ready: false, error: 'Side panel entry is being configured.' };
-void configureAgentPanel(chrome).then(result => { agentPanelEntry = result; });
+const panelMode = watchAgentPanel(chrome, () => {
+  pendingPanelSelect = null;
+  panelPresence.clear();
+  turnNotifications.badge('');
+  void inspectController.disable();
+  void teachController.disable();
+});
+const agentPanelEntry = panelMode.entry;
+const panelEnabled = () => agentPanelEntry.enabled === true;
 const nativeFocusContexts = new Map();
 const nativeFocusBridge = new NativeFocusBridge({
   send(message) {
@@ -171,6 +178,9 @@ const nativeFocusBridge = new NativeFocusBridge({
 });
 const agentPanelBridge = new AgentPanelBridge({
   send(message) {
+    // Do not strand a tab being returned, or interrupt an in-flight request.
+    const returningTab = message.operation === 'conversationTabGrant' && message.params.grant === null;
+    if (!panelEnabled() && !returningTab) throw new Error('The agent side panel is off');
     if (!port) throw new Error('Native host is not connected');
     port.postMessage(message);
   },
@@ -178,20 +188,26 @@ const agentPanelBridge = new AgentPanelBridge({
 // Inspect & Ask: picker, input frame and delivery. Started only from the
 // keyboard command or the popup button; see inspect-controller.js.
 const inspectController = new InspectController({
-  chrome,
+  chrome, enabled: panelEnabled,
   request: (operation, params) => agentPanelBridge.request(operation, params),
   hostReady: () => { const state = hostConnection.snapshot(); return !!port && state.connected && state.agentPanel?.inspect === true; },
   resolveReady: () => hostConnection.snapshot().agentPanel?.inspectResolve === true,
   repliesReady: () => hostConnection.snapshot().agentPanel?.inspectReplies >= 1,
 });
-inspectController.install();
+inspectController.install(panelMode.loaded);
 // The side panel's Record button (teach by demonstration); see
 // teach-controller.js. Records only while the user has it on.
-const teachController = new TeachController({ chrome });
-teachController.install();
+const teachController = new TeachController({ chrome, enabled: panelEnabled });
+teachController.install(panelMode.loaded);
 if (chrome.runtime.getManifest().key) globalThis.__chromeUseInspect = inspectController;
-const scheduleNotifications = new ScheduleNotifications({ storage: chrome.storage.local, notifications: chrome.notifications });
+// Recheck at delivery too: the setting may change during a native request.
+const panelNotifications = {
+  create: (...args) => { if (panelEnabled()) return chrome.notifications.create(...args); },
+  clear: id => chrome.notifications.clear(id),
+};
+const scheduleNotifications = new ScheduleNotifications({ storage: chrome.storage.local, notifications: panelNotifications });
 function pollScheduleNotifications() {
+  if (!panelEnabled()) return;
   const state = hostConnection.snapshot();
   if (!state.connected || !state.agentPanel?.schedules || state.agentPanel.mode !== 'full') return;
   void scheduleNotifications.poll(() => agentPanelBridge.request('scheduleList')).catch(error => console.warn('Schedule notification check failed:', String(error.message || error)));
@@ -205,8 +221,9 @@ let lastFocusedWindowId = null;
 let pendingPanelSelect = null;
 const turnNotifications = new TurnNotifications({
   storage: chrome.storage.local,
-  notifications: chrome.notifications,
+  notifications: panelNotifications,
   badge(text) {
+    if (!panelEnabled()) text = '';
     turnBadge = text;
     try {
       chrome.action.setBadgeText({ text });
@@ -234,15 +251,15 @@ chrome.storage.onChanged.addListener((changes, area) => {
 void chrome.tabs.query({ active: true }).then(list => { for (const tab of list) if (!activeTabs.has(tab.windowId)) activeTabs.set(tab.windowId, tab.id); }).catch(() => {});
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => activeTabs.set(windowId, tabId));
 // The toolbar button opens the panel of the tab it was clicked on.
-chrome.action.onClicked.addListener(tab => {
+chrome.action.onClicked.addListener(tab => panelMode.whenEnabled(() => {
   if (!Number.isInteger(tab?.id)) return;
   void openTabPanel(tab.id, { sidePanel: chrome.sidePanel }).catch(error => console.warn('Open the side panel:', String(error?.message || error)));
-});
+}));
 // Alt+Shift+K: the same panel from the keyboard; an open one takes focus.
-chrome.commands?.onCommand.addListener((command, tab) => {
+chrome.commands?.onCommand.addListener((command, tab) => panelMode.whenEnabled(() => {
   // One panel per tab once the entry is configured; otherwise the window's panel, as notifications do.
   runPanelCommand(command, tab, { panels: panelPresence, open: tabId => agentPanelEntry.ready ? openTabPanel(tabId, { sidePanel: chrome.sidePanel }) : chrome.sidePanel.open({ windowId: tab.windowId }) });
-});
+}));
 // A closed tab's panel goes with it; its conversation stays in the history.
 function forgetTabPanel(tabId) {
   panelTabs.delete(tabId);
@@ -283,6 +300,7 @@ async function turnNotifyEnabled() {
   try { return (await chrome.storage.sync.get({ ab_turn_notify: true })).ab_turn_notify !== false; } catch { return true; }
 }
 function pollTurnNotifications() {
+  if (!panelEnabled()) return;
   const state = hostConnection.snapshot();
   if (!port || !state.connected || !state.agentPanel) return;
   void turnNotifyEnabled().then(enabled => turnNotifications.poll(() => agentPanelBridge.request('conversationList'), { enabled, showing: panelShowing }))
@@ -298,7 +316,7 @@ chrome.runtime.onConnect.addListener(panelPort => {
   panelPresence.set(panelPort, {});
   panelPort.onDisconnect.addListener(() => panelPresence.delete(panelPort));
   panelPort.onMessage.addListener(message => {
-    if (message?.type !== 'presence' || !Number.isInteger(message.windowId)) return;
+    if (!panelEnabled() || message?.type !== 'presence' || !Number.isInteger(message.windowId)) return;
     const presence = { windowId: message.windowId, tabId: Number.isInteger(message.tabId) ? message.tabId : null, conversationId: typeof message.conversationId === 'string' ? message.conversationId : '', visible: message.visible === true };
     panelPresence.set(panelPort, presence);
     // A panel opened from a notification may start before the stored selection lands.
@@ -369,7 +387,7 @@ chrome.notifications.onClicked.addListener(id => {
       .catch(() => {});
     return;
   }
-  openFromNotification(id, { windowId: lastFocusedWindowId, chrome, panels: panelPresence, pending: selection => { pendingPanelSelect = selection; }, tabs: agentPanelEntry.ready ? notificationPanels : null });
+  panelMode.whenEnabled(() => openFromNotification(id, { windowId: lastFocusedWindowId, chrome, panels: panelPresence, pending: selection => { pendingPanelSelect = selection; }, tabs: agentPanelEntry.ready ? notificationPanels : null }));
 });
 try {
   chrome.notifications.onButtonClicked.addListener((id, index) => {
@@ -1223,7 +1241,7 @@ let legacyCliRechecked = false;
 
 function hostStatusForUi() {
   const state = hostConnection.snapshot();
-  return { ...state, legacyCli: state.legacyCli && legacyCliRechecked };
+  return { ...state, agentPanelEntry, legacyCli: state.legacyCli && legacyCliRechecked };
 }
 
 // What the popup and side panel need to show version notices.
@@ -3686,7 +3704,20 @@ try {
 
 // Popup status page asks for the live pairing state. Attempt a (re)connect on
 // demand so opening the popup also nudges the link awake, then report.
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+const panelMessages = new Set(['ab-teach-start', 'ab-teach-status', 'ab-inspect-start', 'ab-inspect-pick', 'ab-conversation-window', 'ab-agent-request']);
+chrome.runtime.onMessage.addListener(function handleMessage(msg, _sender, sendResponse) {
+  // Guard only panel work. Keep site approvals, host controls and cleanup
+  // (including taking a tab back) available in bridge-only mode.
+  if (panelMessages.has(msg?.type) || (msg?.type === 'ab-tab-grant' && msg.action === 'grant')) {
+    if (agentPanelEntry.enabled === undefined) {
+      void panelMode.loaded.then(() => handleMessage(msg, _sender, sendResponse));
+      return true;
+    }
+    if (!panelEnabled()) {
+      sendResponse({ success: false, error: 'The agent side panel is off' });
+      return false;
+    }
+  }
   // The side panel and the options page answer site approvals and edit the
   // approved-sites list; nothing else may (#781).
   if (msg?.type === 'ab-site-permission') {
@@ -3826,7 +3857,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         connectHost();
       } catch (e) {}
     }
-    sendResponse({ ...hostStatusForUi(), tabCount: tabs.size, host: HOST_NAME, agentPanelEntry,
+    sendResponse({ ...hostStatusForUi(), tabCount: tabs.size, host: HOST_NAME,
       cursorCleanupPending: cursorOverlay.pendingTabs(), ...versionState() });
   }
   return false;

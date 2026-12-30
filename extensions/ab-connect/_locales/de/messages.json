@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "Dies wird durch die Richtlinien Ihrer Organisation festgelegt."
   },
+  "options_agent_panel_name": {
+    "message": "Agenten-Seitenleiste aktivieren"
+  },
+  "options_agent_panel_hint": {
+    "message": "Wenn die Seitenleiste deaktiviert ist, zeigt die Erweiterungsschaltfläche den Verbindungsstatus an. CLI/MCP-Verbindungen und laufende Aufgaben bleiben unberührt."
+  },
+  "options_agent_panel_error": {
+    "message": "Einstellung konnte nicht geladen oder gespeichert werden. Seite neu laden und erneut versuchen."
+  },
   "options_work_in_heading": {
     "message": "Side-Panel-Agent"
   },

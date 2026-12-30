@@ -35,7 +35,11 @@ let setupPoll = null
 function renderSetup(state) {
   const active = setupTracker.update(state)
   setupBox.hidden = !active
-  setupDone.hidden = !(setupTracker.completed && state?.connected)
+  // The fallback popup still offers Inspect. A deliberately disabled panel
+  // should advertise neither the picker nor the next step of opening chat.
+  const panel = !state?.agentPanelEntry || state.agentPanelEntry.enabled === true
+  document.getElementById('inspect').hidden = !panel
+  setupDone.hidden = !(panel && setupTracker.completed && state?.connected)
   if (active && !setupRendered) {
     setupRendered = true
     readArchitecture().then(architecture => {
