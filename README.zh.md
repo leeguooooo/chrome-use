@@ -493,6 +493,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use dialog cert` · `dialog cert select <index\|name>` · `dialog cert dismiss` | TLS 客户端证书选择器是 CDP 看不见的原生窗口：标签停在 loading、CDP 命令超时。`dialog cert` 列出证书行（index、name、selected），`select` 只在确认目标行已选中后按 OK/Select，`dismiss` 按 Cancel；`dialogClosed` 以窗口列表实测验证，序号选择还需已验证的 CG windowId（屏幕录制权限）。macOS 优先；读取与按键需要辅助功能权限，检测不需要 |
 | `chrome-use download @e2 ./video.mp4 [--timeout 300000]` | 用已登录浏览器的同一份 cookie 下载，且不导航当前标签页（`--timeout` 可覆盖默认 30 秒超时） |
 | `chrome-use network route "*/api/me" --body '{"vip":true}'` | 伪造响应、改写出站请求或拦截请求 |
+| `chrome-use network ws\|sse <start\|read\|stop> [--url <pattern>]` | 基于 CDP 的无侵入 WebSocket 帧与 HTTP `text/event-stream` SSE 流式分片捕获，支持游标续读（不调用 `Runtime.enable`，不向页面注入代码） 仅采集启动后建立的 WebSocket 连接。通过扩展采集 SSE 需要 ab-connect 0.7.5 或更高版本。重启守护进程会清空缓冲区。 |
 | `chrome-use site github/issues epiral/bb-browser --json` | 运行站点适配器，从网站自己的接口拿干净的 JSON。无法读取当前 URL 时，`site_domain_unverified` 会停止域名导航和回退；重试前先检查 `get url` 和 `snapshot` |
 | `chrome-use site info github/issues` · `site info github` | 查看单个适配器的参数和域名，或整个 pack 的适配器、参数和用法 |
 | `chrome-use --json done --keep t2` | 保留非空白任务页 t2，关闭本会话创建的其他标签。指定的空白任务页也会关闭。走扩展中继时，`kept[]` 分别报告 `ungrouped`、`audioRestored`、`released` 和 `detached`，`notes` 说明哪些步骤失败或无法确认。`--launch` 下结束会话会关掉整个浏览器，因此命令拒绝结束会话。 |

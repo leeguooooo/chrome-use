@@ -1061,6 +1061,8 @@ pub struct DaemonState {
     pub site_session_allow_kinds: Vec<(String, String)>,
     pub har_recording: bool,
     pub har_entries: Vec<HarEntry>,
+    pub ws_capture: super::stream_capture::WsCaptureController,
+    pub sse_capture: super::stream_capture::SseCaptureController,
     /// `teach start` .. `teach stop`: the user's actions being recorded.
     pub teach: Option<super::teach::Recording>,
     pub confirm_actions: Option<ConfirmActions>,
@@ -1242,6 +1244,8 @@ impl DaemonState {
             site_session_allow_kinds: Vec::new(),
             har_recording: false,
             har_entries: Vec::new(),
+            ws_capture: Default::default(),
+            sse_capture: Default::default(),
             teach: None,
             confirm_actions: ConfirmActions::from_env(),
             inspect_server: None,
@@ -2451,6 +2455,8 @@ impl Drop for DaemonState {
         if let Some(task) = self.dialog_handler_task.take() {
             task.abort();
         }
+        self.ws_capture.abort_task();
+        self.sse_capture.abort_task();
     }
 }
 
@@ -2881,7 +2887,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             | "deny"
             | "close"
             | "upgrade_handoff"
-            | "har_stop"
+            | "har_stop" | "ws_read" | "ws_stop" | "sse_read" | "sse_stop"
             | "teach_stop"
             | "teach_status"
             | "credentials_set"
@@ -3681,6 +3687,12 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "teach_stop" => super::teach::handle_stop(cmd, state).await,
             "teach_status" => super::teach::handle_status(state),
             "har_stop" => handle_har_stop(cmd, state).await,
+            "ws_start" => handle_ws_start(cmd, state).await,
+            "ws_read" => handle_ws_read(cmd, state),
+            "ws_stop" => handle_ws_stop(cmd, state).await,
+            "sse_start" => handle_sse_start(cmd, state).await,
+            "sse_read" => handle_sse_read(cmd, state),
+            "sse_stop" => handle_sse_stop(cmd, state).await,
             "route" => handle_route(cmd, state).await,
             "unroute" => handle_unroute(cmd, state).await,
             "requests" => handle_requests(cmd, state).await,
@@ -24295,6 +24307,114 @@ async fn handle_har_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     Ok(json!({ "path": path, "requestCount": request_count }))
 }
 
+/// Enable CDP `Network` on the active page and any attached cross-origin
+/// iframe sessions, returning the set of armed session IDs.
+async fn arm_network_sessions(
+    state: &DaemonState,
+) -> Result<
+    (
+        Arc<super::cdp::client::CdpClient>,
+        std::collections::HashSet<String>,
+    ),
+    String,
+> {
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let session_id = mgr.active_session_id()?.to_string();
+    mgr.client
+        .send_command_no_params("Network.enable", Some(&session_id))
+        .await?;
+
+    let mut sessions = std::collections::HashSet::new();
+    sessions.insert(session_id.clone());
+    if state.iframe_sessions.is_empty() {
+        return Ok((mgr.client.clone(), sessions));
+    }
+    // The daemon also tracks OOPIFs from background tabs. Never enable a
+    // capture on a session unless it belongs to the initiating page.
+    let frames = active_page_frame_ids(mgr, &session_id)
+        .await
+        .map_err(|_| "Cannot identify the capture tab's frames".to_string())?;
+    for (fid, iframe_sid) in &state.iframe_sessions {
+        if !frames.contains(fid) {
+            continue;
+        }
+        if mgr
+            .client
+            .send_command_no_params("Network.enable", Some(iframe_sid.as_str()))
+            .await
+            .is_ok()
+        {
+            sessions.insert(iframe_sid.clone());
+        }
+    }
+    Ok((Arc::clone(&mgr.client), sessions))
+}
+
+async fn handle_ws_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    state.ws_capture.start(client, sessions, url_pattern);
+    let mut out = json!({ "started": true, "transport": "ws", "onlyNewSockets": true });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(false)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.ws_capture.read(cursor, limit, url_filter))
+}
+
+async fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(true)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.ws_capture.stop(cursor).await)
+}
+
+async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    if state.browser.as_ref().is_some_and(|mgr| mgr.on_relay())
+        && !crate::connect::relay_ext_version_driving()
+            .as_deref()
+            .is_some_and(|v| v == "0.7.5" || crate::upgrade::version_is_newer(v, "0.7.5"))
+    {
+        return Err(
+            "SSE capture needs ab-connect 0.7.5 or newer. Update and reconnect the extension."
+                .into(),
+        );
+    }
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    let on_relay = state.browser.as_ref().is_some_and(|mgr| mgr.on_relay());
+    state
+        .sse_capture
+        .start(client, sessions, url_pattern, on_relay)
+        .await?;
+    let mut out = json!({ "started": true, "transport": "sse" });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(false)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.sse_capture.read(cursor, limit, url_filter))
+}
+
+async fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(true)?;
+    state.sse_capture.end_forwarding().await?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.sse_capture.stop(cursor).await)
+}
+
 // ---------------------------------------------------------------------------
 // HAR serialization helpers
 // ---------------------------------------------------------------------------
@@ -33140,6 +33260,17 @@ mod tests {
         assert_eq!(har["log"]["entries"][0]["response"]["content"]["size"], 128);
 
         let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn stream_capture_missing_does_not_launch_a_browser() {
+        let mut state = DaemonState::new();
+        for action in ["ws_read", "ws_stop", "sse_read", "sse_stop"] {
+            let result =
+                execute_command(&json!({"action":action,"id":"missing"}), &mut state).await;
+            assert!(result.to_string().contains("No active capture"), "{result}");
+            assert!(state.browser.is_none());
+        }
     }
 
     #[tokio::test]

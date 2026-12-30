@@ -6138,7 +6138,9 @@ fn parse_set(rest: &[&str], id: &str) -> Result<Value, ParseError> {
 
 /// Parse network interception, request inspection, and HAR recording commands.
 fn parse_network(rest: &[&str], id: &str) -> Result<Value, ParseError> {
-    const VALID: &[&str] = &["route", "unroute", "requests", "request", "har"];
+    const VALID: &[&str] = &[
+        "route", "unroute", "requests", "request", "har", "ws", "sse",
+    ];
 
     match rest.first().copied() {
         Some("route") => {
@@ -6335,13 +6337,158 @@ fn parse_network(rest: &[&str], id: &str) -> Result<Value, ParseError> {
                 }),
             }
         }
+        Some("ws") => parse_network_stream("ws", &rest[1..], id),
+        Some("sse") => parse_network_stream("sse", &rest[1..], id),
         Some(sub) => Err(ParseError::UnknownSubcommand {
             subcommand: sub.to_string(),
             valid_options: VALID,
         }),
         None => Err(ParseError::MissingArguments {
             context: "network".to_string(),
-            usage: "network <route|unroute|requests|request|har> [args...]",
+            usage: "network <route|unroute|requests|request|har|ws|sse> [args...]",
+        }),
+    }
+}
+
+fn parse_network_stream(kind: &str, rest: &[&str], id: &str) -> Result<Value, ParseError> {
+    const STREAM_VALID: &[&str] = &["start", "read", "stop"];
+    let usage_start = if kind == "ws" {
+        "network ws start [--url <pattern>]"
+    } else {
+        "network sse start [--url <pattern>]"
+    };
+    let usage_read = if kind == "ws" {
+        "network ws read [--cursor <n>] [--limit <n>] [--url <pattern>]"
+    } else {
+        "network sse read [--cursor <n>] [--limit <n>] [--url <pattern>]"
+    };
+    let usage_stop = if kind == "ws" {
+        "network ws stop [--cursor <n>]"
+    } else {
+        "network sse stop [--cursor <n>]"
+    };
+
+    let parse_u64 = |flag: &str, val: &str, usage: &'static str| -> Result<u64, ParseError> {
+        val.parse::<u64>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or_else(|| ParseError::InvalidValue {
+                message: format!("Invalid {} '{}': expected a positive integer", flag, val),
+                usage,
+            })
+    };
+
+    match rest.first().copied() {
+        Some("start") => {
+            let mut cmd = json!({ "id": id, "action": format!("{kind}_start") });
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--url" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} start --url"),
+                            usage: usage_start,
+                        })?;
+                    cmd["url"] = json!(val);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--url=") {
+                    cmd["url"] = json!(val);
+                    i += 1;
+                } else {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown argument for network {kind} start: {}", rest[i]),
+                        usage: usage_start,
+                    });
+                }
+            }
+            Ok(cmd)
+        }
+        Some("read") => {
+            let mut cmd = json!({ "id": id, "action": format!("{kind}_read") });
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--cursor" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} read --cursor"),
+                            usage: usage_read,
+                        })?;
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_read)?);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--cursor=") {
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_read)?);
+                    i += 1;
+                } else if rest[i] == "--limit" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} read --limit"),
+                            usage: usage_read,
+                        })?;
+                    cmd["limit"] = json!(parse_u64("--limit", val, usage_read)?);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--limit=") {
+                    cmd["limit"] = json!(parse_u64("--limit", val, usage_read)?);
+                    i += 1;
+                } else if rest[i] == "--url" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} read --url"),
+                            usage: usage_read,
+                        })?;
+                    cmd["url"] = json!(val);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--url=") {
+                    cmd["url"] = json!(val);
+                    i += 1;
+                } else {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown argument for network {kind} read: {}", rest[i]),
+                        usage: usage_read,
+                    });
+                }
+            }
+            Ok(cmd)
+        }
+        Some("stop") => {
+            let mut cmd = json!({ "id": id, "action": format!("{kind}_stop") });
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--cursor" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} stop --cursor"),
+                            usage: usage_stop,
+                        })?;
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_stop)?);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--cursor=") {
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_stop)?);
+                    i += 1;
+                } else {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown argument for network {kind} stop: {}", rest[i]),
+                        usage: usage_stop,
+                    });
+                }
+            }
+            Ok(cmd)
+        }
+        Some(sub) => Err(ParseError::UnknownSubcommand {
+            subcommand: sub.to_string(),
+            valid_options: STREAM_VALID,
+        }),
+        None => Err(ParseError::MissingArguments {
+            context: format!("network {kind}"),
+            usage: if kind == "ws" {
+                "network ws <start|read|stop> [options]"
+            } else {
+                "network sse <start|read|stop> [options]"
+            },
         }),
     }
 }
@@ -11447,5 +11594,46 @@ mod tests {
         assert_eq!(dash_url["action"], "download_url");
         assert_eq!(dash_url["path"], "--report.pdf");
         assert_eq!(dash_url["timeout"], 60_000);
+    }
+
+    #[test]
+    fn test_network_ws_and_sse_parsing() {
+        let ws_start = parse_command(
+            &args("network ws start --url wss://chatgpt.com/ws"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(ws_start["action"], "ws_start");
+        assert_eq!(ws_start["url"], "wss://chatgpt.com/ws");
+
+        let ws_read = parse_command(
+            &args("network ws read --cursor 5 --limit 20 --url chatgpt"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(ws_read["action"], "ws_read");
+        assert_eq!(ws_read["cursor"], 5);
+        assert_eq!(ws_read["limit"], 20);
+        assert_eq!(ws_read["url"], "chatgpt");
+
+        let ws_stop = parse_command(&args("network ws stop --cursor=9"), &default_flags()).unwrap();
+        assert_eq!(ws_stop["action"], "ws_stop");
+        assert_eq!(ws_stop["cursor"], 9);
+
+        let sse_start = parse_command(
+            &args("network sse start --url backend-api/f/conversation"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(sse_start["action"], "sse_start");
+        assert_eq!(sse_start["url"], "backend-api/f/conversation");
+
+        let sse_read =
+            parse_command(&args("network sse read --cursor 1"), &default_flags()).unwrap();
+        assert_eq!(sse_read["action"], "sse_read");
+        assert_eq!(sse_read["cursor"], 1);
+
+        let sse_stop = parse_command(&args("network sse stop"), &default_flags()).unwrap();
+        assert_eq!(sse_stop["action"], "sse_stop");
     }
 }
