@@ -27,7 +27,7 @@ function fixture(preexisting = true) {
     sessionToTab: new Map([[session, id]]), childSessionToTab: new Map(),
     tabs: new Map([[id, { sessionId: session, targetId: target, attached: true }]]),
     guardTab() {}, tabGrants: { get: () => null }, loadOwnedTabs: async () => {}, userTouchedLoaded: Promise.resolve(),
-    attachmentHealth: { isUnhealthy: () => true, isRecovering: () => false }, withRelayTimeout: value => value,
+    attachmentHealth: { isUnhealthy: () => true, isRecovering: () => false }, onExtensionPage: () => false, extensionFrameTabs: new Set(), requireNoExtensionPage: async () => {}, withRelayTimeout: value => value,
     chrome: {
       debugger: { getTargets: async () => targets },
       tabs: {

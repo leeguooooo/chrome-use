@@ -12373,6 +12373,15 @@ impl BrowserManager {
         }
 
         let target_url = url.unwrap_or("about:blank");
+        // As in `navigate_from`: over the relay no tab can be driven there,
+        // and the extension refuses its own pages.
+        if self.agent_group().is_some() && is_internal_chrome_target(target_url) {
+            return Err(format!(
+                "refusing to open a privileged Chrome page ({target_url}) in an agent tab. The \
+                 extension relay cannot attach to chrome:// / chrome-extension:// / devtools:// \
+                 pages. Open it by hand if you need it."
+            ));
+        }
         let opens_window = self
             .require_open_profile_window_by(
                 tokio::time::Instant::now() + first_tab::WINDOW_CHECK_TIMEOUT,
@@ -18019,6 +18028,37 @@ mod first_tab_custody_tests {
             "the user's tab was probed or enabled: {:?}",
             state.methods
         );
+    }
+
+    /// `tab new`, `open --new-tab` and `click --new-tab` all end here.
+    #[tokio::test]
+    async fn a_relay_session_opens_no_privileged_page() {
+        let (chrome, url) = start().await;
+        for (relay, refused) in [(true, true), (false, false)] {
+            relay_for_test(relay);
+            let mut mgr = BrowserManager::connect_cdp(&url).await.unwrap();
+            chrome.0.lock().unwrap().methods.clear();
+            let mut errors = Vec::new();
+            for page in [
+                "chrome-extension://ciiljdlhdpfckdcfkphgmfalanpdejep/options.html",
+                " Chrome://settings",
+            ] {
+                errors.push(mgr.tab_new(Some(page), None).await.err());
+            }
+            relay_for_test(false);
+            let created = chrome
+                .0
+                .lock()
+                .unwrap()
+                .methods
+                .iter()
+                .any(|m| m == "Target.createTarget");
+            assert_eq!(created, !refused, "relay {relay}");
+            for error in errors {
+                let error = error.unwrap_or_default();
+                assert_eq!(error.contains("privileged Chrome page"), refused, "{error}");
+            }
+        }
     }
 
     /// A tab the session adopted is driven again by its next daemon (same

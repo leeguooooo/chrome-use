@@ -29,6 +29,7 @@ use super::element::RefMap;
 use super::humanize;
 use super::inspect_server::InspectServer;
 use super::interaction;
+use super::local_auth::session_token_path;
 use super::network::{self, DomainFilter, EventTracker};
 use super::policy::{ActionPolicy, ConfirmActions, PolicyResult};
 use super::popup_guard;
@@ -7169,7 +7170,7 @@ async fn handle_inspect(state: &mut DaemonState) -> Result<Value, String> {
     let proxy_handle = mgr.client.inspect_handle();
 
     let server = InspectServer::start(proxy_handle, target_id, chrome_hp).await?;
-    let url = format!("http://127.0.0.1:{}", server.port());
+    let url = server.url();
     open_url_in_browser(&url);
 
     state.inspect_server = Some(server);
@@ -21421,18 +21422,18 @@ fn stream_file_path(session_id: &str) -> PathBuf {
     get_socket_dir().join(format!("{}.stream", session_id))
 }
 
-fn write_stream_file(session_id: &str, port: u16) -> Result<(), String> {
-    let path = stream_file_path(session_id);
-    fs::write(&path, port.to_string()).map_err(|e| {
+fn write_stream_file(session_id: &str, server: &StreamServer) -> Result<(), String> {
+    server.publish(&get_socket_dir()).map_err(|e| {
         format!(
             "Failed to write stream metadata '{}': {}",
-            path.display(),
+            stream_file_path(session_id).display(),
             e
         )
     })
 }
 
 fn remove_stream_file(session_id: &str) -> Result<(), String> {
+    let _ = fs::remove_file(session_token_path(&get_socket_dir(), session_id));
     let path = stream_file_path(session_id);
     match fs::remove_file(&path) {
         Ok(()) => Ok(()),
@@ -21511,6 +21512,12 @@ async fn current_stream_status(state: &DaemonState) -> Value {
             .as_ref()
             .map(|server| Value::from(server.port()))
             .unwrap_or(Value::Null),
+        // Where the token is, never the token: this output ends up in logs.
+        "tokenFile": state
+            .stream_server
+            .as_ref()
+            .map(|_| json!(session_token_path(&get_socket_dir(), &state.session_id)))
+            .unwrap_or(Value::Null),
         "connected": connected,
         "screencasting": connected && (state.screencasting || runtime_screencasting),
     })
@@ -21529,8 +21536,7 @@ async fn handle_stream_enable(cmd: &Value, state: &mut DaemonState) -> Result<Va
 
     let (server, client_slot) =
         StreamServer::start_without_client(requested_port, state.session_id.clone(), false).await?;
-    let port = server.port();
-    if let Err(err) = write_stream_file(&state.session_id, port) {
+    if let Err(err) = write_stream_file(&state.session_id, &server) {
         server.shutdown().await;
         return Err(err);
     }
@@ -29268,9 +29274,9 @@ async fn wait_for_site_decision(state: &DaemonState, request_id: &str) -> Option
     }
 }
 
-/// Tell the extension what the terminal prompt decided (so "always" lands in
-/// its approved-sites list and history), or that the request was withdrawn.
-/// Without an extension, "always" lasts as long as this daemon.
+/// Tell the extension that a request it holds was withdrawn: the one answer
+/// it takes from this side. An "always" typed at a terminal prompt comes only
+/// where no extension holds the request, and lasts as long as this daemon.
 async fn record_site_decision(state: &mut DaemonState, site: &SitePending, decision: &str) {
     let mut stored = false;
     if site.user_approval {

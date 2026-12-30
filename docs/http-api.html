@@ -49,12 +49,16 @@
         每个操作启动一个新进程。
       </p>
 
-      <h2>获取端口</h2>
-      <p>stream server 随 daemon 启动。先查询目标 session 的端口：</p>
+      <h2>获取端口和令牌</h2>
+      <p>
+        stream server 随 daemon 启动，每次启动生成一个新的访问令牌，写在只有你自己能读的文件里。
+        先查询目标 session 的端口和令牌文件：
+      </p>
       <div class="du-code">
         <div class="du-code-head"><span class="du-code-name">bash</span></div>
-<pre><code>PORT=$(chrome-use --session demo stream status --json | jq -r '.data.port')
-ORIGIN="http://127.0.0.1:$PORT"</code></pre>
+<pre><code>STATUS=$(chrome-use --session demo stream status --json)
+ORIGIN="http://127.0.0.1:$(jq -r '.data.port' &lt;&lt;&lt;"$STATUS")"
+TOKEN=$(cat "$(jq -r '.data.tokenFile' &lt;&lt;&lt;"$STATUS")")</code></pre>
       </div>
 
       <h2>只读接口</h2>
@@ -68,8 +72,8 @@ ORIGIN="http://127.0.0.1:$PORT"</code></pre>
       </table>
       <div class="du-code">
         <div class="du-code-head"><span class="du-code-name">bash</span></div>
-<pre><code>curl -fsS "$ORIGIN/api/v1/status"
-curl -fsS "$ORIGIN/api/v1/tabs"</code></pre>
+<pre><code>curl -fsS -H "Authorization: Bearer $TOKEN" "$ORIGIN/api/v1/status"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$ORIGIN/api/v1/tabs"</code></pre>
       </div>
 
       <h2>执行命令</h2>
@@ -80,6 +84,7 @@ curl -fsS "$ORIGIN/api/v1/tabs"</code></pre>
       <div class="du-code">
         <div class="du-code-head"><span class="du-code-name">bash</span></div>
 <pre><code>curl -fsS -X POST "$ORIGIN/api/v1/command" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Origin: $ORIGIN" \
   -H 'Content-Type: application/json' \
   -d '{"id":"curl-1","action":"snapshot","interactive":true}'</code></pre>
@@ -91,11 +96,16 @@ curl -fsS "$ORIGIN/api/v1/tabs"</code></pre>
 
       <h2>安全边界</h2>
       <p>
-        server 只监听 loopback。版本化只读请求必须使用 loopback
-        <code>Host</code>，且会拒绝来源不匹配的浏览器请求。会执行操作的命令
-        请求还必须携带 authority 与 Host 一致的 <code>Origin</code> 或
-        <code>Referer</code>。不满足条件的请求会收到 HTTP 403，且不会被
-        转发给 daemon。
+        server 只监听 loopback，每个 <code>/api/</code> 请求都要带
+        <code>Authorization: Bearer</code> 令牌，缺少或不对时返回 HTTP 401。
+        请求还必须使用 loopback <code>Host</code>，来源不匹配的浏览器请求会被拒绝；
+        会执行操作的命令请求必须携带 authority 与 Host 一致的 <code>Origin</code> 或
+        <code>Referer</code>，否则返回 HTTP 403，不会转发给 daemon。
+      </p>
+      <p>
+        同一端口的 WebSocket 流也要令牌。浏览器里的 <code>WebSocket</code> 不能设置请求头，可以写在地址里：
+        <code>ws://127.0.0.1:$PORT/?token=$TOKEN</code>。普通 HTTP 请求不接受地址里的令牌。
+        daemon 重启后令牌会变，收到 401 时重新读取令牌文件。
       </p>
 
       <h2>错误契约</h2>

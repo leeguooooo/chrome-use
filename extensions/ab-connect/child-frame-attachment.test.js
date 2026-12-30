@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { UNFORWARDED_EVENTS, shouldForwardEvent } from './cdp-event-filter.js';
+import { isExtensionPage } from './own-pages.js';
 import { aliasSessionsOfTab } from './tab-replacement.js';
 
 // Exercise the real event handler, including its routing and stale-tab guards.
@@ -18,6 +19,7 @@ function fixture({ denied = false } = {}) {
   let readyCalls = 0;
   let handler;
   vm.runInNewContext(source.slice(start, end), {
+    onExtensionPage: url => isExtensionPage(url, 'chrome-extension://own/'),
     chrome: { debugger: { onEvent: { addListener(fn) { handler = fn; } } } },
     whenReady: fn => { readyCalls++; return fn(); }, tabs, childSessionToTab, shouldForwardEvent,
     sessionToTab: new Map([['cb-tab-12', 12]]), aliasSessionsOfTab,
@@ -64,6 +66,15 @@ test('workers, detached sessions and unknown tabs do not initiate frame attachme
   await f.emit({ tabId: 12 }, 'Target.attachedToTarget', { sessionId: 'stale', targetInfo: { type: 'iframe' } });
   assert.deepEqual(f.calls, []);
   assert.equal(f.childSessionToTab.size, 0);
+});
+
+test('an extension frame is neither announced nor addressable', async () => {
+  const f = fixture();
+  for (const url of ['chrome-extension://own/inspect-frame.html', 'chrome-extension://1f0e6a34-0000/x.html'])
+    await f.emit({ tabId: 12 }, 'Target.attachedToTarget', { sessionId: 'ext', targetInfo: { type: 'iframe', url } });
+  assert.deepEqual([f.calls, f.events, f.childSessionToTab.size], [[], [], 0]);
+  await f.emit({ tabId: 12 }, 'Target.attachedToTarget', { sessionId: 'web', targetInfo: { type: 'iframe', url: 'https://pay.example/' } });
+  assert.equal(f.childSessionToTab.get('web'), 12);
 });
 
 test('a child setup rejection does not suppress the attached event or stop sibling routing', async () => {

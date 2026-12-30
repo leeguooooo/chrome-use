@@ -2068,26 +2068,54 @@ fn get_dashboard_pid_path() -> std::path::PathBuf {
     get_socket_dir().join("dashboard.pid")
 }
 
+fn dashboard_start_failed(json_mode: bool, reason: &str) -> ! {
+    if json_mode {
+        print_json_error(reason);
+    } else {
+        eprintln!("{} {}", color::error_indicator(), reason);
+    }
+    exit(1);
+}
+
 fn run_dashboard_start(port: u16, json_mode: bool) {
     let pid_path = get_dashboard_pid_path();
+    let token_path = native::local_auth::dashboard_token_path(&get_socket_dir());
 
     // Check if already running
     if let Ok(pid_str) = fs::read_to_string(&pid_path) {
         if let Ok(pid) = pid_str.trim().parse::<u32>() {
             if is_pid_alive(pid) {
+                // Without a token file it is a dashboard from before access
+                // tokens, still serving anyone who asks. Not stopped from
+                // here: after a reboot the pid may be another program's.
+                if !token_path.exists() {
+                    dashboard_start_failed(
+                        json_mode,
+                        "A dashboard from an older chrome-use is running and does not check \
+                         access tokens. Run `chrome-use dashboard stop`, then start it again.",
+                    );
+                }
                 if json_mode {
                     print_json_value(json!({
                         "success": true,
-                        "data": { "port": port, "pid": pid, "already_running": true },
+                        "data": {
+                            "port": port,
+                            "pid": pid,
+                            "already_running": true,
+                            "tokenFile": token_path,
+                        },
                     }));
                 } else {
                     println!("Dashboard already running at http://localhost:{}", port);
+                    println!("Access token: {}", token_path.display());
                 }
                 return;
             }
         }
         let _ = fs::remove_file(&pid_path);
     }
+    // The server writes a new one once it listens.
+    let _ = fs::remove_file(&token_path);
 
     let socket_dir = get_socket_dir();
     if !socket_dir.exists() {
@@ -2139,17 +2167,37 @@ fn run_dashboard_start(port: u16, json_mode: bool) {
         .stderr(std::process::Stdio::null())
         .spawn()
     {
-        Ok(child) => {
+        Ok(mut child) => {
             let pid = child.id();
+            // The token file appears once the server listens and can be used.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !token_path.exists() {
+                if matches!(child.try_wait(), Ok(Some(_))) {
+                    dashboard_start_failed(
+                        json_mode,
+                        &format!(
+                            "The dashboard exited at start. Port {port} may be in use (choose \
+                             another with --port), or {} cannot be written.",
+                            token_path.display()
+                        ),
+                    );
+                }
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    dashboard_start_failed(json_mode, "The dashboard did not start within 10s.");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
             let _ = fs::write(&pid_path, pid.to_string());
 
             if json_mode {
                 print_json_value(json!({
                     "success": true,
-                    "data": { "port": port, "pid": pid },
+                    "data": { "port": port, "pid": pid, "tokenFile": token_path },
                 }));
             } else {
                 println!("Dashboard started at http://localhost:{}", port);
+                println!("Access token: {}", token_path.display());
             }
         }
         Err(e) => {
@@ -2217,6 +2265,7 @@ fn run_dashboard_stop(json_mode: bool) {
     }
 
     let _ = fs::remove_file(&pid_path);
+    let _ = fs::remove_file(native::local_auth::dashboard_token_path(&get_socket_dir()));
 
     if json_mode {
         print_json_value(json!({ "success": true, "data": { "stopped": true } }));
@@ -5341,8 +5390,7 @@ fn main() {
                             .unwrap_or("");
 
                         // A per-site gate (#781) names its site and can be
-                        // allowed for good: "always" lands in the extension's
-                        // approved-sites list.
+                        // allowed for as long as the daemon runs.
                         let site = data.get("site").and_then(|v| v.as_str()).unwrap_or("");
                         eprintln!("[chrome-use] Action requires confirmation:");
                         eprintln!("  {}: {}", category, desc);

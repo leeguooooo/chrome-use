@@ -272,7 +272,12 @@ export function createSitePermissions(api) {
       await ready;
       return sitePolicyReply(await loadStore(), managed);
     },
-    /** `ABExt.siteApproval`: request / status / decide (terminal prompt) / cancel. */
+    /**
+     * `ABExt.siteApproval`: request / status / cancel. The agent's side may
+     * file, read and withdraw a request, never answer it: the answer is what
+     * the person gives in the panel, the options page or the notification.
+     * The daemon withdraws with `decide` + `cancel`.
+     */
     approval(params) {
       const op = params?.op;
       if (op === 'status') return loadRequests().then(requests => requestStatus(requests, params.id));
@@ -292,9 +297,10 @@ export function createSitePermissions(api) {
         } catch {}
         return { filed: true, id: request.id };
       });
+      if (op === 'decide' && params.decision !== 'cancel')
+        return Promise.reject(new Error('siteApproval: only the person can answer a request, in the chrome-use panel or its notification'));
       if (op === 'decide' || op === 'cancel') return serial(async () => {
-        const decision = op === 'cancel' ? 'cancel' : params.decision === 'always' ? 'always' : params.decision;
-        const out = applyDecision(await loadStore(), await loadRequests(), params.id, decision, now(), 'terminal');
+        const out = applyDecision(await loadStore(), await loadRequests(), params.id, 'cancel', now(), 'terminal');
         await api.storage.local.set({ [SITE_PERMISSIONS_KEY]: out.store });
         await saveRequests(out.requests);
         try { api.notifications?.clear?.(`ab-site-${params.id}`); } catch {}

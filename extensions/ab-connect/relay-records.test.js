@@ -165,7 +165,7 @@ function workerFixture() {
       const t = targets.find((x) => x.tabId === tabId)
       return t ? { targetId: t.id, type: 'page', url: t.url, title: t.title, attached: true } : null
     },
-    withRelayTimeout: (p) => p,
+    onExtensionPage: () => false, extensionFrameTabs: new Set(), requireNoExtensionPage: async () => {}, withRelayTimeout: (p) => p,
     trackedDebuggerCommand: async () => ({}),
     rememberSessionTarget(sid, tid) { context.sessionTargets.set(sid, tid) },
     whenReady(fn) { pending = Promise.resolve().then(fn); return pending },

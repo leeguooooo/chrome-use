@@ -161,8 +161,10 @@ The session stream port also serves a versioned localhost API. Discover it with
 `/api/v1/sessions` are read endpoints. `POST /api/v1/command` accepts the same
 daemon command object used internally by CLI and MCP.
 
-Versioned reads require a loopback Host and reject mismatched browser origins.
-Command POSTs additionally require matching Origin or Referer. Errors across
+Every request needs `Authorization: Bearer <token>`, with the token from the file
+that `stream status --json` names as `data.tokenFile`; HTTP 401 means it is
+missing or outdated (a restarted daemon has a new one). Requests also need a
+loopback Host, and mismatched browser origins are rejected. Command POSTs additionally require matching Origin or Referer. Errors across
 CLI, MCP, and HTTP include stable `code` and `retryable` fields in addition to
 `success` and `error`.
 

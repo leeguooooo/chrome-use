@@ -117,12 +117,18 @@ test('worker: a request filed by the daemon is answered from the panel and read 
   assert.ok(Array.isArray(chrome.areas.session[SITE_REQUESTS_KEY]));
 });
 
-test('worker: the terminal prompt records "always", and a withdrawn request disappears', async () => {
+test('worker: the relay withdraws a request but cannot answer it', async () => {
   const chrome = fakeChrome({ blockedDomains: ['evil.test'], sensitiveSites: true });
   const sp = createSitePermissions({ storage: chrome.storage, notifications: chrome.notifications, t: k => k, now: () => 1 });
   await sp.approval({ op: 'request', id: 's_a', host: 'a.test', session: 's1' });
-  await sp.approval({ op: 'decide', id: 's_a', decision: 'always' });
-  assert.deepEqual((await sp.policy()).user.allow, ['a.test']);
+  for (const decision of ['once', 'always', 'decline', undefined]) {
+    await assert.rejects(sp.approval({ op: 'decide', id: 's_a', decision }), /only the person/);
+  }
+  assert.deepEqual(await sp.approval({ op: 'status', id: 's_a' }), { known: true, decision: null });
+  assert.deepEqual((await sp.policy()).user.allow, []);
+  // What the daemon sends for `chrome-use deny`.
+  assert.deepEqual(await sp.approval({ op: 'decide', id: 's_a', decision: 'cancel' }), { recorded: true });
+  assert.deepEqual(await sp.approval({ op: 'status', id: 's_a' }), { known: false, decision: null });
   assert.equal(chrome.areas.local[SITE_PERMISSIONS_KEY].history[0].by, 'terminal');
   await sp.approval({ op: 'request', id: 's_b', host: 'b.test', session: 's1' });
   await sp.approval({ op: 'cancel', id: 's_b' });

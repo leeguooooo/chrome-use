@@ -98,6 +98,7 @@
 
       <h2>v1.5.x</h2>
       <ul class="du-changelog">
+        <li><strong>v1.7.11</strong>（未发布）。安全更新：dashboard、会话 stream 端口和 inspect 链接都要访问令牌，并拒绝其他网页的请求；代理不能再打开或操作扩展自己的页面，网站授权只能由你本人答复。用旧版本启动的 dashboard 要重启一次。直接调用本地 HTTP API 或 WebSocket 的程序要带上令牌，读取方法见<a href="/http-api.html">本地 HTTP API</a>。</li>
         <li><strong>v1.7.10</strong>（2026-12-29）。Windows 登录时能从 PATH 找到 bwu.exe、bitwarden-use.exe 和 op.exe。</li>
         <li><strong>v1.7.9</strong>（2026-12-28）。校验工具报错、摘要格式错误或校验文件包含多条记录时，安装脚本会在解包前停止。</li>
         <li><strong>v1.7.8</strong>（2026-12-27）。会话关闭后拒绝排队命令，避免新连接看到旧浏览器的最后一帧。扩展提前过滤无需转发的事件。</li>
