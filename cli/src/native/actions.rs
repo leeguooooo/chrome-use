@@ -4644,6 +4644,23 @@ fn same_ws_endpoint(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Stands in for `AGENT_BROWSER_CDP` in unit tests. The variable belongs to
+    /// the whole process, so a test that set it sent others running beside it
+    /// to its own endpoint.
+    static CDP_ENDPOINT_FOR_TEST: std::cell::RefCell<Option<String>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The CDP endpoint this daemon was started with (`AGENT_BROWSER_CDP`).
+fn cdp_endpoint_from_env() -> Option<String> {
+    #[cfg(test)]
+    return CDP_ENDPOINT_FOR_TEST.with_borrow(Clone::clone);
+    #[cfg(not(test))]
+    env::var("AGENT_BROWSER_CDP").ok()
+}
+
 async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
     let mut options = launch_options_from_env();
 
@@ -4683,9 +4700,9 @@ async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
     };
     let connected = match bound {
         Some(mgr) => Some(mgr),
-        None => match env::var("AGENT_BROWSER_CDP") {
-            Ok(cdp) => Some(BrowserManager::connect_cdp(&cdp).await?),
-            Err(_) => None,
+        None => match cdp_endpoint_from_env() {
+            Some(cdp) => Some(BrowserManager::connect_cdp(&cdp).await?),
+            None => None,
         },
     };
     if let Some(mgr) = connected {
@@ -8877,7 +8894,7 @@ async fn handle_close(cmd: &Value, state: &mut DaemonState) -> Result<Value, Str
                     crate::connect::relay_endpoint_for_profile(&id).map_err(|e| e.to_string())?
                 }
                 None => endpoint_matching_created_record(&state.session_id, "")
-                    .or_else(|| env::var("AGENT_BROWSER_CDP").ok())
+                    .or_else(cdp_endpoint_from_env)
                     .ok_or(
                         "--forget-untracked needs the original browser options or bound profile",
                     )?,
@@ -17134,8 +17151,8 @@ async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         let endpoint = match crate::connection::session_relay_profile(&state.session_id)? {
             Some(id) => crate::connect::relay_endpoint_for_profile(&id)
                 .map_err(|e| format!("tab list --all: bound profile {id}: {e}"))?,
-            None => env::var("AGENT_BROWSER_CDP")
-                .map_err(|_| super::browser::ALL_TABS_NO_BOUND_BROWSER.to_string())?,
+            None => cdp_endpoint_from_env()
+                .ok_or_else(|| super::browser::ALL_TABS_NO_BOUND_BROWSER.to_string())?,
         };
         passive = Some(BrowserManager::connect_cdp_for_inventory(&endpoint).await?);
     }
@@ -31391,11 +31408,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio_tungstenite::tungstenite::Message;
 
-        let guard = EnvGuard::new(&[
-            "AGENT_BROWSER_SOCKET_DIR",
-            "XDG_RUNTIME_DIR",
-            "AGENT_BROWSER_CDP",
-        ]);
+        let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR", "XDG_RUNTIME_DIR"]);
         let dir = tempfile::tempdir().unwrap();
         guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
         guard.remove("XDG_RUNTIME_DIR");
@@ -31411,7 +31424,7 @@ mod tests {
         ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let endpoint = format!("ws://{}", listener.local_addr().unwrap());
-            guard.set("AGENT_BROWSER_CDP", &endpoint);
+            CDP_ENDPOINT_FOR_TEST.set(Some(endpoint.clone()));
             let accepted = Arc::new(AtomicUsize::new(0));
             let count = accepted.clone();
             let server = tokio::spawn(async move {
