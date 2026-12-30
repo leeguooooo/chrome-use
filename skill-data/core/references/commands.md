@@ -379,6 +379,8 @@ chrome-use downloads [--limit N] [--json]                   # List recent downlo
 chrome-use downloads --clear                                # Clear download history, not files
 ```
 
+For CDP downloads, `download` and `wait --download` ignore Browser starts without a frame belonging to the page. If events are lost before the download is identified or the stream closes before confirmation, they return `action_outcome_unknown`. Check Chrome's download history instead of automatically repeating the trigger. `wait --download` itself does not click. Once identified, only the same download GUID can complete the wait, even after an event gap.
+
 ## Local HTTP API
 
 ```bash

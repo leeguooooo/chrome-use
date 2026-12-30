@@ -543,6 +543,11 @@
         <code>download-url</code> 省略目标路径时保留 Chrome 的默认下载位置。
         <code>downloads --clear</code> 只清除历史，不会删除文件。
       </p>
+      <p>
+        通过 CDP 等待下载时，<code>download</code> 和 <code>wait --download</code> 会忽略无法通过 frame 确认属于当前页面的 Browser 下载开始事件。
+        如果在识别下载前丢失事件，或确认完成前事件流关闭，命令返回 <code>action_outcome_unknown</code>。先查看 Chrome 下载记录，不要重复触发下载。
+        识别下载后，即使丢失事件，也只跟踪同一 GUID。
+      </p>
 
       <hr class="du-divider" />
 

@@ -4104,6 +4104,8 @@ Clicks an element that triggers a download and saves the file to the specified p
 For HTTP(S) anchors in an ab-connect session, chrome-use resolves the href and
 uses Chrome's downloads API instead of clicking. This prevents cross-origin
 `download` links from navigating the current tab.
+If CDP events are lost before identifying the download or the stream closes,
+check Chrome's downloads on action_outcome_unknown. Do not repeat the click.
 
 Arguments:
   selector             Element to click (CSS selector or @ref)
@@ -4432,7 +4434,9 @@ Modes:
                        match "saved"), so match what the page actually renders.
                        A timeout here means the condition was not observed; on
                        its own it says nothing about the connection
-  --download [path]    Wait for a download to complete (optionally save to path)
+  --download [path]    Wait for a download to complete (optionally save to path).
+                       This does not click. On action_outcome_unknown, check
+                       Chrome's downloads before starting another download.
 
 Options:
   --timeout <ms>       Deadline for condition waits (default 25000; <ms> is a fixed sleep)

@@ -582,6 +582,11 @@
         normal download location. <code>downloads --clear</code> removes history
         entries only and never deletes files.
       </p>
+      <p>
+        When tracking downloads over CDP, <code>download</code> and <code>wait --download</code> ignore Browser start events that cannot be tied to a frame on this page.
+        If events are lost before identification or the stream closes before confirmation, the command returns <code>action_outcome_unknown</code>. Check Chrome's download history instead of triggering another download.
+        After identification, only the same GUID can complete the wait, even after an event gap.
+      </p>
 
       <hr class="du-divider" />
 
