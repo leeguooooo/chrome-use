@@ -6853,6 +6853,9 @@ mod tests {
     fn upload_expect_origin_is_a_bare_site_and_never_a_file() {
         let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
         let parse = |s: &str| parse_command(&words(s), &default_flags());
+        // Windows puts the current drive in front: D:/tmp/a.png.
+        let file = std::env::current_dir().unwrap().join("/tmp/a.png");
+        let file = file.to_string_lossy();
         for line in [
             "upload @e1 /tmp/a.png --expect-origin https://Example.com:443",
             "upload @e1 /tmp/a.png --expect-origin=https://example.com",
@@ -6860,7 +6863,7 @@ mod tests {
         ] {
             let cmd = parse(line).unwrap();
             assert_eq!(cmd["expectOrigin"], "https://example.com", "{line}");
-            assert_eq!(cmd["files"], json!(["/tmp/a.png"]), "{line}");
+            assert_eq!(cmd["files"], json!([file]), "{line}");
         }
         assert_eq!(
             parse("upload @e1 a --expect-origin http://127.0.0.1:8080").unwrap()["expectOrigin"],
