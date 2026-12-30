@@ -72,7 +72,7 @@
 
       <p>If t2 is a nonblank tab the session created, <code>done --keep t2</code> protects it from cleanup even if a relay handoff step fails. Blank task tabs close even when named with <code>--keep</code>. Check <code>notes</code> for details. A browser started with <code>--launch</code> closes with the session, so <code>done --keep</code> refuses to end it. Save the pages before running <code>done</code>.</p>
 
-      <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively. It creates no driving connection and does not bypass mixed-window guards.</p>
+      <p>After a refused first <code>open</code>, <code>tab list --all</code> can still inspect the session's bound profile or configured CDP endpoint passively, with the same <code>--match</code>, <code>--host</code> and <code>--owner</code> filters. It creates no driving connection and respects mixed-window guards. The CLI checks that a running daemon advertises <code>tab-list-filters</code> and confirms the requested filters.</p>
 
       <div class="du-callout note">
         <p>With ab-connect 0.5.50+, a native host disconnect schedules a first retry after 1 second. Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; confirmation resets the backoff. Chrome's alarm remains the worker-restart fallback. Command and event waits end when the old socket closes, even while a session or inspector holds its client. Old replies are not replayed into a replacement host; reconnect rebuilds current validated tab records. Failed sends or lost replies report <code>action_outcome_unknown</code> with <code>retryable: false</code>. On the extension relay, a read-only command whose reply is lost reconnects and reads again once by itself. Inspect the page before repeating an interrupted write.</p>
@@ -304,7 +304,8 @@
       <p>
         <code>tab list --all</code> shows every tab in the profile with its owner: this session, <code>session
         &lt;name&gt;</code> (with whether that session is live) or the user, other sessions grouped by name. It only
-        observes. Acting on another session's or the user's tab needs <code>--tab &lt;handle&gt; --force</code>, only
+        observes and can be narrowed with <code>--match</code>, <code>--host</code> and <code>--owner</code>. Acting
+        on another session's or the user's tab needs <code>--tab &lt;handle&gt; --force</code>, only
         when the user asked; the result warns when that session is live and may be driving the tab. See
         <a href="/en/commands.html">Commands</a>.
       </p>

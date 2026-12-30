@@ -84,6 +84,14 @@ run `tab list --all`: every tab of the connected profile, across windows, by
 observation only (nothing is attached or activated, no page is read). Each
 row has a `handle`, window, title, url and owner: `this session`,
 `session <name>` (another chrome-use session, live or not) or `the user`.
+Prefer a narrow query such as
+`chrome-use tab list --all --host docs.example --match report --owner user --limit 5`.
+`--match` searches literal title or URL text, ignoring case. `--host` includes
+subdomains. `--owner self|session|user` selects this session, other sessions
+or the user. Check `ownershipNote` if attribution is uncertain. Every filter
+applies before clipping and limiting. Repeat a flag for alternatives.
+Check for `--host <hostname>` in `chrome-use tab --help` when switching
+binaries. Older CLIs may silently drop the filters.
 Urls are as Chrome reports them and may carry tokens: quote only what the
 user needs. Acting on a tab you do not own needs `--tab <handle> --force`
 (any page command, in place and in the background) or

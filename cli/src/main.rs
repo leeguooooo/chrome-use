@@ -4123,13 +4123,18 @@ fn main() {
             native_focus: None,
         };
         let passive = || {
-            inventory_response(diag::list_all_tabs(
-                &flags,
-                cmd.get("limit")
-                    .and_then(|v| v.as_u64())
-                    .map(|n| n as usize)
-                    .unwrap_or(native::browser::ALL_TABS_DEFAULT_LIMIT),
-                cmd.get("full").and_then(|v| v.as_bool()) == Some(true),
+            inventory_response(native::browser::TabListFilter::from_command(&cmd).and_then(
+                |filter| {
+                    diag::list_all_tabs(
+                        &flags,
+                        cmd.get("limit")
+                            .and_then(|v| v.as_u64())
+                            .map(|n| n as usize)
+                            .unwrap_or(native::browser::ALL_TABS_DEFAULT_LIMIT),
+                        cmd.get("full").and_then(|v| v.as_bool()) == Some(true),
+                        &filter,
+                    )
+                },
             ))
         };
         let resp = if connection::daemon_ready(&flags.session)

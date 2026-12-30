@@ -515,6 +515,8 @@ chrome-use tab close t2                     # Close by id
 chrome-use tab close docs                   # Close by label
 chrome-use tab list --all                   # Every tab in the profile, the user's too (read-only)
 chrome-use tab list --all --limit 50        # At most 50 rows (default 200, max 1000)
+chrome-use tab list --all --match report --host docs.example --owner user
+                                           # Literal title/url substring, host+subdomains, owner
 chrome-use --tab chrome-tab:812 --force snapshot -i  # Act on the user's tab, in place (user asked)
 chrome-use tab close chrome-tab:812 --force # Close the user's tab (user asked)
 chrome-use window new                       # New window
@@ -529,6 +531,24 @@ daemon and creates no window or tab. It only observes. Over the
 relay it reads `chrome.tabs.query` and `ABExt.state` (ab-connect 0.5.25+); on
 direct CDP, `Target.getTargets` and `Browser.getWindowForTarget`. Nothing is
 attached, activated, focused, moved or reloaded, and no page content is read.
+
+Check for `--host <hostname>` in `chrome-use tab --help` first. Older CLIs can
+silently ignore filters and return unrelated tabs.
+Search the original title or URL with `--match <text>` (literal, ignoring case).
+Use nonblank text without a leading hyphen.
+Pass a bare hostname to `--host`. For example, `docs.example` includes
+`www.docs.example` and excludes `baddocs.example`. Use `--owner self` for
+this session's created or adopted tabs, `--owner session` for other sessions
+and `--owner user` for tabs classified as the user's. Check `ownershipNote`
+when the relay cannot confirm other sessions' tabs.
+
+Rows must meet every filter. Repeat a flag for alternatives. Filtering runs
+before clipping and `--limit`, so `total`, `shown` and `omitted` count matches.
+Direct CDP sorts the first 1,000 matches. When `windowsPartial` is true,
+`windows` is a lower bound. The CLI verifies the `tab-list-filters`
+capability and the daemon's filter echo before showing filtered results.
+The MCP server checks the CLI's reply too, in case the binary changed after
+the server started.
 
 For a running hosted Chrome, pass the full browser-level WebSocket URL:
 `chrome-use --cdp "$CDP_URL" --json tab list --all`. Keep the URL's path

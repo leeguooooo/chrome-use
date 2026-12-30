@@ -83,7 +83,8 @@ Renaming open groups is best effort. On a label change, check
 or open another with `open --new-tab <url>`. Use `wait --text` in the
 background. Never `--activate`, `--front`
 or `bringToFront` unless the user asked to see the tab, and never touch tabs
-you did not open or adopt (`tab list --all`, `--force`: `core/tabs`).
+you did not open or adopt (`tab list --all`; narrow it with `--match`,
+`--host`, `--owner`; `--force`: `core/tabs`).
 
 **End every task that opened tabs with `done`.** Decide yourself; do not ask.
 In the user's browser, `done --keep <tab>` (repeatable, bare for active)

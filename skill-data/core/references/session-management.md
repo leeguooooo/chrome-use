@@ -23,7 +23,10 @@ another tab anyway; `tab new <url>` always does. Different
 projects never share tabs. The user's own tabs are never moved or grouped.
 `AGENT_BROWSER_DEDICATED_WINDOW=1` puts them in a separate agent window instead.
 `tab list --all` uses a passive connection even in a fresh session: no daemon,
-window, tab or page attachment is created.
+window, tab or page attachment is created. Its `--match`, `--host` and
+`--owner` filters work on that passive path too. When a daemon is running,
+the CLI checks its `tab-list-filters` capability and verifies the returned
+filters before displaying results.
 
 ## Ending a task: `done`
 

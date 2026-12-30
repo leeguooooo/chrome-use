@@ -3423,6 +3423,42 @@ pub(crate) fn is_internal(cmd: &Value) -> bool {
     cmd.get("_internal").and_then(Value::as_bool) == Some(true)
 }
 
+/// Guard direct commands, batch steps and scripts at their common send point.
+/// Different builds can share the same version string.
+fn expected_tab_filters(cmd: &Value, session: &str) -> Result<Option<Value>, String> {
+    if cmd.get("action").and_then(Value::as_str) != Some("tab_list") {
+        return Ok(None);
+    }
+    let filter = crate::native::browser::TabListFilter::from_command(cmd)?;
+    if filter.is_empty() {
+        return Ok(None);
+    }
+    if !crate::upgrade_handoff::daemon_supports_tab_list_filters(session) {
+        return Err(format!(
+            "tab list --all: the daemon for session '{session}' does not advertise tab-list-filters. \
+             Name the existing browser with --cdp or retry after that session ends."
+        ));
+    }
+    Ok(Some(filter.to_json()))
+}
+
+/// A stale capabilities file or a daemon replacement between check and send
+/// must not expose an unfiltered reply. Keep errors for passive recovery.
+fn check_tab_filters(expected: Option<&Value>, mut response: Response) -> Result<Response, String> {
+    if let Some(filters) = expected {
+        if !response.success {
+            response.data = None;
+        } else if response.data.as_ref().and_then(|d| d.get("filters")) != Some(filters) {
+            return Err(
+                "tab list --all: the daemon did not confirm the requested filters. \
+                 Listing withheld. Retry with a compatible daemon or --cdp."
+                    .into(),
+            );
+        }
+    }
+    Ok(response)
+}
+
 pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
     // Ownership guard (issue #89, ego-lite handoff model): a session handed off
     // to the user with `session handoff` is off-limits to the agent until
@@ -3432,6 +3468,8 @@ pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
         let action = cmd.get("action").and_then(|a| a.as_str());
         crate::ownership::guard(session, crate::ownership::owner_of(session), action)?;
     }
+
+    let expected_filters = expected_tab_filters(&cmd, session)?;
 
     // ChooseBrowser guard, client side: every navigation this CLI sends —
     // a direct command, each batch step, an MCP tool call (which runs this
@@ -3521,7 +3559,7 @@ pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
         }
 
         match send_command_once(&cmd, session) {
-            Ok(response) => return Ok(response),
+            Ok(response) => return check_tab_filters(expected_filters.as_ref(), response),
             Err(e) => {
                 // Sent and unconfirmed: never replayed (#687).
                 if e.starts_with(OUTCOME_UNKNOWN) {
@@ -4152,6 +4190,37 @@ mod tests {
         panel_action_id, Response,
     };
     use serde_json::json;
+
+    #[test]
+    fn inventories_require_the_exact_filter_echo_even_after_a_capability_check() {
+        let expected = json!({"match":["report"], "host":["example.com"]});
+        let inventory = |data| Response {
+            success: true,
+            data: Some(data),
+            ..Default::default()
+        };
+        for data in [
+            json!({"browserTabs":[{"title":"unrelated"}]}),
+            json!({"filters":null}),
+            json!({"filters":{"match":["report"]}}),
+            json!({"filters":{"match":["report"],"host":["other.example"]}}),
+        ] {
+            assert!(super::check_tab_filters(Some(&expected), inventory(data)).is_err());
+        }
+        assert!(
+            super::check_tab_filters(Some(&expected), inventory(json!({"filters":expected})))
+                .is_ok()
+        );
+        assert!(super::check_tab_filters(None, inventory(json!({}))).is_ok());
+        let error = Response {
+            error: Some("no browser".into()),
+            data: Some(json!({"browserTabs":[{}]})),
+            ..Default::default()
+        };
+        let error = super::check_tab_filters(Some(&expected), error).unwrap();
+        assert_eq!(error.error.as_deref(), Some("no browser"));
+        assert!(error.data.is_none());
+    }
 
     #[test]
     fn only_a_completed_session_close_waits_for_exit() {

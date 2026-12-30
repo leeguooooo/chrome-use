@@ -732,6 +732,40 @@ fn refused_first_open_keeps_passive_inventory_available() {
     no_touch(&fake.since(mark), "inventory after refused open");
     assert_eq!(fake.0.lock().unwrap().created, 0);
 
+    // The passive recovery after a refused open also filters before its limit.
+    let mark = fake.mark();
+    let mut command = Command::new(BIN);
+    let out = d
+        .env(&mut command)
+        .env_remove("AGENT_BROWSER_CDP")
+        .env_remove("AGENT_BROWSER_SESSION")
+        .args([
+            "--session",
+            &d.session,
+            "--json",
+            "tab",
+            "list",
+            "--all",
+            "--match",
+            "report",
+            "--host",
+            "docs.example",
+            "--owner",
+            "user",
+            "--limit",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(out.status.success(), "{v}");
+    assert_eq!(v["data"]["source"], "relay:chrome.tabs.query", "{v}");
+    assert_eq!(v["data"]["total"], 1, "{v}");
+    assert_eq!(handles(&v), ["chrome-tab:102"], "{v}");
+    assert_eq!(v["data"]["filters"]["owner"], json!(["user"]), "{v}");
+    no_touch(&fake.since(mark), "filtered passive inventory");
+    assert_eq!(fake.0.lock().unwrap().created, 0);
+
     // Inventory must not install a driving connection or bypass the refusal.
     let failed_again = d.json(&["open", "https://example.com"]);
     assert_eq!(failed_again["success"], false, "{failed_again}");
@@ -872,6 +906,127 @@ fn relay_listing_shows_every_tab_by_owner_and_touches_nothing() {
         .as_str()
         .unwrap()
         .contains("3 tab(s) not listed"));
+}
+
+#[test]
+fn relay_filters_narrow_before_limit_and_count_only_matches() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let mut d = Daemon::start("at-filter-r", &url, true);
+    d.other_session("alpha", &["OTHER1"], true);
+    d.ok(&["tab", "list"]);
+
+    // A title/url substring picks one row and does not leak the others,
+    // even with a limit far above the match count.
+    let mark = fake.mark();
+    let v = d.ok(&["tab", "list", "--all", "--match", "REPORT", "--limit", "50"]);
+    no_touch(&fake.since(mark), "filtered tab list --all");
+    assert_eq!(v["data"]["total"], 1, "{v}");
+    assert_eq!(v["data"]["shown"], 1, "{v}");
+    assert_eq!(v["data"]["omitted"], 0, "{v}");
+    assert_eq!(handles(&v), ["chrome-tab:102"], "{v}");
+    assert_eq!(v["data"]["filters"], json!({ "match": ["report"] }), "{v}");
+    for row in rows(&v) {
+        let title = row["title"].as_str().unwrap_or("").to_lowercase();
+        let url = row["url"].as_str().unwrap_or("").to_lowercase();
+        assert!(
+            title.contains("report") || url.contains("report"),
+            "unmatched row leaked: {row}"
+        );
+    }
+
+    // The limit applies to matches: three user tabs match, two are omitted,
+    // and the first is still the mail tab in window 1.
+    let v = d.ok(&["tab", "list", "--all", "--owner", "user", "--limit", "1"]);
+    assert_eq!(v["data"]["total"], 3, "{v}");
+    assert_eq!(v["data"]["shown"], 1, "{v}");
+    assert_eq!(v["data"]["omitted"], 2, "{v}");
+    assert_eq!(handles(&v), ["chrome-tab:101"], "{v}");
+    assert!(v["data"]["leftOut"]
+        .as_str()
+        .unwrap()
+        .contains("2 tab(s) not listed"));
+
+    // Owner values map from TabOwner: self, any other session, the user.
+    let own = d.ok(&["tab", "list", "--all", "--owner", "self"]);
+    assert_eq!(own["data"]["total"], 1, "{own}");
+    assert_eq!(rows(&own)[0]["owner"], json!({"kind": "self"}), "{own}");
+    let other = d.ok(&["tab", "list", "--all", "--owner", "session"]);
+    assert_eq!(handles(&other), ["chrome-tab:301"], "{other}");
+    let user = d.ok(&["tab", "list", "--all", "--owner", "user"]);
+    assert_eq!(user["data"]["total"], 3, "{user}");
+
+    // The three filter kinds AND together.
+    let v = d.ok(&[
+        "tab",
+        "list",
+        "--all",
+        "--match",
+        "report",
+        "--host",
+        "docs.example",
+        "--owner",
+        "user",
+    ]);
+    assert_eq!(handles(&v), ["chrome-tab:102"], "{v}");
+    let none = d.ok(&[
+        "tab", "list", "--all", "--match", "report", "--owner", "session",
+    ]);
+    assert_eq!(none["data"]["total"], 0, "{none}");
+    assert!(rows(&none).is_empty(), "{none}");
+
+    let out = d.cli(&["tab", "list", "--all", "--match", "report"]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("1 matching tab(s) in 1 window(s)"), "{text}");
+    assert!(
+        text.contains("Filter: title/url contains \"report\""),
+        "{text}"
+    );
+}
+
+#[test]
+fn relay_host_filter_obeys_dot_boundaries() {
+    let tabs = vec![
+        tab("A", 701, 1, 0, "https://example.com/"),
+        tab("B", 702, 1, 1, "https://www.example.com/"),
+        tab("C", 703, 1, 2, "https://deep.a.example.com/"),
+        tab("D", 704, 1, 3, "https://badexample.com/"),
+        tab("E", 705, 1, 4, "https://example.com.evil/"),
+        tab("F", 706, 1, 5, "https://notexample.com/"),
+        tab("G", 707, 1, 6, "https://other.test/"),
+    ];
+    let (_fake, url) = Fake::start(true, tabs, CAPS_0534);
+    let d = Daemon::start("at-filter-host", &url, true);
+    d.ok(&["tab", "list"]);
+    let v = d.ok(&["tab", "list", "--all", "--host", "EXAMPLE.COM"]);
+    assert_eq!(
+        handles(&v),
+        ["chrome-tab:701", "chrome-tab:702", "chrome-tab:703"],
+        "{v}"
+    );
+    assert_eq!(v["data"]["total"], 3, "{v}");
+}
+
+#[test]
+fn filtered_inventory_refuses_a_daemon_without_the_filter_capability() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-filter-old-daemon", &url, true);
+    d.ok(&["tab", "list"]);
+    let caps = d.sock.path().join(format!("{}.caps", d.session));
+    std::fs::write(&caps, "upgrade-handoff").unwrap();
+
+    let mark = fake.mark();
+    let v = d.json(&["tab", "list", "--all", "--match", "mail"]);
+    assert_eq!(v["success"], false, "{v}");
+    let error = v["error"].as_str().unwrap_or_default();
+    assert!(error.contains("does not advertise"), "{error}");
+    assert!(error.contains("tab-list-filters"), "{error}");
+    assert!(error.contains("--cdp"), "{error}");
+    assert!(
+        fake.since(mark).is_empty(),
+        "a daemon without the filter capability was asked to list unfiltered tabs: {:?}",
+        fake.since(mark)
+    );
 }
 
 #[test]
@@ -1102,6 +1257,23 @@ fn direct_cdp_listing_is_observation_and_force_works_in_place() {
     assert_eq!(row(&r, "UA")["owner"], json!({"kind": "user"}));
     assert_eq!(row(&r, "UA")["windowId"], 1);
 
+    let v = d.ok(&["tab", "list", "--all", "--owner", "self"]);
+    assert_eq!(handles(&v), ["MINE1"], "{v}");
+    let v = d.ok(&["tab", "list", "--all", "--owner", "session"]);
+    assert_eq!(handles(&v), ["UC"], "{v}");
+    let v = d.ok(&[
+        "tab",
+        "list",
+        "--all",
+        "--match",
+        "report",
+        "--host",
+        "docs.example",
+        "--owner",
+        "user",
+    ]);
+    assert_eq!(handles(&v), ["UB"], "{v}");
+
     // The session's own `tab list` names the user's tab by `t<N>`.
     let list = d.ok(&["tab", "list"]);
     let ua_ref = list["data"]["tabs"]
@@ -1154,6 +1326,74 @@ fn direct_cdp_listing_is_observation_and_force_works_in_place() {
 }
 
 #[test]
+fn direct_cdp_filters_before_the_pre_cap() {
+    let mut tabs: Vec<Tab> = (0..1005)
+        .map(|i| {
+            tab(
+                &format!("NOISE{i}"),
+                i,
+                1,
+                i,
+                &format!("https://noise.example/{i}"),
+            )
+        })
+        .collect();
+    tabs.push(tab("NEEDLE", 2000, 2, 0, "https://needle.example/found"));
+    tabs.push(tab("OTHER", 2001, 2, 1, "https://other.example/"));
+    let (fake, url) = Fake::start(false, tabs, &[]);
+    let d = Daemon::start("at-filter-cdp-cap", &url, false);
+    // An explicit endpoint uses the CLI's passive path even with a running
+    // daemon. The second listing below goes through the daemon.
+    let mark = fake.mark();
+    let v = d.ok(&[
+        "--cdp",
+        &url,
+        "tab",
+        "list",
+        "--all",
+        "--match",
+        "needle",
+        "--host",
+        "needle.example",
+        "--owner",
+        "user",
+    ]);
+    assert_eq!(v["data"]["total"], 1, "{v}");
+    assert_eq!(handles(&v), ["NEEDLE"], "{v}");
+    let log = fake.since(mark);
+    no_touch(&log, "filtered passive CDP inventory");
+    let window_lookups = log
+        .iter()
+        .filter(|(method, _)| method == "Browser.getWindowForTarget")
+        .count();
+    assert_eq!(
+        window_lookups, 1,
+        "filter should run before the 1000-target pre-cap: {log:?}"
+    );
+
+    let mark = fake.mark();
+    let many = d.ok(&[
+        "tab",
+        "list",
+        "--all",
+        "--host",
+        "noise.example",
+        "--limit",
+        "2",
+    ]);
+    assert_eq!(many["data"]["total"], 1005, "{many}");
+    assert_eq!(many["data"]["shown"], 2, "{many}");
+    assert_eq!(many["data"]["omitted"], 1003, "{many}");
+    assert_eq!(many["data"]["windowsPartial"], true, "{many}");
+    let lookups = fake
+        .since(mark)
+        .iter()
+        .filter(|(method, _)| method == "Browser.getWindowForTarget")
+        .count();
+    assert!(lookups <= 1000, "{lookups}");
+}
+
+#[test]
 fn mcp_lists_all_tabs_and_forces_only_on_request() {
     let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
     let d = Daemon::start("at-mcp", &url, true);
@@ -1175,6 +1415,25 @@ fn mcp_lists_all_tabs_and_forces_only_on_request() {
     // An agent tab no record names: another session, unnamed.
     assert_eq!(list["browserTabs"][1]["owner"]["kind"], "session", "{list}");
     assert_eq!(list["browserTabs"][2]["owner"]["kind"], "user", "{list}");
+
+    let mark = fake.mark();
+    let filtered = d.mcp(&[(
+        "chrome_use_tabs",
+        json!({
+            "action": "list",
+            "all": true,
+            "match": "report",
+            "host": "docs.example",
+            "owner": "user",
+        }),
+    )]);
+    let list = &filtered[0]["result"]["structuredContent"]["response"]["data"];
+    assert_eq!(list["total"], 1, "{}", filtered[0]);
+    assert_eq!(list["browserTabs"][0]["handle"], "chrome-tab:102", "{list}");
+    assert_eq!(list["filters"]["match"], json!(["report"]), "{list}");
+    assert!(!filtered[0].to_string().contains("mail.example"));
+    no_touch(&fake.since(mark), "MCP filtered inventory");
+
     let refused = replies[1].to_string();
     assert!(refused.contains("--force"), "{refused}");
     assert!(refused.contains("belongs to"), "{refused}");

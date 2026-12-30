@@ -469,9 +469,10 @@
         opening a new tab</strong>. The adopted tab stays where it is, in its existing group or ungrouped.
         If nothing matches, the session has no current tab. The error gives only the eligible tab count
         when available. Check the selected Chrome profile and retry with a distinctive part of the current
-        URL or an attached tab's <code>targetId</code>. If the task calls for listing tabs,
-        <code>tab list --all</code> gives a <code>chrome-tab:&lt;id&gt;</code> handle that also works
-        for an unattached tab.
+        URL or an attached tab's <code>targetId</code>. If the task calls for listing tabs, check for
+        <code>--host</code> in <code>chrome-use tab --help</code> first. Older CLIs can ignore filters.
+        Use <code>tab list --all --host docs.example</code> to get a <code>chrome-tab:&lt;id&gt;</code>
+        handle for a matching tab, even if it is unattached.
       </p>
 
       <div class="du-code">

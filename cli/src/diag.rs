@@ -2244,7 +2244,12 @@ fn emit(doc: &Value, json_out: bool) {
 
 /// List all tabs before daemon bootstrap, using the same passive endpoint
 /// selection as diagnostics. Even the first invocation opens no agent tab.
-pub fn list_all_tabs(flags: &Flags, limit: usize, full: bool) -> Result<Value, String> {
+pub(crate) fn list_all_tabs(
+    flags: &Flags,
+    limit: usize,
+    full: bool,
+    filter: &crate::native::browser::TabListFilter,
+) -> Result<Value, String> {
     if flags.force_launch || flags.provider.is_some() {
         return Err("tab list --all is passive and cannot launch or provision a browser; use --cdp for an existing browser".to_string());
     }
@@ -2294,9 +2299,12 @@ pub fn list_all_tabs(flags: &Flags, limit: usize, full: bool) -> Result<Value, S
         )
         .await
         .map_err(|_| "tab list --all: diagnostic connection timed out".to_string())??;
-        let mut out = tokio::time::timeout(Duration::from_secs(15), manager.list_all_tabs(limit))
-            .await
-            .map_err(|_| "tab list --all: inventory timed out".to_string())??;
+        let mut out = tokio::time::timeout(
+            Duration::from_secs(15),
+            manager.list_all_tabs(limit, filter),
+        )
+        .await
+        .map_err(|_| "tab list --all: inventory timed out".to_string())??;
         if full {
             out["full"] = json!(true);
         }
@@ -2525,16 +2533,16 @@ mod tests {
         flags.provider = None;
         flags.cdp = Some("ws://127.0.0.1:1".to_string());
         flags.action_policy = Some(policy.path().to_string_lossy().to_string());
-        assert!(list_all_tabs(&flags, 200, false)
+        assert!(list_all_tabs(&flags, 200, false, &Default::default())
             .unwrap_err()
             .contains("denied by policy"));
         std::fs::write(policy.path(), r#"{"confirm":["tab_list"]}"#).unwrap();
-        assert!(list_all_tabs(&flags, 200, false)
+        assert!(list_all_tabs(&flags, 200, false, &Default::default())
             .unwrap_err()
             .contains("performed no query"));
         flags.action_policy = None;
         flags.confirm_actions = Some("tab_list".to_string());
-        assert!(list_all_tabs(&flags, 200, false)
+        assert!(list_all_tabs(&flags, 200, false, &Default::default())
             .unwrap_err()
             .contains("performed no query"));
     }

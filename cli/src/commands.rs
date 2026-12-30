@@ -68,44 +68,60 @@ pub(crate) fn upload_origin(value: &str) -> Result<String, ParseError> {
 const PICK_USAGE: &str =
     "pick <selector|@ref> --option \"<text>\"  (or: pick <selector|@ref> \"<text>\")";
 
-const TAB_LIST_USAGE: &str = "tab list [--full] [--all [--limit <n>]]";
+const TAB_LIST_USAGE: &str = "tab list [--full] [--all [--limit <n>] [--match <text>] \
+     [--host <hostname>] [--owner self|session|user]]";
 
-/// `tab list [--full] [--all [--limit <n>]]`. `--all` lists every tab in the
-/// connected profile (read-only); `--limit` bounds it and needs `--all`.
-fn tab_list_command(
+/// `tab list [--full] [--all [--limit <n>] ...]`. `--all` lists every tab in
+/// the connected profile (read-only). `--limit` bounds the rows and the
+/// filter flags narrow them; all of those need `--all`, and a filter token
+/// anywhere else is refused instead of being ignored.
+pub(crate) fn tab_list_command(
     id: &str,
     rest: &[&str],
-    full: bool,
-    limit: Option<&str>,
-) -> Result<Value, ParseError> {
+) -> Result<(Value, crate::native::browser::TabListFilter), ParseError> {
+    let invalid = |message: String| ParseError::InvalidValue {
+        message,
+        usage: TAB_LIST_USAGE,
+    };
     let mut cmd = json!({ "id": id, "action": "tab_list" });
-    if full {
-        cmd["full"] = json!(true);
-    }
-    let all = rest.contains(&"--all");
-    if rest.contains(&"--limit") {
-        if !all {
-            return Err(ParseError::InvalidValue {
-                message: "--limit applies to `tab list --all` only".to_string(),
-                usage: TAB_LIST_USAGE,
-            });
+    let mut saw_list = false;
+    let mut args = rest.iter().copied();
+    while let Some(arg) = args.next() {
+        match arg {
+            "list" if !saw_list => saw_list = true,
+            // parse_flags handles this switch, but clean_args keeps it
+            // because other commands can take it as literal text.
+            "--no-choosebrowser" => {}
+            "--full" => cmd["full"] = json!(true),
+            "--all" => cmd["all"] = json!(true),
+            "--limit" if cmd.get("limit").is_none() => {
+                let rows = args
+                    .next()
+                    .and_then(|n| n.parse::<u64>().ok())
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| invalid("--limit needs a positive number of rows".into()))?;
+                cmd["limit"] = json!(rows);
+            }
+            "--match" | "--host" | "--owner" => {
+                let value = args
+                    .next()
+                    .filter(|v| !v.starts_with('-'))
+                    .ok_or_else(|| invalid(format!("{arg} needs a value")))?;
+                let key = &arg[2..];
+                if let Some(values) = cmd[key].as_array_mut() {
+                    values.push(json!(value));
+                } else {
+                    cmd[key] = json!([value]);
+                }
+            }
+            _ => return Err(invalid(format!("tab list: unexpected argument {arg:?}"))),
         }
-        let n = limit
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|n| *n >= 1)
-            .ok_or_else(|| ParseError::InvalidValue {
-                message: format!(
-                    "--limit needs a positive number of rows, got {:?}",
-                    limit.unwrap_or("")
-                ),
-                usage: TAB_LIST_USAGE,
-            })?;
-        cmd["limit"] = json!(n);
     }
-    if all {
-        cmd["all"] = json!(true);
+    if cmd.get("limit").is_some() && cmd.get("all").is_none() {
+        return Err(invalid("--limit applies to `tab list --all` only".into()));
     }
-    Ok(cmd)
+    let filter = crate::native::browser::TabListFilter::from_command(&cmd).map_err(invalid)?;
+    Ok((cmd, filter))
 }
 
 /// `pick` arguments: `<target> --option <text…>` or the positional sugar
@@ -3613,26 +3629,20 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
         // `tabs` (plural) is a natural guess for the `tab` subcommand tree —
         // alias it so `tabs` / `tabs list` / `tabs new` all work (issue #8.4).
         "tab" | "tabs" => {
-            // `--full` makes `tab list` emit untruncated URLs (needed to re-open
-            // a long SSO/redirect URL after a stale session — issue #19). Pick
-            // the subcommand as the first non-flag arg so the flag can appear
-            // anywhere (`tab --full`, `tab list --full`).
-            let full = rest.contains(&"--full");
-            // `--limit <n>` belongs to `tab list --all`; its value is not a
-            // subcommand (`tab --all --limit 50` is still a listing).
-            let limit_value = rest
-                .iter()
-                .position(|a| *a == "--limit")
-                .and_then(|i| rest.get(i + 1))
-                .copied();
-            let subcommand = rest
-                .iter()
-                .enumerate()
-                .find(|(i, a)| {
-                    !(a.starts_with("--") || *i > 0 && rest.get(i - 1) == Some(&"--limit"))
-                })
-                .map(|(_, a)| *a);
+            // A listing flag commits this to the list parser. Even a typo
+            // followed by a value must never turn `tab --all` into a switch.
+            let list = || tab_list_command(&id, &rest).map(|(cmd, _)| cmd);
+            if rest.iter().any(|arg| {
+                matches!(
+                    arg.split('=').next(),
+                    Some("--all" | "--limit" | "--match" | "--host" | "--owner")
+                )
+            }) {
+                return list();
+            }
+            let subcommand = rest.iter().copied().find(|arg| !arg.starts_with("--"));
             match subcommand {
+                Some("list") | None => list(),
                 Some("new") => {
                     // Accepted forms:
                     //   tab new [url]
@@ -3712,7 +3722,6 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     }
                     Ok(cmd)
                 }
-                Some("list") => tab_list_command(&id, &rest, full, limit_value),
                 Some("select") | Some("switch") => {
                     let sub = rest
                         .iter()
@@ -3807,7 +3816,6 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
                     }
                     Ok(cmd)
                 }
-                None => tab_list_command(&id, &rest, full, limit_value),
             }
         }
 
@@ -8277,6 +8285,64 @@ mod tests {
         assert!(parse_command(&args("tab list --all --limit x"), &default_flags()).is_err());
         let plain = parse_command(&args("tab list"), &default_flags()).unwrap();
         assert!(plain.get("all").is_none());
+    }
+
+    #[test]
+    fn tab_list_all_filters_parse_and_filter_tokens_are_not_dropped() {
+        for inv in [
+            "tab list --all --match Mail --host Example.COM --owner user",
+            "tab --all --match Mail --host Example.COM --owner user",
+            "tabs --match Mail --all --host Example.COM --owner user",
+            "tab list --no-choosebrowser --all --match Mail --host Example.COM --owner user",
+        ] {
+            let cmd = parse_command(&args(inv), &default_flags()).unwrap();
+            assert_eq!(cmd["action"], "tab_list", "{inv}");
+            assert_eq!(cmd["all"], true, "{inv}");
+            assert_eq!(cmd["match"], json!(["Mail"]), "{inv}");
+            assert_eq!(cmd["host"], json!(["Example.COM"]), "{inv}");
+            assert_eq!(cmd["owner"], json!(["user"]), "{inv}");
+        }
+        // Filters need --all, values are required, and an unknown flag is an
+        // error rather than an unfiltered list.
+        for inv in [
+            "tab list --match Mail",
+            "tab list --all --match",
+            "tab list --all --host https://example.com/x",
+            "tab list --all --owner everyone",
+            "tab list --all --match=Mail",
+            "tab list --all --unknown",
+            "tab list --all --limit=5",
+            "tab list --all --limit 1 --limit nope",
+            "tab list --all --limit 1 --limit 2",
+            "tab list list --all",
+            "tab --all --hots example.com",
+            "tab list --all --lang en",
+            "tab list --all --match --host example.com",
+        ] {
+            assert!(
+                parse_command(&args(inv), &default_flags()).is_err(),
+                "{inv}"
+            );
+        }
+        let repeated = parse_batch_step(
+            &args("tab --all --match list --match Report --host example.com --limit 2"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(repeated["match"], json!(["list", "Report"]));
+        assert_eq!(repeated["host"], json!(["example.com"]));
+        assert_eq!(repeated["limit"], 2);
+        // A filter token on another tab operation is refused, not ignored.
+        for inv in [
+            "tab select t1 --match Mail",
+            "tab new https://example.com --host example.com",
+            "tab close t1 --owner user",
+        ] {
+            assert!(
+                parse_command(&args(inv), &default_flags()).is_err(),
+                "{inv}"
+            );
+        }
     }
 
     #[test]
