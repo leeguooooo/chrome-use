@@ -1,17 +1,19 @@
 ---
 name: sessions
-description: Run multiple isolated browser sessions in parallel (each --session = own cookies/tabs/refs), recover a stranded tab by CDP targetId across sessions, --reuse-tab, and reset stuck daemons (daemon status/restart). Use for multi-user flows, parallel scraping, or when a session's tab/handle got stuck.
+description: Run parallel browser sessions with separate daemons and element refs, recover a stranded tab by CDP targetId across sessions, --reuse-tab, and reset stuck daemons (daemon status/restart). Use for multi-user flows, parallel scraping, or when a session's tab/handle got stuck.
 allowed-tools: Bash(chrome-use:*), Bash(npx chrome-use:*)
 ---
 
 # chrome-use — Sessions & Parallel Browsers
 
-Run several isolated browser sessions at once, adopt a stranded tab across sessions by its CDP targetId, and reset stuck session daemons.
+Run several browser sessions at once, adopt a stranded tab across sessions by its CDP targetId, and reset stuck session daemons.
 
-## Run multiple browsers in parallel
+## Run multiple sessions in parallel
 
-Each `--session <name>` is an isolated browser with its own cookies, tabs,
-and refs. Useful for testing multi-user flows or parallel scraping:
+Distinct `--session <name>` values select separate daemons and element refs.
+The default extension connection normally joins the shared project group.
+A fresh session started with `--browser` skips that step. Sessions
+on the same profile share cookies. Use separate profiles for different logins.
 
 ```bash
 chrome-use --session a open https://app.example.com
@@ -29,9 +31,8 @@ tab can't drift your `eval`/`screenshot`). Two agents sharing the *same* session
 (e.g. both on the bare default) share one daemon and one active tab and will
 clobber each other.
 
-True multi-agent isolation requires the **extension-connect path**: each
-`--session` gets its own colored Chrome tab group, so sessions never touch each
-other's tabs. **Raw `--cdp <port>` does NOT isolate** — every session attaches to
+Use the **extension connection** for per-session tab ownership.
+With raw `--cdp <port>`, every session attaches to
 the same browser's existing targets, so a second session's first `open` can
 navigate a sibling's tab. For concurrent agents on one real Chrome, use the
 extension (each with a distinct `--session`), not raw `--cdp`.

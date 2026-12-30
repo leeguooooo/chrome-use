@@ -218,6 +218,9 @@ impl Fake {
             }
             "ABExt.adoptByUrl" => {
                 // ab-connect: resolve against chrome.tabs, attach only a match.
+                if params["acceptsCandidateCount"] != true {
+                    return Err("expected a request for a count-only miss".to_string());
+                }
                 let spec = params["spec"].as_str().unwrap_or("").trim().to_lowercase();
                 let found = b.tabs.iter_mut().find(|t| {
                     t.target.to_lowercase() == spec
@@ -228,8 +231,11 @@ impl Fake {
                         t.held = true;
                         json!({"targetId": t.target, "url": t.url, "title": t.title})
                     }
+                    // Older extensions return the whole candidate list and profile.
                     None => json!({
                         "targetId": null,
+                        "profileEmail": "person@example.org",
+                        "profileId": "profile-123",
                         "candidates": b.tabs.iter()
                             .map(|t| json!({"url": t.url, "title": t.title}))
                             .collect::<Vec<_>>(),
@@ -458,6 +464,7 @@ impl Env {
             .env("AGENT_BROWSER_NO_AUTO_RECONNECT", "1")
             .env("AGENT_BROWSER_RELAY_REVIVE_SECS", "0")
             .env("AGENT_BROWSER_NO_UPDATE_CHECK", "1")
+            .env_remove("AGENT_BROWSER_NO_FRICTION_LOG")
             .env_remove("AGENT_BROWSER_CDP")
             .env_remove("AGENT_BROWSER_AUTO_CONNECT")
             .env_remove("AGENT_BROWSER_PROVIDER")
@@ -566,6 +573,23 @@ fn is_no_current_tab(v: &Value) -> bool {
     e.contains("no current tab")
 }
 
+fn assert_private_miss(output: &str) {
+    for field in [
+        "mail.example",
+        "bank.example",
+        "news.example",
+        "social.example",
+        "Title of U",
+        "person@example.org",
+        "profile-123",
+    ] {
+        assert!(
+            !output.contains(field),
+            "adopt miss included {field}: {output}"
+        );
+    }
+}
+
 /// #507: a failed `adopt` leaves the session with no current tab. Reads and
 /// clicks are refused, nothing of the user's is attached or evaluated, and
 /// `tab new` still opens a fresh tab of the session's own.
@@ -586,6 +610,8 @@ fn adopt_with_no_match_fails_closed_and_tab_new_still_opens_a_tab() {
         err.to_lowercase().contains("no current tab"),
         "adopt must say the session has no current tab: {ctx}"
     );
+    assert!(err.contains("eligible tabs: 4"), "{ctx}");
+    assert_private_miss(&ctx);
 
     let (v, ctx) = env.json(&["eval", "location.href"]);
     assert_eq!(v["success"], false, "eval ran after a failed adopt: {ctx}");
@@ -630,6 +656,19 @@ fn adopt_with_no_match_fails_closed_and_tab_new_still_opens_a_tab() {
         v["data"]["result"], "https://fresh.example/start",
         "eval did not run in the new tab: {ctx}"
     );
+
+    // `tab adopt` (also used by MCP) reports the same private miss in an
+    // existing session. The daemon records the error before formatting it.
+    let (v, ctx) = env.json(&["tab", "adopt", "missing.example"]);
+    assert_eq!(v["success"], false, "{ctx}");
+    assert!(
+        v["error"].as_str().unwrap().contains("eligible tabs: 5"),
+        "{ctx}"
+    );
+    assert_private_miss(&ctx);
+    let log = std::fs::read_to_string(env.home.path().join(".chrome-use/friction.jsonl")).unwrap();
+    assert!(log.contains("eligible tabs: 5"), "{log}");
+    assert_private_miss(&log);
 
     let touched = user_touches(&fake, &fake.since(mark));
     assert!(touched.is_empty(), "user tabs were touched: {touched:?}");

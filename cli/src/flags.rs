@@ -687,14 +687,12 @@ fn scan_conventional_agent_id(vars: &[(String, String)]) -> Option<(String, Stri
     hits.into_iter().next()
 }
 
-/// Auto-derive the default session so concurrent agents don't all collide on one
-/// shared `default` tab group. A session name maps to its own tab group AND
-/// daemon (the port is derived from the name), so the derived name must be both
-/// STABLE across one agent's many CLI invocations and UNIQUE per agent.
+/// Derive a stable default session id so concurrent agents can use separate
+/// daemons and tab ownership even when they share a project tab group.
 /// Uniqueness comes from a stable per-agent terminal/agent env id (see
 /// `AGENT_ID_VARS`) — that env is inherited by every `chrome-use` the agent
 /// spawns, so it's constant for the agent's lifetime and differs between agents.
-/// The cwd basename is only a readable prefix, so the Chrome tab group reads e.g.
+/// The cwd basename is only a readable prefix, so the session id reads e.g.
 /// `cu-myrepo-3f9a1c`. When no per-agent id exists (a plain shell), fall back to
 /// `default` — unchanged behaviour, since there's nothing stable to isolate on.
 /// `--session` / `AGENT_BROWSER_SESSION` are resolved before this and override it.
@@ -1697,21 +1695,7 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
     let mut i = 0;
     while i < args.len() {
         let arg = &args[i];
-        // `--` is the standard end-of-options marker: drop it and forward every
-        // remaining arg verbatim, so a site adapter can receive `--key value`
-        // overrides that would otherwise be swallowed by a global flag of the
-        // same name (issue #125): `site demo/pr-list -- --state closed`.
         if arg == "--" {
-            // Semantic find parses its own options and must distinguish literal
-            // fill text after the boundary. Other subcommands keep their legacy
-            // forwarding contract (notably site adapter overrides).
-            if result.first().is_some_and(|s: &String| {
-                matches!(s.as_str(), "find" | "fill")
-                    || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
-            }) {
-                result.push("--".to_string());
-            }
-            result.extend(args[i + 1..].iter().cloned());
             break;
         }
         let span = global_flag_span(args, i);
@@ -1721,6 +1705,34 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
         }
         result.push(arg.clone());
         i += 1;
+    }
+
+    // ChooseBrowser switches are parsed globally but can also be literal
+    // positionals elsewhere (e.g. batch "fill #editor --remember"). Strip
+    // them only for session name and only before the option boundary.
+    let is_switch = |arg: &str| matches!(arg, "--no-choosebrowser" | "--remember");
+    let naming = result
+        .iter()
+        .map(String::as_str)
+        .filter(|arg| !is_switch(arg))
+        .take(2)
+        .eq(["session", "name"]);
+    if naming {
+        result.retain(|arg| !is_switch(arg));
+    }
+
+    if i < args.len() {
+        // These commands need the boundary to distinguish literal text.
+        // Other commands forward only the arguments after it (#125).
+        if naming
+            || result.first().is_some_and(|s| {
+                matches!(s.as_str(), "find" | "fill")
+                    || (s == "get" && result.get(1).is_some_and(|s| s == "value"))
+            })
+        {
+            result.push("--".to_string());
+        }
+        result.extend(args[i + 1..].iter().cloned());
     }
     result
 }
@@ -1926,6 +1938,16 @@ mod tests {
     fn test_parse_no_headers_flag() {
         let flags = parse_flags(&args("open example.com"));
         assert!(flags.headers.is_none());
+    }
+
+    #[test]
+    fn session_name_skips_choosebrowser_switches_only_before_the_boundary() {
+        assert_eq!(
+            clean_args(&args(
+                "--remember session --no-choosebrowser name true -- --remember"
+            )),
+            args("session name true -- --remember")
+        );
     }
 
     #[test]

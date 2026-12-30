@@ -8738,6 +8738,16 @@ mod tests {
         assert!(c.get("observe").is_none());
         // `--json` inside a step is harmless.
         assert_eq!(step("get url --json").unwrap()["action"], "url");
+        // These are literal editor values even though the top-level CLI also
+        // understands ChooseBrowser switches with the same spelling.
+        assert_eq!(
+            step("fill #editor --remember").unwrap()["value"],
+            "--remember"
+        );
+        assert_eq!(
+            step("type #editor --no-choosebrowser").unwrap()["text"],
+            "--no-choosebrowser"
+        );
         // Session-wide flags cannot change mid-batch: refused, not dropped.
         for bad in ["click @e2 --headed", "open https://x.test --profile Work"] {
             let err = step(bad).expect_err(bad).format();

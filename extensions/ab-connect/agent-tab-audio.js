@@ -6,6 +6,10 @@ export async function shouldMuteTaskTabs(storage) {
 
 const audioKey = (tabId) => `ab_task_audio_${tabId}`;
 
+// Chrome did not supply enough evidence to confirm the automatic mute or
+// its restoration. Retain the record so another handoff can check again.
+export class UnverifiedTaskAudioError extends Error {}
+
 // Session storage keeps track of which mutes the worker applied. Chrome's
 // extension ID alone cannot distinguish an automatic mute from a direct API call.
 export function createTaskTabAudio(tabs, storage, extensionId) {
@@ -50,12 +54,18 @@ export function createTaskTabAudio(tabs, storage, extensionId) {
     const key = audioKey(tabId);
     const record = (await storage.get(key))[key];
     if (record === 'automatic') {
-      const { mutedInfo } = await tabs.get(tabId);
-      if (mutedInfo?.muted === true && mutedInfo.reason === 'extension' && mutedInfo.extensionId === extensionId) {
+      const tab = await tabs.get(tabId);
+      const mutedInfo = tab?.mutedInfo;
+      if (tab?.id !== tabId || typeof mutedInfo?.muted !== 'boolean' ||
+          (mutedInfo.muted && (!mutedInfo.reason || (mutedInfo.reason === 'extension' && !mutedInfo.extensionId)))) {
+        throw new UnverifiedTaskAudioError(`Chrome did not identify the mute for task tab ${tabId}`);
+      }
+      if (mutedInfo.muted && mutedInfo.reason === 'extension' && mutedInfo.extensionId === extensionId) {
         const updated = await tabs.update(tabId, { muted: false });
-        if (updated?.id !== tabId || updated.mutedInfo?.muted !== false) {
-          throw new Error(`Chrome did not confirm audio restoration for task tab ${tabId}`);
+        if (updated?.id !== tabId || typeof updated.mutedInfo?.muted !== 'boolean') {
+          throw new UnverifiedTaskAudioError(`Chrome did not confirm audio restoration for task tab ${tabId}`);
         }
+        if (updated.mutedInfo.muted) throw new Error(`Chrome left task tab ${tabId} muted`);
       }
     }
     await storage.set({ [key]: 'kept' });

@@ -8476,17 +8476,113 @@ async fn handle_keep(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         "as": if was_owned { Some(reason) } else { None },
         "previously": previously,
         "note": if was_owned {
-            "tab left for the user — exempt from auto-close, removed from the session tab group"
+            "tab left for the user — exempt from this session's auto-close"
         } else {
             "this session did not create this tab, so there was nothing to release: it was already              exempt from auto-close. No keep reason was recorded."
         },
     }))
 }
 
-/// `done [--keep <tab>]...` — the agent's task is over. Each kept tab is left
-/// for the user the way `keep` leaves one: no longer owned, out of the
-/// session's tab group, recorded as kept, and (0.5.77+) released by the
-/// extension so it is a plain tab with no debugger attached. Then the session
+/// Old workers echoed the tab id even when ungroup failed, and reported
+/// ownership release even if detach failed. Only trust explicit step results
+/// for the requested tab. Do not forward arbitrary Chrome error text.
+fn done_handoff(
+    target: &str,
+    session: &str,
+    group: Result<Value, String>,
+    release: Result<Value, String>,
+    notes: &mut Vec<String>,
+) -> Value {
+    let mut row = json!({ "targetId": target, "wasOwned": true });
+    let tab_id = super::browser::relay_chrome_tab_id(session);
+    let mut unsupported = Vec::new();
+    // ab-connect 0.7.3 and older answer `{ungrouped: <tab id>}` and
+    // `{released: true, tabId}`: the steps ran, their outcomes are not told.
+    let old_reply = |r: &Result<Value, String>, key: &str| {
+        r.as_ref()
+            .is_ok_and(|v| v.get("audioRestored").is_none() && !v[key].is_null())
+    };
+    let unreported = old_reply(&group, "ungrouped")
+        && release
+            .as_ref()
+            .is_ok_and(|v| v["released"] == true && v.get("detached").is_none());
+    let mut reply = |method: &'static str, result: Result<Value, String>| match result {
+        Ok(v) if v["targetId"] == target => v,
+        Ok(v) if tab_id.is_some() && v["tabId"].as_i64() == tab_id => v,
+        Ok(v) if v["released"] == false && v["reason"] == "not-attached" => {
+            json!({"released": false, "reason": "not-attached"})
+        }
+        Ok(_) => Value::Null,
+        Err(error) => {
+            // The relay wraps a worker's string error in a -32000 envelope.
+            let detail = error
+                .strip_prefix(&format!("CDP error ({method}): "))
+                .unwrap_or(&error);
+            let parsed = serde_json::from_str::<Value>(detail).unwrap_or_default();
+            let message = parsed["message"].as_str().unwrap_or(detail);
+            if parsed["code"] == -32601
+                || super::browser::extension_method_unsupported(message, method)
+            {
+                unsupported.push(method);
+            }
+            Value::Null
+        }
+    };
+    let group = reply("ABExt.ungroupTab", group);
+    let release = reply("ABExt.releaseOwnedTab", release);
+    // Release retries audio restoration. Prefer its final result, even when
+    // the first attempt failed, or use the earlier evidence on older workers.
+    let audio = release
+        .get("audioRestored")
+        .unwrap_or(&group["audioRestored"]);
+    let mut issues = Vec::new();
+    if !unsupported.is_empty() {
+        issues.push(format!(
+            "unsupported by this extension: {}",
+            unsupported.join(", ")
+        ));
+        row["unsupported"] = json!(unsupported);
+    }
+    if let Some(reason @ ("not-attached" | "not-owned" | "target-mismatch")) =
+        release["reason"].as_str()
+    {
+        row["releaseReason"] = json!(reason);
+        issues.push(reason.to_string());
+    }
+    for (key, label, value) in [
+        ("ungrouped", "group removal", &group["ungrouped"]),
+        ("audioRestored", "audio restoration", audio),
+        (
+            "released",
+            "extension ownership release",
+            &release["released"],
+        ),
+        ("detached", "debugger detach", &release["detached"]),
+    ] {
+        row[key] = json!(value.as_bool());
+        match value.as_bool() {
+            Some(true) => {}
+            Some(false) => issues.push(format!("{label} failed")),
+            None if unreported => {}
+            None => issues.push(format!("{label} unverified")),
+        }
+    }
+    if unreported {
+        issues.push(
+            "this chrome-use extension does not report the handoff steps; update it to have \
+             them confirmed"
+                .to_string(),
+        );
+    }
+    if !issues.is_empty() {
+        notes.push(format!("{target} kept: {}", issues.join(", ")));
+    }
+    row
+}
+
+/// `done [--keep <tab>]...` — the agent's task is over. Protect each kept tab
+/// from close before asking the extension to hand it back. The reply says
+/// which steps the extension confirmed for each tab. Then the session
 /// ends exactly as `close` ends it: every other tab it opened is closed and
 /// read back, adopted and lent tabs stay, and the daemon exits.
 ///
@@ -8524,13 +8620,31 @@ async fn handle_done(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
         for spec in &specs {
             tabs.push(mgr.resolve_tab_spec(spec)?);
         }
-        tabs.dedup_by(|a, b| a.0 == b.0);
+        if !mgr.is_cdp_connection() {
+            return Err(
+                "done --keep cannot leave tabs in a browser launched by this session. \
+                 Ending the session closes the browser. Save the pages before running done."
+                    .into(),
+            );
+        }
+        let mut seen = HashSet::new();
+        tabs.retain(|(target, _)| seen.insert(target.clone()));
         let owned = mgr.created_target_ids();
+        let mut handoffs = Vec::new();
         for (target_id, session_id) in tabs {
             // Only this session's own tabs are handed over. A tab the user
             // lent or the agent adopted is the user's already and stays as it
             // is; a blank tab is nothing the user needs.
             if !owned.contains(&target_id) {
+                if session
+                    .as_deref()
+                    .is_some_and(|s| crate::connection::read_kept_tabs(s).contains_key(&target_id))
+                {
+                    notes.push(format!(
+                        "{target_id} was already kept by an earlier command"
+                    ));
+                    continue;
+                }
                 notes.push(format!(
                     "{target_id} left open as it was: it is not a tab this session opened, so \
                      `done` neither kept nor closed it"
@@ -8544,38 +8658,48 @@ async fn handle_done(cmd: &Value, state: &mut DaemonState) -> Result<Value, Stri
                 notes.push(format!("{target_id} was not kept: it is a blank tab"));
                 continue;
             }
-            // Only a tab this session created is handed over: an adopted or
-            // lent tab is the user's already, and may sit in a group of theirs.
-            let was_owned = mgr.unown_target(&target_id)?;
-            if was_owned {
-                // Out of the group while the extension still holds it; sent on
-                // the tab's session, which is how the extension finds the tab.
-                let _ = mgr
-                    .client
-                    .send_command_typed::<_, Value>(
-                        "ABExt.ungroupTab",
-                        &json!({ "sessionId": session_id, "targetId": target_id }),
-                        Some(&session_id),
-                    )
-                    .await;
+            // Protect *all* deliverables before the first fallible relay call.
+            // A partial handoff must never restore deletion rights.
+            if mgr.unown_target(&target_id)? {
                 if let Some(session) = session.as_deref() {
                     crate::connection::set_kept_tab(session, &target_id, "deliverable")?;
                 }
-                // An older extension does not know it; the tab then stays
-                // attached until Chrome restarts, which is how `keep` always was.
-                let _ = mgr
-                    .client
-                    .send_command_typed::<_, Value>(
-                        "ABExt.releaseOwnedTab",
-                        &json!({ "sessionId": session_id, "targetId": target_id }),
-                        Some(&session_id),
-                    )
-                    .await;
+                handoffs.push((target_id, session_id));
             }
-            kept.push(json!({ "targetId": target_id, "wasOwned": was_owned }));
+        }
+        let on_relay = mgr.on_relay();
+        for (target, session) in handoffs {
+            if !on_relay {
+                kept.push(json!({ "targetId": target, "wasOwned": true }));
+                continue;
+            }
+            // Ungroup while the extension still owns the tab. Even when that
+            // fails, attempt release on the same page session.
+            let params = json!({ "sessionId": session, "targetId": target });
+            let group = mgr
+                .client
+                .send_command_typed("ABExt.ungroupTab", &params, Some(&session))
+                .await;
+            let release = mgr
+                .client
+                .send_command_typed("ABExt.releaseOwnedTab", &params, Some(&session))
+                .await;
+            kept.push(done_handoff(&target, &session, group, release, &mut notes));
         }
     }
-    let mut out = handle_close(&json!({ "action": "close" }), state).await?;
+    let mut out = match handle_close(&json!({ "action": "close" }), state).await {
+        Ok(out) => out,
+        // The kept tabs are already the user's; only the rest is unfinished.
+        Err(error) if !kept.is_empty() => {
+            let names: Vec<&str> = kept.iter().filter_map(|k| k["targetId"].as_str()).collect();
+            let mut said = format!("{error} Already kept for the user: {}.", names.join(", "));
+            if !notes.is_empty() {
+                said.push_str(&format!(" {}.", notes.join("; ")));
+            }
+            return Err(said);
+        }
+        Err(error) => return Err(error),
+    };
     out["done"] = json!(true);
     out["kept"] = json!(kept);
     if !notes.is_empty() {
@@ -8934,7 +9058,9 @@ async fn handle_close_after_recovery(
             merged
                 .ownership_dropped
                 .extend(closed_here.ownership_dropped.clone());
-            return Err(merged.incomplete_error());
+            return Err(merged.incomplete_error(
+                cmd.get("forgetUntracked").and_then(Value::as_bool) == Some(true),
+            ));
         }
         let earlier = std::mem::replace(&mut report, closed_here);
         report.tabs_closed.splice(0..0, earlier.tabs_closed);
@@ -19970,7 +20096,24 @@ async fn execute_command_recovering_inner(cmd: &Value, state: &mut DaemonState) 
             }
         }
     }
-    let first = execute_command(cmd, state).await;
+    // Nor for a read allowed to touch the clipboard or the user's window.
+    let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay)
+        && !["allowClipboardFallback", "allowWindowRestore"]
+            .iter()
+            .any(|flag| cmd[*flag] == true);
+    let mut first = execute_command(cmd, state).await;
+    // The connection to the user's Chrome dropped under a read: nothing can
+    // have happened twice, so reconnect (every command does when it finds the
+    // connection dead, and refuses if this session's tab is not there) and
+    // read again, once (#1020). Not for a browser this session launched: that
+    // one is gone, and its replacement would be read as if it were the page.
+    if relay
+        && only_reads(action)
+        && connection_dropped(&first)
+        && !clipboard_fallback_stopped(&first)
+    {
+        first = Box::pin(execute_command(cmd, state)).await;
+    }
     if is_kept_ref_refusal(&first) || clipboard_fallback_stopped(&first) {
         return first;
     }
@@ -20259,6 +20402,42 @@ fn reads_rendered_page(action: &str) -> bool {
             | "boundingbox"
             | "find"
     )
+}
+
+/// Commands that change nothing in the page, the browser or the session.
+/// Narrower than `safe_to_repeat`: writing a value twice ends the same but
+/// fires the page's handlers twice.
+fn only_reads(action: &str) -> bool {
+    matches!(
+        action,
+        "snapshot"
+            | "url"
+            | "title"
+            | "content"
+            | "read"
+            | "screenshot"
+            | "frames"
+            | "inputvalue"
+            | "gettext"
+            | "innertext"
+            | "innerhtml"
+            | "getattribute"
+            | "isvisible"
+            | "isenabled"
+            | "ischecked"
+            | "count"
+            | "boundingbox"
+            | "styles"
+    )
+}
+
+/// The reply was lost with the connection itself, not refused or timed out.
+fn connection_dropped(out: &Value) -> bool {
+    out["success"] == false
+        && out["error"].as_str().is_some_and(|e| {
+            e.contains(super::cdp::client::REPLY_LOST)
+                || e.contains(super::cdp::client::SEND_FAILED)
+        })
 }
 
 /// Commands that leave the page as they found it, or set it to the same end
@@ -29932,6 +30111,151 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn done_keep_distinguishes_old_replies_from_failed_and_unverified_steps() {
+        let mut notes = Vec::new();
+        // Old workers echoed a tab id even when chrome.tabs.ungroup threw.
+        let old = done_handoff(
+            "T1", "cb-tab-7", Ok(json!({"ungrouped": 7})),
+            Err(r#"CDP error (ABExt.releaseOwnedTab): {"code":-32601,"message":"Method not found"}"#.into()),
+            &mut notes,
+        );
+        assert_eq!(old["unsupported"], json!(["ABExt.releaseOwnedTab"]));
+        assert!(notes.join(" ").contains("unsupported"));
+        for field in ["ungrouped", "audioRestored", "detached"] {
+            assert_eq!(old.get(field), Some(&Value::Null));
+        }
+        notes.clear();
+        let refused = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Err("relay timeout".into()),
+            Ok(json!({"released":false,"reason":"not-owned","tabId":7})),
+            &mut notes,
+        );
+        assert!(refused.get("unsupported").is_none());
+        assert_eq!(refused["released"], false);
+        assert!(notes.join(" ").contains("not-owned"));
+        notes.clear();
+        let stale = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"tabId":8,"ungrouped":true})),
+            Ok(json!({"tabId":7,"released":true})),
+            &mut notes,
+        );
+        assert!(stale["ungrouped"].is_null());
+        assert!(stale["detached"].is_null());
+        assert!(!notes.is_empty());
+        notes.clear();
+        let restored = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"tabId":7,"ungrouped":true,"audioRestored":false})),
+            Ok(json!({"tabId":7,"released":true,"audioRestored":true,"detached":true})),
+            &mut notes,
+        );
+        assert_eq!(restored["audioRestored"], true);
+        assert!(notes.is_empty());
+        // Chrome replaced the tab: another id, the same target.
+        let replaced = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"targetId":"T1","tabId":8,"ungrouped":true,"audioRestored":true})),
+            Ok(
+                json!({"targetId":"T1","tabId":8,"released":true,"audioRestored":true,"detached":true}),
+            ),
+            &mut notes,
+        );
+        assert_eq!(replaced["ungrouped"], true);
+        assert!(notes.is_empty(), "{notes:?}");
+        // The published extension: one note, not one per step.
+        let published = done_handoff(
+            "T1",
+            "cb-tab-7",
+            Ok(json!({"ungrouped":7})),
+            Ok(json!({"released":true,"tabId":7})),
+            &mut notes,
+        );
+        assert!(published["detached"].is_null());
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("update it"), "{notes:?}");
+        assert!(!notes[0].contains("unverified"), "{notes:?}");
+    }
+
+    #[tokio::test]
+    async fn done_keep_protects_every_requested_tab_before_closing_the_rest() {
+        use crate::native::browser::{fake_cdp, relay_for_test, PageInfo};
+        use std::sync::Mutex;
+        let guard = EnvGuard::new(&["AGENT_BROWSER_SOCKET_DIR"]);
+        let dir = unique_socket_dir("done-keep");
+        fs::create_dir_all(&dir).unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.to_str().unwrap());
+        let closed = Arc::new(Mutex::new(Vec::new()));
+        let seen = closed.clone();
+        let (endpoint, log) = fake_cdp::start_with(move |req| {
+            let target = &req["params"]["targetId"];
+            let tab = req["params"]["tabId"].clone();
+            match req["method"].as_str().unwrap() {
+                "ABExt.ungroupTab" => {
+                    json!({"tabId":if target == "T1" {1} else {2},"ungrouped":false})
+                }
+                "ABExt.releaseOwnedTab" if target == "T1" => json!({
+                    "tabId":1,"released":true,"audioRestored":true,"detached":false
+                }),
+                "ABExt.releaseOwnedTab" => json!({"tabId":2,"released":false,"reason":"not-owned"}),
+                "ABExt.tabPresence" => json!({
+                    "tabPresenceVersion":1,"targetId":target,"tabId":tab,
+                    "presence":if seen.lock().unwrap().is_empty() { "present" } else { "absent" }
+                }),
+                "Target.closeTarget" => {
+                    seen.lock().unwrap().push(target.clone());
+                    json!({"success":true})
+                }
+                "ABRelay.getAllTargets" => json!({"targetInfos":[]}),
+                _ => json!({}),
+            }
+        })
+        .await;
+        let pages = (1..=4)
+            .map(|id| PageInfo {
+                tab_id: id,
+                label: None,
+                target_id: format!("T{id}"),
+                session_id: format!("cb-tab-{id}"),
+                url: "https://fixture.test/".into(),
+                title: String::new(),
+                target_type: "page".into(),
+            })
+            .collect();
+        relay_for_test(true);
+        let mut mgr = BrowserManager::for_test(&endpoint, pages).await;
+        for id in ["T1", "T2", "T3"] {
+            mgr.reown_target(id).unwrap();
+        }
+        let mut state = DaemonState::new();
+        state.browser = Some(mgr);
+        let result = handle_done(
+            &json!({"keepActive":true,"keep":["t2","t1","t4"]}),
+            &mut state,
+        )
+        .await;
+        relay_for_test(false);
+        let _ = fs::remove_dir_all(dir);
+        let out = result.unwrap();
+        assert_eq!(out["kept"].as_array().unwrap().len(), 2);
+        assert_eq!(out["kept"][0]["ungrouped"], false);
+        assert_eq!(out["kept"][0]["audioRestored"], true);
+        assert_eq!(out["kept"][0]["detached"], false);
+        assert_eq!(out["kept"][1]["released"], false);
+        assert!(out["notes"].to_string().contains("not-owned"));
+        assert_eq!(*closed.lock().unwrap(), vec![json!("T3")]);
+        let log = log.lock().unwrap();
+        for method in ["ABExt.ungroupTab", "ABExt.releaseOwnedTab"] {
+            assert_eq!(log.iter().filter(|m| *m == method).count(), 2);
+        }
+    }
+
     /// #507: with no current tab only listing, opening, naming or closing a
     /// named tab runs; everything that acts on "the current tab" is refused.
     #[test]
@@ -31056,6 +31380,106 @@ mod tests {
             Some("session-1")
         );
         assert_eq!(state.active_frame_id.as_deref(), Some("frame-1"));
+    }
+
+    /// A relay that drops its first connection when a command reaches the page,
+    /// and answers on the next one.
+    #[tokio::test]
+    async fn a_read_is_repeated_once_when_the_relay_connection_drops() {
+        use crate::native::browser::{relay_for_test, PageInfo};
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let guard = EnvGuard::new(&[
+            "AGENT_BROWSER_SOCKET_DIR",
+            "XDG_RUNTIME_DIR",
+            "AGENT_BROWSER_CDP",
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        guard.remove("XDG_RUNTIME_DIR");
+        crate::native::browser::adoption_session_for_test(Some("reader"));
+        for (action, extra, connections, success) in [
+            (
+                "evaluate",
+                json!({"script":"document.querySelector('#x').click()"}),
+                1,
+                false,
+            ),
+            ("innertext", json!({"selector":"#x"}), 2, true),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+            guard.set("AGENT_BROWSER_CDP", &endpoint);
+            let accepted = Arc::new(AtomicUsize::new(0));
+            let count = accepted.clone();
+            let server = tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let nth = count.fetch_add(1, Ordering::SeqCst);
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(Message::Text(raw))) = socket.next().await {
+                        let request: Value = serde_json::from_str(&raw).unwrap();
+                        let method = request["method"].as_str().unwrap();
+                        if nth == 0 && raw.contains("#x") {
+                            break;
+                        }
+                        let target = json!({"targetId":"T1","type":"page","url":"https://a.test/","title":"A","attached":true});
+                        let result = match method {
+                            "Target.getTargets" | "ABRelay.getAllTargets" => {
+                                json!({"targetInfos":[target]})
+                            }
+                            "Target.attachToTarget" => json!({"sessionId":"cb-tab-1"}),
+                            "Browser.getVersion" => json!({"product":"Chrome/159.0.0.0"}),
+                            "Page.getFrameTree" => {
+                                json!({"frameTree":{"frame":{"id":"main","url":"https://a.test/"}}})
+                            }
+                            "Page.createIsolatedWorld" => json!({"executionContextId":42}),
+                            "Runtime.evaluate" | "Runtime.callFunctionOn" => {
+                                json!({"result":{"type":"string","value":"read","objectId":"o1"}})
+                            }
+                            _ => json!({}),
+                        };
+                        let reply = json!({"id":request["id"],"result":result,"sessionId":request["sessionId"]});
+                        if socket.send(Message::Text(reply.to_string())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            });
+            relay_for_test(true);
+            let mut browser = BrowserManager::for_test(
+                &endpoint,
+                vec![PageInfo {
+                    tab_id: 1,
+                    label: None,
+                    target_id: "T1".into(),
+                    session_id: "cb-tab-1".into(),
+                    title: "A".into(),
+                    url: "https://a.test/".into(),
+                    target_type: "page".into(),
+                }],
+            )
+            .await;
+            browser.reown_target("T1").unwrap();
+            let tab = HashSet::from(["T1".to_string()]);
+            crate::connection::write_adopted_targets("reader", &endpoint, &tab, &tab).unwrap();
+            let mut state = DaemonState::new();
+            state.browser = Some(browser);
+            let mut cmd = extra;
+            cmd["id"] = json!("r");
+            cmd["action"] = json!(action);
+            let out = execute_command_recovering(&cmd, &mut state).await;
+            relay_for_test(false);
+            server.abort();
+            assert_eq!(out["success"], success, "{action}: {out}");
+            assert_eq!(connection_dropped(&out), !success, "{action}: {out}");
+            assert_eq!(
+                accepted.load(Ordering::SeqCst),
+                connections,
+                "{action}: {out}"
+            );
+        }
     }
 
     #[tokio::test]

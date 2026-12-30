@@ -448,7 +448,7 @@ fn build_schema(props: serde_json::Map<String, Value>, required: &[&str]) -> Val
         "session".to_string(),
         json!({
             "type": "string",
-            "description": "Isolated session name (chrome-use --session <name>). Each session gets its own tab group, browser tab and element refs. Omit it unless several agents share ONE MCP server — the session is otherwise derived per agent automatically. When you do share a server with sibling agents, pass a name unique to you on every call, or you will drive their tabs and invalidate their refs.",
+            "description": "Session id (chrome-use --session <name>). Each session has its own daemon, active tab selection and element refs. Sessions on the same Chrome profile share cookies. Sessions that join a project group share its label. Omit it unless several agents share ONE MCP server — the session is otherwise derived per agent automatically. When you do share a server with sibling agents, pass a name unique to you on every call, or you will drive their tabs and invalidate their refs.",
         }),
     );
     props.insert(
@@ -704,7 +704,7 @@ fn extended_tools() -> Vec<Value> {
             "name": TOOL_TABS,
             "description": "List browser tabs (all: every tab in the profile, the user's own too, read-only), open or duplicate tabs, explicitly adopt existing tabs, inspect tabs, close tabs, or switch tabs. External Chrome listings include ownership; there, close accepts only session-created tabs (force: the user's own, on their request) and switch accepts only created/adopted tabs.",
             "inputSchema": build_schema(obj(&[
-                ("action", json!({ "type": "string", "enum": ["list", "new", "duplicate", "adopt", "inspect", "close", "switch", "done", "cleanup"], "description": "Tab operation to perform. done: end the task — keep only the tabs named in keep (left for the user, ungrouped) and close every other tab this session opened; call it at the end of every task and decide what to keep yourself, without asking the user. cleanup: close the tab groups of ended sessions now." })),
+                ("action", json!({ "type": "string", "enum": ["list", "new", "duplicate", "adopt", "inspect", "close", "switch", "done", "cleanup"], "description": "Tab operation to perform. done: end the task — keep the requested nonblank task tabs and close the other tabs this session opened. Check notes for incomplete handoffs. With --launch, save pages before ending the session without keep. Decide what to keep yourself, without asking the user. cleanup: close the tab groups of ended sessions now." })),
                 ("keep", json!({ "type": "array", "items": { "type": "string" }, "description": "With action=done: tab ids (t2, a label, a target id or chrome-tab:<id>) to leave open for the user: a page they asked to see, a result to act on, a logged-in page for them to finish. Leave it out to close everything." })),
                 ("keepActive", json!({ "type": "boolean", "description": "With action=done: also keep the active tab." })),
                 ("url", json!({ "type": "string", "description": "With action=new: URL to open in the new tab." })),
