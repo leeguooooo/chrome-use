@@ -2887,7 +2887,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             | "deny"
             | "close"
             | "upgrade_handoff"
-            | "har_stop"
+            | "har_stop" | "ws_read" | "ws_stop" | "sse_read" | "sse_stop"
             | "teach_stop"
             | "teach_status"
             | "credentials_set"
@@ -24119,7 +24119,7 @@ async fn handle_ws_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     let (client, sessions) = arm_network_sessions(state).await?;
     let url_pattern = cmd.get("url").and_then(Value::as_str);
     state.ws_capture.start(client, sessions, url_pattern);
-    let mut out = json!({ "started": true, "transport": "ws" });
+    let mut out = json!({ "started": true, "transport": "ws", "onlyNewSockets": true });
     if let Some(p) = url_pattern {
         out["url"] = json!(p);
     }
@@ -24127,6 +24127,7 @@ async fn handle_ws_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
 }
 
 fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(false)?;
     let cursor = cmd.get("cursor").and_then(Value::as_u64);
     let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
     let url_filter = cmd.get("url").and_then(Value::as_str);
@@ -24134,11 +24135,22 @@ fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
 }
 
 async fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(true)?;
     let cursor = cmd.get("cursor").and_then(Value::as_u64);
     Ok(state.ws_capture.stop(cursor).await)
 }
 
 async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    if state.browser.as_ref().is_some_and(|mgr| mgr.on_relay())
+        && !crate::connect::relay_ext_version_driving()
+            .as_deref()
+            .is_some_and(|v| v == "0.7.5" || crate::upgrade::version_is_newer(v, "0.7.5"))
+    {
+        return Err(
+            "SSE capture needs ab-connect 0.7.5 or newer. Update and reconnect the extension."
+                .into(),
+        );
+    }
     let (client, sessions) = arm_network_sessions(state).await?;
     let url_pattern = cmd.get("url").and_then(Value::as_str);
     state.sse_capture.start(client, sessions, url_pattern);
@@ -24150,6 +24162,7 @@ async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value,
 }
 
 fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(false)?;
     let cursor = cmd.get("cursor").and_then(Value::as_u64);
     let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
     let url_filter = cmd.get("url").and_then(Value::as_str);
@@ -24157,6 +24170,7 @@ fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
 }
 
 async fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(true)?;
     let cursor = cmd.get("cursor").and_then(Value::as_u64);
     Ok(state.sse_capture.stop(cursor).await)
 }
@@ -33006,6 +33020,17 @@ mod tests {
         assert_eq!(har["log"]["entries"][0]["response"]["content"]["size"], 128);
 
         let _ = fs::remove_file(path);
+    }
+
+    #[tokio::test]
+    async fn stream_capture_missing_does_not_launch_a_browser() {
+        let mut state = DaemonState::new();
+        for action in ["ws_read", "ws_stop", "sse_read", "sse_stop"] {
+            let result =
+                execute_command(&json!({"action":action,"id":"missing"}), &mut state).await;
+            assert!(result.to_string().contains("No active capture"), "{result}");
+            assert!(state.browser.is_none());
+        }
     }
 
     #[tokio::test]

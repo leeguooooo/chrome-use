@@ -301,6 +301,21 @@ fn truncate_utf8(mut s: String, max_bytes: usize) -> (String, bool) {
     (s, true)
 }
 
+fn chunk_text(tail: &mut Vec<u8>, b64: &str, truncated: bool) -> Option<String> {
+    let mut bytes = std::mem::take(tail);
+    bytes.extend(base64::engine::general_purpose::STANDARD.decode(b64).ok()?);
+    if let Err(e) = std::str::from_utf8(&bytes) {
+        if e.error_len().is_some() {
+            return None;
+        }
+        if !truncated {
+            tail.extend_from_slice(&bytes[e.valid_up_to()..]);
+        }
+        bytes.truncate(e.valid_up_to());
+    }
+    String::from_utf8(bytes).ok()
+}
+
 fn truncate_base64_and_decode(raw_b64: &str, max_bytes: usize) -> (String, Option<String>, bool) {
     let truncated = raw_b64.len() > max_bytes;
     let kept_b64 = if truncated {
@@ -441,6 +456,17 @@ fn spawn_ws_subscriber(
 }
 
 impl WsCaptureController {
+    pub fn require_capture(&self, stopping: bool) -> Result<(), String> {
+        if self.stop_tx.is_some() || (!stopping && self.inner.lock().unwrap().generation != 0) {
+            Ok(())
+        } else {
+            Err(
+                "No active capture. Start capture first. A daemon restart clears the buffer."
+                    .into(),
+            )
+        }
+    }
+
     pub fn abort_task(&mut self) {
         self.stop_tx.take();
         if let Some(t) = self.task.take() {
@@ -533,7 +559,31 @@ fn session_allowed(allowed: &HashSet<String>, event_sid: Option<&str>) -> bool {
     }
 }
 
+// Only follow children attached to a session in this capture. Network.enable
+// for newly attached frames is handled by DaemonState.
+fn follow_iframe(allowed: &mut HashSet<String>, event: &CdpEvent) {
+    if !event
+        .session_id
+        .as_ref()
+        .is_some_and(|sid| allowed.contains(sid))
+    {
+        return;
+    }
+    if let Some(sid) = event.params["sessionId"].as_str() {
+        match event.method.as_str() {
+            "Target.attachedToTarget" if event.params["targetInfo"]["type"] == "iframe" => {
+                allowed.insert(sid.to_owned());
+            }
+            "Target.detachedFromTarget" => {
+                allowed.remove(sid);
+            }
+            _ => {}
+        }
+    }
+}
+
 fn process_ws_event(state: &mut WsCaptureInner, event: &CdpEvent) {
+    follow_iframe(&mut state.allowed_sessions, event);
     if !session_allowed(&state.allowed_sessions, event.session_id.as_deref()) {
         return;
     }
@@ -694,6 +744,7 @@ struct SseRequestState {
     finished: bool,
     failure: Option<String>,
     queued: Vec<StreamEvent>,
+    utf8_tail: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -833,6 +884,17 @@ fn spawn_sse_subscriber(
 }
 
 impl SseCaptureController {
+    pub fn require_capture(&self, stopping: bool) -> Result<(), String> {
+        if self.stop_tx.is_some() || (!stopping && self.inner.lock().unwrap().generation != 0) {
+            Ok(())
+        } else {
+            Err(
+                "No active capture. Start capture first. A daemon restart clears the buffer."
+                    .into(),
+            )
+        }
+    }
+
     pub fn abort_task(&mut self) {
         self.stop_tx.take();
         if let Some(t) = self.task.take() {
@@ -934,6 +996,7 @@ fn process_sse_event(
     state: &mut SseCaptureInner,
     event: &CdpEvent,
 ) -> Option<(String, String, Option<String>)> {
+    follow_iframe(&mut state.allowed_sessions, event);
     if !session_allowed(&state.allowed_sessions, event.session_id.as_deref()) {
         return None;
     }
@@ -976,6 +1039,7 @@ fn process_sse_event(
                     finished: false,
                     failure: None,
                     queued: Vec::new(),
+                    utf8_tail: Vec::new(),
                 },
             );
             Some((request_id, url, event.session_id.clone()))
@@ -987,6 +1051,11 @@ fn process_sse_event(
                 return None;
             }
             let (kept_b64, text, truncated) = truncate_base64_and_decode(raw_b64, MAX_CHUNK_BYTES);
+            let text = if req.live {
+                chunk_text(&mut req.utf8_tail, &kept_b64, truncated)
+            } else {
+                text
+            };
             let ev = StreamEvent {
                 seq: 0,
                 kind: "chunk",
@@ -1254,8 +1323,9 @@ fn complete_sse_arm(
     match outcome {
         Ok(buffered_b64) => {
             if !buffered_b64.is_empty() {
-                let (kept_b64, text, truncated) =
+                let (kept_b64, _, truncated) =
                     truncate_base64_and_decode(&buffered_b64, MAX_CHUNK_BYTES);
+                let text = chunk_text(&mut req.utf8_tail, &kept_b64, truncated);
                 let _ = state.buffer.push_with_reserved(
                     StreamEvent {
                         seq: 0,
@@ -1275,7 +1345,14 @@ fn complete_sse_arm(
                     state.queued_bytes,
                 );
             }
-            drain_request_queue(state, &mut req.queued);
+            // The arm reply precedes chunks received while waiting for it.
+            for mut ev in req.queued.drain(..) {
+                state.queued_bytes = state.queued_bytes.saturating_sub(ev.byte_weight());
+                if let Some(raw) = &ev.data_base64 {
+                    ev.payload = chunk_text(&mut req.utf8_tail, raw, ev.truncated);
+                }
+                let _ = state.buffer.push_with_reserved(ev, state.queued_bytes);
+            }
             if let Some(reason) = req.failure.take() {
                 let _ = state.buffer.push_with_reserved(
                     StreamEvent {
@@ -1350,6 +1427,45 @@ fn complete_sse_arm(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stream_capture_split_utf8_and_iframe_scope() {
+        let mut tail = Vec::new();
+        let mut text = String::new();
+        for byte in "你好🙂".bytes() {
+            text.push_str(
+                &chunk_text(
+                    &mut tail,
+                    &base64::engine::general_purpose::STANDARD.encode([byte]),
+                    false,
+                )
+                .unwrap(),
+            );
+        }
+        assert_eq!(text, "你好🙂");
+        assert!(tail.is_empty());
+        let mut ids = HashSet::from(["ours".to_owned()]);
+        let event = |parent| {
+            cdp_ev(
+                "Target.attachedToTarget",
+                json!({"sessionId":"child","targetInfo":{"type":"iframe"}}),
+                Some(parent),
+            )
+        };
+        follow_iframe(&mut ids, &event("other"));
+        assert!(!ids.contains("child"));
+        follow_iframe(&mut ids, &event("ours"));
+        assert!(ids.contains("child"));
+        follow_iframe(
+            &mut ids,
+            &cdp_ev(
+                "Target.detachedFromTarget",
+                json!({"sessionId":"child"}),
+                Some("ours"),
+            ),
+        );
+        assert!(!ids.contains("child"));
+    }
 
     fn cdp_ev(method: &str, params: Value, session_id: Option<&str>) -> CdpEvent {
         CdpEvent {
@@ -1847,6 +1963,7 @@ mod tests {
                     finished: false,
                     failure: None,
                     queued: Vec::new(),
+                    utf8_tail: Vec::new(),
                 },
             );
         }

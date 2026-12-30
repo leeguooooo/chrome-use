@@ -138,7 +138,10 @@ fn format_stream_capture_text(
         } else {
             format!("{} {} capture started", color::success_indicator(), kind)
         };
-        return Some((line, None));
+        let warning = (act == "ws_start").then(|| {
+            "Only sockets opened after start are captured. Reconnect existing sockets.".to_owned()
+        });
+        return Some((line, warning));
     }
 
     let events = data
@@ -151,6 +154,39 @@ fn format_stream_capture_text(
     let label = if act.starts_with("ws_") { "WS" } else { "SSE" };
 
     let displayed = &events[..events.len().min(STREAM_CAPTURE_TEXT_LIMIT)];
+    let mut event_lines = Vec::with_capacity(displayed.len());
+    let mut used = 0usize;
+    let mut uniform_origin: Option<&str> = None;
+    let mut mixed_origin = false;
+    for ev in displayed {
+        let seq = ev.get("seq").and_then(|v| v.as_u64()).unwrap_or(0);
+        let kind = ev.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        let url = ev.get("url").and_then(|v| v.as_str()).unwrap_or("");
+        if !url.is_empty() {
+            match uniform_origin {
+                None => uniform_origin = Some(url),
+                Some(prev) if prev != url => mixed_origin = true,
+                _ => {}
+            }
+        }
+        let preview = ev
+            .get("payload")
+            .or_else(|| ev.get("error"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let short: String = preview.chars().take(120).collect();
+        let line = if short.is_empty() {
+            format!("  [{seq}] {kind} {url}")
+        } else {
+            format!("  [{seq}] {kind} {url} — {}", short.replace('\n', r"\n"))
+        };
+        used += line.chars().count() + usize::from(!event_lines.is_empty());
+        if opts.max_output.is_some_and(|limit| used > limit) {
+            break;
+        }
+        event_lines.push(line);
+    }
+    let displayed = &events[..event_lines.len()];
     let omitted = events.len().saturating_sub(displayed.len());
     // When text mode truncates the event list, keep the printed cursor aligned
     // with the last displayed event so following it never skips omitted events.
@@ -160,6 +196,7 @@ fn format_stream_capture_text(
             .and_then(|ev| ev.get("seq"))
             .and_then(|v| v.as_u64())
             .map(|s| s + 1)
+            .or_else(|| events.first()?.get("seq")?.as_u64())
             .unwrap_or(response_next_cursor)
     } else {
         response_next_cursor
@@ -184,42 +221,15 @@ fn format_stream_capture_text(
         ));
     }
 
-    if !displayed.is_empty() {
-        let mut event_lines = Vec::with_capacity(displayed.len());
-        let mut uniform_origin: Option<&str> = None;
-        let mut mixed_origin = false;
-        for ev in displayed {
-            let seq = ev.get("seq").and_then(|v| v.as_u64()).unwrap_or(0);
-            let kind = ev.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-            let url = ev.get("url").and_then(|v| v.as_str()).unwrap_or("");
-            if !url.is_empty() {
-                match uniform_origin {
-                    None => uniform_origin = Some(url),
-                    Some(prev) if prev != url => mixed_origin = true,
-                    _ => {}
-                }
-            }
-            let preview = ev
-                .get("payload")
-                .or_else(|| ev.get("error"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let short: String = preview.chars().take(120).collect();
-            if short.is_empty() {
-                event_lines.push(format!("  [{}] {} {}", seq, kind, url));
-            } else {
-                event_lines.push(format!(
-                    "  [{}] {} {} — {}",
-                    seq,
-                    kind,
-                    url,
-                    short.replace('\n', "\\n")
-                ));
-            }
-        }
+    if let Some(active) = data["active"].as_bool() {
+        out_lines.push(format!(
+            "active={active} missed={}",
+            data["missed"].as_u64().unwrap_or(0)
+        ));
+    }
+    if !event_lines.is_empty() {
         let origin = if mixed_origin { None } else { uniform_origin };
-        let content = event_lines.join("\n");
-        out_lines.push(page_content_block(&content, origin, opts));
+        out_lines.push(page_content_block(&event_lines.join("\n"), origin, opts));
     }
 
     if omitted > 0 {
@@ -9054,6 +9064,22 @@ mod bwu_confirmation_tests {
 
 #[cfg(test)]
 mod stream_capture_output_tests {
+    #[test]
+    fn stream_capture_small_budget_preserves_first_hidden_cursor() {
+        let opts = OutputOptions {
+            max_output: Some(1),
+            ..Default::default()
+        };
+        let (text, _) = format_stream_capture_text(
+            Some("ws_read"),
+            &json!({"active":false,"missed":3,"events":[{"seq":8,"url":"abc"}],"nextCursor":9}),
+            &opts,
+        )
+        .unwrap();
+        assert!(text.contains("nextCursor=8"), "{text}");
+        assert!(text.contains("active=false missed=3"));
+    }
+
     use super::*;
     use serde_json::json;
 

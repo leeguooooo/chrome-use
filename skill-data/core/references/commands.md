@@ -482,6 +482,7 @@ chrome-use network unroute [url]            # Remove routes
 chrome-use network requests                 # View tracked requests
 chrome-use network requests --filter api    # Filter requests
 chrome-use network requests --type websocket # View WebSocket connection metadata (not frame payloads)
+# Only WebSockets opened after start are captured. SSE over the relay requires ab-connect 0.7.5 or later. Restarting the daemon clears the buffer.
 chrome-use network ws start [--url <pattern>]              # Capture WebSocket frames via CDP Network events
 chrome-use network ws read [--cursor <n>] [--limit <n>]    # Incrementally read captured WS frames
 chrome-use network ws stop [--cursor <n>]                  # Stop WS capture and drain remaining frames

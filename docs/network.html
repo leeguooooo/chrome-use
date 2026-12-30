@@ -229,6 +229,7 @@
 <span class="du-prompt">$</span> chrome-use network har stop /tmp/trace.har
 
 <span class="du-cmt"># 捕获 WebSocket 帧与 HTTP SSE（text/event-stream）分片（纯 CDP，不注入页面脚本）</span>
+<span class="du-cmt"># 仅采集启动后建立的 WebSocket 连接。通过扩展采集 SSE 需要 ab-connect 0.7.5 或更高版本。重启守护进程会清空缓冲区。</span>
 <span class="du-prompt">$</span> chrome-use network ws start <span class="du-flag">--url</span> <span class="du-str">"wss://example.com/ws"</span>
 <span class="du-prompt">$</span> chrome-use network ws read <span class="du-flag">--cursor</span> 1 <span class="du-flag">--json</span>
 <span class="du-prompt">$</span> chrome-use network ws stop <span class="du-flag">--json</span>

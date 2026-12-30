@@ -234,6 +234,7 @@
 <span class="du-prompt">$</span> chrome-use network har stop /tmp/trace.har
 
 <span class="du-cmt"># Capture WebSocket frames and HTTP SSE (text/event-stream) chunks via CDP (no page injection)</span>
+<span class="du-cmt"># Only WebSockets opened after start are captured. SSE over the relay requires ab-connect 0.7.5 or later. Restarting the daemon clears the buffer.</span>
 <span class="du-prompt">$</span> chrome-use network ws start <span class="du-flag">--url</span> <span class="du-str">"wss://example.com/ws"</span>
 <span class="du-prompt">$</span> chrome-use network ws read <span class="du-flag">--cursor</span> 1 <span class="du-flag">--json</span>
 <span class="du-prompt">$</span> chrome-use network ws stop <span class="du-flag">--json</span>
