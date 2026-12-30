@@ -2516,7 +2516,9 @@ fn call_upload(arguments: &Value) -> Result<Value, ProtocolError> {
     let selector = required_string(arguments, "selector")?;
     let files = required_string_array(arguments, "files")?;
     let mut args = vec!["upload".to_string(), selector];
-    if let Some(origin) = optional_string(arguments, "expectOrigin")? {
+    // Present as null must not read as "any site will do".
+    if optional_value(arguments, "expectOrigin").is_some() {
+        let origin = required_string(arguments, "expectOrigin")?;
         args.extend(["--expect-origin".to_string(), origin]);
     }
     args.extend(files);
@@ -2977,6 +2979,15 @@ fn write_json_line(stdout: &mut io::Stdout, value: &Value) -> io::Result<()> {
 mod tests {
     /// #781: browser output reaches the model fenced and headed by an
     /// instruction, in the text block and in structuredContent.
+    #[test]
+    fn upload_refuses_an_expected_origin_that_is_not_a_string() {
+        for origin in [json!(null), json!(7), json!(["https://example.com"])] {
+            let arguments = json!({ "selector": "@e1", "files": ["/nonexistent/a.png"], "expectOrigin": origin });
+            let error = call_upload(&arguments).unwrap_err();
+            assert_eq!(error.message, "expectOrigin must be a string", "{origin}");
+        }
+    }
+
     #[test]
     fn browser_output_is_marked_untrusted() {
         let mut result = super::json!({

@@ -167,8 +167,9 @@ chrome-use upload @e5 file1.pdf        # upload file(s) — works over the exten
                                           # a warning instead of falsely reporting rejection.
 chrome-use upload @e5 file1.pdf --expect-origin https://example.com
                                           # hand the file over only if the input is in that
-                                          # site's own page, also when the page redirects
-                                          # meanwhile; else `upload_origin_mismatch`
+                                          # site's own page, else `upload_origin_mismatch`;
+                                          # a redirect meanwhile fails the upload too and
+                                          # the new page gets nothing
 chrome-use scroll down 500             # scroll page (up/down/left/right)
 chrome-use scroll down 700 --at 640,400 # wheel at a pixel — scrolls a cross-origin
                                           # iframe (Payments/Stripe/checkout/KYC) that

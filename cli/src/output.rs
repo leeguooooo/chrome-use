@@ -3919,9 +3919,12 @@ Options:
   --expect-origin <origin>  Hand the files over only if the input belongs to a
                        page of this site (https://example.com, no path). The
                        check and the delivery use one element of one document,
-                       so a page that redirects in between gets nothing. Any
-                       other site, and an input inside a same-process iframe,
-                       fails with `upload_origin_mismatch`.
+                       so a redirect in between fails the upload and the new
+                       page gets nothing. Any other site, and an input inside
+                       a same-process iframe, fails with
+                       `upload_origin_mismatch`; an input inside an
+                       out-of-process iframe is checked against that iframe's
+                       own site.
 
 Global Options:
   --json               Output as JSON

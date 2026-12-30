@@ -452,8 +452,9 @@
         A relative path is resolved against your working directory, and a path that is not a file fails
         with <code>upload_file_missing</code> before anything reaches the page.
         With <code>--expect-origin https://example.com</code> the file goes only to an input in that site's own page.
-        A redirect in between, another site, or an input inside an embedded frame ends in
-        <code>upload_origin_mismatch</code> or another error, and nothing is handed over.
+        Another site, or an input inside a same-process embedded frame, fails with <code>upload_origin_mismatch</code>.
+        A redirect in between makes the upload fail as well, and the new page gets nothing.
+        An input inside an out-of-process iframe is checked against that iframe's own site.
       </p>
 
       <div class="du-code">

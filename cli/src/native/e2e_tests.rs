@@ -11120,6 +11120,23 @@ async fn e2e_upload_expect_origin_binds_the_file_to_the_checked_document() {
         }
     }
 
+    // A button that would open a chooser is not even clicked on another site.
+    let (button, _b) = spawn_html_server(
+        "<!doctype html><button id=f type=button onclick='window.clicks=(window.clicks||0)+1'>Upload</button>".into(),
+    )
+    .await;
+    go(&mut state, button).await;
+    let resp = execute_command(&upload, &mut state).await;
+    assert_eq!(resp["success"], false, "{resp}");
+    assert!(
+        resp["error"]
+            .as_str()
+            .unwrap()
+            .contains("upload_origin_mismatch"),
+        "{resp}"
+    );
+    assert_eq!(count(&mut state, "window.clicks||0").await, 0);
+
     // An input of a child document is refused, not judged by the top page.
     go(&mut state, framed).await;
     {

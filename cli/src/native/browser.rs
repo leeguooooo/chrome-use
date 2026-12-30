@@ -3607,6 +3607,9 @@ pub(crate) fn diagnose_relay_timeout(error: &str, probe: &TabProbe) -> String {
 }
 
 /// Converts common error messages into AI-friendly, actionable descriptions.
+/// Starts the refusal of `upload --expect-origin` on another site.
+pub(crate) const UPLOAD_ORIGIN_MISMATCH: &str = "upload_origin_mismatch:";
+
 pub fn to_ai_friendly_error(error: &str) -> String {
     // Keep domain preflight's no-navigation instruction and original cause.
     // The CLI also uses this prefix to suppress fallback adapter execution.
@@ -3619,6 +3622,11 @@ pub fn to_ai_friendly_error(error: &str) -> String {
                  `snapshot` before retrying the site command."
             );
         }
+        return error.to_string();
+    }
+    // Names two sites, either of which may contain a word matched below
+    // (`https://timeout.example`).
+    if error.starts_with(UPLOAD_ORIGIN_MISMATCH) {
         return error.to_string();
     }
     // A first-tab refusal (#486) already says what happened to the tab and
@@ -13297,6 +13305,12 @@ impl BrowserManager {
                     .is_chooser_trigger(&object_id, &effective_session_id)
                     .await =>
             {
+                // The click is real, so not on another site either. It looks
+                // the selector up again; the input it yields is checked below.
+                if let Some(origin) = expect_origin {
+                    self.pin_input_to_origin(&object_id, &effective_session_id, origin)
+                        .await?;
+                }
                 self.file_input_from_chooser(
                     session_id,
                     &effective_session_id,
@@ -13339,7 +13353,7 @@ impl BrowserManager {
     ) -> Result<String, String> {
         let refused = |found: &str| {
             format!(
-                "upload_origin_mismatch: the file input is not in a page of {origin} ({found}); nothing was uploaded"
+                "{UPLOAD_ORIGIN_MISMATCH} the file input is not in a page of {origin} ({found}); nothing was uploaded"
             )
         };
         let described = self
@@ -18678,6 +18692,8 @@ mod relay_upload_tests {
         invalid_input: bool,
         native_error: Option<String>,
         native_calls: usize,
+        /// Parameters of the last `DOM.setFileInputFiles`.
+        native_params: Value,
         consumed_input: bool,
     }
     type Shared = Arc<std::sync::Mutex<Page>>;
@@ -18803,6 +18819,7 @@ mod relay_upload_tests {
                                 "DOM.setFileInputFiles" => {
                                     let mut p = page.lock().unwrap();
                                     p.native_calls += 1;
+                                    p.native_params = req["params"].clone();
                                     Err(p
                                         .native_error
                                         .clone()
@@ -18919,6 +18936,29 @@ mod relay_upload_tests {
             assert_eq!(result.delivery.as_ref().unwrap()["via"], "relay-stream");
             assert!(p.buffers.is_empty());
             drop(p);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// A node number can be used again by the next page's renderer; the checked
+    /// object cannot.
+    #[tokio::test]
+    async fn a_pinned_delivery_names_the_checked_object_and_no_node_number() {
+        for pinned in [true, false] {
+            let page = Arc::new(std::sync::Mutex::new(Page::default()));
+            let url = start(page.clone()).await;
+            let mgr = manager(&url).await;
+            let dir = scratch();
+            let (path, _) = file_of(&dir, "cover.png", 16);
+            mgr.deliver_files("OBJ", &[path.clone()], "S1", pinned)
+                .await
+                .unwrap();
+            let expected = if pinned {
+                json!({ "files": [path], "objectId": "OBJ" })
+            } else {
+                json!({ "files": [path], "backendNodeId": 42 })
+            };
+            assert_eq!(page.lock().unwrap().native_params, expected);
             let _ = std::fs::remove_dir_all(dir);
         }
     }

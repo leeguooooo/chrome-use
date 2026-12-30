@@ -97,6 +97,14 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
             retryable: false,
         };
     }
+    // Names two sites, whose words must not pick a class. The input is where it
+    // is, so the same command gets the same answer.
+    if message.starts_with(crate::native::browser::UPLOAD_ORIGIN_MISMATCH) {
+        return ErrorMetadata {
+            code: "upload_origin_mismatch",
+            retryable: false,
+        };
+    }
     // Before `timeout` and `connection`: these quote what failed, and each
     // has its own next step (#486). Only a setup failure whose tab Chrome
     // confirms gone is safe to simply rerun.
@@ -312,6 +320,15 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn an_upload_origin_mismatch_keeps_its_name_whatever_the_sites_are_called() {
+        let error = "upload_origin_mismatch: the file input is not in a page of https://timeout.example (it is https://connection.detached.example); nothing was uploaded";
+        assert_eq!(crate::native::browser::to_ai_friendly_error(error), error);
+        let metadata = classify_error(error);
+        assert_eq!(metadata.code, "upload_origin_mismatch");
+        assert!(!metadata.retryable);
+    }
 
     #[test]
     fn a_cover_review_refusal_is_not_a_retryable_publish() {
