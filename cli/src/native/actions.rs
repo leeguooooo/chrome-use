@@ -19970,7 +19970,16 @@ async fn execute_command_recovering_inner(cmd: &Value, state: &mut DaemonState) 
             }
         }
     }
-    let first = execute_command(cmd, state).await;
+    let relay = state.browser.as_ref().is_some_and(BrowserManager::on_relay);
+    let mut first = execute_command(cmd, state).await;
+    // The connection to the user's Chrome dropped under a read: nothing can
+    // have happened twice, so reconnect (every command does when it finds the
+    // connection dead, and refuses if this session's tab is not there) and
+    // read again, once (#1020). Not for a browser this session launched: that
+    // one is gone, and its replacement would be read as if it were the page.
+    if relay && only_reads(action) && connection_dropped(&first) {
+        first = Box::pin(execute_command(cmd, state)).await;
+    }
     if is_kept_ref_refusal(&first) || clipboard_fallback_stopped(&first) {
         return first;
     }
@@ -20259,6 +20268,42 @@ fn reads_rendered_page(action: &str) -> bool {
             | "boundingbox"
             | "find"
     )
+}
+
+/// Commands that change nothing in the page, the browser or the session.
+/// Narrower than `safe_to_repeat`: writing a value twice ends the same but
+/// fires the page's handlers twice.
+fn only_reads(action: &str) -> bool {
+    matches!(
+        action,
+        "snapshot"
+            | "url"
+            | "title"
+            | "content"
+            | "read"
+            | "screenshot"
+            | "frames"
+            | "inputvalue"
+            | "gettext"
+            | "innertext"
+            | "innerhtml"
+            | "getattribute"
+            | "isvisible"
+            | "isenabled"
+            | "ischecked"
+            | "count"
+            | "boundingbox"
+            | "styles"
+    )
+}
+
+/// The reply was lost with the connection itself, not refused or timed out.
+fn connection_dropped(out: &Value) -> bool {
+    out["success"] == false
+        && out["error"].as_str().is_some_and(|e| {
+            e.contains(super::cdp::client::REPLY_LOST)
+                || e.contains(super::cdp::client::SEND_FAILED)
+        })
 }
 
 /// Commands that leave the page as they found it, or set it to the same end
@@ -31056,6 +31101,98 @@ mod tests {
             Some("session-1")
         );
         assert_eq!(state.active_frame_id.as_deref(), Some("frame-1"));
+    }
+
+    /// A relay that drops its first connection when asked for the page's
+    /// title, and answers on the next one.
+    #[tokio::test]
+    async fn a_read_is_repeated_once_when_the_relay_connection_drops() {
+        use crate::native::browser::{relay_for_test, PageInfo};
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio_tungstenite::tungstenite::Message;
+
+        let guard = EnvGuard::new(&[
+            "AGENT_BROWSER_SOCKET_DIR",
+            "XDG_RUNTIME_DIR",
+            "AGENT_BROWSER_CDP",
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        guard.set("AGENT_BROWSER_SOCKET_DIR", dir.path().to_str().unwrap());
+        guard.remove("XDG_RUNTIME_DIR");
+        for (action, extra, connections, success) in [
+            ("evaluate", json!({"script":"document.title"}), 1, false),
+            ("innertext", json!({"selector":"#x"}), 2, true),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("ws://{}", listener.local_addr().unwrap());
+            guard.set("AGENT_BROWSER_CDP", &endpoint);
+            let accepted = Arc::new(AtomicUsize::new(0));
+            let count = accepted.clone();
+            let server = tokio::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    let nth = count.fetch_add(1, Ordering::SeqCst);
+                    let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+                    while let Some(Ok(Message::Text(raw))) = socket.next().await {
+                        let request: Value = serde_json::from_str(&raw).unwrap();
+                        let method = request["method"].as_str().unwrap();
+                        if nth == 0 && method == "Runtime.evaluate" {
+                            break;
+                        }
+                        let target = json!({"targetId":"T1","type":"page","url":"https://a.test/","title":"A","attached":true});
+                        let result = match method {
+                            "Target.getTargets" | "ABRelay.getAllTargets" => {
+                                json!({"targetInfos":[target]})
+                            }
+                            "Target.attachToTarget" => json!({"sessionId":"cb-tab-1"}),
+                            "Browser.getVersion" => json!({"product":"Chrome/159.0.0.0"}),
+                            "Page.getFrameTree" => {
+                                json!({"frameTree":{"frame":{"id":"main","url":"https://a.test/"}}})
+                            }
+                            "Page.createIsolatedWorld" => json!({"executionContextId":42}),
+                            "Runtime.evaluate" => {
+                                json!({"result":{"type":"string","value":"read"}})
+                            }
+                            _ => json!({}),
+                        };
+                        let reply = json!({"id":request["id"],"result":result,"sessionId":request["sessionId"]});
+                        if socket.send(Message::Text(reply.to_string())).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+            });
+            relay_for_test(true);
+            let mut browser = BrowserManager::for_test(
+                &endpoint,
+                vec![PageInfo {
+                    tab_id: 1,
+                    label: None,
+                    target_id: "T1".into(),
+                    session_id: "cb-tab-1".into(),
+                    title: "A".into(),
+                    url: "https://a.test/".into(),
+                    target_type: "page".into(),
+                }],
+            )
+            .await;
+            browser.reown_target("T1").unwrap();
+            let mut state = DaemonState::new();
+            state.browser = Some(browser);
+            let mut cmd = extra;
+            cmd["id"] = json!("r");
+            cmd["action"] = json!(action);
+            let out = execute_command_recovering(&cmd, &mut state).await;
+            relay_for_test(false);
+            server.abort();
+            assert_eq!(out["success"], success, "{action}: {out}");
+            assert_eq!(connection_dropped(&out), !success, "{action}: {out}");
+            assert_eq!(
+                accepted.load(Ordering::SeqCst),
+                connections,
+                "{action}: {out}"
+            );
+        }
     }
 
     #[tokio::test]

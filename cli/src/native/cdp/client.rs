@@ -20,6 +20,11 @@ use super::types::{CdpCommand, CdpEvent, CdpMessage};
 #[path = "focus_transport.rs"]
 mod focus_transport;
 
+/// How a command's error names a connection that dropped under it. A caller
+/// that only reads may read again (`only_reads` in actions.rs).
+pub(crate) const REPLY_LOST: &str = "CDP response channel closed";
+pub(crate) const SEND_FAILED: &str = "Failed to send CDP command";
+
 type PendingMap = Arc<Mutex<HashMap<u64, oneshot::Sender<CdpMessage>>>>;
 
 /// A request's entry in the pending map, removed again if the request's
@@ -754,7 +759,7 @@ impl CdpClient {
             // The reader may already have exited before this request was
             // registered. A failed write must not leave an orphaned sender.
             self.pending.lock().await.remove(&id);
-            return Err(format!("action_outcome_unknown: Failed to send CDP command ({method}): {error}. The operation may have run in part; inspect the page before repeating it."));
+            return Err(format!("action_outcome_unknown: {SEND_FAILED} ({method}): {error}. The operation may have run in part; inspect the page before repeating it."));
         }
 
         let response = match tokio::time::timeout(budget, rx).await {
@@ -762,7 +767,7 @@ impl CdpClient {
                 registration.answered();
                 resp
             }
-            Ok(Err(_)) => return Err(format!("action_outcome_unknown: CDP response channel closed after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
+            Ok(Err(_)) => return Err(format!("action_outcome_unknown: {REPLY_LOST} after {method}; no confirmed reply was received. The operation may have run in part; inspect the page before repeating it.")),
             Err(_) => {
                 self.pending.lock().await.remove(&id);
                 return Err(crate::system_load::annotate_timeout(format!(
