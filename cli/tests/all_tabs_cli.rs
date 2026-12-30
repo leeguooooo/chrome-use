@@ -1030,6 +1030,41 @@ fn filtered_inventory_refuses_a_daemon_without_the_filter_capability() {
 }
 
 #[test]
+fn json_and_js_scripts_only_bind_matching_tabs() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-script-filters", &url, true);
+    d.ok(&["tab", "list"]);
+    let programs = [
+        r#"[{"do":"tab_list","all":true,"host":["docs.example"],"bind":"hits"},{"return":"{{hits}}"}]"#,
+        r#"return cu._call("tab_" + "list", {all:true, host:["docs.example"]});"#,
+    ];
+    for (i, source) in programs.iter().enumerate() {
+        let file = d.sock.path().join(format!("list-{i}"));
+        std::fs::write(&file, source).unwrap();
+        let result = d.json(&["script", file.to_str().unwrap()]);
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(result["return"]["total"], 1, "{result}");
+        assert_eq!(
+            result["return"]["browserTabs"][0]["handle"], "chrome-tab:102",
+            "{result}"
+        );
+        assert!(!result.to_string().contains("mail.example"));
+    }
+    let caps = d.sock.path().join(format!("{}.caps", d.session));
+    std::fs::write(caps, "upgrade-handoff").unwrap();
+    for i in 0..programs.len() {
+        let file = d.sock.path().join(format!("list-{i}"));
+        let result = d.json(&["script", file.to_str().unwrap()]);
+        assert_eq!(result["success"], false, "{result}");
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("tab-list-filters"));
+        assert!(!result.to_string().contains("mail.example"));
+    }
+}
+
+#[test]
 fn relay_force_acts_in_place_and_close_leaves_forced_tabs_open() {
     let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
     let mut d = Daemon::start("at-force-r", &url, true);

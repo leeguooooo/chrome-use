@@ -7731,6 +7731,8 @@ Init scripts:
 Batch:
   batch [--bail] ["cmd" ...]  Execute multiple commands sequentially (args or stdin)
   script <file|->             Run JSON or JS steps in one daemon round trip.
+                              JS, nested scripts and filtered tab_list steps
+                              require a daemon advertising tab-list-filters.
                               --arg k=v / --arg-env k=ENV_VAR seed variables;
                               a do step's "or": [...] lists fallbacks.
                               Script ok:false fails even if transport succeeded.

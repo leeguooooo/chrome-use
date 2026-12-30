@@ -92,6 +92,8 @@
         往返和 tool call 更少；选到刚好够用的那层就行。
       </div>
 
+      <p>切换构建版本后，JavaScript、嵌套脚本和带筛选条件的 <code>tab_list</code> 步骤需要声明了 <code>tab-list-filters</code> 的 daemon。这些程序可能在 CLI 收到结果前就使用标签列表，CLI 会拒绝把它们交给旧 daemon 执行。</p>
+
       <h2>JSON op-list 形式</h2>
       <p>
         第一种写法是 JSON 语句数组，适合让模型直接生成、让程序拼装。后面的 op 通过 <code>{{name.path}}</code>

@@ -3423,7 +3423,7 @@ pub(crate) fn is_internal(cmd: &Value) -> bool {
     cmd.get("_internal").and_then(Value::as_bool) == Some(true)
 }
 
-/// Guard direct commands, batch steps and scripts at their common send point.
+/// Guard direct commands and batch steps at their common send point.
 /// Different builds can share the same version string.
 fn expected_tab_filters(cmd: &Value, session: &str) -> Result<Option<Value>, String> {
     if cmd.get("action").and_then(Value::as_str) != Some("tab_list") {
@@ -3469,6 +3469,10 @@ pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
         crate::ownership::guard(session, crate::ownership::owner_of(session), action)?;
     }
 
+    if cmd["action"] == "script" {
+        let supported = crate::upgrade_handoff::daemon_supports_tab_list_filters(session);
+        crate::native::script::guard_tab_filters(&mut cmd, supported)?;
+    }
     let expected_filters = expected_tab_filters(&cmd, session)?;
 
     // ChooseBrowser guard, client side: every navigation this CLI sends —

@@ -93,6 +93,8 @@
         with fewer round-trips and tool calls; pick the lowest one that's enough.
       </div>
 
+      <p>When switching builds, use a daemon that advertises <code>tab-list-filters</code> for JavaScript, nested scripts and filtered <code>tab_list</code> steps. These programs can use a listing before the CLI sees it, so the CLI refuses them on older daemons.</p>
+
       <h2>JSON op-list form</h2>
       <p>
         The first form is a JSON array of statements — good for a model to emit directly and for a program to assemble.
