@@ -371,10 +371,11 @@ chrome-use storage local clear         # Clear all
 ## Downloads
 
 ```bash
-chrome-use download <selector|@ref> <path> # Download from an element
-chrome-use download-url <url> [path]       # Start a URL download (ab-connect 0.5.13+)
-chrome-use downloads [--limit N] [--json]  # List recent downloads; --json is machine-readable
-chrome-use downloads --clear               # Clear download history, not files
+chrome-use download <selector|@ref> <path> [--timeout <ms>] # Download from an element (default timeout: 30000ms)
+chrome-use download-url <url> [path] [--timeout <ms>]       # Start a URL download (ab-connect 0.5.13+)
+chrome-use wait --download [path] [--timeout <ms>]          # Without path, also follows in-flight downloads on this page. Set path before download begins.
+chrome-use downloads [--limit N] [--json]                   # List recent downloads; --json is machine-readable
+chrome-use downloads --clear                                # Clear download history, not files
 ```
 
 ## Local HTTP API
@@ -482,6 +483,13 @@ chrome-use network unroute [url]            # Remove routes
 chrome-use network requests                 # View tracked requests
 chrome-use network requests --filter api    # Filter requests
 chrome-use network requests --type websocket # View WebSocket connection metadata (not frame payloads)
+# Only WebSockets opened after start are captured. SSE over the relay requires ab-connect 0.7.5 or later. Restarting the daemon clears the buffer.
+chrome-use network ws start [--url <pattern>]              # Capture WebSocket frames via CDP Network events
+chrome-use network ws read [--cursor <n>] [--limit <n>]    # Incrementally read captured WS frames
+chrome-use network ws stop [--cursor <n>]                  # Stop WS capture and drain remaining frames
+chrome-use network sse start [--url <pattern>]             # Capture HTTP SSE (text/event-stream) chunks via CDP
+chrome-use network sse read [--cursor <n>] [--limit <n>]   # Incrementally read captured SSE chunks
+chrome-use network sse stop [--cursor <n>]                 # Stop SSE capture and drain remaining chunks
 ```
 
 ## Tabs and Windows

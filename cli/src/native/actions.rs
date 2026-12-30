@@ -1061,6 +1061,8 @@ pub struct DaemonState {
     pub site_session_allow_kinds: Vec<(String, String)>,
     pub har_recording: bool,
     pub har_entries: Vec<HarEntry>,
+    pub ws_capture: super::stream_capture::WsCaptureController,
+    pub sse_capture: super::stream_capture::SseCaptureController,
     /// `teach start` .. `teach stop`: the user's actions being recorded.
     pub teach: Option<super::teach::Recording>,
     pub confirm_actions: Option<ConfirmActions>,
@@ -1242,6 +1244,8 @@ impl DaemonState {
             site_session_allow_kinds: Vec::new(),
             har_recording: false,
             har_entries: Vec::new(),
+            ws_capture: Default::default(),
+            sse_capture: Default::default(),
             teach: None,
             confirm_actions: ConfirmActions::from_env(),
             inspect_server: None,
@@ -2451,6 +2455,8 @@ impl Drop for DaemonState {
         if let Some(task) = self.dialog_handler_task.take() {
             task.abort();
         }
+        self.ws_capture.abort_task();
+        self.sse_capture.abort_task();
     }
 }
 
@@ -2881,7 +2887,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             | "deny"
             | "close"
             | "upgrade_handoff"
-            | "har_stop"
+            | "har_stop" | "ws_read" | "ws_stop" | "sse_read" | "sse_stop"
             | "teach_stop"
             | "teach_status"
             | "credentials_set"
@@ -3681,6 +3687,12 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "teach_stop" => super::teach::handle_stop(cmd, state).await,
             "teach_status" => super::teach::handle_status(state),
             "har_stop" => handle_har_stop(cmd, state).await,
+            "ws_start" => handle_ws_start(cmd, state).await,
+            "ws_read" => handle_ws_read(cmd, state),
+            "ws_stop" => handle_ws_stop(cmd, state).await,
+            "sse_start" => handle_sse_start(cmd, state).await,
+            "sse_read" => handle_sse_read(cmd, state),
+            "sse_stop" => handle_sse_stop(cmd, state).await,
             "route" => handle_route(cmd, state).await,
             "unroute" => handle_unroute(cmd, state).await,
             "requests" => handle_requests(cmd, state).await,
@@ -18170,6 +18182,16 @@ async fn handle_set_media(cmd: &Value, state: &mut DaemonState) -> Result<Value,
     Ok(json!({ "set": true }))
 }
 
+const DEFAULT_DOWNLOAD_TIMEOUT_MS: u64 = 30_000;
+
+fn download_timeout_ms(cmd: &Value) -> u64 {
+    cmd.get("timeout")
+        .or_else(|| cmd.get("timeout_ms"))
+        .and_then(|v| v.as_u64())
+        .filter(|&ms| ms > 0)
+        .unwrap_or(DEFAULT_DOWNLOAD_TIMEOUT_MS)
+}
+
 async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let selector = cmd
         .get("selector")
@@ -18179,6 +18201,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         .get("path")
         .and_then(|v| v.as_str())
         .ok_or("Missing 'path' parameter")?;
+    let timeout_ms = download_timeout_ms(cmd);
 
     let (download_dir, dest) = prepare_download_destination(path_str)?;
     let download_dir_str = download_dir
@@ -18203,7 +18226,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     {
         if relay_supports_downloads(mgr).await {
             let filename = dest.file_name().and_then(|name| name.to_str());
-            let result = extension_download_url(mgr, &url, filename, 30_000).await?;
+            let result = extension_download_url(mgr, &url, filename, timeout_ms).await?;
             let source = result
                 .get("filename")
                 .and_then(Value::as_str)
@@ -18224,8 +18247,19 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     // Set download behavior to save to the parent directory
     mgr.set_download_behavior(download_dir_str).await?;
 
+    // Collect the initiating tab's frame IDs before clicking so Browser-domain
+    // download events from unrelated background tabs are ignored.
+    let mut allowed_frames = active_page_frame_ids(mgr, &session_id).await?;
+    if let Some(frame) = super::element::parse_ref(selector)
+        .and_then(|r| state.ref_map.get(&r))
+        .and_then(|e| e.frame_id.as_ref())
+        .filter(|f| state.iframe_sessions.contains_key(*f))
+    {
+        allowed_frames.insert(frame.clone());
+    }
+
     // Subscribe to CDP events before clicking so we don't miss the download event
-    let mut rx = mgr.client.subscribe();
+    let rx = mgr.client.subscribe();
 
     // Click the element to trigger the download
     interaction::click(
@@ -18239,46 +18273,196 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     )
     .await?;
 
-    // Wait for download to complete
-    const DOWNLOAD_TIMEOUT: tokio::time::Duration = tokio::time::Duration::from_secs(30);
-    let deadline = tokio::time::Instant::now() + DOWNLOAD_TIMEOUT;
+    await_cdp_download(
+        rx,
+        &session_id,
+        timeout_ms,
+        Some(&download_dir),
+        Some(&dest),
+        (!allowed_frames.is_empty()).then_some(&allowed_frames),
+        Vec::new(),
+    )
+    .await
+}
+
+fn collect_frame_tree_ids(node: &Value, out: &mut HashSet<String>) {
+    if let Some(id) = node
+        .get("frame")
+        .and_then(|f| f.get("id"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+    {
+        out.insert(id.to_string());
+    }
+    if let Some(children) = node.get("childFrames").and_then(Value::as_array) {
+        for child in children {
+            collect_frame_tree_ids(child, out);
+        }
+    }
+}
+
+async fn active_page_frame_ids(
+    mgr: &BrowserManager,
+    session_id: &str,
+) -> Result<HashSet<String>, String> {
+    page_frames_before(
+        mgr,
+        session_id,
+        tokio::time::Instant::now() + Duration::from_secs(2),
+    )
+    .await
+}
+
+async fn page_frames_before(
+    mgr: &BrowserManager,
+    session_id: &str,
+    deadline: tokio::time::Instant,
+) -> Result<HashSet<String>, String> {
+    let mut ids = HashSet::new();
+    let probe = mgr
+        .client
+        .send_command_no_params("Page.getFrameTree", Some(session_id));
+    if let Ok(Ok(tree)) = tokio::time::timeout_at(deadline, probe).await {
+        if let Some(root) = tree.get("frameTree") {
+            collect_frame_tree_ids(root, &mut ids);
+        }
+    }
+    if ids.is_empty() {
+        return Err("Cannot identify the initiating download frame".into());
+    }
+    ids.extend(mgr.client.child_frame_ids(session_id));
+    Ok(ids)
+}
+
+async fn await_cdp_download(
+    mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
+    session_id: &str,
+    timeout_ms: u64,
+    download_dir: Option<&std::path::Path>,
+    dest: Option<&std::path::Path>,
+    allowed_frames: Option<&HashSet<String>>,
+    pending: Vec<CdpEvent>,
+) -> Result<Value, String> {
+    let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
+    let mut allowed_frames = allowed_frames.cloned();
+    let mut pending = pending.into_iter();
     let mut downloaded_guid: Option<String> = None;
+    let mut suggested_filename: Option<String> = None;
+    let mut ignored_guids: HashSet<String> = HashSet::new();
 
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
-            return Err("Timeout waiting for download to complete".to_string());
+            return Err(format!(
+                "Timeout waiting for download to complete after {}ms",
+                timeout_ms
+            ));
         }
 
-        match tokio::time::timeout(remaining, rx.recv()).await {
+        let next = match pending.next() {
+            Some(begin) => Ok(Ok(begin)),
+            None => tokio::time::timeout(remaining, rx.recv()).await,
+        };
+        match next {
             Ok(Ok(event)) => {
                 // Browser-domain download events may arrive without a sessionId
                 // or with a different sessionId than the page session, so we
-                // accept them regardless. Page-domain events are matched by
-                // session to avoid cross-tab confusion.
-                let is_page_session = event.session_id.as_deref() == Some(&session_id);
+                // correlate them via `frameId` when known. Page-domain events
+                // are matched by session to avoid cross-tab confusion.
+                let is_page_session = event.session_id.as_deref() == Some(session_id);
+                // A click may synchronously create the iframe that starts the export.
+                if event.method == "Page.frameAttached" {
+                    if let (Some(frames), Some(parent), Some(child)) = (
+                        allowed_frames.as_mut(),
+                        event.params["parentFrameId"].as_str(),
+                        event.params["frameId"].as_str(),
+                    ) {
+                        if frames.contains(parent) {
+                            frames.insert(child.to_owned());
+                        }
+                    }
+                    continue;
+                }
                 let is_download_event = |method: &str, browser_method: &str, page_method: &str| {
                     method == browser_method || (method == page_method && is_page_session)
                 };
 
-                // Capture the GUID from downloadWillBegin
+                // Capture the initiating page's download GUID and suggested
+                // filename from downloadWillBegin. Ignore unrelated tabs'
+                // downloads and record their GUIDs so their progress events
+                // cannot complete or cancel this wait.
                 if is_download_event(
                     &event.method,
                     "Browser.downloadWillBegin",
                     "Page.downloadWillBegin",
                 ) {
-                    if let Some(guid) = event.params.get("guid").and_then(|v| v.as_str()) {
-                        downloaded_guid = Some(guid.to_string());
+                    let event_guid = event
+                        .params
+                        .get("guid")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    if event.method == "Browser.downloadWillBegin" {
+                        if let Some(frames) = allowed_frames.as_ref().filter(|f| !f.is_empty()) {
+                            let event_frame = event
+                                .params
+                                .get("frameId")
+                                .and_then(|v| v.as_str())
+                                .filter(|s| !s.is_empty());
+                            if let Some(fid) = event_frame {
+                                if !frames.contains(fid) {
+                                    if let Some(guid) = event_guid {
+                                        ignored_guids.insert(guid.to_string());
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if downloaded_guid.is_none() {
+                        if let Some(guid) = event_guid {
+                            downloaded_guid = Some(guid.to_string());
+                        }
+                        if let Some(name) = event
+                            .params
+                            .get("suggestedFilename")
+                            .and_then(|v| v.as_str())
+                        {
+                            if !name.is_empty() {
+                                suggested_filename = Some(name.to_string());
+                            }
+                        }
                     }
                 }
-                // Check for download completion or cancellation
+                // Check for download completion or cancellation, scoped to the
+                // tracked GUID whenever one has been recorded.
                 if is_download_event(
                     &event.method,
                     "Browser.downloadProgress",
                     "Page.downloadProgress",
                 ) {
+                    let event_guid = event
+                        .params
+                        .get("guid")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty());
+                    if let Some(guid) = event_guid {
+                        if ignored_guids.contains(guid) {
+                            continue;
+                        }
+                    }
+                    // Progress alone has no frame identity. Never adopt an unrelated GUID.
+                    if downloaded_guid.is_none() {
+                        continue;
+                    }
+                    if let Some(ref tracked) = downloaded_guid {
+                        if event_guid != Some(tracked.as_str()) {
+                            continue;
+                        }
+                    }
                     match event.params.get("state").and_then(|v| v.as_str()) {
-                        Some("completed") => break,
+                        Some("completed") => {
+                            break;
+                        }
                         Some("canceled") => {
                             return Err("Download was canceled".to_string());
                         }
@@ -18288,13 +18472,24 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             }
             Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
             Ok(Err(_)) => return Err("Event stream closed".to_string()),
-            Err(_) => return Err("Timeout waiting for download to complete".to_string()),
+            Err(_) => {
+                return Err(format!(
+                    "Timeout waiting for download to complete after {}ms",
+                    timeout_ms
+                ))
+            }
         }
     }
 
-    // With "allowAndName" behavior, Chrome saves the file using the GUID as filename.
-    // Rename it to the user-requested filename.
-    if let Some(guid) = downloaded_guid {
+    if let (Some(download_dir), Some(dest)) = (download_dir, dest) {
+        // With "allowAndName" behavior, Chrome writes the file under `<download_dir>/<guid>`.
+        // Always require that exact GUID file to materialize instead of falling back to a
+        // pre-existing file at `dest`, which would silently return stale data on failure.
+        let Some(guid) = downloaded_guid else {
+            return Err(
+                "Download completed but could not determine the downloaded file name".to_string(),
+            );
+        };
         let guid_path = download_dir.join(&guid);
         // Chrome may still be flushing the file to disk after signalling
         // completion; wait briefly for it to appear.
@@ -18304,32 +18499,29 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             }
             tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
         }
-        if guid_path.exists() {
-            std::fs::rename(&guid_path, &dest)
-                .map_err(|e| format!("Failed to rename downloaded file: {}", e))?;
-        } else {
-            // The file might have been saved under its original name instead
-            // of the GUID (e.g. when Chrome falls back to "allow" behavior).
-            if !dest.exists() {
-                return Err(format!(
-                    "Downloaded file not found at expected path (GUID: {})",
-                    guid
-                ));
-            }
+        if !guid_path.exists() {
+            return Err(format!(
+                "Downloaded file not found at expected path (GUID: {})",
+                guid
+            ));
         }
-    } else {
-        // GUID capture failed -- the file may have been saved under its original name
-        // by Chrome. Only return success if dest already exists (avoid touching
-        // unrelated files in the directory).
-        if !dest.exists() {
-            return Err(
-                "Download completed but could not determine the downloaded file name".to_string(),
-            );
+        move_downloaded_file(&guid_path, dest)?;
+
+        let mut out = json!({ "path": dest.to_string_lossy().to_string() });
+        if let Some(name) = suggested_filename {
+            out["suggestedFilename"] = json!(name);
         }
+        return Ok(out);
     }
 
-    let dest_str = dest.to_string_lossy().to_string();
-    Ok(json!({ "path": dest_str }))
+    let mut out = json!({ "completed": true });
+    if let Some(guid) = downloaded_guid {
+        out["guid"] = json!(guid);
+    }
+    if let Some(name) = suggested_filename {
+        out["suggestedFilename"] = json!(name);
+    }
+    Ok(out)
 }
 
 fn prepare_download_destination(path_str: &str) -> Result<(PathBuf, PathBuf), String> {
@@ -18634,6 +18826,7 @@ async fn download_blob_url(
     iframe_sessions: &HashMap<String, String>,
     url: &str,
     dest: &std::path::Path,
+    deadline: tokio::time::Instant,
 ) -> Result<Value, String> {
     let js = format!(
         r#"(async () => {{
@@ -18725,9 +18918,25 @@ async fn download_blob_url(
         .get("b64")
         .and_then(Value::as_str)
         .ok_or("blob: download returned no data")?;
+    let check_deadline = || {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("blob: download timed out before finalization".to_string());
+        }
+        Ok(())
+    };
+    check_deadline()?;
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64)
         .map_err(|e| format!("blob: download returned undecodable data: {e}"))?;
-    std::fs::write(dest, &bytes).map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+    check_deadline()?;
+    let mut staged =
+        tempfile::NamedTempFile::new_in(dest.parent().ok_or("Missing download directory")?)
+            .map_err(|e| format!("Failed to stage {}: {e}", dest.display()))?;
+    std::io::Write::write_all(&mut staged, &bytes)
+        .map_err(|e| format!("Failed to write {}: {e}", dest.display()))?;
+    check_deadline()?;
+    staged
+        .persist(dest)
+        .map_err(|e| format!("Failed to finalize {}: {e}", dest.display()))?;
 
     Ok(json!({
         "path": dest.to_string_lossy(),
@@ -18749,6 +18958,12 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
     }
 
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let timeout_ms = cmd
+        .get("timeout")
+        .or_else(|| cmd.get("timeout_ms"))
+        .and_then(Value::as_u64)
+        .filter(|&ms| ms > 0)
+        .unwrap_or_else(|| state.timeout_ms(cmd).max(DEFAULT_DOWNLOAD_TIMEOUT_MS));
 
     // A blob never goes through the extension's download machinery — its bytes
     // live in the page, and that's where we read them (#169).
@@ -18759,7 +18974,13 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
              `download-url <blob:…> <path>`",
         )?;
         let (_, dest) = prepare_download_destination(path_str)?;
-        return download_blob_url(mgr, &state.iframe_sessions, url, &dest).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+        return tokio::time::timeout_at(
+            deadline,
+            download_blob_url(mgr, &state.iframe_sessions, url, &dest, deadline),
+        )
+        .await
+        .map_err(|_| format!("blob: download timed out after {}ms", timeout_ms))?;
     }
 
     if !relay_supports_downloads(mgr).await {
@@ -18768,8 +18989,6 @@ async fn handle_download_url(cmd: &Value, state: &DaemonState) -> Result<Value, 
                 .to_string(),
         );
     }
-
-    let timeout_ms = state.timeout_ms(cmd);
     if let Some(path_str) = cmd.get("path").and_then(Value::as_str) {
         let (_, dest) = prepare_download_destination(path_str)?;
         let filename = dest.file_name().and_then(|name| name.to_str());
@@ -23819,40 +24038,57 @@ async fn handle_responsebody(cmd: &Value, state: &DaemonState) -> Result<Value, 
 async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
     let session_id = mgr.active_session_id()?.to_string();
-    let timeout_ms = state.timeout_ms(cmd);
+    let timeout_ms = cmd
+        .get("timeout")
+        .or_else(|| cmd.get("timeout_ms"))
+        .and_then(|v| v.as_u64())
+        .filter(|&ms| ms > 0)
+        .unwrap_or_else(|| state.timeout_ms(cmd));
 
-    let mut rx = mgr.client.subscribe();
-    let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
-
-    loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            return Err("Timeout waiting for download".to_string());
-        }
-
-        match tokio::time::timeout(remaining, rx.recv()).await {
-            Ok(Ok(event)) => {
-                // Browser-domain events may arrive without a sessionId;
-                // Page-domain events are matched by session.
-                let is_page_session = event.session_id.as_deref() == Some(&session_id);
-                let is_progress = event.method == "Browser.downloadProgress"
-                    || (event.method == "Page.downloadProgress" && is_page_session);
-
-                if is_progress
-                    && event.params.get("state").and_then(|v| v.as_str()) == Some("completed")
-                {
-                    let path = cmd
-                        .get("path")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("download");
-                    return Ok(json!({ "path": path }));
-                }
-            }
-            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
-            Ok(Err(_)) => return Err("Event stream closed".to_string()),
-            Err(_) => return Err("Timeout waiting for download".to_string()),
-        }
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms);
+    let (rx, pending) = mgr.client.subscribe_downloads();
+    let destination = cmd
+        .get("path")
+        .and_then(Value::as_str)
+        .map(prepare_download_destination)
+        .transpose()?;
+    if let Some((dir, _)) = &destination {
+        mgr.set_download_behavior(dir.to_str().ok_or("Invalid download directory")?)
+            .await?;
     }
+    // A navigation to a slow attachment can block Page.getFrameTree until
+    // Chrome recognizes the response. Keep listening within the same budget.
+    let frames = page_frames_before(mgr, &session_id, deadline).await;
+    let remaining = deadline
+        .saturating_duration_since(tokio::time::Instant::now())
+        .as_millis() as u64;
+    if remaining == 0 {
+        return Err(format!("Timeout waiting for download after {timeout_ms}ms"));
+    }
+    let frames = frames?;
+    let (dir, dest) = destination
+        .as_ref()
+        .map(|(d, p)| (Some(d.as_path()), Some(p.as_path())))
+        .unwrap_or_default();
+    // A new destination applies only to downloads started after setting it.
+    let pending = if dest.is_none() { pending } else { Vec::new() };
+    await_cdp_download(
+        rx,
+        &session_id,
+        remaining,
+        dir,
+        dest,
+        Some(&frames),
+        pending,
+    )
+    .await
+    .map_err(|e| {
+        e.replacen(
+            "Timeout waiting for download to complete",
+            "Timeout waiting for download",
+            1,
+        )
+    })
 }
 
 async fn handle_window_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -24086,6 +24322,114 @@ async fn handle_har_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
     std::fs::write(&path, har_str).map_err(|e| format!("Failed to write HAR: {}", e))?;
 
     Ok(json!({ "path": path, "requestCount": request_count }))
+}
+
+/// Enable CDP `Network` on the active page and any attached cross-origin
+/// iframe sessions, returning the set of armed session IDs.
+async fn arm_network_sessions(
+    state: &DaemonState,
+) -> Result<
+    (
+        Arc<super::cdp::client::CdpClient>,
+        std::collections::HashSet<String>,
+    ),
+    String,
+> {
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let session_id = mgr.active_session_id()?.to_string();
+    mgr.client
+        .send_command_no_params("Network.enable", Some(&session_id))
+        .await?;
+
+    let mut sessions = std::collections::HashSet::new();
+    sessions.insert(session_id.clone());
+    if state.iframe_sessions.is_empty() {
+        return Ok((mgr.client.clone(), sessions));
+    }
+    // The daemon also tracks OOPIFs from background tabs. Never enable a
+    // capture on a session unless it belongs to the initiating page.
+    let frames = active_page_frame_ids(mgr, &session_id)
+        .await
+        .map_err(|_| "Cannot identify the capture tab's frames".to_string())?;
+    for (fid, iframe_sid) in &state.iframe_sessions {
+        if !frames.contains(fid) {
+            continue;
+        }
+        if mgr
+            .client
+            .send_command_no_params("Network.enable", Some(iframe_sid.as_str()))
+            .await
+            .is_ok()
+        {
+            sessions.insert(iframe_sid.clone());
+        }
+    }
+    Ok((Arc::clone(&mgr.client), sessions))
+}
+
+async fn handle_ws_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    state.ws_capture.start(client, sessions, url_pattern);
+    let mut out = json!({ "started": true, "transport": "ws", "onlyNewSockets": true });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_ws_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(false)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.ws_capture.read(cursor, limit, url_filter))
+}
+
+async fn handle_ws_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.ws_capture.require_capture(true)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.ws_capture.stop(cursor).await)
+}
+
+async fn handle_sse_start(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    if state.browser.as_ref().is_some_and(|mgr| mgr.on_relay())
+        && !crate::connect::relay_ext_version_driving()
+            .as_deref()
+            .is_some_and(|v| v == "0.7.5" || crate::upgrade::version_is_newer(v, "0.7.5"))
+    {
+        return Err(
+            "SSE capture needs ab-connect 0.7.5 or newer. Update and reconnect the extension."
+                .into(),
+        );
+    }
+    let (client, sessions) = arm_network_sessions(state).await?;
+    let url_pattern = cmd.get("url").and_then(Value::as_str);
+    let on_relay = state.browser.as_ref().is_some_and(|mgr| mgr.on_relay());
+    state
+        .sse_capture
+        .start(client, sessions, url_pattern, on_relay)
+        .await?;
+    let mut out = json!({ "started": true, "transport": "sse" });
+    if let Some(p) = url_pattern {
+        out["url"] = json!(p);
+    }
+    Ok(out)
+}
+
+fn handle_sse_read(cmd: &Value, state: &DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(false)?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    let limit = cmd.get("limit").and_then(Value::as_u64).map(|n| n as usize);
+    let url_filter = cmd.get("url").and_then(Value::as_str);
+    Ok(state.sse_capture.read(cursor, limit, url_filter))
+}
+
+async fn handle_sse_stop(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    state.sse_capture.require_capture(true)?;
+    state.sse_capture.end_forwarding().await?;
+    let cursor = cmd.get("cursor").and_then(Value::as_u64);
+    Ok(state.sse_capture.stop(cursor).await)
 }
 
 // ---------------------------------------------------------------------------
@@ -32932,6 +33276,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stream_capture_missing_does_not_launch_a_browser() {
+        let mut state = DaemonState::new();
+        for action in ["ws_read", "ws_stop", "sse_read", "sse_stop"] {
+            let result =
+                execute_command(&json!({"action":action,"id":"missing"}), &mut state).await;
+            assert!(result.to_string().contains("No active capture"), "{result}");
+            assert!(state.browser.is_none());
+        }
+    }
+
+    #[tokio::test]
     async fn test_execute_har_stop_skips_browser_auto_launch() {
         let path = std::env::temp_dir().join(format!(
             "chrome-use-har-stop-{}.har",
@@ -35016,5 +35371,219 @@ mod hidden_ref_tests {
         assert_eq!(hidden_ref_refusal("click", "#save", &map), None);
         assert_eq!(hidden_ref_refusal("hover", "@e1", &map), None);
         assert_eq!(hidden_ref_refusal("click", "@e99", &map), None);
+    }
+}
+
+#[cfg(test)]
+mod cdp_download_tests {
+    use super::await_cdp_download;
+    use crate::native::cdp::types::CdpEvent;
+    use serde_json::json;
+
+    fn ev(method: &str, params: serde_json::Value) -> CdpEvent {
+        CdpEvent {
+            method: method.to_string(),
+            params,
+            session_id: None,
+            received_at: std::time::Instant::now(),
+        }
+    }
+
+    #[tokio::test]
+    async fn pathless_wait_recovers_only_the_owning_pages_in_flight_begin() {
+        let (tx, rx) = tokio::sync::broadcast::channel(8);
+        let pending = ["other", "ours"].map(|id| {
+            ev(
+                "Browser.downloadWillBegin",
+                json!({"guid":id,"frameId":id,"suggestedFilename":id}),
+            )
+        });
+        for (guid, status) in [("other", "canceled"), ("ours", "completed")] {
+            tx.send(ev(
+                "Browser.downloadProgress",
+                json!({"guid":guid,"state":status}),
+            ))
+            .unwrap();
+        }
+        let frames = std::collections::HashSet::from(["ours".to_string()]);
+        let result =
+            await_cdp_download(rx, "main", 1000, None, None, Some(&frames), pending.into())
+                .await
+                .unwrap();
+        assert_eq!(result["suggestedFilename"], "ours");
+    }
+
+    #[tokio::test]
+    async fn ignores_unrelated_download_progress_events_once_guid_is_tracked() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("target.bin");
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+
+        let wait = tokio::spawn({
+            let download_dir = dir.path().to_path_buf();
+            let dest = dest.clone();
+            async move {
+                await_cdp_download(
+                    rx,
+                    "sid-1",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    None,
+                    Vec::new(),
+                )
+                .await
+            }
+        });
+
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "guid": "guid-ours", "suggestedFilename": "ours.bin" }),
+        ))
+        .unwrap();
+        // Concurrent unrelated download begins, cancels, and completes — must be ignored.
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "guid": "guid-other", "suggestedFilename": "other.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-other", "state": "canceled" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-other", "state": "completed" }),
+        ))
+        .unwrap();
+
+        std::fs::write(dir.path().join("guid-ours"), b"fresh-payload").unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-ours", "state": "completed" }),
+        ))
+        .unwrap();
+
+        let out = wait
+            .await
+            .unwrap()
+            .expect("tracked download should succeed");
+        assert_eq!(out["suggestedFilename"], "ours.bin");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"fresh-payload");
+    }
+
+    #[tokio::test]
+    async fn does_not_treat_preexisting_dest_as_success_when_guid_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("report.bin");
+        std::fs::write(&dest, b"stale-old-file").unwrap();
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+
+        let wait = tokio::spawn({
+            let download_dir = dir.path().to_path_buf();
+            let dest = dest.clone();
+            async move {
+                await_cdp_download(
+                    rx,
+                    "sid-1",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    None,
+                    Vec::new(),
+                )
+                .await
+            }
+        });
+
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "guid": "guid-missing", "suggestedFilename": "report.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-missing", "state": "completed" }),
+        ))
+        .unwrap();
+
+        let err = wait
+            .await
+            .unwrap()
+            .expect_err("missing GUID file must error even when stale dest already exists");
+        assert!(err.contains("guid-missing"), "{err}");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"stale-old-file");
+    }
+
+    #[tokio::test]
+    async fn ignores_background_tab_download_starting_and_completing_before_active_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("target-a.bin");
+        let (tx, rx) = tokio::sync::broadcast::channel(16);
+        let frames = std::collections::HashSet::from(["frame-a".to_string()]);
+
+        let wait = tokio::spawn({
+            let download_dir = dir.path().to_path_buf();
+            let dest = dest.clone();
+            async move {
+                await_cdp_download(
+                    rx,
+                    "sid-a",
+                    5_000,
+                    Some(&download_dir),
+                    Some(&dest),
+                    Some(&frames),
+                    Vec::new(),
+                )
+                .await
+            }
+        });
+
+        // Background tab B starts and finishes download B before tab A begins.
+        std::fs::write(dir.path().join("guid-b"), b"wrong-tab-file").unwrap();
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "frameId": "frame-b", "guid": "guid-b", "suggestedFilename": "b.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-b", "state": "completed" }),
+        ))
+        .unwrap();
+
+        // Progress for an already-running download must not decide the result.
+        for state in ["completed", "canceled"] {
+            tx.send(ev(
+                "Browser.downloadProgress",
+                json!({"guid":"previous","state":state}),
+            ))
+            .unwrap();
+        }
+        tx.send(ev(
+            "Page.frameAttached",
+            json!({"frameId":"new-child","parentFrameId":"frame-a"}),
+        ))
+        .unwrap();
+        // The click opened a new child frame to start its download.
+        std::fs::write(dir.path().join("guid-a"), b"right-tab-file").unwrap();
+        tx.send(ev(
+            "Browser.downloadWillBegin",
+            json!({ "frameId": "new-child", "guid": "guid-a", "suggestedFilename": "a.bin" }),
+        ))
+        .unwrap();
+        tx.send(ev(
+            "Browser.downloadProgress",
+            json!({ "guid": "guid-a", "state": "completed" }),
+        ))
+        .unwrap();
+
+        let out = wait
+            .await
+            .unwrap()
+            .expect("active frame download should succeed");
+        assert_eq!(out["suggestedFilename"], "a.bin");
+        assert_eq!(std::fs::read(&dest).unwrap(), b"right-tab-file");
     }
 }

@@ -1419,24 +1419,133 @@ fn parse_command_inner(args: &[String], flags: &Flags) -> Result<Value, ParseErr
             Ok(json!({ "id": id, "action": "solve_slider", "retries": retries }))
         }
         "download" => {
-            let sel = rest.first().ok_or_else(|| ParseError::MissingArguments {
-                context: "download".to_string(),
-                usage: "download <selector> <path>",
-            })?;
-            let path = rest.get(1).ok_or_else(|| ParseError::MissingArguments {
-                context: "download".to_string(),
-                usage: "download <selector> <path>",
-            })?;
-            Ok(json!({ "id": id, "action": "download", "selector": sel, "path": path }))
+            const USAGE: &str = "download <selector> <path> [--timeout <ms>]";
+            let mut positionals: Vec<&str> = Vec::new();
+            let mut timeout: Option<u64> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                if rest[i] == "--timeout" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: "download --timeout".to_string(),
+                            usage: USAGE,
+                        })?;
+                    let ms = val.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(|| {
+                        ParseError::InvalidValue {
+                            message: format!(
+                                "Invalid timeout '{}': expected a positive integer (milliseconds)",
+                                val
+                            ),
+                            usage: USAGE,
+                        }
+                    })?;
+                    timeout = Some(ms);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--timeout=") {
+                    let ms = val.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(|| {
+                        ParseError::InvalidValue {
+                            message: format!(
+                                "Invalid timeout '{}': expected a positive integer (milliseconds)",
+                                val
+                            ),
+                            usage: USAGE,
+                        }
+                    })?;
+                    timeout = Some(ms);
+                    i += 1;
+                } else if rest[i] == "--" {
+                    positionals.extend_from_slice(&rest[i + 1..]);
+                    break;
+                } else if rest[i].starts_with("--") {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown flag for download: {}", rest[i]),
+                        usage: USAGE,
+                    });
+                } else {
+                    positionals.push(rest[i]);
+                    i += 1;
+                }
+            }
+            let sel = positionals
+                .first()
+                .ok_or_else(|| ParseError::MissingArguments {
+                    context: "download".to_string(),
+                    usage: USAGE,
+                })?;
+            let path = positionals
+                .get(1)
+                .ok_or_else(|| ParseError::MissingArguments {
+                    context: "download".to_string(),
+                    usage: USAGE,
+                })?;
+            let mut cmd = json!({ "id": id, "action": "download", "selector": sel, "path": path });
+            if let Some(ms) = timeout {
+                cmd["timeout"] = json!(ms);
+            }
+            Ok(cmd)
         }
         "download-url" | "download-start" => {
-            let url = rest.first().ok_or_else(|| ParseError::MissingArguments {
-                context: "download-url".to_string(),
-                usage: "download-url <url> [path]",
-            })?;
+            const USAGE: &str = "download-url <url> [path] [--timeout <ms>]";
+            let mut positionals: Vec<&str> = Vec::new();
+            let mut timeout: Option<u64> = None;
+            let mut i = 0;
+            while i < rest.len() {
+                if rest[i] == "--timeout" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: "download-url --timeout".to_string(),
+                            usage: USAGE,
+                        })?;
+                    let ms = val.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(|| {
+                        ParseError::InvalidValue {
+                            message: format!(
+                                "Invalid timeout '{}': expected a positive integer (milliseconds)",
+                                val
+                            ),
+                            usage: USAGE,
+                        }
+                    })?;
+                    timeout = Some(ms);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--timeout=") {
+                    let ms = val.parse::<u64>().ok().filter(|&n| n > 0).ok_or_else(|| {
+                        ParseError::InvalidValue {
+                            message: format!(
+                                "Invalid timeout '{}': expected a positive integer (milliseconds)",
+                                val
+                            ),
+                            usage: USAGE,
+                        }
+                    })?;
+                    timeout = Some(ms);
+                    i += 1;
+                } else if rest[i] == "--" {
+                    positionals.extend_from_slice(&rest[i + 1..]);
+                    break;
+                } else if rest[i].starts_with("--") {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown flag for download-url: {}", rest[i]),
+                        usage: USAGE,
+                    });
+                } else {
+                    positionals.push(rest[i]);
+                    i += 1;
+                }
+            }
+            let url = positionals
+                .first()
+                .ok_or_else(|| ParseError::MissingArguments {
+                    context: "download-url".to_string(),
+                    usage: USAGE,
+                })?;
             let mut cmd = json!({ "id": id, "action": "download_url", "url": url });
-            if let Some(path) = rest.get(1) {
+            if let Some(path) = positionals.get(1) {
                 cmd["path"] = json!(path);
+            }
+            if let Some(ms) = timeout {
+                cmd["timeout"] = json!(ms);
             }
             Ok(cmd)
         }
@@ -6029,7 +6138,9 @@ fn parse_set(rest: &[&str], id: &str) -> Result<Value, ParseError> {
 
 /// Parse network interception, request inspection, and HAR recording commands.
 fn parse_network(rest: &[&str], id: &str) -> Result<Value, ParseError> {
-    const VALID: &[&str] = &["route", "unroute", "requests", "request", "har"];
+    const VALID: &[&str] = &[
+        "route", "unroute", "requests", "request", "har", "ws", "sse",
+    ];
 
     match rest.first().copied() {
         Some("route") => {
@@ -6226,13 +6337,158 @@ fn parse_network(rest: &[&str], id: &str) -> Result<Value, ParseError> {
                 }),
             }
         }
+        Some("ws") => parse_network_stream("ws", &rest[1..], id),
+        Some("sse") => parse_network_stream("sse", &rest[1..], id),
         Some(sub) => Err(ParseError::UnknownSubcommand {
             subcommand: sub.to_string(),
             valid_options: VALID,
         }),
         None => Err(ParseError::MissingArguments {
             context: "network".to_string(),
-            usage: "network <route|unroute|requests|request|har> [args...]",
+            usage: "network <route|unroute|requests|request|har|ws|sse> [args...]",
+        }),
+    }
+}
+
+fn parse_network_stream(kind: &str, rest: &[&str], id: &str) -> Result<Value, ParseError> {
+    const STREAM_VALID: &[&str] = &["start", "read", "stop"];
+    let usage_start = if kind == "ws" {
+        "network ws start [--url <pattern>]"
+    } else {
+        "network sse start [--url <pattern>]"
+    };
+    let usage_read = if kind == "ws" {
+        "network ws read [--cursor <n>] [--limit <n>] [--url <pattern>]"
+    } else {
+        "network sse read [--cursor <n>] [--limit <n>] [--url <pattern>]"
+    };
+    let usage_stop = if kind == "ws" {
+        "network ws stop [--cursor <n>]"
+    } else {
+        "network sse stop [--cursor <n>]"
+    };
+
+    let parse_u64 = |flag: &str, val: &str, usage: &'static str| -> Result<u64, ParseError> {
+        val.parse::<u64>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or_else(|| ParseError::InvalidValue {
+                message: format!("Invalid {} '{}': expected a positive integer", flag, val),
+                usage,
+            })
+    };
+
+    match rest.first().copied() {
+        Some("start") => {
+            let mut cmd = json!({ "id": id, "action": format!("{kind}_start") });
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--url" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} start --url"),
+                            usage: usage_start,
+                        })?;
+                    cmd["url"] = json!(val);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--url=") {
+                    cmd["url"] = json!(val);
+                    i += 1;
+                } else {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown argument for network {kind} start: {}", rest[i]),
+                        usage: usage_start,
+                    });
+                }
+            }
+            Ok(cmd)
+        }
+        Some("read") => {
+            let mut cmd = json!({ "id": id, "action": format!("{kind}_read") });
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--cursor" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} read --cursor"),
+                            usage: usage_read,
+                        })?;
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_read)?);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--cursor=") {
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_read)?);
+                    i += 1;
+                } else if rest[i] == "--limit" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} read --limit"),
+                            usage: usage_read,
+                        })?;
+                    cmd["limit"] = json!(parse_u64("--limit", val, usage_read)?);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--limit=") {
+                    cmd["limit"] = json!(parse_u64("--limit", val, usage_read)?);
+                    i += 1;
+                } else if rest[i] == "--url" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} read --url"),
+                            usage: usage_read,
+                        })?;
+                    cmd["url"] = json!(val);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--url=") {
+                    cmd["url"] = json!(val);
+                    i += 1;
+                } else {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown argument for network {kind} read: {}", rest[i]),
+                        usage: usage_read,
+                    });
+                }
+            }
+            Ok(cmd)
+        }
+        Some("stop") => {
+            let mut cmd = json!({ "id": id, "action": format!("{kind}_stop") });
+            let mut i = 1;
+            while i < rest.len() {
+                if rest[i] == "--cursor" {
+                    let val = rest
+                        .get(i + 1)
+                        .ok_or_else(|| ParseError::MissingArguments {
+                            context: format!("network {kind} stop --cursor"),
+                            usage: usage_stop,
+                        })?;
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_stop)?);
+                    i += 2;
+                } else if let Some(val) = rest[i].strip_prefix("--cursor=") {
+                    cmd["cursor"] = json!(parse_u64("--cursor", val, usage_stop)?);
+                    i += 1;
+                } else {
+                    return Err(ParseError::InvalidValue {
+                        message: format!("Unknown argument for network {kind} stop: {}", rest[i]),
+                        usage: usage_stop,
+                    });
+                }
+            }
+            Ok(cmd)
+        }
+        Some(sub) => Err(ParseError::UnknownSubcommand {
+            subcommand: sub.to_string(),
+            valid_options: STREAM_VALID,
+        }),
+        None => Err(ParseError::MissingArguments {
+            context: format!("network {kind}"),
+            usage: if kind == "ws" {
+                "network ws <start|read|stop> [options]"
+            } else {
+                "network sse <start|read|stop> [options]"
+            },
         }),
     }
 }
@@ -11287,5 +11543,97 @@ mod tests {
             .unwrap()
             .get("allowFocusRecovery")
             .is_none());
+    }
+
+    #[test]
+    fn test_download_and_download_url_timeout_flag() {
+        let dl = parse_command(
+            &args("download #dl ./video.mp4 --timeout 300000"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(dl["action"], "download");
+        assert_eq!(dl["selector"], "#dl");
+        assert_eq!(dl["path"], "./video.mp4");
+        assert_eq!(dl["timeout"], 300_000);
+
+        let dl_eq = parse_command(
+            &args("download --timeout=120000 @e5 ./out.bin"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(dl_eq["selector"], "@e5");
+        assert_eq!(dl_eq["path"], "./out.bin");
+        assert_eq!(dl_eq["timeout"], 120_000);
+
+        assert!(
+            parse_command(&args("download #dl ./a.bin --timeout 0"), &default_flags()).is_err()
+        );
+
+        let url_dl = parse_command(
+            &args("download-url https://example.com/v.mp4 ./v.mp4 --timeout 240000"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(url_dl["action"], "download_url");
+        assert_eq!(url_dl["url"], "https://example.com/v.mp4");
+        assert_eq!(url_dl["path"], "./v.mp4");
+        assert_eq!(url_dl["timeout"], 240_000);
+
+        // End-of-options `--` preserves `--`-prefixed destination paths.
+        let dash_dl_args = crate::flags::clean_args(&args("download @e5 -- --report.pdf"));
+        let dash_dl = parse_command(&dash_dl_args, &default_flags()).unwrap();
+        assert_eq!(dash_dl["action"], "download");
+        assert_eq!(dash_dl["selector"], "@e5");
+        assert_eq!(dash_dl["path"], "--report.pdf");
+
+        let dash_url_args = crate::flags::clean_args(&args(
+            "download-url https://example.com/r.pdf --timeout 60000 -- --report.pdf",
+        ));
+        let dash_url = parse_command(&dash_url_args, &default_flags()).unwrap();
+        assert_eq!(dash_url["action"], "download_url");
+        assert_eq!(dash_url["path"], "--report.pdf");
+        assert_eq!(dash_url["timeout"], 60_000);
+    }
+
+    #[test]
+    fn test_network_ws_and_sse_parsing() {
+        let ws_start = parse_command(
+            &args("network ws start --url wss://chatgpt.com/ws"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(ws_start["action"], "ws_start");
+        assert_eq!(ws_start["url"], "wss://chatgpt.com/ws");
+
+        let ws_read = parse_command(
+            &args("network ws read --cursor 5 --limit 20 --url chatgpt"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(ws_read["action"], "ws_read");
+        assert_eq!(ws_read["cursor"], 5);
+        assert_eq!(ws_read["limit"], 20);
+        assert_eq!(ws_read["url"], "chatgpt");
+
+        let ws_stop = parse_command(&args("network ws stop --cursor=9"), &default_flags()).unwrap();
+        assert_eq!(ws_stop["action"], "ws_stop");
+        assert_eq!(ws_stop["cursor"], 9);
+
+        let sse_start = parse_command(
+            &args("network sse start --url backend-api/f/conversation"),
+            &default_flags(),
+        )
+        .unwrap();
+        assert_eq!(sse_start["action"], "sse_start");
+        assert_eq!(sse_start["url"], "backend-api/f/conversation");
+
+        let sse_read =
+            parse_command(&args("network sse read --cursor 1"), &default_flags()).unwrap();
+        assert_eq!(sse_read["action"], "sse_read");
+        assert_eq!(sse_read["cursor"], 1);
+
+        let sse_stop = parse_command(&args("network sse stop"), &default_flags()).unwrap();
+        assert_eq!(sse_stop["action"], "sse_stop");
     }
 }
