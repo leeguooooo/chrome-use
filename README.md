@@ -871,6 +871,10 @@ The Smart Effort review prompt in Cursor accepts rules about security-related co
 
 On your own Chrome, chrome-use checks every agent action against the site it lands on before running it. By default it asks you first on banking, brokerage, crypto exchange and government ID sites (a [maintained list](cli/src/native/sensitive_sites.json)), and before typing into payment card fields and purchases. Asking before password fields and downloads is off by default, since agents sign in and download on their own; turn it on per category. You answer in the side panel, its notification or the options page: **Allow once**, **Always allow on this site**, or **Decline**. The notification carries Allow once and Decline buttons, so one click answers it; clicking its body opens the approval card in a small window. The options page keeps the approved and blocked sites and a permission history. The gated command exits with code 3 and the agent runs `chrome-use confirm <id>` to wait for your choice. Turn the defaults off on the options page, with `CHROME_USE_SENSITIVE_SITES=0`, or in the `sites` block of an `--action-policy` file. Organizations can pin allowed and blocked domains, the action policy and disabled agents through Chrome enterprise policy (`chrome.storage.managed`). The check runs in the CLI, so pages see nothing new. See [Permissions & Safety](https://chrome-use.leeguoo.com/en/permissions.html).
 
+## When the next step is somebody's answer
+
+An agent that posted a question should not keep reopening the page to see whether anybody replied. [Shikigami](https://github.com/leeguooooo/shikigami) does the waiting: it looks at replies on X through chrome-use and wakes the session that asked, and it drafts answers to new comments under your Douyin videos for you to send. Both sites may lock accounts that look automated, so both are off until you turn them on.
+
 ## More in the docs
 
 - [Site adapters](https://chrome-use.leeguoo.com/en/site-adapters.html): turn a website into a structured-data CLI (`chrome-use site`)
