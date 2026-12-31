@@ -32,6 +32,7 @@ pub mod inspect_server;
 pub mod interaction;
 pub mod link_opener;
 pub(crate) mod local_auth;
+pub mod login_guard;
 pub mod login_wall;
 mod monaco_model;
 #[allow(dead_code)]

@@ -167,6 +167,10 @@ pub(super) async fn cdp_event_loop(
                                             }
                                         }
                                     } else if evt.method == "Page.screencastFrame" {
+                                        // A password from the vault may be on the page.
+                                        if client_arc.frames_held() {
+                                            continue;
+                                        }
                                         if let Some(data) = evt.params.get("data").and_then(|v| v.as_str()) {
                                             let meta = evt.params.get("metadata");
                                             let msg = json!({

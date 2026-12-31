@@ -213,6 +213,9 @@ pub struct CdpClient {
     pub(crate) quiet_worlds: Arc<crate::native::quiet_dom::WorldCache>,
     /// Sessions this connection sent `Fetch.enable` for.
     fetch_sessions: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// Set while a vault login's password may be on a page: recordings and
+    /// the live view skip their frames.
+    frames_held: std::sync::atomic::AtomicBool,
     // Only the reader owns strong senders: a dead transport must close event
     // subscriptions even while a BrowserManager or inspector holds this client.
     event_tx: broadcast::WeakSender<CdpEvent>,
@@ -586,12 +589,21 @@ impl CdpClient {
             marker,
             quiet_worlds,
             fetch_sessions: Default::default(),
+            frames_held: Default::default(),
             downloads,
             event_tx: event_tx.downgrade(),
             raw_tx: raw_tx.downgrade(),
             _reader_handle: reader_handle,
             _keepalive_handle: keepalive_handle,
         })
+    }
+
+    pub(crate) fn hold_frames(&self, held: bool) {
+        self.frames_held.store(held, Ordering::SeqCst);
+    }
+
+    pub(crate) fn frames_held(&self) -> bool {
+        self.frames_held.load(Ordering::SeqCst)
     }
 
     /// Captured endpoints and a reader generation, not kernel ownership proof.

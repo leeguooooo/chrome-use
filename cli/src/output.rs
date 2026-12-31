@@ -5880,6 +5880,9 @@ Auto-login decisions (per site, ~/.chrome-use/autologin.json):
 
 Login behavior:
   auth login waits for form selectors to appear before filling/clicking.
+  After --bwu or --1password typed the password, scripts and raw reads of
+  that tab are refused (login_guard) until the field is gone, and screenshots
+  while the page shows the password in plain text.
   Selector wait timeout follows the default action timeout.
   It fills the first visible, enabled field and checks the values are still in
   place before it submits; otherwise it stops without submitting.
