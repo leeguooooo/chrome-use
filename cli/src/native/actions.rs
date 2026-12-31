@@ -27704,20 +27704,6 @@ fn auth_url_is_sign_in(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// `auth login --bwu`, the half that runs under `bwu run`: the values arrive
-/// in the command (read from the environment and dropped by the CLI), the
-/// tab is the one the CLI picked the account for, and nothing navigates.
-///
-/// `steps` is the item's `_autotype` (rofi-rbw syntax, parsed by bwu):
-/// `username`, `password`, `totp`, `custom:<name>` fill a field; `tab` and
-/// `enter` press that key; `delay` waits a second. Without it the default is
-/// username, password, Enter, with two extras: a password field that only
-/// appears after the username was sent (one field per page) is waited for,
-/// and a one-time-code field that appears after submitting gets the code.
-///
-/// Enter is pressed only after the filled fields were read back; this
-/// command is never repeated by the #373 recovery (not `safe_to_repeat`),
-/// so a login is never submitted twice.
 /// A caller that named the origin (`--origin`) named the frame of the form with
 /// it, or none (`Some("")`): a form that is elsewhere now gets nothing. Only a
 /// code may also go into the page itself, whose origin was named as well.
@@ -27741,6 +27727,20 @@ fn expect_auth_frame(
     }
 }
 
+/// `auth login --bwu`, the half that runs under `bwu run`: the values arrive
+/// in the command (read from the environment and dropped by the CLI), the
+/// tab is the one the CLI picked the account for, and nothing navigates.
+///
+/// `steps` is the item's `_autotype` (rofi-rbw syntax, parsed by bwu):
+/// `username`, `password`, `totp`, `custom:<name>` fill a field; `tab` and
+/// `enter` press that key; `delay` waits a second. Without it the default is
+/// username, password, Enter, with two extras: a password field that only
+/// appears after the username was sent (one field per page) is waited for,
+/// and a one-time-code field that appears after submitting gets the code.
+///
+/// Enter is pressed only after the filled fields were read back; this
+/// command is never repeated by the #373 recovery (not `safe_to_repeat`),
+/// so a login is never submitted twice.
 async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let text = |k: &str| {
         cmd.get(k)
@@ -30953,8 +30953,6 @@ mod tests {
         }
     }
 
-    /// #449: credentials go into a child frame only when it is the same site
-    /// as the page, over https when the page is.
     #[test]
     fn a_form_elsewhere_than_the_caller_was_told_gets_nothing() {
         let (a, b) = ("https://id.a.example", "https://b.a.example");
@@ -30968,6 +30966,8 @@ mod tests {
         assert!(expect_auth_frame(Some(a), None, true).is_ok());
     }
 
+    /// #449: credentials go into a child frame only when it is the same site
+    /// as the page, over https when the page is.
     #[test]
     fn login_frames_must_be_the_same_site() {
         assert_eq!(
