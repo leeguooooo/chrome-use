@@ -52,6 +52,8 @@ struct Browser {
     refuse_create: bool,
     /// The extension does not answer `ABExt.state`.
     no_state: bool,
+    /// The extension attaches a named about:blank tab (ab-connect 0.7.5+).
+    attaches_blank: bool,
     /// Capabilities the extension announces.
     caps: Vec<String>,
     /// Every method received, with its params.
@@ -243,9 +245,13 @@ impl Fake {
             }),
             "ABExt.attachTabById" if relay => {
                 let id = params["chromeTabId"].as_i64().unwrap_or(-1);
+                let blank_allowed = b.attaches_blank && params["allowBlank"] == true;
                 let Some(t) = b.tabs.iter_mut().find(|t| t.chrome_id == id) else {
                     return Err(format!("attachTabById: Chrome tab {id} does not exist"));
                 };
+                if t.url == "about:blank" && !blank_allowed {
+                    return Ok(json!({"attached": false, "chromeTabId": id, "url": t.url}));
+                }
                 t.attached = true;
                 json!({"attached": true, "chromeTabId": id, "targetId": t.target,
                        "url": t.url, "title": t.title, "agentPopup": t.agent_popup})
@@ -1255,6 +1261,68 @@ fn relay_force_acts_in_place_and_close_leaves_forced_tabs_open() {
             .all(|t| t.as_str().unwrap().starts_with("MINE")),
         "{closed:?}"
     );
+}
+
+/// A profile with a blank tab an ended session left behind, held by the
+/// extension or not.
+fn profile_with_blank(held: bool) -> Vec<Tab> {
+    let mut blank = tab("BLANK", 401, 2, 2, "about:blank");
+    blank.agent = true;
+    blank.other_session = held;
+    let mut tabs = relay_profile();
+    tabs.push(blank);
+    tabs
+}
+
+/// #1040: a fresh session closes a leftover about:blank tab by its handle, and
+/// opens no tab of its own to do it.
+#[test]
+fn a_fresh_session_force_closes_a_blank_tab_and_opens_none() {
+    let (fake, url) = Fake::start(true, profile_with_blank(false), CAPS_0534);
+    fake.0.lock().unwrap().attaches_blank = true;
+    let d = Daemon::start("at-blank", &url, true);
+
+    let v = d.ok(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(v["data"]["closed"], true, "{v}");
+    assert_eq!(v["data"]["verifiedAbsent"], true, "{v}");
+    assert_eq!(v["data"]["forcedTab"]["url"], "about:blank", "{v}");
+    assert!(!fake.open("BLANK"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+    for target in ["UA", "UB", "UC", "OTHER1"] {
+        assert!(fake.open(target), "{target} was closed");
+    }
+    no_activation(&fake.since(0), "tab close --force in a fresh session");
+
+    // Refused closes open none either.
+    let v = d.json(&["tab", "close", "chrome-tab:101"]);
+    assert_eq!(v["success"], false, "{v}");
+    assert!(fake.open("UA"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+
+    // The session still gets its own tab once it needs one.
+    d.ok(&["tab", "new", "https://mine.example/"]);
+    assert!(fake.0.lock().unwrap().created > 0);
+}
+
+/// #1040 with an extension that refuses blank tabs: one it already holds is
+/// closed by its target, one it does not hold is refused with what to update.
+#[test]
+fn an_older_extension_closes_only_a_blank_tab_it_holds() {
+    let (fake, url) = Fake::start(true, profile_with_blank(true), CAPS_0534);
+    let d = Daemon::start("at-blank-held", &url, true);
+    let v = d.ok(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(v["data"]["closed"], true, "{v}");
+    assert!(!fake.open("BLANK"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+
+    let (fake, url) = Fake::start(true, profile_with_blank(false), CAPS_0534);
+    let d = Daemon::start("at-blank-loose", &url, true);
+    let v = d.json(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(v["success"], false, "{v}");
+    let e = v["error"].as_str().unwrap();
+    assert!(e.contains("ab-connect 0.7.5 or newer"), "{e}");
+    assert!(fake.open("BLANK"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
 }
 
 /// `tab select` of a `chrome-tab:<id>` handle the session does not own is

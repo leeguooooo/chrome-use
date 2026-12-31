@@ -1853,6 +1853,7 @@ async function handleForwardCdpCommand(msg) {
     const result = await attachTabById(params, {
       getTab: (tabId) => chrome.tabs.get(tabId),
       eligible,
+      reattachable,
       attachTab: (tabId) => attachTab(tabId),
     });
     // Recorded as an agent pop-up only when the tab itself shows it is one:

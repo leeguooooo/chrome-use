@@ -610,7 +610,10 @@ names the owner (`the user`, `session <name>`) and the flag. With it:
   attached in place: not activated, not focused, not moved out of its window.
   To bring it forward as well (only on request): `tab adopt <handle> --activate`.
 - `tab close <handle> --force` closes it and reads it back
-  (`verifiedAbsent: true`). The session stays on the tab it was driving.
+  (`verifiedAbsent: true`). The session stays on the tab it was driving; a
+  session without a tab does not open one for this. A leftover `about:blank`
+  tab closes the same way (ab-connect 0.7.5+; an older extension closes only a
+  blank tab it already holds).
 - Every forced result has `forced: true` and `forcedTab` (`handle`, `tabId`,
   `title`, `url`, `owner`). A tab of another session that is running carries
   a warning: your actions can interfere with its work.

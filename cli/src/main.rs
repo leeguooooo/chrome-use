@@ -4677,6 +4677,14 @@ fn main() {
         exit(1);
     }
 
+    // `tab close <id>` acts on the tab it names: the launch sent ahead of it must
+    // not open one for the session (#1040).
+    let closes_named_tab = cmd.get("action").and_then(|v| v.as_str()) == Some("tab_close")
+        && cmd
+            .get("tabId")
+            .and_then(|v| v.as_str())
+            .is_some_and(|t| !t.is_empty());
+
     // Auto-connect to existing browser.
     // Skip when the daemon was already running — it already holds the connection
     // from a previous auto-connect launch, so re-sending the launch command would
@@ -4692,6 +4700,10 @@ fn main() {
             "action": "launch",
             "autoConnect": true
         });
+
+        if closes_named_tab {
+            launch_cmd["noFirstTab"] = json!(true);
+        }
 
         if flags.ignore_https_errors {
             launch_cmd["ignoreHTTPSErrors"] = json!(true);
@@ -4791,6 +4803,10 @@ fn main() {
         // one rebinds. Skipping here made `--cdp <port>` a silent no-op.
         {
             let mut launch_cmd = launch_cmd;
+
+            if closes_named_tab {
+                launch_cmd["noFirstTab"] = json!(true);
+            }
 
             if flags.ignore_https_errors {
                 launch_cmd["ignoreHTTPSErrors"] = json!(true);
