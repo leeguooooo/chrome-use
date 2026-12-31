@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "錄製一個流程，之後不用模型就能重放"
   },
+  "panel_teach_paused": {"message": "錄製已暫停：結束並檢視步驟"},
   "panel_teach_stop": {
     "message": "停止錄製並檢查步驟"
   },

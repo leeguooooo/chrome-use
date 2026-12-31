@@ -18,7 +18,8 @@ export function mountTeach({ doc, runtime, tabs, permissions, panelTab, t }) {
   const button = doc.getElementById('teachRecord');
   const view = doc.getElementById('teachReview');
   if (!button || !view || !Number.isInteger(panelTab)) return null;
-  let state = 'idle';
+  const caption = button.querySelector('span');
+  let state = 'idle', busy = false, webPage = false, revision = 0;
   const el = (tag, text, className) => {
     const node = doc.createElement(tag);
     if (text != null) node.textContent = text;
@@ -36,8 +37,17 @@ export function mountTeach({ doc, runtime, tabs, permissions, panelTab, t }) {
     const recording = state === 'recording';
     button.setAttribute('aria-pressed', String(recording));
     button.classList.toggle('active', recording);
-    button.disabled = state === 'busy';
-    const label = t(recording ? 'panel_teach_stop' : 'panel_teach_start');
+    button.disabled = busy;
+    button.hidden = !webPage && state === 'idle';
+    const paused = state === 'paused';
+    const labelKey = paused ? 'panel_teach_paused' : recording ? 'panel_teach_stop' : 'panel_teach_start';
+    const captionKey = paused ? labelKey : 'panel_ui_teach';
+    // The conversation controller can apply translations after this control mounts.
+    caption.setAttribute('data-i18n', captionKey);
+    button.setAttribute('data-i18n-title', labelKey);
+    button.setAttribute('data-i18n-aria-label', labelKey);
+    caption.textContent = t(captionKey);
+    const label = t(labelKey);
     button.title = label;
     button.setAttribute('aria-label', label);
   }
@@ -104,29 +114,35 @@ export function mountTeach({ doc, runtime, tabs, permissions, panelTab, t }) {
   async function stop() {
     const reply = await send({ type: 'ab-teach-stop', tabId: panelTab });
     if (!reply?.success) throw new Error(reply?.error || t('panel_teach_failed'));
+    state = 'idle';
     const result = await request('teachCompile', { name: '', recording: reply.recording });
     showReview(result, reply.recording);
   }
 
   async function toggle() {
-    const was = state;
-    state = 'busy';
+    if (busy) return;
+    busy = true;
+    revision++;
     render();
     try {
-      if (was === 'recording') { await stop(); state = 'idle'; }
+      if (state === 'recording' || state === 'paused') await stop();
       else { await start(); state = 'recording'; }
     } catch (error) {
-      state = was === 'recording' ? 'idle' : was;
       showError(String(error.message || error));
     }
+    busy = false;
     render();
   }
 
   async function refresh() {
+    const current = ++revision;
     const tab = await Promise.resolve(tabs?.get?.(panelTab)).catch(() => null);
-    button.hidden = !/^https?:/.test(tab?.url || tab?.pendingUrl || '') && state !== 'recording';
+    if (current !== revision) return;
+    webPage = /^https?:/.test(tab?.url || tab?.pendingUrl || '');
+    if (busy) return;
     const reply = await send({ type: 'ab-teach-status', tabId: panelTab }).catch(() => null);
-    if (reply?.success && state !== 'busy') state = reply.recording ? 'recording' : 'idle';
+    if (current !== revision) return;
+    if (reply?.success) state = reply.paused ? 'paused' : reply.recording ? 'recording' : 'idle';
     render();
   }
 

@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "재생할 흐름을 기록합니다(모델이 필요하지 않음)"
   },
+  "panel_teach_paused": {"message": "기록 일시 중지됨: 종료하고 단계 검토"},
   "panel_teach_stop": {
     "message": "기록을 중지하고 단계를 검토하세요."
   },

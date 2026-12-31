@@ -63,11 +63,16 @@ export class TeachController {
     c.webNavigation.onHistoryStateUpdated.addListener(details => this.onSameDocument(details));
     c.webNavigation.onDOMContentLoaded.addListener(details => void this.onLoaded(details));
     c.tabs.onRemoved.addListener(tabId => this.onRemoved(tabId));
-    void this.restore(preferenceReady);
+    // Status callers must wait for session data before reading either flag.
+    return this.restore(preferenceReady);
   }
 
   isRecording(tabId) {
-    return this.active.has(tabId);
+    return this.enabled() && this.active.has(tabId) && !this.isPaused(tabId);
+  }
+
+  isPaused(tabId) {
+    return this.active.get(tabId)?.paused === true;
   }
 
   async restore(preferenceReady) {
@@ -87,11 +92,13 @@ export class TeachController {
 
   async start(tabId) {
     if (!this.enabled()) throw new Error('Teach is disabled');
+    if (this.isPaused(tabId)) throw new Error('Stop the paused recording before starting a new one');
     if (this.active.has(tabId)) return { started: true, already: true };
     const tab = await this.chrome.tabs.get(tabId);
     const url = tab?.url || '';
     if (!/^https?:/.test(url)) throw new Error('Recording works on web pages (http or https) only');
     if (!this.enabled()) throw new Error('Teach is disabled');
+    if (this.active.has(tabId)) throw new Error('A recording already exists in this tab');
     const rec = { startUrl: url, events: [], startedAt: this.now() };
     this.active.set(tabId, rec);
     try {

@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Zeichnen Sie einen Flow zur Wiedergabe auf (kein Modell erforderlich)"
   },
+  "panel_teach_paused": {"message": "Aufnahme pausiert: beenden und prüfen"},
   "panel_teach_stop": {
     "message": "Stoppen Sie die Aufzeichnung und überprüfen Sie die Schritte"
   },

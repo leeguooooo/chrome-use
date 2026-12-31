@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "再生するフローを記録します (モデルは必要ありません)"
   },
+  "panel_teach_paused": {"message": "記録を一時停止中：終了して手順を確認"},
   "panel_teach_stop": {
     "message": "記録を停止して手順を確認してください"
   },

@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Enregistrez un flux à rejouer (aucun modèle requis)"
   },
+  "panel_teach_paused": {"message": "Enregistrement en pause : arrêter et vérifier"},
   "panel_teach_stop": {
     "message": "Arrêtez l'enregistrement et passez en revue les étapes"
   },

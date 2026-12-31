@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Grave um fluxo para reproduzir (não é necessário modelo)"
   },
+  "panel_teach_paused": {"message": "Gravação pausada: parar e revisar"},
   "panel_teach_stop": {
     "message": "Pare de gravar e revise as etapas"
   },

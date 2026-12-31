@@ -90,7 +90,11 @@ globalThis.chrome = {
     sendMessage(m, cb) { const r = reply(m); if (cb) { cb(r); return } return Promise.resolve(r) },
     onMessage: { addListener() {} }, openOptionsPage() {}, getManifest: () => ({ version: q.get('v') || '0.5.53' }),
   },
-  storage: { local: { async get() { return store }, async set() {} }, sync: { get(d, cb) { const v = typeof d === 'object' && d ? d : {}; if (cb) { cb(v); return } return Promise.resolve(v) }, async set() {} } },
+  storage: {
+    onChanged: { addListener() {} },
+    local: { get(_keys, cb) { if (cb) { cb(store); return } return Promise.resolve(store) }, async set() {} },
+    sync: { get(d, cb) { const v = typeof d === 'object' && d ? d : {}; if (cb) { cb(v); return } return Promise.resolve(v) }, async set() {} },
+  },
   tabs: { async query() { return [{ id: 5, ...page }] }, create() {}, onActivated: { addListener() {} }, onUpdated: { addListener() {} } },
 }
 if (q.has('agents')) setTimeout(() => document.getElementById('agentsTab').click(), 300)

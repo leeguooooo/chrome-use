@@ -197,7 +197,7 @@ Windows 侧栏会查找原生可执行文件和 npm 批处理启动器，以及�
   <img src="assets/side-panel.webp" alt="chrome-use 侧栏：agent 对比价格页上的套餐，用表格给出结果" width="820">
 </p>
 
-只想用 CLI/MCP 桥接？取消勾选 **扩展选项 → 侧栏 agent → 启用 Agent 侧边栏**（默认开启，仅保存在本机当前浏览器配置文件中）。此时点击工具栏图标会弹出连接状态，网站审批仍可用。随时可以在原处重新开启。
+只想用 CLI/MCP 桥接？取消勾选 **扩展选项 → 侧栏 agent → 启用 Agent 侧边栏**（默认开启，仅保存在本机当前浏览器配置文件中）。此时点击工具栏图标会弹出连接状态，网站审批仍可用。此设置也会停用点选改代码（Inspect & Ask），包括向终端会话发送请求。随时可以在原处重新开启侧栏。
 
 默认情况下，点击扩展图标打开侧栏，**Settings** 打开连接设置。macOS、Linux 和 Windows 可选择 **Codex**、**Claude Code**、**OpenCode** 或 **Pi**，沿用已安装 CLI 的登录和模型服务配置。菜单只列出当前主机支持的 agent；旧主机需升级才能使用新增适配器。Windows 同样支持聊天、配置预览/应用/恢复、技能、图片、会话参数和定时任务。旧 Windows 主机需升级 CLI，不需要管理员权限。agent 进程通过独立 Windows Job 管理，面板私有文件仅允许当前用户和 SYSTEM 访问。
 
@@ -250,6 +250,8 @@ Chrome 替换已记录的初始网页标签页时，会话会跟随替换后的�
 Chrome 拒绝显示侧栏任务通知时，同一次扩展后台运行期间的后续检查会重试。已关闭的通知和正在查看的任务仍不会弹出通知。通知创建期间查看过的任务，即使创建随后失败，也不会在后续检查或扩展后台重启后重复通知。
 
 ### 点选改代码（Inspect & Ask）
+
+即使只向终端会话发送请求，也需要勾选 **启用 Agent 侧边栏**。单独开启 Inspect & Ask 不能替代这一设置。
 
 按 **Alt+Shift+C**（或工具栏弹窗里的 **Inspect element**），点一个元素，写一句要改成什么样，回车。chrome-use 会把这句话、元素的源码 `文件:行号`、裁好的截图和样式，通过 [ocs](https://github.com/leeguooooo/open-cross-session) 交给已经在这个项目里运行的 Claude Code、Codex 或 Pi 会话。本地 dev server 和测试环境域名都能用，用的是你已登录的 Chrome。
 

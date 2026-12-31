@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Registra un flusso da riprodurre (non è necessario alcun modello)"
   },
+  "panel_teach_paused": {"message": "Registrazione in pausa: interrompi e rivedi"},
   "panel_teach_stop": {
     "message": "Stop recording and review the steps"
   },

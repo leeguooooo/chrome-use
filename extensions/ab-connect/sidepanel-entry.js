@@ -35,10 +35,18 @@ export function watchAgentPanel(chromeApi, onDisable) {
   return {
     entry,
     get loaded() { return initial.then(() => updates); },
-    // Keep the gesture synchronous unless it woke a cold worker.
     whenEnabled(fn) {
-      if (entry.enabled === undefined) return initial.then(() => { if (entry.enabled) fn(); });
-      if (entry.enabled) fn();
+      if (entry.enabled !== undefined) {
+        if (entry.enabled) fn();
+        return;
+      }
+      // The startup read was issued outside this gesture. Make a fresh Chrome
+      // call inside the click and open directly in its native callback, not
+      // from a continuation of the startup promise. Never assume opt-in.
+      chromeApi.storage.local.get('ab_agent_panel', saved => {
+        if (chromeApi.runtime.lastError || !saved || saved.ab_agent_panel === false || entry.enabled === false) return;
+        fn();
+      });
     },
   };
 }

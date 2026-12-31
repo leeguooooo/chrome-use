@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Rekam alur untuk diputar ulang (tidak diperlukan model)"
   },
+  "panel_teach_paused": {"message": "Perekaman dijeda: hentikan dan tinjau"},
   "panel_teach_stop": {
     "message": "Berhenti merekam dan tinjau langkah-langkahnya"
   },

@@ -254,7 +254,7 @@ Full guide: [Agent chat](https://chrome-use.leeguoo.com/en/agent-panel.html).
   <img src="assets/side-panel.webp" alt="chrome-use side panel: the agent compares the plans on a pricing page and answers with a table" width="820">
 </p>
 
-Only need the CLI/MCP bridge? Turn off **Extension Options → Side-panel agent → Enable agent side panel** (on by default, saved locally per browser profile). The toolbar icon then shows connection status instead. Site approvals still work. Turn it back on there anytime.
+Only need the CLI/MCP bridge? Turn off **Extension Options → Side-panel agent → Enable agent side panel** (on by default, saved locally per browser profile). The toolbar icon then shows connection status instead. Site approvals still work. Turning off the panel also disables Inspect & Ask, including delivery to terminal sessions. You can turn the panel back on anytime.
 
 By default, clicking the extension toolbar icon opens the side panel; **Settings** opens connection options. On macOS, Linux or Windows, choose **Codex**, **Claude Code**, **OpenCode** or **Pi** and use the installed CLI's existing login and provider configuration. The agent menu follows the connected host's capabilities; older hosts need an upgrade to offer newer adapters. Windows offers the same conversations, configuration preview/apply/restore, skills, images, options and schedules. Older Windows hosts need a CLI upgrade; no administrator access is needed. Agent processes run in owned Windows jobs, and private panel files use protected user/SYSTEM ACLs.
 
@@ -307,6 +307,8 @@ The panel also supports:
 If Chrome rejects a panel turn notification, a later check in the same extension-worker session retries it. Disabled notifications and turns already being viewed remain suppressed. Viewing a turn while its notification is being created also consumes that turn if creation later fails, including across worker restarts.
 
 ### Inspect & Ask: click an element, let your agent change it
+
+Keep **Enable agent side panel** on for Inspect & Ask. Even for terminal delivery, enabling Inspect & Ask alone is not enough.
 
 Press **Alt+Shift+C** (or **Inspect element** in the toolbar popup), click an element, write what should change and press Enter. chrome-use sends your words, the element's source `file:line`, a cropped screenshot and its styles through [ocs](https://github.com/leeguooooo/open-cross-session) to the Claude Code, Codex or Pi session already running in that project. It works on local dev servers and on test-environment domains in your logged-in Chrome.
 

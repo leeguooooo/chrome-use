@@ -337,13 +337,17 @@ export class InspectController {
       // The panel needs no setup: only the terminal destination asks to be
       // enabled first, so only then does the input frame open at once.
       const instance = this.registry.forPickerSender(sender, handed.instanceId);
-      void Promise.all([this.settings(), this.destination(instance?.origin), i18nReady]).then(([settings, destination]) => sendResponse({
-        ok: true, ...handed,
-        labels: Object.fromEntries(['inspect_picker_hint_direct', 'inspect_picker_hint', 'inspect_picker_added'].map(key => [key, t(key)])),
-        frameUrl: this.chrome.runtime.getURL('inspect-frame.html'),
-        frameOrigin: `chrome-extension://${this.chrome.runtime.id}`, enabled: settings.enabled || destination === 'panel' || instance?.mode === 'direct',
-        mode: instance?.mode || 'frame', keep: !!instance?.keep,
-      }));
+      void Promise.all([this.settings(), this.destination(instance?.origin), i18nReady]).then(([settings, destination]) => {
+        // The picker may have been revoked or replaced while storage was pending.
+        if (!this.enabled() || !instance || this.registry.forPickerSender(sender, handed.instanceId) !== instance) return sendResponse({ ok: false });
+        sendResponse({
+          ok: true, ...handed,
+          labels: Object.fromEntries(['inspect_picker_hint_direct', 'inspect_picker_hint', 'inspect_picker_added'].map(key => [key, t(key)])),
+          frameUrl: this.chrome.runtime.getURL('inspect-frame.html'),
+          frameOrigin: `chrome-extension://${this.chrome.runtime.id}`, enabled: settings.enabled || destination === 'panel' || instance.mode === 'direct',
+          mode: instance.mode, keep: !!instance.keep,
+        });
+      }, () => sendResponse({ ok: false }));
       return true;
     }
     const instance = this.registry.forPickerSender(sender, message?.instanceId);

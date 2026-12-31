@@ -198,7 +198,7 @@ inspectController.install(panelMode.loaded);
 // The side panel's Record button (teach by demonstration); see
 // teach-controller.js. Records only while the user has it on.
 const teachController = new TeachController({ chrome, enabled: panelEnabled });
-teachController.install(panelMode.loaded);
+const teachReady = teachController.install(panelMode.loaded);
 if (chrome.runtime.getManifest().key) globalThis.__chromeUseInspect = inspectController;
 // Recheck at delivery too: the setting may change during a native request.
 const panelNotifications = {
@@ -257,8 +257,10 @@ chrome.action.onClicked.addListener(tab => panelMode.whenEnabled(() => {
 }));
 // Alt+Shift+K: the same panel from the keyboard; an open one takes focus.
 chrome.commands?.onCommand.addListener((command, tab) => panelMode.whenEnabled(() => {
-  // One panel per tab once the entry is configured; otherwise the window's panel, as notifications do.
-  runPanelCommand(command, tab, { panels: panelPresence, open: tabId => agentPanelEntry.ready ? openTabPanel(tabId, { sidePanel: chrome.sidePanel }) : chrome.sidePanel.open({ windowId: tab.windowId }) });
+  // A cold worker may still be configuring the toolbar. Only a confirmed
+  // setup failure calls for the legacy window-wide fallback.
+  runPanelCommand(command, tab, { panels: panelPresence, open: tabId => agentPanelEntry.error
+    ? chrome.sidePanel.open({ windowId: tab.windowId }) : openTabPanel(tabId, { sidePanel: chrome.sidePanel }) });
 }));
 // A closed tab's panel goes with it; its conversation stays in the history.
 function forgetTabPanel(tabId) {
@@ -387,7 +389,28 @@ chrome.notifications.onClicked.addListener(id => {
       .catch(() => {});
     return;
   }
-  panelMode.whenEnabled(() => openFromNotification(id, { windowId: lastFocusedWindowId, chrome, panels: panelPresence, pending: selection => { pendingPanelSelect = selection; }, tabs: agentPanelEntry.ready ? notificationPanels : null }));
+  if (agentPanelEntry.enabled === false || !/^(panel-turn|schedule-run|inspect-reply):/.test(id)) return;
+  const open = (windowId, tabs) => openFromNotification(id, {
+    windowId, chrome, panels: panelPresence, pending: selection => { pendingPanelSelect = selection; }, tabs,
+  });
+  const bound = !id.startsWith('inspect-reply:') && notificationPanels.tabFor(id.slice(id.indexOf(':') + 1)) !== null;
+  if (bound || activeTabs.has(lastFocusedWindowId) || agentPanelEntry.error) {
+    return panelMode.whenEnabled(() => open(lastFocusedWindowId, agentPanelEntry.error ? null : notificationPanels));
+  }
+  // A notification can wake the worker before either snapshot arrives. Start
+  // both reads in the click: a native callback can't pass the gesture on to
+  // another callback. Open directly in whichever one finishes last.
+  let allowed = false, target;
+  function openWhenReady() {
+    if (!allowed || !target || agentPanelEntry.enabled === false) return;
+    open(target.windowId, { ...notificationPanels, activeTab: () => target.id });
+  }
+  panelMode.whenEnabled(() => { allowed = true; openWhenReady(); });
+  chrome.tabs.query({ active: true, lastFocusedWindow: true }, ([tab] = []) => {
+    if (chrome.runtime.lastError || !Number.isInteger(tab?.id)) return;
+    target = tab;
+    openWhenReady();
+  });
 });
 try {
   chrome.notifications.onButtonClicked.addListener((id, index) => {
@@ -3741,10 +3764,12 @@ chrome.runtime.onMessage.addListener(function handleMessage(msg, _sender, sendRe
       sendResponse({ success: false, error: 'Recording starts from the extension panel' });
       return false;
     }
-    const run = msg.type === 'ab-teach-start' ? teachController.start(msg.tabId)
-      : msg.type === 'ab-teach-stop' ? teachController.stop(msg.tabId)
-      : Promise.resolve({ recording: teachController.isRecording(msg.tabId) });
-    run.then(
+    // The panel can query status while a cold worker is restoring a paused recording.
+    teachReady.then(() => {
+      if (msg.type === 'ab-teach-start') return teachController.start(msg.tabId);
+      if (msg.type === 'ab-teach-stop') return teachController.stop(msg.tabId);
+      return { recording: teachController.isRecording(msg.tabId), paused: teachController.isPaused(msg.tabId) };
+    }).then(
       result => sendResponse({ success: true, ...result }),
       error => sendResponse({ success: false, error: String(error.message || error) }),
     );

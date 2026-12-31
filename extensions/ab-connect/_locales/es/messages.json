@@ -4277,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Grabe un flujo para reproducirlo (no se necesita modelo)"
   },
+  "panel_teach_paused": {"message": "Grabación en pausa: detener y revisar"},
   "panel_teach_stop": {
     "message": "Detener la grabación y revisar los pasos."
   },
