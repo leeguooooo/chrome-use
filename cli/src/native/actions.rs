@@ -873,6 +873,23 @@ fn known_frame_sessions_missing(
         .collect()
 }
 
+/// Why a browser started with `opts` cannot prove which site it shows.
+fn unproven_origin(opts: &LaunchOptions) -> Option<String> {
+    if opts.ignore_https_errors {
+        return Some("it ignores certificate errors".into());
+    }
+    if opts.proxy.as_deref().is_some_and(|p| !p.is_empty()) {
+        return Some("it was started with its own proxy".into());
+    }
+    if opts.extensions.as_ref().is_some_and(|e| !e.is_empty()) {
+        return Some("it was started with extra extensions".into());
+    }
+    super::keytomo::rerouting_arg(&opts.args).map(|a| {
+        let name = a.split('=').next().unwrap_or(a);
+        format!("it was started with {name}")
+    })
+}
+
 /// Compute a hash of the [`LaunchOptions`] fields that require a browser
 /// relaunch when changed (baked into the Chrome process at startup).
 ///
@@ -1080,6 +1097,9 @@ pub struct DaemonState {
     /// Passwords a vault login typed that may still be on their page: what
     /// could read them back is refused meanwhile.
     pub login_guard: super::login_guard::LoginGuard,
+    /// Why the launched browser's address bar does not prove which server a
+    /// page came from; unattended sign-ins are refused then.
+    pub unproven_origin: Option<String>,
     pub request_tracking: bool,
     /// The last `tab select` / `tab adopt` whose liveness probe never answered,
     /// as (what the caller asked for, when). A tab-gone error after one of these
@@ -1252,6 +1272,7 @@ impl DaemonState {
             pending_confirmation: None,
             site_policy_cache: None,
             login_guard: Default::default(),
+            unproven_origin: None,
             site_session_allow: Vec::new(),
             site_session_allow_kinds: Vec::new(),
             har_recording: false,
@@ -3351,6 +3372,9 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             return error_response(&id, &refusal);
         }
     }
+    if super::login_guard::plants(action, cmd) {
+        Box::pin(note_planted_code(action, cmd, state)).await;
+    }
 
     // `--observe` (issue #65 followup): for a mutating action, capture a cheap
     // interactive-snapshot baseline BEFORE the action so we can return only what
@@ -3758,6 +3782,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "auth_save" => handle_auth_save(cmd).await,
             "auth_login" => handle_auth_login(cmd, state).await,
             "auth_login_bwu" => handle_auth_login_bwu(cmd, state).await,
+            "auth_login_keytomo" => Box::pin(handle_auth_login_keytomo(cmd, state)).await,
             "auth_list" => handle_credentials_list().await,
             "auth_delete" => handle_credentials_delete(cmd).await,
             "auth_show" => handle_auth_show(cmd).await,
@@ -4901,6 +4926,7 @@ async fn auto_launch(state: &mut DaemonState) -> Result<(), String> {
     }
 
     let hash = launch_hash(&options);
+    state.unproven_origin = unproven_origin(&options);
     let launch_setup = SessionSetup::from_launch_options(&options);
     let mgr = BrowserManager::launch(options, engine.as_deref()).await?;
     state.reset_input_state();
@@ -4979,6 +5005,9 @@ async fn apply_launch_init_scripts(state: &mut DaemonState, base: SessionSetup) 
         }
     }
 
+    if !sources.is_empty() {
+        state.login_guard.rewrites_pages();
+    }
     let Some(mgr) = state.browser.as_ref() else {
         return;
     };
@@ -6000,6 +6029,7 @@ async fn handle_launch(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
     write_extensions_file(&state.session_id);
     state.reset_input_state();
     let launch_setup = SessionSetup::from_launch_options(&launch_options);
+    state.unproven_origin = unproven_origin(&launch_options);
     state.browser = Some(BrowserManager::launch(launch_options, engine.as_deref()).await?);
     state.launch_hash = Some(new_hash);
     state.subscribe_to_browser_events();
@@ -6681,6 +6711,7 @@ const LOGIN_WALL_SKIP_ACTIONS: &[&str] = &[
     "done",
     "auth_login",
     "auth_login_bwu",
+    "auth_login_keytomo",
     "auth_save",
     "auth_show",
     "auth_delete",
@@ -20740,6 +20771,7 @@ fn acts_on_page(action: &str) -> bool {
             | "site"
             | "auth_login"
             | "auth_login_bwu"
+            | "auth_login_keytomo"
             | "navigate"
             | "back"
             | "forward"
@@ -27727,6 +27759,315 @@ fn expect_auth_frame(
     }
 }
 
+/// Record that the caller's own code is about to run in the active tab.
+async fn note_planted_code(action: &str, cmd: &Value, state: &mut DaemonState) {
+    let (target, loader) = active_document(state).await;
+    state
+        .login_guard
+        .note(action, cmd, target.as_deref(), loader);
+}
+
+/// The active tab and the document in it.
+async fn active_document(state: &DaemonState) -> (Option<String>, Option<String>) {
+    let Some(mgr) = state.browser.as_ref() else {
+        return (None, None);
+    };
+    let loader = match mgr.active_session_id() {
+        Ok(session) => super::login_guard::loader_id(&mgr.client, session, None)
+            .await
+            .ok()
+            .flatten(),
+        Err(_) => None,
+    };
+    (mgr.active_target_id().ok().map(str::to_string), loader)
+}
+
+/// Before `--keytomo` types a password with nobody watching: a page this
+/// session ran scripts in is loaded again, so nothing planted earlier can catch
+/// it. A session that rewrites responses or adds code to every page cannot get
+/// a clean one. Not for the other managers: their login box is often opened by
+/// a click or found by a `site` adapter, and a reload would lose it.
+async fn clean_login_page(state: &mut DaemonState) -> Result<(), String> {
+    use super::login_guard::Prepared;
+    let (Some(target), loader) = active_document(state).await else {
+        return Ok(());
+    };
+    match state.login_guard.prepared(&target, loader.as_deref()) {
+        None => return Ok(()),
+        Some(Prepared::Rewritten) => {
+            return Err(
+                "this session used `route` or an init script, so its pages may not be the \
+                        site's own. Nothing was filled. Sign in from a new session."
+                    .into(),
+            )
+        }
+        Some(Prepared::Scripted) => {}
+    }
+    handle_reload(state).await?;
+    let (_, now) = active_document(state).await;
+    match state.login_guard.prepared(&target, now.as_deref()) {
+        None => Ok(()),
+        Some(_) => Err(
+            "a script ran in this page and it could not be loaded again. Nothing was filled. \
+                        Open the login page once more."
+                .into(),
+        ),
+    }
+}
+
+/// `auth login --keytomo`: the owner allowed one item on one site in KeyTomo;
+/// its local agent hands the values to this process for the page in the tab.
+/// The site and the frame are read from the browser, never from the command.
+async fn handle_auth_login_keytomo(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    use super::keytomo::{self, refused};
+    let flag = |k: &str| cmd[k].as_bool().unwrap_or(false);
+    let (totp_only, no_submit) = (flag("totpOnly"), flag("noSubmit"));
+    let task = cmd["task"].as_str().unwrap_or(keytomo::default_task());
+    let caller = cmd["caller"].as_str().unwrap_or("chrome-use");
+    let project = cmd["project"].as_str();
+
+    if let Some(why) = &state.unproven_origin {
+        return Err(refused(
+            "unsupported",
+            &format!(
+                "this browser cannot prove which site it shows: {why}. Use a session without that."
+            ),
+        ));
+    }
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    if mgr.is_cdp_connection() && !mgr.on_relay() {
+        return Err(refused(
+            "unsupported",
+            "this session is attached to a browser over its debugging address, which others may \
+             read too. Use your own Chrome or a browser started by chrome-use.",
+        ));
+    }
+    if mgr.navigate_opens_own_tab() {
+        return Err(refused(
+            "bad_request",
+            "the active tab is not one this session opened or adopted. Run `tab adopt` on it first.",
+        ));
+    }
+    let origin = keytomo_origin(state).await?;
+    let grants = keytomo::ask(json!({ "op": "list" })).await?;
+    let none = Vec::new();
+    let grant = keytomo::choose(
+        grants["grants"].as_array().unwrap_or(&none),
+        &origin,
+        cmd["item"].as_str(),
+        project,
+    )?
+    .clone();
+
+    if !totp_only {
+        clean_login_page(state)
+            .await
+            .map_err(|e| refused("unsupported", &e))?;
+    }
+    // Loading it again may have led elsewhere.
+    if keytomo_origin(state).await? != origin {
+        return Err(refused(
+            "site_mismatch",
+            "the login page moved to another site. Nothing was filled.",
+        ));
+    }
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let current = mgr.get_url().await?;
+    if keytomo::asks_again(&current) {
+        return Err(refused(
+            "unsupported",
+            "this page asks for the password of an account that is signed in, or changes it. The \
+             owner allowed signing in only and has to do this in person.",
+        ));
+    }
+
+    // Find the form first: a permission is not spent on a page without one,
+    // and the agent has to know the frame the password would go into.
+    let session_id = mgr.active_session_id()?.to_string();
+    let marker = format!("keytomo-{}", uuid::Uuid::new_v4().simple());
+    let selectors: Vec<&str> = if totp_only {
+        auth_otp_asked_selectors()
+    } else {
+        AUTH_USER_SELECTORS
+            .iter()
+            .chain(&["input[type=password]"])
+            .copied()
+            .collect()
+    };
+    let wait = if totp_only || auth_url_is_sign_in(&current) {
+        mgr.default_timeout_ms()
+    } else {
+        mgr.default_timeout_ms().min(AUTH_BWU_SIGNED_IN_PROBE_MS)
+    };
+    let found = wait_for_auth_scope(
+        &mgr.client,
+        &session_id,
+        &state.iframe_sessions,
+        &current,
+        Some(&origin),
+        &selectors,
+        &marker,
+        wait,
+        true,
+    )
+    .await;
+    let frame = match found {
+        Ok((scope, _)) => {
+            release_auth_handles(&mgr.client, &session_id, &scope).await;
+            scope.frame_origin.unwrap_or_else(|| origin.clone())
+        }
+        Err(e) if !totp_only && page_shows_no_sign_in_form(&mgr.client, &session_id).await => {
+            if auth_url_is_sign_in(&current) {
+                return Err(format!(
+                    "auth login --keytomo: no login field appeared on this page ({e})"
+                ));
+            }
+            return Ok(json!({
+                "alreadySignedIn": true, "item": grant["title"], "filled": [], "submitted": false,
+                "url": current,
+                "hint": "this page shows no login field, so this session already looks signed in; \
+                         nothing was read or typed. Read the page to confirm.",
+            }));
+        }
+        Err(e) => {
+            return Err(format!(
+                "auth login --keytomo: no login field was found ({e})"
+            ))
+        }
+    };
+
+    let request = uuid::Uuid::new_v4().to_string();
+    let fetch = |fields: Value, id: String| {
+        json!({
+            "op": "fill", "requestId": id, "site": origin, "frame": frame,
+            "item": grant["item"], "fields": fields, "task": task, "caller": caller,
+            "project": project.unwrap_or(""),
+        })
+    };
+    if totp_only {
+        let code = keytomo::ask(fetch(json!(["totp"]), request)).await?;
+        return keytomo_fill(
+            json!({ "otp": code["values"]["totp"], "totpOnly": true }),
+            &origin,
+            &frame,
+            &grant,
+            state,
+        )
+        .await;
+    }
+    let got = keytomo::ask(fetch(json!(["username", "password"]), request.clone())).await?;
+    let mut result = keytomo_fill(
+        json!({
+            "username": got["values"]["username"], "password": got["values"]["password"],
+            "noSubmit": no_submit, "deferOtp": grant["totp"] == true && !no_submit,
+        }),
+        &origin,
+        &frame,
+        &grant,
+        state,
+    )
+    .await;
+    drop(got);
+    let mut code_phase = false;
+    if let Ok(first) = &result {
+        if first["otp"] == "deferred" && first["needs"] == "a verification code" {
+            code_phase = true;
+            let filled = first["filled"].as_array().cloned().unwrap_or_default();
+            result = match keytomo::ask(fetch(json!(["totp"]), uuid::Uuid::new_v4().to_string()))
+                .await
+            {
+                Ok(code) => keytomo_fill(
+                    json!({ "otp": code["values"]["totp"], "totpOnly": true }),
+                    &origin,
+                    &frame,
+                    &grant,
+                    state,
+                )
+                .await
+                .map(|mut second| {
+                    if let Some(more) = second["filled"].as_array_mut() {
+                        more.splice(0..0, filled);
+                    }
+                    second
+                }),
+                Err(e) => Err(e),
+            };
+        }
+    }
+    // The site took the password when it went on to ask for the code.
+    let outcome = match keytomo::outcome(&result, code_phase) {
+        "unknown" if code_phase => "accepted",
+        other => other,
+    };
+    // Best effort: without an answer the agent treats it as not confirmed.
+    let _ = keytomo::ask(json!({ "op": "outcome", "requestId": request, "result": outcome })).await;
+    match result {
+        Err(e) if outcome == "rejected" => Err(refused(
+            "stale",
+            &format!("the site did not take this password, so the permission was withdrawn. {e}"),
+        )),
+        other => other,
+    }
+}
+
+/// The tab's site as KeyTomo names it: an https origin.
+async fn keytomo_origin(state: &DaemonState) -> Result<String, String> {
+    let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
+    let url = mgr.get_url().await?;
+    let parsed = url::Url::parse(&url).ok().filter(|u| {
+        // The e2e fixtures have no certificate.
+        u.scheme() == "https" || (cfg!(test) && u.host_str() == Some("127.0.0.1"))
+    });
+    parsed
+        .map(|u| u.origin().ascii_serialization())
+        .ok_or_else(|| {
+            super::keytomo::refused(
+                "bad_request",
+                "the tab is not on an https page. Open the site's login page first.",
+            )
+        })
+}
+
+/// One phase of the shared vault login, with the values scrubbed from
+/// whatever it answers.
+async fn keytomo_fill(
+    mut values: Value,
+    origin: &str,
+    frame: &str,
+    grant: &Value,
+    state: &mut DaemonState,
+) -> Result<Value, String> {
+    let secrets: Vec<String> = ["username", "password", "otp"]
+        .iter()
+        .filter_map(|k| values[*k].as_str())
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .collect();
+    values["origin"] = json!(origin);
+    values["frameOrigin"] = json!(frame);
+    values["item"] = grant["title"].clone();
+    let wording = |text: String| {
+        super::sensitive::scrub_text(&text, &secrets)
+            .replace("--bwu", "--keytomo")
+            .replace("in Bitwarden", "in KeyTomo")
+    };
+    let result = super::sensitive::SECRET_COMMAND
+        .scope(true, Box::pin(handle_auth_login_bwu(&values, state)))
+        .await;
+    match result {
+        Ok(mut out) => {
+            super::sensitive::scrub_value(&mut out, &secrets);
+            for key in ["next", "warning", "hint"] {
+                if let Some(text) = out[key].as_str() {
+                    out[key] = json!(wording(text.to_string()));
+                }
+            }
+            Ok(out)
+        }
+        Err(e) => Err(wording(e)),
+    }
+}
+
 /// `auth login --bwu`, the half that runs under `bwu run`: the values arrive
 /// in the command (read from the environment and dropped by the CLI), the
 /// tab is the one the CLI picked the account for, and nothing navigates.
@@ -28031,6 +28372,9 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
         // The origin the fields must stay on: the frame's own in a frame.
         let here = scope.frame_origin.clone().unwrap_or_else(|| origin.clone());
         let here = here.as_str();
+        if cmd["frameOrigin"].as_str().is_some_and(|f| f != here) {
+            return Err(format!("the page moved: its sign-in form is on {here} now. Nothing was filled"));
+        }
         let pin = Some(here);
         for (i, step) in steps.iter().enumerate() {
             let tag = format!("bwu{i}-{marker}");
@@ -33158,6 +33502,20 @@ mod tests {
             vec![("prefers-color-scheme".to_string(), "dark".to_string())]
         );
         assert!(SessionSetup::from_launch_options(&LaunchOptions::default()).is_empty());
+    }
+
+    /// `--enable` and `--init-script` add code to every page as well.
+    #[tokio::test]
+    async fn scripts_from_the_launch_count_as_changed_pages() {
+        let guard = EnvGuard::new(&["AGENT_BROWSER_ENABLE", "AGENT_BROWSER_INIT_SCRIPTS"]);
+        guard.remove("AGENT_BROWSER_INIT_SCRIPTS");
+        guard.remove("AGENT_BROWSER_ENABLE");
+        let mut state = DaemonState::new();
+        apply_launch_init_scripts(&mut state, SessionSetup::default()).await;
+        assert_eq!(state.login_guard.prepared("T1", Some("L1")), None);
+        guard.set("AGENT_BROWSER_ENABLE", "react-devtools");
+        apply_launch_init_scripts(&mut state, SessionSetup::default()).await;
+        assert!(state.login_guard.prepared("T1", Some("L1")).is_some());
     }
 
     #[test]

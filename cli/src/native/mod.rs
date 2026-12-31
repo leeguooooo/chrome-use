@@ -30,6 +30,7 @@ pub mod humanize;
 pub mod inspect_server;
 #[allow(dead_code)]
 pub mod interaction;
+pub mod keytomo;
 pub mod link_opener;
 pub(crate) mod local_auth;
 pub mod login_guard;

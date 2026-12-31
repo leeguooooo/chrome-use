@@ -8998,6 +8998,154 @@ async fn e2e_auth_login_bwu_password_cannot_be_read_back() {
     let _ = execute_command(&json!({ "id": "x", "action": "close" }), &mut state).await;
 }
 
+/// `auth login --keytomo` against an agent that answers like KeyTomo's: only
+/// what the page needs is asked for, on the site the browser shows, and the
+/// values stay out of every reply.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_keytomo_asks_the_agent_itself() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let page = r#"<!doctype html><title>Login</title><form id="f">
+<input id="user" type="email"><input id="pw" type="password"><button>Sign in</button></form>
+<form id="c" hidden><input id="otp" name="totp" autocomplete="one-time-code"><button>Verify</button></form>
+<p role="alert" id="err"></p><script>
+if (location.pathname === '/home' || location.pathname === '/settings/security') { f.remove(); }
+f.onsubmit = (e) => { e.preventDefault();
+  if (location.search === '?wrong') { err.textContent = 'Wrong password'; return; }
+  f.remove(); setTimeout(() => c.hidden = false, 200); };
+c.onsubmit = (e) => { e.preventDefault(); location.href = '/home'; };
+</script>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let origin = format!("http://127.0.0.1:{port}");
+    let dir = tempfile::Builder::new()
+        .prefix("kt")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let socket = dir.path().join("a.sock");
+    std::env::set_var("CU_TEST_KEYTOMO_SOCKET", &socket);
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let log = asked.clone();
+    let site = origin.clone();
+    let agent = tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (read, mut write) = stream.into_split();
+            let mut line = String::new();
+            BufReader::new(read).read_line(&mut line).await.unwrap();
+            let m: Value = serde_json::from_str(&line).unwrap();
+            let reply = match m["op"].as_str().unwrap() {
+                "list" => json!({ "ok": true, "grants": [
+                    { "id": "g", "item": "i1", "title": "Example", "site": site, "state": "active", "totp": true },
+                    { "id": "h", "item": "i2", "title": "Other", "site": "https://example.org", "state": "active" },
+                ]}),
+                "fill" if m["fields"] == json!(["totp"]) => {
+                    json!({ "ok": true, "values": { "totp": "482913" } })
+                }
+                "fill" => {
+                    json!({ "ok": true, "values": { "username": "user@example.com", "password": "super-secret" } })
+                }
+                _ => json!({ "ok": true }),
+            };
+            log.lock().unwrap().push(m);
+            write
+                .write_all(format!("{reply}\n").as_bytes())
+                .await
+                .unwrap();
+        }
+    });
+    let take = || std::mem::take(&mut *asked.lock().unwrap());
+    let login =
+        json!({ "id": "l", "action": "auth_login_keytomo", "task": "t1", "caller": "test" });
+    let mut state = DaemonState::new();
+    launch_on(port, &mut state).await;
+    let open =
+        |path: &str| json!({ "id": "n", "action": "navigate", "url": format!("{origin}{path}") });
+
+    // A script ran in the page: it is loaded again before anything is typed.
+    assert_success(&execute_command(&open("/login"), &mut state).await);
+    assert_evaluate(&mut state, "p", "(window.planted = 1)", json!(1)).await;
+    let out = Box::pin(execute_command_recovering(&login, &mut state)).await;
+    assert_success(&out);
+    let data = get_data(&out);
+    assert_eq!(data["signedIn"], true, "{out}");
+    assert_eq!(
+        data["filled"],
+        json!(["username", "password", "totp"]),
+        "{out}"
+    );
+    for secret in ["super-secret", "482913"] {
+        assert!(!out.to_string().contains(secret), "{out}");
+    }
+    let log = take();
+    let ops: Vec<&str> = log.iter().map(|m| m["op"].as_str().unwrap()).collect();
+    assert_eq!(ops, ["list", "fill", "fill", "outcome"], "{log:?}");
+    for fill in &log[1..3] {
+        assert_eq!(fill["site"], origin.as_str());
+        assert_eq!(fill["frame"], origin.as_str());
+        assert_eq!(fill["item"], "i1");
+        assert_eq!(fill["task"], "t1");
+    }
+    assert_eq!(log[3]["result"], "signed_in");
+    assert_eq!(log[3]["requestId"], log[1]["requestId"]);
+
+    // Signed in: nothing is fetched. A page about the account: refused.
+    let out = Box::pin(execute_command(&login, &mut state)).await;
+    assert_eq!(get_data(&out)["alreadySignedIn"], true, "{out}");
+    assert_success(&execute_command(&open("/settings/security"), &mut state).await);
+    let out = Box::pin(execute_command(&login, &mut state)).await;
+    assert!(
+        out["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("keytomo unsupported:"),
+        "{out}"
+    );
+    assert!(take().iter().all(|m| m["op"] == "list"));
+
+    // The site says no: reported once, not tried again.
+    assert_success(&execute_command(&open("/login?wrong"), &mut state).await);
+    let out = Box::pin(execute_command(&login, &mut state)).await;
+    assert!(
+        out["error"].as_str().unwrap().starts_with("keytomo stale:"),
+        "{out}"
+    );
+    assert!(!out.to_string().contains("super-secret"), "{out}");
+    let log = take();
+    assert_eq!(log.iter().filter(|m| m["op"] == "fill").count(), 1);
+    assert_eq!(log.last().unwrap()["result"], "rejected");
+
+    // A session that answers requests itself gets nothing.
+    assert_success(&execute_command(&open("/login"), &mut state).await);
+    assert_success(
+        &execute_command(
+            &json!({ "id": "r", "action": "route", "url": "**/ad.js", "abort": true }),
+            &mut state,
+        )
+        .await,
+    );
+    let out = Box::pin(execute_command(&login, &mut state)).await;
+    assert!(
+        out["error"].as_str().unwrap().contains("new session"),
+        "{out}"
+    );
+    state.unproven_origin = Some("test".into());
+    let out = Box::pin(execute_command(&login, &mut state)).await;
+    assert!(
+        out["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("keytomo unsupported:"),
+        "{out}"
+    );
+    assert!(take().iter().all(|m| m["op"] == "list"));
+
+    let _ = execute_command(&json!({ "id": "x", "action": "close" }), &mut state).await;
+    std::env::remove_var("CU_TEST_KEYTOMO_SOCKET");
+    agent.abort();
+    server.abort();
+}
+
 /// A one-time code typed for the user stays out of the request log too.
 #[tokio::test]
 #[ignore]

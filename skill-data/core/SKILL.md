@@ -105,7 +105,7 @@ personal data needs the user's authorization. Never print secrets or put
 passwords in shell arguments (`core/authentication`). Monaco clipboard fallback is opt-in (`core/commands`). An ordinary CAPTCHA in
 an authorized task is a step to try (`core/captcha`). On a login wall
 (`loginWall`), relay its `ask` question if present, else run the command its
-hint names (`auth login --bwu` or `--1password`). On a TOTP challenge add
+hint names (such as `auth login --bwu`). On a TOTP challenge add
 `--totp --item <id>` (`core/authentication`); the vault must hold its setup key. For a step only the human can do: explain it, then
 `session handoff --until-url <done-page>` in the background (it returns when they finish, resumes, prints the change). Full text, including QR
 `loginVerification`: `core/trust-boundaries`.

@@ -510,6 +510,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use auth login --bwu [--item <id\|name>]` | 从 Bitwarden 填写当前登录页，处理 TOTP 和支持的 passkey 两步验证 |
 | `chrome-use auth login --bwu --passkey` | 在 `--launch` 浏览器中用 passkey 登录（bwu 0.9.0+） |
 | `chrome-use auth login --1password [--item <id\|name>]` | 从 1Password 填写当前登录页（用户名、密码和 TOTP；不含 passkey） |
+| `chrome-use auth login --keytomo [--item <id\|name>]` | 用本人在 KeyTomo 里为这个网站授权的账号登录（macOS） |
 | `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；走扩展中继时，只读命令丢了回复会自动重连并重读一次；中断的写操作须先检查页面再决定是否重复 |
 | `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃。仍有记录无法了结时，先看 `tab list`，要留的标签用 `keep` 留下，再运行 `chrome-use session stop <session> --force`：它再试一次关闭标签，关不掉的只放弃记录，标签保持打开。 |
 | `chrome-use session prune` | 停止所有会话守护进程并关闭它们打开的标签。超过一天没用的会话文件会在守护进程启动时清理，`session prune` 也会清理；仍拥有、保留或借出标签的会话，以及没有关闭的 `--launch` 会话不清理。`AGENT_BROWSER_SESSION_GC_TTL_SECS` 改时长（秒），设 `0` 只关闭自动清理。 |
@@ -645,7 +646,23 @@ chrome-use --session passkey-demo --launch snapshot -i
 
 `op` 照常登录：经 1Password App（可能弹窗确认），或用 `OP_SERVICE_ACCOUNT_TOKEN`。登录前不读取条目，所以 `_autotype` 只有 Bitwarden 支持；条目没有一次性密码字段时，会停在验证码那一步。1Password 不能交出 passkey，`--passkey` 只能配 `--bwu`。每个主机上次登录成功的条目记在 `~/.chrome-use/1password-items.json`，和 Bitwarden 的分开。
 
-登录墙和错误提示里用哪个密码管理器：先看 `AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password`，再看写了管理器名的 `AGENT_BROWSER_AUTO_LOGIN`，再看 `~/.chrome-use/config.json` 里的 `"auth": {"passwordManager": "1password"}` 和写了管理器名的 `auth.autoLogin`，都没有就用 Bitwarden。写了 `--bwu` 或 `--1password` 时总是用写明的那个。
+### 用 KeyTomo 登录
+
+试验功能：还没有独立的安全审查，先别用它放真密码。
+
+`chrome-use auth login --keytomo` 用本人在 KeyTomo 里授权过的账号登录，不需要有人守着。本人对一个条目和一个网站批准一次，在 Mac 上或配对过的手机上都行，可以只限这次、今天，或者以后都可以。到期或收回之前，chrome-use 可以在这个网站用它。只支持 macOS，而且要用 `install.sh` 或 Homebrew 默认安装的应用包：KeyTomo 不认裸程序（`AGENT_BROWSER_NO_APP_BUNDLE=1`）。
+
+- 守护进程直接向 KeyTomo 的本机代理要值。密码不进命令参数、环境变量、子进程和返回结果。正常流程里密码不经过 AI，但挡不住存心要偷的会话，见最后一段。
+- 网站和登录框所在的来源从浏览器读取，只认 https 页面。有几份授权时用 `--item <id|name>` 选。
+- 这个会话在页面里跑过脚本时，先重新打开登录页再填。用过 `route` 或启动脚本（包括 `--init-script` 和 `--enable`）的会话不填，请换新会话。自带代理、忽略证书错误、加了额外扩展的浏览器，以及通过调试地址接入的浏览器，也不填。`--bwu` 和 `--1password` 不做这些检查。
+- 已登录后又要求输入密码的页面和改密码的页面会拒绝。靠网址判断，可能有漏。
+- 只试一次。网站不接受密码时授权作废，要本人重新确认。没确认登录成功时，KeyTomo 会先停住这个网站（`held`）：重新申请后本人可以选再试一次，没人回答就一小时后恢复。
+
+支持 `--no-submit` 和 `--totp`，不支持 `--passkey`、`--check`、`--origin` 和 `--frame`。`KEYTOMO_TASK`（UUID）写明登录属于哪个任务，`KEYTOMO_PROJECT` 是申请授权时用的项目名，`KEYTOMO_CALLER` 是 KeyTomo 记录里显示的名字。后两个 KeyTomo 核实不了。被拒时输出 `keytomo <code>: …`，退出码和 `keytomo` 命令一致：10 没设置，12 没运行，20 没授权，21 到期，22 已收回，23 要重新确认，24 网站不符，26 次数用完，27 先停住了，40 这里不支持。
+
+挡不住的：同时调试这个浏览器的其他程序，以及登录之后会话在网站上做的事。
+
+登录墙和错误提示里用哪个密码管理器：先看 `AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password|keytomo`，再看写了管理器名的 `AGENT_BROWSER_AUTO_LOGIN`，再看 `~/.chrome-use/config.json` 里的 `"auth": {"passwordManager": "1password"}` 和写了管理器名的 `auth.autoLogin`，都没有就用 Bitwarden。写了 `--bwu`、`--1password` 或 `--keytomo` 时总是用写明的那个。
 
 命令落到登录页，或者 `site` 适配器发现站点没登录（返回 `loginRequired: true`，或运行失败且请求拿到过 HTTP 401）时，会输出 `login wall: …`，`--json` 里带 `loginWall`。
 某个站点第一次遇到登录墙时，chrome-use 会问要不要用密码库登录：这次登录、以后这个站点都自动登录、不登录也不再问（终端里直接提问；agent 调用时 `loginWall.ask` 里给出问题和每个选项对应的命令，由 agent 转问你）。选了「以后都自动登录」后会自己登录，并把没登录的适配器命令重跑一次。`chrome-use auth autologin status` 查看，`auth autologin off <host>` 撤销。

@@ -573,6 +573,7 @@ Regular Human pointer clicks now use a seeded 60–200ms settling pause after mo
 | `chrome-use auth login --bwu [--item <id\|name>]` | Fill the current login page from Bitwarden; handles TOTP and supported passkey second factors |
 | `chrome-use auth login --bwu --passkey` | Sign in with a vault passkey in `--launch` mode (bwu 0.9.0+) |
 | `chrome-use auth login --1password [--item <id\|name>]` | Fill the current login page from 1Password (username, password and TOTP; no passkeys) |
+| `chrome-use auth login --keytomo [--item <id\|name>]` | Sign in with an account the owner allowed for this site in KeyTomo (macOS) |
 | `chrome-use status` | Chrome process state, native host registration, relay transport, recent debugger timeouts, duplicate installs, extension version skew, and session health. With ab-connect 0.5.50+, host disconnect schedules a first retry after 1s, with repeated failures backing off to 30s. Dead-socket command/event waits fail; old replies are not replayed. Failed sends/lost replies report action_outcome_unknown with retryable: false. On the extension relay, a read-only command whose reply is lost reconnects and reads again once by itself. Check the page before repeating an interrupted write |
 | `chrome-use close --forget-untracked` | Explicit recovery for stale ownership records with no tab identity. Requires two valid registry absence reads; reports ownershipDropped and does not claim those Chrome tabs were closed. Cannot be combined with a tab or --all. Records taken over from an ended session need no flag: `close` and `done` drop them after the same two reads. If a record still cannot be settled, look at `tab list` and `keep` any tab worth saving, then run `chrome-use session stop <session> --force`: it tries once more to close the tabs, drops the record of any it could not close and leaves those open. |
 | `chrome-use session prune` | Stop every session daemon and close the tabs they opened. Files of sessions unused for a day are removed when a daemon starts, and by `session prune`: not a session that still owns, keeps or lent out tabs, nor a `--launch` session nobody closed. `AGENT_BROWSER_SESSION_GC_TTL_SECS` changes the age; `0` turns off the automatic pass only. |
@@ -778,11 +779,54 @@ stops at the code step. 1Password cannot hand out passkeys:
 `--passkey` needs `--bwu`. The item that signed in to each host is remembered in
 `~/.chrome-use/1password-items.json`, apart from Bitwarden's.
 
+### KeyTomo login
+
+Experimental: nobody independent has reviewed it, so
+do not use it with real passwords yet.
+
+`chrome-use auth login --keytomo` signs in with what the owner allowed in
+KeyTomo, without anyone at the keyboard. The owner allows one item on one
+site once, on the Mac or on a paired phone: for this time, for today or from now
+on. Until that ends or is taken back, chrome-use may use it there. macOS only,
+and only with the app bundle that `install.sh` and Homebrew install: KeyTomo
+refuses the bare binary (`AGENT_BROWSER_NO_APP_BUNDLE=1`).
+
+- The daemon asks KeyTomo's local agent itself. The password is never in an
+  argument, an environment variable, a child process or a reply. In normal use
+  it does not pass through the AI. That is not a promise against a session that
+  sets out to steal it: see the limits below.
+- The site and the sign-in frame are read from the browser. Only https pages
+  count, and `--item <id|name>` picks one of several permissions.
+- A page this session ran a script in is loaded again first. A session that
+  used `route` or an init script (`--init-script` and `--enable` included)
+  gets nothing: start a new one. So does a browser with its own proxy, ignored
+  certificate errors or extra extensions, and one attached over a debugging
+  address. `--bwu` and `--1password` do none of this.
+- Pages that ask a signed-in user for the password again, or change it, are
+  refused. They are recognised by their address, which can miss some.
+- A sign-in is tried once. If the site refuses the password, the permission is
+  withdrawn until the owner confirms again. After a sign-in that was not
+  confirmed, KeyTomo holds the site (`held`): request it again and the owner can
+  say to retry, else it ends after an hour.
+
+`--no-submit` and `--totp` work; `--passkey`, `--check`, `--origin` and `--frame`
+do not. `KEYTOMO_TASK` (a UUID)
+names the task a sign-in belongs to, `KEYTOMO_PROJECT` the project a permission
+was asked for, and `KEYTOMO_CALLER` the name shown in KeyTomo's log. KeyTomo
+cannot verify the last two. A refusal reads `keytomo <code>: …` and exits with `keytomo`'s
+own status: 10 not set up, 12 not running, 20 no permission, 21 expired,
+22 taken back, 23 needs confirming again, 24 another site, 26 used up, 27 held,
+40 not possible here.
+
+What it cannot stop: another program that debugs the same browser, and whatever
+a session does on the site once it is signed in.
+
 Login walls and the hints in errors use one password manager:
-`AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password`, else an
+`AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password|keytomo`, else an
 `AGENT_BROWSER_AUTO_LOGIN` that names one, else `"auth": {"passwordManager":
 "1password"}` in `~/.chrome-use/config.json`, else an `auth.autoLogin` that
-names one, else Bitwarden. `--bwu` and `--1password` always pick their own.
+names one, else Bitwarden. `--bwu`, `--1password` and `--keytomo`
+always pick their own.
 
 A command that lands on a sign-in page, or a `site` adapter that finds the site
 signed out (`loginRequired: true`, or a failed run after HTTP 401), prints
