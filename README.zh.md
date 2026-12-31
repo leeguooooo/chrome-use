@@ -445,6 +445,10 @@ Ant Design / rc-picker 日期范围请先填开始时间，再填结束时间。
 
 脚本在 `advisories`（CLI `script --json` 顶层；daemon envelope 中为 `data.advisories`） 中保留提示，最多 20 条，嵌套脚本和后续失败的运行也会保留。JSON op-list 的对应 `steps` 条目另带 `noProgress`；文字输出只打印汇总提示一次。JS 脚本失败时保留 `ok:false`、`return:null`、`error`、`logs` 和 `advisories`。daemon envelope 中嵌套脚本的 `data.ok:false` 会使父脚本失败，即使传输层 `success` 为 true；调度成功不能证明程序成功。
 
+切换构建版本后，JavaScript、嵌套脚本和带筛选条件的 `tab_list` 步骤需要声明了 `tab-list-filters` 的 daemon。这些程序可能在 CLI 收到结果前就使用标签列表，CLI 会拒绝把它们交给旧 daemon 执行。
+
+在脚本中筛选标签时，传入 `all: true`，并用非空字符串数组指定 `match`、`host` 或 `owner`。如果把 `host` 写成 `hosts` 等未知参数，`tab_list` 步骤会在查询标签前报错。
+
 脚本遇到审批时返回 `ok:false`、`confirmation_required:true`、审批 ID 和此前的操作记录，CLI 退出码为 3。JSON 的 `optional` / `or` 和 JavaScript 的 `catch` 都不能越过待审批步骤，本次执行后续的 bridge 调用也不会发给浏览器。现有 `autoConfirm` 可以回答命令级确认，但后续的原生审批或安全拒绝仍会停止程序。请在脚本外完成审批，再继续剩余操作，不要重跑已经完成的步骤。命名 JavaScript 上下文的下一次执行会重新开始检查，但不会自动批准或消费原来的请求。
 
 JSON 在 `autoConfirm` 后遇到的安全拒绝会以 `approval_refused:true` 向外层传播，外层 `optional` 或 `catch` 也会停止后续浏览器调用。普通错误和最初的直接拒绝仍按显式 `optional` / `catch` 处理。
@@ -486,7 +490,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use click @e2 --follow` | 点击打开的新标签（`target=_blank`、`window.open`）以 `openedTab` 报告并归入会话；`--follow` 切过去。在你自己的 Chrome 里只接管由本会话标签打开的标签，并按标签 id 附加（需要 ab-connect 0.5.30+）；否则由 `openedTabWarning` / `openedTabStatus`（`unadopted`、`unknown`）说明原因。从不属于本会话的标签（`tab adopt`、`--tab … --force`、侧边栏操作你的标签）打开的新标签仍归你：只报告，`followed: false`，用 `tab adopt <url>` 接管。网页打开的标签会让 Chrome 跑到你的应用前面，`openedTabWarning` 会说明；在 macOS 上 chrome-use 会把你原来的应用切回前台（`focusRestored`；`AGENT_BROWSER_RESTORE_FOCUS=0` 关闭）。`AGENT_BROWSER_BACKGROUND_LINKS=all`（AI 标签和你共用窗口时默认开启，设 `cross-site` 只管跨站链接，设 `off` 关闭；会话的 daemon 启动时读取）会把普通的 `target=_blank` 链接改在后台标签打开（`openedTabMode: background`），cookie 和 Referer 与正常点击一致；代价：多一条历史记录 |
 | `chrome-use tab list` · `tab select t2` · `tab adopt <url-substring\|targetId>` | 列出标签；选择已创建或已接管的标签（`t<N>`、标签名、targetId 或它自己的 `chrome-tab:<id>`；别人的句柄会被拒绝并说明归属）；通过扩展或直接 CDP 连接，不导航地接管已打开的标签。扩展找不到匹配项时，`adopt` 和 `tab adopt` 的报错只显示候选标签的数量（如有）。 |
 | `chrome-use tab new [url] --activate` · `tab select t2 --activate` · `tab adopt <targetId> --activate` | 在初始化或存活探针之前激活目标；`--front` 是别名 |
-| `chrome-use tab list --all [--limit <n>]` | 列出当前 Chrome profile 所有窗口里的全部标签，包括用户自己的和其他会话的：handle、窗口、是否当前标签、标题、URL、归属（本会话 / `session <名字>` / 用户）。首次查询也只读，不启动 daemon、不开窗口或标签、不 attach 页面。首次 open 被拒绝后，仍可通过会话绑定的 profile 或已配置的 CDP 地址只读查询，不建立页面驱动连接、不绕过混合窗口保护。URL 按 Chrome 原样给出，可能带 token 扩展重启时保留会话标签页。Chrome 替换休眠标签后，确认新标签身份再沿用原编号。列出全部标签时会复核未加载标签的休眠状态，不激活页面。扩展已跟随到的替换标签按本会话的编号列出。 |
+| `chrome-use tab list --all [--limit <n>] [--match <文本>] [--host <主机名>] [--owner self\|session\|user]` | 只读查询当前 profile 各窗口的标签，包括用户和其他会话的标签。首次查询无需启动 daemon、打开窗口或标签、attach 页面。每行包含 handle、窗口、标题、URL、归属，走 relay 时还会标明是否为当前标签。筛选前先确认 `chrome-use tab --help` 列出了 `--host <hostname>`，旧版 CLI 可能静默忽略筛选条件，返回无关标签。用 `--match` 在标题或 URL 中搜索字面子串，忽略大小写。用 `--host` 指定主机名，包含其子域。用 `--owner` 选择本会话、其他会话或用户。不同条件须同时满足，重复同类参数则任一值匹配即可。先筛选再裁剪并应用 `--limit`，计数基于匹配结果。直连 CDP 对前 1,000 个匹配项排序，`windowsPartial` 表示窗口数仅为下限。首次 open 被拒绝后仍可通过已绑定的 profile 或配置的 CDP 地址只读查询，混合窗口保护继续生效。若使用运行中的 daemon，CLI 仅在其声明 `tab-list-filters` 且回传的条件一致时展示筛选结果。URL 可能含 token。扩展重启时保留会话标签页。Chrome 替换休眠标签后，确认新标签身份再沿用原编号。列出全部标签时会复核未加载标签的休眠状态，不激活页面。扩展已跟随到的替换标签按本会话的编号列出。 |
 | `chrome-use --tab <handle> --force <命令>` · `tab close <handle> --force` | 在不属于本会话的标签（比如用户自己的）上原地、后台执行命令或关闭它，只在用户要求时使用。结果带 `forced: true` 和该标签的标题、URL；`close` 不会关掉 forced 标签 |
 | `chrome-use set device "iPhone 13"` · `set device off` | 模拟设备，或清除尺寸、用户代理和触摸模拟覆盖；`device off` 是别名 |
 | `chrome-use dialog status` · `dialog accept\|dismiss` | 处理点击触发的原生 `confirm()` / `prompt()`。`alert` 与 `beforeunload` 会被自动接受，并在看到它们的回复中以 `dialogsHandled` 报告一次 |
@@ -505,6 +509,8 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `chrome-use status` | Chrome 进程状态、原生宿主注册、中继传输、近期 debugger 超时、重复扩展、版本偏差与会话健康总览。ab-connect 0.5.50+ 的 host 断线后首次重试定时为 1 秒，连续失败逐步退避到 30 秒。旧 socket 的命令与事件等待会结束，旧回复不重放；发送失败或回复丢失报告 action_outcome_unknown 和 retryable: false；走扩展中继时，只读命令丢了回复会自动重连并重读一次；中断的写操作须先检查页面再决定是否重复 |
 | `chrome-use close --forget-untracked` | 显式恢复：仅放弃没有标签身份、且两次有效 Chrome registry 查询都未列出的旧归属记录。返回 ownershipDropped，不声称原来的标签已关闭。不能与单个标签或 --all 合用。从已结束会话接手的记录不需要这个参数：`close` 和 `done` 经同样两次查询后自行放弃。仍有记录无法了结时，先看 `tab list`，要留的标签用 `keep` 留下，再运行 `chrome-use session stop <session> --force`：它再试一次关闭标签，关不掉的只放弃记录，标签保持打开。 |
 | `chrome-use session prune` | 停止所有会话守护进程并关闭它们打开的标签。超过一天没用的会话文件会在守护进程启动时清理，`session prune` 也会清理；仍拥有、保留或借出标签的会话，以及没有关闭的 `--launch` 会话不清理。`AGENT_BROWSER_SESSION_GC_TTL_SECS` 改时长（秒），设 `0` 只关闭自动清理。 |
+
+`tab list --all --owner self` 在只读查询时也会列出已认领的标签页，前提是浏览器和目标 ID 均与本会话的认领记录匹配。若 daemon 要求审批，CLI 和 MCP 会先返回 `confirmation_id` 等审批信息，等待审批时不返回标签列表。
 
 `set device "iPhone 13"` 使用 390 × 844 CSS 视口、3× 缩放和 iOS 15 用户代理。
 `set device off`（别名 `reset`、`none`，也可写 `device off`）清除当前标签页的设备尺寸、

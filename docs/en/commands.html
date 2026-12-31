@@ -510,6 +510,8 @@
 <span class="du-prompt">$</span> chrome-use tab close t2                     <span class="du-cmt"># close by id</span>
 <span class="du-prompt">$</span> chrome-use tab close docs                   <span class="du-cmt"># close by label</span>
 <span class="du-prompt">$</span> chrome-use tab list <span class="du-flag">--all</span>                   <span class="du-cmt"># every tab in the profile, the user's too (read-only)</span>
+<span class="du-prompt">$</span> chrome-use tab list <span class="du-flag">--all</span> <span class="du-flag">--match</span> report <span class="du-flag">--host</span> docs.example <span class="du-flag">--owner</span> user
+                                               <span class="du-cmt"># filter by literal title/url, hostname and owner</span>
 <span class="du-prompt">$</span> chrome-use <span class="du-flag">--tab</span> chrome-tab:812 <span class="du-flag">--force</span> snapshot -i <span class="du-cmt"># act on the user's tab in place (user asked)</span>
 <span class="du-prompt">$</span> chrome-use tab close chrome-tab:812 <span class="du-flag">--force</span> <span class="du-cmt"># close the user's tab (user asked)</span>
 <span class="du-prompt">$</span> chrome-use window new                       <span class="du-cmt"># new window</span></code></pre>
@@ -530,6 +532,18 @@
         tabs come first, then other sessions' by name, then the user's, each by window and tab position. At most 200
         rows (<code>--limit</code>, up to 1000); titles over 300 and urls over 2048 characters are cut, and the reply
         says what it left out. Urls are exactly as Chrome reports them and may carry session tokens.
+        Check that <code>chrome-use tab --help</code> lists <code>--host &lt;hostname&gt;</code> first.
+        Older CLIs can silently ignore filters and return unrelated tabs.
+        <code>--match &lt;text&gt;</code> searches the title and URL for literal text, ignoring case.
+        <code>--host &lt;hostname&gt;</code> matches that host and subdomains on a dot boundary.
+        For example, <code>docs.example</code> matches <code>www.docs.example</code> and excludes <code>baddocs.example</code>.
+        <code>--owner self|session|user</code> selects this session, other sessions or the user.
+        A passive listing includes an adopted tab under <code>self</code> when its browser and target match the session's record.
+        Rows must meet every filter. Repeat a flag for alternatives. Filtering precedes clipping and <code>--limit</code>,
+        so <code>total</code>, <code>shown</code> and <code>omitted</code> count matches.
+        Direct CDP sorts the first 1,000 matches. <code>windowsPartial</code> marks a lower bound on the window count.
+        When using a running daemon, the CLI checks that it advertises <code>tab-list-filters</code> and confirms the requested filters.
+        If approval is pending, the CLI and MCP return the <code>confirmation_id</code> and approval details before any rows.
        Relay recovery preserves session tabs during extension restarts. When Chrome replaces a discarded tab, the original ref follows the verified replacement. Unloaded tabs get a fresh discard check without activating them.
        A replacement the extension has followed is listed under the session's ref.</p>
       <p>

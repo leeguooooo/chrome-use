@@ -2,6 +2,7 @@ use std::sync::OnceLock;
 
 use crate::color;
 use crate::connection::Response;
+use serde_json::Value;
 
 static BOUNDARY_NONCE: OnceLock<String> = OnceLock::new();
 
@@ -3135,12 +3136,43 @@ fn print_all_tabs(data: &serde_json::Value) {
         .cloned()
         .unwrap_or_default();
     let n = |k: &str| data.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let filtered = data.get("filters").is_some();
     println!(
-        "{} tab(s) in {} window(s) of this Chrome profile (read-only listing; nothing was \
+        "{} {}tab(s) in {}{} window(s) of this Chrome profile (read-only listing; nothing was \
          attached or activated)",
         n("total"),
+        if filtered { "matching " } else { "" },
+        if data["windowsPartial"] == true {
+            "at least "
+        } else {
+            ""
+        },
         n("windows")
     );
+    if let Some(filters) = data.get("filters") {
+        let mut parts = Vec::new();
+        for (key, label) in [
+            ("match", "title/url contains"),
+            ("host", "host"),
+            ("owner", "owner"),
+        ] {
+            if let Some(values) = filters.get(key).and_then(Value::as_array) {
+                let terms: Vec<_> = values
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|term| {
+                        if key == "match" {
+                            format!("{term:?}")
+                        } else {
+                            term.to_string()
+                        }
+                    })
+                    .collect();
+                parts.push(format!("{label} {}", terms.join(" or ")));
+            }
+        }
+        println!("{}", color::dim(&format!("Filter: {}", parts.join(", "))));
+    }
     if let Some(hint) = data.get("forceHint").and_then(|v| v.as_str()) {
         println!(
             "{}",
@@ -5541,7 +5573,9 @@ which is kept.
 
 Operations:
   list                       List tabs with ids and labels (external: ownership too)
-  list --all [--limit <n>]   List every tab in the connected Chrome profile, across
+  list --all [--limit <n>] [--match <text>] [--host <hostname>]
+             [--owner self|session|user]
+                             List every tab in the connected Chrome profile, across
                              all windows: the user's own and other sessions' too
                              (read-only; see "Every tab" below)
   new [url] [--activate]     Open a new tab, optionally in the foreground
@@ -5590,6 +5624,18 @@ Every tab (`tab list --all`):
   up to 1000); the reply says how many were left out. Urls are as Chrome
   reports them and may carry tokens; titles over 300 and urls over 2048
   characters are cut. Over the relay it needs ab-connect 0.5.25+.
+  Filters for `tab list --all`:
+  `--match <text>` searches title and URL for literal text, ignoring case.
+  Supply nonblank text that does not start with a hyphen.
+  `--host <hostname>` matches the host and its subdomains on a dot boundary.
+  `--owner self|session|user` selects this session, other sessions, or the user.
+  `self` includes tabs this session created or adopted on this browser.
+  Combine different filters to narrow the result. Repeat one for alternatives.
+  Filters run before clipping and `--limit`. The counts refer to matches.
+  Direct CDP sorts the first 1000 matches. `windowsPartial` means the window
+  count is a lower bound. A running daemon must advertise tab-list-filters
+  and confirm the requested filters before the CLI shows the result.
+  If approval is pending, the reply gives a confirmation ID before any listing.
 
 Reading another tab without selecting it first:
   read --tab t1, extract --tab t1 ..., snapshot --tab t1, get text h1 --tab t1
@@ -5659,6 +5705,7 @@ Global Options:
 Examples:
   chrome-use tab
   chrome-use tab list
+  chrome-use tab list --all --match report --host docs.example --owner user
   chrome-use tab new
   chrome-use tab new https://example.com
   chrome-use tab new --label docs https://docs.example.com
@@ -7601,6 +7648,9 @@ Tabs:
                              Natively duplicate on extension-connected real Chrome
   tab list --full            Full URLs + stable targetId (external: ownership too)
                              Relay tabs that cannot be confirmed open are never listed.
+  tab list --all [--limit <n>] [--match <text>] [--host <hostname>]
+             [--owner self|session|user]
+                             Every tab in the profile, read-only; filters narrow it.
   tab new [url] [--activate]
                              Create a tab; --activate raises it before initialization
   tab select <ref> [--activate [--force]]
@@ -7683,6 +7733,10 @@ Init scripts:
 Batch:
   batch [--bail] ["cmd" ...]  Execute multiple commands sequentially (args or stdin)
   script <file|->             Run JSON or JS steps in one daemon round trip.
+                              JS, nested scripts and filtered tab_list steps
+                              require a daemon advertising tab-list-filters.
+                              Use all: true with match, host or owner arrays.
+                              Unknown tab_list arguments fail before listing.
                               --arg k=v / --arg-env k=ENV_VAR seed variables;
                               a do step's "or": [...] lists fallbacks.
                               Script ok:false fails even if transport succeeded.

@@ -17152,6 +17152,7 @@ async fn handle_keyboard(cmd: &Value, state: &DaemonState) -> Result<Value, Stri
 // ---------------------------------------------------------------------------
 
 async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let filter = super::browser::TabListFilter::from_command(cmd)?;
     if state.browser.is_none()
         && cmd.get("all").and_then(Value::as_bool) != Some(true)
         && crate::connection::session_has_ended(&state.session_id)
@@ -17175,6 +17176,7 @@ async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         };
         passive = Some(BrowserManager::connect_cdp_for_inventory(&endpoint).await?);
     }
+    let passive_session = passive.as_ref().map(|_| state.session_id.as_str());
     let mgr = state
         .browser
         .as_mut()
@@ -17189,7 +17191,7 @@ async fn handle_tab_list(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
             .and_then(Value::as_u64)
             .map(|n| n as usize)
             .unwrap_or(super::browser::ALL_TABS_DEFAULT_LIMIT);
-        let mut out = mgr.list_all_tabs(limit).await?;
+        let mut out = mgr.list_all_tabs(limit, &filter, passive_session).await?;
         if cmd.get("full").and_then(Value::as_bool) == Some(true) {
             out["full"] = json!(true);
         }

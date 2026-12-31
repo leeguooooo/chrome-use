@@ -515,6 +515,8 @@ chrome-use tab close t2                     # Close by id
 chrome-use tab close docs                   # Close by label
 chrome-use tab list --all                   # Every tab in the profile, the user's too (read-only)
 chrome-use tab list --all --limit 50        # At most 50 rows (default 200, max 1000)
+chrome-use tab list --all --match report --host docs.example --owner user
+                                           # Literal title/url substring, host+subdomains, owner
 chrome-use --tab chrome-tab:812 --force snapshot -i  # Act on the user's tab, in place (user asked)
 chrome-use tab close chrome-tab:812 --force # Close the user's tab (user asked)
 chrome-use window new                       # New window
@@ -529,6 +531,29 @@ daemon and creates no window or tab. It only observes. Over the
 relay it reads `chrome.tabs.query` and `ABExt.state` (ab-connect 0.5.25+); on
 direct CDP, `Target.getTargets` and `Browser.getWindowForTarget`. Nothing is
 attached, activated, focused, moved or reloaded, and no page content is read.
+
+Check for `--host <hostname>` in `chrome-use tab --help` first. Older CLIs can
+silently ignore filters and return unrelated tabs.
+Search the original title or URL with `--match <text>` (literal, ignoring case).
+Use nonblank text without a leading hyphen.
+Pass a bare hostname to `--host`. For example, `docs.example` includes
+`www.docs.example` and excludes `baddocs.example`. Use `--owner self` for
+this session's created or adopted tabs, `--owner session` for other sessions
+and `--owner user` for tabs classified as the user's. Check `ownershipNote`
+when the relay cannot confirm other sessions' tabs. A passive listing can
+identify an adoption from this session's record when the browser and target
+match. It reports `ownership: adopted` without assigning a session tab ref.
+
+Rows must meet every filter. Repeat a flag for alternatives. Filtering runs
+before clipping and `--limit`, so `total`, `shown` and `omitted` count matches.
+Direct CDP sorts the first 1,000 matches. When `windowsPartial` is true,
+`windows` is a lower bound. The CLI verifies the `tab-list-filters`
+capability and the daemon's filter echo before showing filtered results.
+The MCP server checks the CLI's reply too, in case the binary changed after
+the server started. If the child fails with empty stdout, MCP preserves its
+exit code and stderr. It withholds partial, unconfirmed listings.
+If the daemon requests approval, the CLI and MCP return the
+`confirmation_id` and approval details before any tab rows.
 
 For a running hosted Chrome, pass the full browser-level WebSocket URL:
 `chrome-use --cdp "$CDP_URL" --json tab list --all`. Keep the URL's path
@@ -940,6 +965,10 @@ EOF
 ```
 
 ### Script results
+
+When switching builds, use a daemon that advertises `tab-list-filters` for JavaScript, nested scripts and filtered `tab_list` steps. These programs can use a listing before the CLI sees it, so the CLI refuses them on older daemons.
+
+To filter a `tab_list` step, set `all: true` and pass `match`, `host` or `owner` as nonempty arrays of strings. Unknown arguments such as `hosts` cause the step to fail before it queries the profile.
 
 Ordinary CLI `--json` replies use a `success`/`data`/`timing` envelope; `--no-timing` (or `AGENT_BROWSER_TIMING=0`) leaves `timing` out for a compact reply, and `timing.jsonl` is still written. `batch --json` prints an array of `{command,success,result,error}` entries; `script --json` prints the bare program result (`ok`, `return`, `logs`, `error`, `advisories`, and other program fields). Batch and script CLI output have no top-level `timing`. A pending confirmation stops the batch immediately, with or without `--bail`, and exits 3. The last result keeps the approval instructions and confirmation ID; later steps are not sent. After approval, inspect the result and start a new batch for any remaining work. A batch step takes its own per-command flags (`--observe`, `--no-settle`, `--settle-ms`, `--with-screenshot`, `--if-present`, `--new-tab`, `--tab`): `batch "fill @e1 Ada" "click @e2 --observe"` puts `observed` in that step's `result`. Session-wide flags (`--headed`, `--profile`, ...) go before `batch`; a step carrying one is refused. An explicit `--observe false` / `--if-present false` in a step overrides the batch's flag, and a step's `--tab` never replaces a tab the command names itself (`tab close t1 --tab t2` is refused).
 

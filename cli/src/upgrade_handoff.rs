@@ -36,10 +36,14 @@ use crate::native::element::PersistedRefMap;
 /// without closing the session's tabs.
 pub const HANDOFF_ACTION: &str = "upgrade_handoff";
 
-/// Content of the `<session>.caps` sidecar of a daemon that understands
+/// One entry in the `<session>.caps` sidecar of a daemon that understands
 /// [`HANDOFF_ACTION`]. An older daemon has no such file, and sending it an
 /// action it does not know could make it open a browser just to refuse.
 pub const HANDOFF_CAPABILITY: &str = "upgrade-handoff";
+
+/// Additional `<session>.caps` entry for a daemon that understands
+/// `tab list --all` filters. The file is whitespace-separated.
+pub const TAB_LIST_FILTERS_CAPABILITY: &str = "tab-list-filters";
 
 /// A handoff older than this is from some earlier restart that never got
 /// picked up; acting on it could reselect a tab long after the fact.
@@ -252,16 +256,28 @@ pub fn take_implied_upgrade() -> Option<UpgradeHandoff> {
     IMPLIED_UPGRADE.lock().ok().and_then(|mut slot| slot.take())
 }
 
-/// Record that this daemon understands [`HANDOFF_ACTION`].
+/// Record the capabilities this daemon understands.
 pub fn advertise_capability(session: &str) {
     let path = caps_path_in(&crate::connection::get_socket_dir(), session);
-    let _ = fs::write(path, HANDOFF_CAPABILITY);
+    let _ = fs::write(
+        path,
+        format!("{HANDOFF_CAPABILITY} {TAB_LIST_FILTERS_CAPABILITY}"),
+    );
+}
+
+fn daemon_has_capability(session: &str, capability: &str) -> bool {
+    fs::read_to_string(caps_path_in(&crate::connection::get_socket_dir(), session))
+        .map(|caps| caps.split_whitespace().any(|c| c == capability))
+        .unwrap_or(false)
 }
 
 pub fn daemon_supports_handoff(session: &str) -> bool {
-    fs::read_to_string(caps_path_in(&crate::connection::get_socket_dir(), session))
-        .map(|caps| caps.split_whitespace().any(|c| c == HANDOFF_CAPABILITY))
-        .unwrap_or(false)
+    daemon_has_capability(session, HANDOFF_CAPABILITY)
+}
+
+/// Whether the running daemon understands `tab list --all` filters.
+pub fn daemon_supports_tab_list_filters(session: &str) -> bool {
+    daemon_has_capability(session, TAB_LIST_FILTERS_CAPABILITY)
 }
 
 /// The active tab of a `tab_list` reply, when the session owns it: its

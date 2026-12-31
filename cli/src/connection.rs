@@ -3423,6 +3423,64 @@ pub(crate) fn is_internal(cmd: &Value) -> bool {
     cmd.get("_internal").and_then(Value::as_bool) == Some(true)
 }
 
+/// Guard direct commands and batch steps at their common send point.
+/// Different builds can share the same version string.
+fn expected_tab_filters(cmd: &Value, session: &str) -> Result<Option<Value>, String> {
+    if cmd.get("action").and_then(Value::as_str) != Some("tab_list") {
+        return Ok(None);
+    }
+    let filter = crate::native::browser::TabListFilter::from_command(cmd)?;
+    if filter.is_empty() {
+        return Ok(None);
+    }
+    if !crate::upgrade_handoff::daemon_supports_tab_list_filters(session) {
+        return Err(format!(
+            "tab list --all: the daemon for session '{session}' does not advertise tab-list-filters. \
+             Name the existing browser with --cdp or retry after that session ends."
+        ));
+    }
+    Ok(Some(filter.to_json()))
+}
+
+/// A pending command has no inventory or filter echo yet. Return just its
+/// approval metadata. A completed listing must echo the requested filters.
+pub(crate) fn check_tab_list_data(
+    data: &Value,
+    filters: &Value,
+) -> Result<Option<Value>, &'static str> {
+    if data["confirmation_required"] == true {
+        if data["confirmation_id"]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty())
+            && data.get("browserTabs").is_none()
+            && data.get("tabs").is_none()
+        {
+            return Ok(Some(crate::native::script::approval_payload(data)));
+        }
+    } else if data.get("filters") == Some(filters) {
+        return Ok(None);
+    }
+    Err(
+        "tab list --all: the daemon did not confirm the requested filters. \
+         Listing withheld. Retry with a compatible daemon or --cdp.",
+    )
+}
+
+/// A stale capabilities file or a daemon replacement between check and send
+/// must not expose an unfiltered reply. Keep errors for passive recovery.
+fn check_tab_filters(expected: Option<&Value>, mut response: Response) -> Result<Response, String> {
+    if let Some(filters) = expected {
+        if !response.success {
+            response.data = None;
+        } else if let Some(gate) =
+            check_tab_list_data(response.data.as_ref().unwrap_or(&Value::Null), filters)?
+        {
+            response.data = Some(gate);
+        }
+    }
+    Ok(response)
+}
+
 pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
     // Ownership guard (issue #89, ego-lite handoff model): a session handed off
     // to the user with `session handoff` is off-limits to the agent until
@@ -3432,6 +3490,12 @@ pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
         let action = cmd.get("action").and_then(|a| a.as_str());
         crate::ownership::guard(session, crate::ownership::owner_of(session), action)?;
     }
+
+    if cmd["action"] == "script" {
+        let supported = crate::upgrade_handoff::daemon_supports_tab_list_filters(session);
+        crate::native::script::guard_tab_filters(&mut cmd, supported)?;
+    }
+    let expected_filters = expected_tab_filters(&cmd, session)?;
 
     // ChooseBrowser guard, client side: every navigation this CLI sends —
     // a direct command, each batch step, an MCP tool call (which runs this
@@ -3521,7 +3585,7 @@ pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
         }
 
         match send_command_once(&cmd, session) {
-            Ok(response) => return Ok(response),
+            Ok(response) => return check_tab_filters(expected_filters.as_ref(), response),
             Err(e) => {
                 // Sent and unconfirmed: never replayed (#687).
                 if e.starts_with(OUTCOME_UNKNOWN) {
@@ -4152,6 +4216,67 @@ mod tests {
         panel_action_id, Response,
     };
     use serde_json::json;
+
+    #[test]
+    fn inventories_require_the_exact_filter_echo_even_after_a_capability_check() {
+        let expected = json!({"match":["report"], "host":["example.com"]});
+        let inventory = |data| Response {
+            success: true,
+            data: Some(data),
+            ..Default::default()
+        };
+        for data in [
+            json!({"browserTabs":[{"title":"unrelated"}]}),
+            json!({"filters":null}),
+            json!({"filters":{"match":["report"]}}),
+            json!({"filters":{"match":["report"],"host":["other.example"]}}),
+        ] {
+            assert!(super::check_tab_filters(Some(&expected), inventory(data)).is_err());
+        }
+        assert!(
+            super::check_tab_filters(Some(&expected), inventory(json!({"filters":expected})))
+                .is_ok()
+        );
+        assert!(super::check_tab_filters(None, inventory(json!({}))).is_ok());
+        let error = Response {
+            error: Some("no browser".into()),
+            data: Some(json!({"browserTabs":[{}]})),
+            ..Default::default()
+        };
+        let error = super::check_tab_filters(Some(&expected), error).unwrap();
+        assert_eq!(error.error.as_deref(), Some("no browser"));
+        assert!(error.data.is_none());
+    }
+
+    #[test]
+    fn filtered_inventory_preserves_pending_approval_without_tab_data() {
+        let filters = json!({"host":["docs.example"]});
+        let check = |data| {
+            super::check_tab_filters(
+                Some(&filters),
+                Response {
+                    success: true,
+                    data: Some(data),
+                    ..Default::default()
+                },
+            )
+        };
+        let gate = json!({
+            "confirmation_required": true, "confirmation_id": "list-1",
+            "action": "tab_list", "category": "tab_list",
+            "description": "Run the requested command", "requestedActions": ["tab_list"]
+        });
+        let mut pending = gate.clone();
+        pending["extra"] = json!("unrelated");
+        assert_eq!(check(pending).unwrap().data, Some(gate.clone()));
+        assert!(check(json!({"confirmation_required":true})).is_err());
+        for field in ["browserTabs", "tabs"] {
+            let mut mixed = gate.clone();
+            mixed[field] = json!([{"title":"unrelated"}]);
+            mixed["filters"] = filters.clone();
+            assert!(check(mixed).is_err());
+        }
+    }
 
     #[test]
     fn only_a_completed_session_close_waits_for_exit() {
