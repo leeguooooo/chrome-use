@@ -743,6 +743,8 @@ expires, inspect the page and use `--totp` on its authenticator challenge.
 | `--totp` | Fill and submit only the current TOTP challenge; read no password |
 | `--passkey` | Sign in with a vault passkey in `--launch` mode |
 | `--no-submit` | Fill only; skips TOTP and passkey authenticators; incompatible with `--passkey` and `--totp` |
+| `--check` | Fill nothing: print where the login form is (`origin`, `frame`) and which login would be used (`item`, `name`), or the `candidates` |
+| `--origin <origin>` | Go on only if the tab is still on this origin |
 
 ```bash
 chrome-use open https://github.com/login

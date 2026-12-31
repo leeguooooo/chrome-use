@@ -9232,6 +9232,46 @@ async fn e2e_auth_login_bwu_fails_when_the_form_stays() {
     .await;
 }
 
+/// `--check` finds the form, types nothing and leaves no trace on the page.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_check_only_types_nothing() {
+    let (base_url, _server) = start_bwu_confirm_server().await;
+    let mut state = DaemonState::new();
+    let launch = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&launch);
+    let open = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": format!("{base_url}/stays") }),
+        &mut state,
+    )
+    .await;
+    assert_success(&open);
+    let check = Box::pin(execute_command(
+        &json!({ "id": "3", "action": "auth_login_bwu", "checkOnly": true, "origin": base_url }),
+        &mut state,
+    ))
+    .await;
+    assert_success(&check);
+    assert_eq!(get_data(&check), &json!({ "checked": true }), "{check}");
+    assert_evaluate(
+        &mut state,
+        "4",
+        "[...document.querySelectorAll('input')].map((e) => e.value).join('')",
+        json!(""),
+    )
+    .await;
+    let other = Box::pin(execute_command(
+        &json!({ "id": "5", "action": "auth_login_bwu", "checkOnly": true, "origin": "https://other.example" }),
+        &mut state,
+    ))
+    .await;
+    assert_eq!(other["success"], false, "{other}");
+}
+
 /// #482: an Enter the page never saw is replaced by the sign-in button, and
 /// the login is reported with the evidence that it went through.
 #[tokio::test]

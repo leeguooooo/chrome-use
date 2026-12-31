@@ -27730,6 +27730,8 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
     let otp = text("otp");
     let defer_otp = cmd["deferOtp"].as_bool().unwrap_or(false);
     let totp_only = cmd["totpOnly"].as_bool().unwrap_or(false);
+    // `--check`: say where the form is; no value came along and none is typed.
+    let check_only = cmd["checkOnly"].as_bool().unwrap_or(false);
     let item = text("item").unwrap_or_default();
     let origin = text("origin").ok_or("auth login --bwu: missing origin")?;
     let custom: HashMap<String, String> = cmd
@@ -27998,6 +28000,9 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                 // An explicit sequence: its steps wait in the top document, as before.
                 Err(_) => {}
             }
+        }
+        if check_only {
+            return Ok(());
         }
         // The origin the fields must stay on: the frame's own in a frame.
         let here = scope.frame_origin.clone().unwrap_or_else(|| origin.clone());
@@ -28319,6 +28324,13 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                      confirm, or open the site's sign-in page first if you meant to switch \
                      accounts.",
         }));
+    }
+    if check_only {
+        let mut out = json!({ "checked": true });
+        if let Some(frame) = &scope.frame_origin {
+            out["frame"] = json!(frame);
+        }
+        return Ok(out);
     }
     if filled.is_empty() && passkey_state != "used" && needs.is_none() {
         return Err("auth login --bwu: found no login field on this page to fill".to_string());

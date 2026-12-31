@@ -29,7 +29,7 @@ use crate::commands::ParseError;
 use crate::flags::Flags;
 
 const USAGE: &str =
-    "chrome-use auth login --bwu|--1password [--item <id|name>] [--passkey | --totp] [--no-submit]";
+    "chrome-use auth login --bwu|--1password [--item <id|name>] [--passkey | --totp] [--no-submit] [--origin <origin>] | --check";
 
 /// The password manager `auth login` takes the account from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,6 +193,11 @@ struct Opts {
     no_submit: bool,
     passkey: bool,
     totp: bool,
+    /// Say which login would be used where, and sign in nowhere.
+    check: bool,
+    /// The only origin the tab may be on, for a caller that asked the user
+    /// about that one.
+    origin: Option<String>,
 }
 
 fn opts(args: &[&str]) -> Result<Opts, ParseError> {
@@ -202,6 +207,8 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
         no_submit: false,
         passkey: false,
         totp: false,
+        check: false,
+        origin: None,
     };
     if args.contains(&"--bwu") && args.contains(&"--1password") {
         return Err(ParseError::InvalidValue {
@@ -217,15 +224,20 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
             "--no-submit" => o.no_submit = true,
             "--passkey" => o.passkey = true,
             "--totp" => o.totp = true,
-            "--item" => {
-                o.item = Some(
-                    args.get(i + 1)
-                        .ok_or_else(|| ParseError::MissingArguments {
-                            context: format!("auth login {} --item", o.manager.flag()),
-                            usage: USAGE,
-                        })?
-                        .to_string(),
-                );
+            "--check" => o.check = true,
+            flag @ ("--item" | "--origin") => {
+                let value = args
+                    .get(i + 1)
+                    .ok_or_else(|| ParseError::MissingArguments {
+                        context: format!("auth login {} {flag}", o.manager.flag()),
+                        usage: USAGE,
+                    })?
+                    .to_string();
+                if flag == "--item" {
+                    o.item = Some(value);
+                } else {
+                    o.origin = Some(value);
+                }
                 i += 1;
             }
             other => {
@@ -255,6 +267,12 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
             usage: USAGE,
         });
     }
+    if o.check && (o.passkey || o.totp || o.no_submit) {
+        return Err(ParseError::InvalidValue {
+            message: "--check fills nothing, so it takes only --item and --origin".to_string(),
+            usage: USAGE,
+        });
+    }
     if o.totp && (o.passkey || o.no_submit) {
         return Err(ParseError::InvalidValue {
             message: "--totp cannot be combined with --passkey or --no-submit: code fields may submit automatically".to_string(),
@@ -272,6 +290,7 @@ pub fn parse(args: &[&str], id: &str) -> Result<Value, ParseError> {
         return Ok(json!({
             "id": id, "action": "auth_login_bwu_probe", "manager": o.manager.name(),
             "item": o.item, "noSubmit": o.no_submit, "passkey": o.passkey, "totpOnly": o.totp,
+            "check": o.check, "expectOrigin": o.origin,
         }));
     }
     // The child: the values are on standard input, or in the environment with
@@ -779,17 +798,17 @@ struct Prepared {
     defer_otp: bool,
 }
 
-/// Choose the vault item for the tab's current page (masked), and which of
-/// its values the login needs.
-fn prepare(
-    flags: &Flags,
-    manager: Manager,
-    item_arg: Option<&str>,
-    passkey_first: bool,
-    no_submit: bool,
-    totp_only: bool,
-) -> Result<Prepared, String> {
-    let tool = manager.find().ok_or(manager.missing())?;
+/// The tab's page, and the vault's logins for it (masked).
+struct PageLogins {
+    tool: std::path::PathBuf,
+    url: String,
+    origin: String,
+    host: String,
+    candidates: Vec<Value>,
+}
+
+/// The url and origin of the website the tab is on.
+fn page_origin(flags: &Flags) -> Result<(String, url::Url), String> {
     let resp = crate::connection::send_command(
         crate::connection::internal(json!({ "id": crate::commands::gen_id(), "action": "url" })),
         &flags.session,
@@ -812,6 +831,12 @@ fn prepare(
             "the tab is on {url}, not a login page; open the site's login page first"
         ));
     }
+    Ok((url, parsed))
+}
+
+fn page_logins(flags: &Flags, manager: Manager) -> Result<PageLogins, String> {
+    let tool = manager.find().ok_or(manager.missing())?;
+    let (url, parsed) = page_origin(flags)?;
     let origin = parsed.origin().ascii_serialization();
     let host = parsed.host_str().unwrap_or("").to_string();
 
@@ -829,22 +854,125 @@ fn prepare(
             &host,
         ),
     };
+    Ok(PageLogins {
+        tool,
+        url,
+        origin,
+        host,
+        candidates,
+    })
+}
+
+/// The one login of `page` to use, and why that one.
+fn choose_on(
+    flags: &Flags,
+    manager: Manager,
+    item_arg: Option<&str>,
+    page: &PageLogins,
+) -> Result<(Value, Option<String>), String> {
+    let PageLogins {
+        host, candidates, ..
+    } = page;
     // Sign-in frames matter only when the name has to settle it.
     let hosts = if item_arg.is_none() && candidates.len() > 1 {
         LoginHosts {
             page: host.clone(),
-            frames: sign_in_frame_hosts(flags, &host),
+            frames: sign_in_frame_hosts(flags, host),
         }
     } else {
-        LoginHosts::page(&host)
+        LoginHosts::page(host)
     };
-    let (chosen, why) = choose(
-        &candidates,
+    choose(
+        candidates,
         item_arg,
         &hosts,
-        remembered_item(manager, &host).as_deref(),
+        remembered_item(manager, host).as_deref(),
         manager,
+    )
+}
+
+/// An origin the caller named (`--origin`) is the only one to go on at.
+fn expect_origin(want: Option<&str>, have: &str) -> Result<(), String> {
+    match want {
+        Some(want) if want != have => Err(format!(
+            "the tab is on {have} now, not on {want}. Nothing was filled"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// `--check`: where the login form is and which login would be used, with no
+/// value read from the vault and nothing typed. Several logins are listed for
+/// the caller to pick from.
+fn check(
+    flags: &Flags,
+    manager: Manager,
+    item_arg: Option<&str>,
+    want: Option<&str>,
+) -> Result<Value, String> {
+    let (_, parsed) = page_origin(flags)?;
+    let origin = parsed.origin().ascii_serialization();
+    expect_origin(want, &origin)?;
+    let resp = crate::connection::send_command(
+        json!({ "id": crate::commands::gen_id(), "action": "auth_login_bwu", "checkOnly": true, "origin": origin }),
+        &flags.session,
     )?;
+    if !resp.success {
+        return Err(resp
+            .error
+            .unwrap_or_else(|| "couldn't look at the login page".into()));
+    }
+    let form = resp.data.unwrap_or_default();
+    if form["checked"] != true {
+        // Signed in already, or the site waits for the user's approval.
+        return Ok(form);
+    }
+    let page = page_logins(flags, manager)?;
+    expect_origin(Some(&origin), &page.origin)?;
+    let (chosen, _) = match choose_on(flags, manager, item_arg, &page) {
+        Err(_) if item_arg.is_none() && page.candidates.len() > 1 => {
+            let list: Vec<Value> = page
+                .candidates
+                .iter()
+                .map(|c| json!({ "id": c["id"], "name": c["name"] }))
+                .collect();
+            return Ok(json!({ "origin": origin, "host": page.host, "candidates": list }));
+        }
+        other => other?,
+    };
+    Ok(checked(&page, &chosen, &form))
+}
+
+fn checked(page: &PageLogins, chosen: &Value, form: &Value) -> Value {
+    let mut out = json!({
+        "origin": page.origin, "host": page.host,
+        "item": chosen["id"], "name": chosen["name"],
+    });
+    if let Some(frame) = form["frame"].as_str() {
+        out["frame"] = json!(frame);
+    }
+    out
+}
+
+/// Choose the vault item for the tab's current page (masked), and which of
+/// its values the login needs.
+fn prepare(
+    flags: &Flags,
+    manager: Manager,
+    item_arg: Option<&str>,
+    passkey_first: bool,
+    no_submit: bool,
+    totp_only: bool,
+) -> Result<Prepared, String> {
+    let page = page_logins(flags, manager)?;
+    let (chosen, why) = choose_on(flags, manager, item_arg, &page)?;
+    let PageLogins {
+        tool,
+        url,
+        origin,
+        host,
+        ..
+    } = page;
     let id = chosen["id"].as_str().unwrap_or_default().to_string();
     let name = chosen["name"].as_str().unwrap_or_default().to_string();
     let vault = chosen["vault"].as_str().map(str::to_string);
@@ -973,6 +1101,8 @@ fn op_values(p: &Prepared) -> Result<Vec<u8>, String> {
         .arg("inject")
         // Its warning about quotes in a value is for config files.
         .env("OP_INJECT_NO_WARNING", "true")
+        .env_remove(CHILD)
+        .env_remove(STDIN)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit())
@@ -1072,6 +1202,27 @@ fn run_inner(flags: &Flags, cmd: &Value) -> Result<i32, String> {
         .as_str()
         .and_then(Manager::from_name)
         .unwrap_or(Manager::Bitwarden);
+    let want = cmd["expectOrigin"].as_str();
+    if cmd["check"] == true {
+        let data = check(flags, manager, cmd["item"].as_str(), want)?;
+        let code = if data["confirmation_required"] == true {
+            3
+        } else {
+            0
+        };
+        if flags.json {
+            println!(
+                "{}",
+                json!({ "success": true, "data": data, "error": null })
+            );
+        } else {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&data).unwrap_or_default()
+            );
+        }
+        return Ok(code);
+    }
     let p = prepare(
         flags,
         manager,
@@ -1080,6 +1231,7 @@ fn run_inner(flags: &Flags, cmd: &Value) -> Result<i32, String> {
         cmd["noSubmit"].as_bool().unwrap_or(false),
         cmd["totpOnly"].as_bool().unwrap_or(false),
     )?;
+    expect_origin(want, &p.origin)?;
     if !flags.json {
         let approval = match p.manager {
             Manager::Bitwarden => "bwu asks for Touch ID unless require_touch_id is off",
@@ -2062,6 +2214,47 @@ print(json.dumps({'success': True, 'data': {'signedIn': True, 'filled': ['userna
                 "{e}"
             );
         }
+    }
+
+    #[test]
+    fn an_origin_the_caller_named_is_the_only_one() {
+        assert!(expect_origin(None, "https://a.example").is_ok());
+        assert!(expect_origin(Some("https://a.example"), "https://a.example").is_ok());
+        for other in [
+            "http://a.example",
+            "https://a.example:8443",
+            "https://b.a.example",
+        ] {
+            let e = expect_origin(Some("https://a.example"), other).unwrap_err();
+            assert!(e.contains(other) && e.contains("Nothing was filled"), "{e}");
+        }
+    }
+
+    #[test]
+    fn check_says_where_and_which_and_no_value() {
+        let page = PageLogins {
+            tool: "bwu".into(),
+            url: "https://a.example/login".into(),
+            origin: "https://a.example".into(),
+            host: "a.example".into(),
+            candidates: Vec::new(),
+        };
+        let item = json!({ "id": "i1", "name": "Work", "password": "hunter2" });
+        assert_eq!(
+            checked(&page, &item, &json!({ "checked": true })),
+            json!({ "origin": "https://a.example", "host": "a.example", "item": "i1", "name": "Work" })
+        );
+        let framed = checked(
+            &page,
+            &item,
+            &json!({ "checked": true, "frame": "https://id.a.example" }),
+        );
+        assert_eq!(framed["frame"], "https://id.a.example");
+        assert!(!framed.to_string().contains("hunter2"));
+        for no in ["--totp", "--passkey", "--no-submit"] {
+            assert!(opts(&["--bwu", "--check", no]).is_err(), "{no}");
+        }
+        assert!(opts(&["--bwu", "--origin"]).is_err());
     }
 
     // One test: both halves set and clear the same process-wide variables.
