@@ -20301,8 +20301,9 @@ fn frame_cleanup_options(status: &str, detail: &str) -> String {
              (ab-connect 0.5.108+, with chrome-use's site access)."
             .to_string(),
         "not_applicable" if detail.contains(super::browser::CLEANUP_NO_SITE_ACCESS) => format!(
-            " Frame cleanup needs chrome-use's site access: the user grants it once with the \
-             chrome-use icon in Chrome's toolbar → \"Allow on all sites\".{ISOLATED_BROWSER_OPTION}"
+            " Frame cleanup needs chrome-use's site access, which the user grants once: {}.\
+             {ISOLATED_BROWSER_OPTION}",
+            crate::connect::SITE_ACCESS_FIX
         ),
         "none_removed" | "still_blocked" => ISOLATED_BROWSER_OPTION.to_string(),
         _ => String::new(),
@@ -30917,7 +30918,7 @@ mod tests {
             "not_applicable",
             super::super::browser::CLEANUP_NO_SITE_ACCESS,
         );
-        assert!(site.contains("Allow on all sites"), "{site}");
+        assert!(site.contains("Allow chrome-use on all sites"), "{site}");
         assert!(
             site.contains("--session <new-name> --launch open <url>"),
             "{site}"
