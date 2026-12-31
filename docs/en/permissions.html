@@ -138,7 +138,7 @@ Confirmation required:
       </div>
 
       <p><code>allow</code> skips asking, <code>deny</code> refuses, <code>confirm</code> puts a site on the ask-first list. <code>sensitiveSites</code>, <code>firstVisit</code> and <code>ask</code> mean the same as on the options page. A policy file's <code>sites</code> also applies to <code>--launch</code> and <code>--cdp</code> sessions. To add a site to the built-in list, open a PR against <code>sensitive_sites.json</code>.</p>
-      <p>chrome-use reads the policy file again before every command. While the file is missing or not valid JSON, every action is refused with the reason; fix the file and run the command again.</p>
+      <p>chrome-use reads the policy file again before every command. While the file is missing or not valid JSON, every action except <code>close</code>, <code>done</code> and <code>deny</code> is refused with the reason; fix the file and run the command again.</p>
       <p>Precedence, highest first: organization policy, your choices in the extension, the policy file, built-in defaults. A block always beats an allow, and the always-ask actions still ask on allowed sites.</p>
 
       <h2 id="managed">Managed by an organization (Chrome enterprise policy)</h2>

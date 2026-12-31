@@ -98,19 +98,29 @@ impl ActionPolicy {
         let path = ["AGENT_BROWSER_ACTION_POLICY", "AGENT_BROWSER_POLICY"]
             .iter()
             .find_map(|name| env::var(name).ok().filter(|v| !v.trim().is_empty()))?;
-        Some(Self::load(&path).unwrap_or_else(|error| Self {
-            path: PathBuf::from(&path),
+        Some(Self::from_path(&path))
+    }
+
+    /// The policy at `path`, or one that denies while the file cannot be used.
+    fn from_path(path: &str) -> Self {
+        Self::load(path).unwrap_or_else(|error| Self {
+            path: PathBuf::from(path),
             default: None,
             allow: None,
             deny: None,
             confirm: None,
             sites: None,
             unusable: Some(error),
-        }))
+        })
     }
 
     /// Check whether an action is allowed, denied, or requires confirmation.
     pub fn check(&self, action: &str) -> PolicyResult {
+        // chrome-use's own step when it is upgraded, not an agent's action:
+        // without it the old daemon closes the session's tab as it stops.
+        if action == crate::upgrade_handoff::HANDOFF_ACTION {
+            return PolicyResult::Allow;
+        }
         if let Some(error) = &self.unusable {
             // Ending a session or turning a held action down needs no rules.
             if matches!(action, "close" | "done" | "deny") {
@@ -255,11 +265,8 @@ mod tests {
     /// A typo in the file, or a wrong path, must not switch the rules off.
     #[test]
     fn a_policy_file_that_cannot_be_used_denies_until_it_is_fixed() {
-        let guard = EnvGuard::new(&["AGENT_BROWSER_ACTION_POLICY", "AGENT_BROWSER_POLICY"]);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("policy.json");
-        guard.remove("AGENT_BROWSER_POLICY");
-        guard.set("AGENT_BROWSER_ACTION_POLICY", path.to_str().unwrap());
         let refused = |policy: &ActionPolicy, why: &str| match policy.check("click") {
             PolicyResult::Deny(reason) => {
                 assert!(reason.contains(path.to_str().unwrap()), "{reason}");
@@ -268,20 +275,35 @@ mod tests {
             other => panic!("expected a refusal, got {other:?}"),
         };
 
-        let mut policy = ActionPolicy::from_env().unwrap();
+        let mut policy = ActionPolicy::from_path(path.to_str().unwrap());
         refused(&policy, "Failed to read policy file");
-        assert_eq!(policy.check("close"), PolicyResult::Allow);
+        for action in ["close", "done", "deny", "upgrade_handoff"] {
+            assert_eq!(policy.check(action), PolicyResult::Allow, "{action}");
+        }
 
         fs::write(&path, r#"{"deny": ["upload"]}"#).unwrap();
         policy.reload();
         assert_eq!(policy.check("click"), PolicyResult::Allow);
         assert!(matches!(policy.check("upload"), PolicyResult::Deny(_)));
 
+        fs::write(&path, r#"{"allow": ["snapshot"]}"#).unwrap();
+        policy.reload();
+        assert!(matches!(policy.check("click"), PolicyResult::Deny(_)));
+        assert_eq!(policy.check("upgrade_handoff"), PolicyResult::Allow);
+
         fs::write(&path, r#"{"deny": ["upload"}"#).unwrap();
         policy.reload();
         refused(&policy, "Invalid policy JSON");
-        refused(&ActionPolicy::from_env().unwrap(), "Invalid policy JSON");
+        refused(
+            &ActionPolicy::from_path(path.to_str().unwrap()),
+            "Invalid policy JSON",
+        );
+    }
 
+    #[test]
+    fn an_empty_policy_variable_names_no_policy() {
+        let guard = EnvGuard::new(&["AGENT_BROWSER_ACTION_POLICY", "AGENT_BROWSER_POLICY"]);
+        guard.remove("AGENT_BROWSER_POLICY");
         guard.set("AGENT_BROWSER_ACTION_POLICY", "");
         assert!(ActionPolicy::from_env().is_none());
     }

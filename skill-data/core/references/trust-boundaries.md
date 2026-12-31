@@ -158,7 +158,8 @@ and disappears when its future is canceled.
 The user turns these defaults off on the options page, with
 `CHROME_USE_SENSITIVE_SITES=0`, or with the `sites` block of an
 `--action-policy` file. While that file is missing or not valid JSON, every
-action is refused: tell the user, don't look for a way around it.
+action except `close`, `done` and `deny` is refused: tell the user, don't look
+for a way around it.
 
 ## Stay on the user's target
 
