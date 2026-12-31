@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { TeachController, teachKey } from './teach-controller.js'
 import { mountTeach, parseProgram } from './teach-panel.js'
 
 function node(tag = 'div') {
@@ -7,6 +8,10 @@ function node(tag = 'div') {
     hidden: true, dataset: {}, textContent: '', value: '',
     setAttribute(k, v) { this.attributes[k] = v }, addEventListener(type, fn) { this.listeners[type] = fn },
     replaceChildren(...c) { this.children = c }, append(...c) { this.children.push(...c) } }
+  if (tag === 'button') {
+    const caption = node('span')
+    n.querySelector = selector => selector === 'span' ? caption : null
+  }
   return n
 }
 
@@ -15,6 +20,42 @@ test('the reviewed script must stay a JSON op-list', () => {
   assert.throws(() => parseProgram('{"do":1}'), /JSON array/)
   assert.throws(() => parseProgram('[1]'), /JSON array/)
   assert.throws(() => parseProgram('nope'), /not JSON/)
+})
+
+// A new worker restores the paused flow even if the tab has left the web.
+// The same visible button must stop and compile it, never start a new flow.
+test('cold paused flow stays paused through navigation and can be reviewed', async () => {
+  const button = node('button'), view = node('section')
+  const doc = { getElementById: id => ({ teachRecord: button, teachReview: view })[id], createElement: node }
+  const recording = { startUrl: 'https://a.test/', events: [{ t: 'click' }] }
+  const stored = { [teachKey(4)]: { ...recording, paused: true } }
+  const controller = new TeachController({ chrome: { storage: { session: {
+    get: async () => structuredClone(stored), remove: async key => { delete stored[key] },
+  } } } })
+  const ready = controller.restore()
+  const sent = []
+  const runtime = { sendMessage: async m => {
+    await ready
+    if (m.type === 'ab-teach-status') return { success: true, recording: controller.isRecording(4), paused: controller.isPaused(4) }
+    sent.push(m)
+    if (m.type === 'ab-teach-stop') return { success: true, ...await controller.stop(m.tabId) }
+    if (m.operation === 'teachCompile') return { success: true, result: { steps: ['Click'], params: [], program: [{ do: 'click' }] } }
+  } }
+  const tabs = { get: async () => ({ url: 'chrome://settings' }) }
+  const teach = mountTeach({ doc, runtime, tabs, panelTab: 4, t: k => k })
+  await teach.refresh()
+  assert.equal(teach.state(), 'paused')
+  assert.equal(button.hidden, false)
+  assert.equal(button.disabled, false)
+  assert.equal(button.attributes['aria-pressed'], 'false')
+  assert.equal(button.classList.set.has('active'), false)
+  assert.equal(button.querySelector('span').textContent, 'panel_teach_paused')
+  await teach.toggle()
+  assert.deepEqual(sent.map(m => m.operation || m.type), ['ab-teach-stop', 'teachCompile'])
+  assert.deepEqual(sent[1].params.recording, recording)
+  assert.equal(view.hidden, false)
+  assert.equal(teach.state(), 'idle')
+  assert.equal(button.querySelector('span').textContent, 'panel_ui_teach')
 })
 
 test('record, stop, review and save go through the background and the host', async () => {

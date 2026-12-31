@@ -2,6 +2,14 @@
 
 <!-- Moved verbatim from skill-data/core/SKILL.md when the entry point was slimmed to an everyday loop (issue #781, G7). -->
 
+If the toolbar shows connection status instead of opening the panel, check
+**Extension Options → Side-panel agent → Enable agent side panel** (on by
+default, saved locally per browser profile). Users can turn it off for CLI/MCP
+bridge use and back on for panel access. While off, shortcuts cannot open the
+panel, and Inspect & Ask, panel recording and panel task notifications are
+disabled. Site approvals still work. Running tasks, the background scheduler
+and manifest permissions are unchanged.
+
 If the side panel reports "Specified native messaging host not found." in a
 Chrome started with `--user-data-dir`, rerun `chrome-use extension install` on
 macOS/Linux while that Chrome is running, then reopen the panel. Explicit data

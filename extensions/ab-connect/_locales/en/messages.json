@@ -1437,6 +1437,15 @@
   "options_close_restored_locked": {
     "message": "Your organization's policy sets this."
   },
+  "options_agent_panel_name": {
+    "message": "Enable agent side panel"
+  },
+  "options_agent_panel_hint": {
+    "message": "When off, the extension button shows connection status instead. CLI/MCP connections and running tasks are unaffected."
+  },
+  "options_agent_panel_error": {
+    "message": "Could not load or save this setting. Reload the page and try again."
+  },
   "options_work_in_heading": {
     "message": "Side-panel agent"
   },
@@ -4024,6 +4033,7 @@
   "panel_onboard_already_installed": {"message": "Already installed the CLI? Register it for this Chrome:"},
   "panel_onboard_agent_check_failed": {"message": "Could not read the sign-in state. If your first message fails, sign in once in a terminal:"},
   "panel_teach_start": {"message": "Record a flow to replay (no model needed)"},
+  "panel_teach_paused": {"message": "Recording paused: stop and review"},
   "panel_teach_stop": {"message": "Stop recording and review the steps"},
   "panel_teach_failed": {"message": "Recording could not start on this page."},
   "panel_teach_permission_denied": {"message": "Recording needs access to this site. Allow it when Chrome asks."},

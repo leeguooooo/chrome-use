@@ -70,6 +70,18 @@ test('native host failure updates an open popup with the actual error', () => {
 })
 
 
+test('bridge-only popup keeps connection setup without offering Inspect or chat', () => {
+  const agentPanelEntry = { enabled: false, ready: false }
+  const p = popup({ connected: false, connectionError: 'Specified native messaging host not found.', agentPanelEntry })
+  assert.equal(p.nodes.get('setup').hidden, false)
+  p.change({ connected: true, agentPanelEntry })
+  assert.equal(p.nodes.get('statusLabel').textContent, 'Connected')
+  assert.equal(p.nodes.get('inspect').hidden, true)
+  assert.equal(p.nodes.get('setupDone').hidden, true)
+  p.change({ connected: true, agentPanelEntry: { enabled: true, ready: false } })
+  assert.equal(p.nodes.get('inspect').hidden, false, 'unsupported sidePanel API still gets the normal fallback')
+})
+
 test('standalone preview does not invent a connection or tab count', () => {
   const p = popup(null, false)
   assert.equal(p.nodes.get('statusLabel').textContent, 'Not paired')

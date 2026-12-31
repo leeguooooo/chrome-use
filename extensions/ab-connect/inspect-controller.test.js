@@ -56,6 +56,31 @@ test('start injects the extractor and picker into the top frame only', async () 
   assert.equal(hello.enabled, true, 'the side-panel destination needs no enable step');
 });
 
+// Hold storage open after handSecret: only the original live picker may receive its secret.
+for (const change of ['disabled', 'disabled then re-enabled', 'replaced', 'storage failure']) {
+  test(`inspect:hello fails without handing out credentials on ${change}`, async () => {
+    const { chrome } = fakeChrome();
+    chrome.tabs.sendMessage = async () => ({ ok: true });
+    let enabled = true;
+    const controller = new InspectController({ chrome, enabled: () => enabled });
+    const tab = { id: 7, windowId: 1, url: 'http://localhost/' };
+    const sender = { id: 'ext', tab, frameId: 0, documentId: 'doc' };
+    await controller.start(tab);
+    const storage = Promise.withResolvers();
+    chrome.storage.local.get = () => storage.promise;
+    const reply = new Promise(resolve => controller.onPickerMessage({ type: 'inspect:hello' }, sender, resolve));
+    if (change === 'replaced') await controller.start(tab);
+    if (change.startsWith('disabled')) enabled = false;
+    if (change === 'disabled then re-enabled') {
+      await controller.disable();
+      enabled = true;
+    }
+    if (change === 'storage failure') storage.reject(new Error('storage unavailable'));
+    else storage.resolve({});
+    assert.deepEqual(await reply, { ok: false });
+  });
+}
+
 test('a site that chose the terminal still asks to be enabled first', async () => {
   const { chrome, store, listeners } = fakeChrome();
   store.inspectDestinations = { 'http://localhost:5173': 'terminal' };
@@ -118,6 +143,26 @@ test('a host failure leaves the batch unconfirmed, not failed', async () => {
   await flush(); await flush(); await flush();
   assert.equal(real.sent.find(m => m.requestId === 1).result.state, 'unconfirmed');
   assert.equal(store.inspectDrafts['http://localhost:5173'].state, 'unconfirmed');
+});
+
+test('disabled controllers reject shortcuts and revoke an active picker', async () => {
+  const { chrome, listeners } = fakeChrome();
+  let enabled = true;
+  const sent = [];
+  chrome.tabs.sendMessage = async (...args) => sent.push(args);
+  const c = new InspectController({ chrome, enabled: () => enabled, hostReady: () => true, request: async () => ({}) });
+  c.install();
+  await c.start({ id: 7, windowId: 1, url: 'http://localhost/' });
+  const instanceId = c.registry.get(7).id;
+  enabled = false;
+  await c.disable();
+  assert.equal(c.registry.get(7), null, 'disable revokes the picker before it can check again');
+  assert.deepEqual(sent, [[7, { type: 'inspect:cancel', instanceId }, { frameId: 0, documentId: 'doc' }]], 'disable cancels the active picker');
+  await assert.rejects(c.start({ id: 7, windowId: 1, url: 'http://localhost/' }), /disabled/);
+  c.start = () => assert.fail('shortcut must not launch a picker while disabled');
+  await listeners.command[0]('inspect-element', { id: 7, windowId: 1, url: 'http://localhost/' });
+  const response = await new Promise(resolve => c.onPickerMessage({ type: 'inspect:hello' }, { id: 'ext', tab: { id: 7 }, frameId: 0, documentId: 'doc' }, resolve));
+  assert.equal(response.ok, false);
 });
 
 test('pure helpers', () => {

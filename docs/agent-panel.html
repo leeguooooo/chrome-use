@@ -66,6 +66,8 @@
       <p class="du-lede">在 Chrome 侧栏里写下任务，让本机 agent 使用已登录的浏览器完成操作。扩展沿用你安装的 CLI 和它配置的模型服务。</p>
       <p><img src="/assets/side-panel.webp" alt="agent 对比页面上的套餐，并用表格给出结果" style="max-width:100%;height:auto;border-radius:12px" /></p>
       <p>先<a href="/install.html">安装 chrome-use</a>，运行 <code>chrome-use extension install</code> 注册原生宿主，再<a href="/real-chrome.html">安装 Chrome 扩展</a>。本机至少安装并登录一个受支持的 agent CLI，然后打开侧栏。</p>
+      <p id="bridge-only"><strong>只用 CLI/MCP 桥接？</strong>在 <strong>扩展选项 → 侧栏 agent → 启用 Agent 侧边栏</strong> 关闭或重新开启侧栏。此选项默认开启，设置仅保存在本机当前浏览器配置文件中。</p>
+      <p>关闭后，点击工具栏图标会弹出连接状态。侧栏快捷键、录制和任务通知都会停用。点选改代码（Inspect &amp; Ask）也无法使用，包括向终端会话发送请求。进行中的录制会暂停，不会自动恢复；重新启用并打开侧栏后，可结束录制并取回已录制的步骤。CLI/MCP 桥接和网站审批仍可用。关闭侧栏不会停止运行中的任务或后台定时服务，也不会移除扩展声明的权限。</p>
       <h2 id="first-run">从 Chrome 应用商店开始的第一次使用</h2>
       <p>先装了扩展、还没装 CLI？照样打开侧栏。它显示安装向导而不是报错：在 Mac 上，「下载 Mac 版」会下载签名并经过 Apple 公证的磁盘映像，打开后双击 <strong>ChromeUse</strong>，它会为当前用户装好 CLI 并注册原生宿主，不用终端，也不用密码。Windows 和 Linux 上，向导显示安装命令和复制按钮。侧栏每隔几秒重试一次，CLI 一响应就自己接着往下走。接下来它列出 Codex、Claude Code、OpenCode 和 Pi：已安装的给出在终端里跑一次的登录命令，没装的给出链接。点「检查登录」把每个已安装的 agent 标成「可用」或「未登录」（这一步会启动 agent CLI，所以等你点）。回到侧栏时会再查一次；点「隐藏」后不再显示。向导只在扩展页面里运行，不往网页里加任何东西。详见<a href="/install.html#from-the-extension">安装</a>。</p>
       <h2 id="start">开始对话</h2>

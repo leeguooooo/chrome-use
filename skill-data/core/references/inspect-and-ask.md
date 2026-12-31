@@ -52,6 +52,9 @@ User docs: https://chrome-use.leeguoo.com/en/inspect.html
 
 ## Taking over a site for this session
 
+Inspect & Ask requires **Enable agent side panel** in extension options, even
+when sending to a terminal session. Its own setting alone is not enough.
+
 When the user asks you to receive Inspect & Ask requests from a site (for
 example "send the test site's picks to this session"), run inside this session:
 

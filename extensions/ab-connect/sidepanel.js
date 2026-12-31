@@ -11,6 +11,7 @@ import { createResumePicker, parseResumeCommand, importedView, RESUME_TEXT } fro
 import { createProjectChoice, folderLabel } from './project-picker.js';
 import { grantRefusal, originOf } from './tab-grant.js';
 import { panelTabKey, panelTabFrom } from './panel-tabs.js';
+import { watchPanelPreference } from './sidepanel-entry.js';
 import { versionNotices } from './version-notice.js';
 import { renderVersionNotices } from './version-banner.js';
 import { installApprovalKeys, markKey } from './approval-keys.js';
@@ -2659,6 +2660,18 @@ export function createPanel({ document, runtime, storage, tabs, windows, permiss
 // The English fallback loads first, so the first render has no raw keys.
 if (typeof document !== 'undefined') void i18nReady.then(() => {
   applyI18n(document);
+  const storage = globalThis.chrome?.storage;
+  if (!storage?.local) return startPanel();
+  // A conversation opened as an extension tab can outlive its side panel.
+  // Stop its reads too, without sending a stop or deleting the conversation.
+  void watchPanelPreference(storage, enabled => {
+    if (enabled) startPanel();
+    else if (new URLSearchParams(globalThis.location.search).get('mode') === 'tab') globalThis.location.replace('options.html#optAgentPanel');
+    else globalThis.close();
+  });
+});
+
+function startPanel() {
   const query = new URLSearchParams(globalThis.location?.search || '');
   const mode = query.get('mode') === 'tab' ? 'tab' : 'panel';
   document.documentElement.dataset.mode = mode;
@@ -2666,4 +2679,4 @@ if (typeof document !== 'undefined') void i18nReady.then(() => {
   const panel = createPanel({ document, runtime: globalThis.chrome?.runtime, storage: globalThis.chrome?.storage, tabs: globalThis.chrome?.tabs, windows: globalThis.chrome?.windows, permissions: globalThis.chrome?.permissions, scripting: globalThis.chrome?.scripting, mode, initialConversation: query.get('conversation') || '', panelTab: panelTabFrom(globalThis.location?.search), setLocation });
   void panel.start();
   globalThis.addEventListener('pagehide', () => panel.close());
-});
+}

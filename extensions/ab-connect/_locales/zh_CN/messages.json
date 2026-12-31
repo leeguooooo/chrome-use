@@ -1437,6 +1437,15 @@
   "options_close_restored_locked": {
     "message": "此项由你所在组织的策略设定。"
   },
+  "options_agent_panel_name": {
+    "message": "启用 Agent 侧边栏"
+  },
+  "options_agent_panel_hint": {
+    "message": "关闭后，点击扩展按钮可查看连接状态。CLI/MCP 连接和正在运行的任务不受影响。"
+  },
+  "options_agent_panel_error": {
+    "message": "无法读取或保存此设置。请刷新页面后重试。"
+  },
   "options_work_in_heading": {
     "message": "侧栏 agent"
   },
@@ -4024,6 +4033,7 @@
   "panel_onboard_already_installed": {"message": "已经装过 CLI？为这个 Chrome 重新注册："},
   "panel_onboard_agent_check_failed": {"message": "没能读到登录状态。如果第一条消息失败，在终端里登录一次："},
   "panel_teach_start": {"message": "录制一个流程，之后不用模型就能重放"},
+  "panel_teach_paused": {"message": "录制已暂停：结束并查看步骤"},
   "panel_teach_stop": {"message": "停止录制并检查步骤"},
   "panel_teach_failed": {"message": "无法在这个页面开始录制。"},
   "panel_teach_permission_denied": {"message": "录制需要访问这个网站的权限。Chrome 询问时请允许。"},

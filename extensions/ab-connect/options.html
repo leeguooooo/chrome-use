@@ -27,6 +27,7 @@
   .row:first-of-type { border-top: 0; }
   .card .lead + .row { border-top: 0; }
   .card:target { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .row[hidden] { display: none; }
   .row .grow { flex: 1; min-width: 0; }
   .row .name { font-weight: 600; }
   .row .hint { color: var(--muted); font-size: 12.5px; }
@@ -140,7 +141,7 @@
       </div>
       <label class="toggle"><input type="checkbox" id="optNotify" /><span class="track"></span><span class="knob"></span></label>
     </div>
-    <div class="row">
+    <div class="row" data-panel-only hidden>
       <div class="grow">
         <div class="name" data-i18n="options_turn_notify_name">Notify when a task finishes</div>
         <div class="hint" data-i18n="options_turn_notify_hint">When a side-panel task finishes, fails, stops or waits for your approval, show a
@@ -149,7 +150,7 @@
       </div>
       <label class="toggle"><input type="checkbox" id="optTurnNotify" /><span class="track"></span><span class="knob"></span></label>
     </div>
-    <div class="row">
+    <div class="row" data-panel-only hidden>
       <div class="grow">
         <div class="name" data-i18n="options_turn_sound_name">Play a sound when a task finishes</div>
         <div class="hint" data-i18n="options_turn_sound_hint">A short chime when the conversation an open side panel shows finishes or waits for your
@@ -184,6 +185,14 @@
     <h2 data-i18n="options_work_in_heading">Side-panel agent</h2>
     <div class="row">
       <div class="grow">
+        <div class="name" id="agentPanelLabel" data-i18n="options_agent_panel_name">Enable agent side panel</div>
+        <div class="hint" id="agentPanelHint" data-i18n="options_agent_panel_hint">When off, the extension button shows connection status instead. CLI/MCP connections and running tasks are unaffected.</div>
+        <div class="hint" id="agentPanelError" role="alert" hidden data-i18n="options_agent_panel_error">Could not load or save this setting. Reload the page and try again.</div>
+      </div>
+      <label class="toggle"><input type="checkbox" id="optAgentPanel" disabled aria-labelledby="agentPanelLabel" aria-describedby="agentPanelHint" /><span class="track"></span><span class="knob"></span></label>
+    </div>
+    <div class="row" data-panel-only hidden>
+      <div class="grow">
         <div class="name" data-i18n="options_work_in_name">Agent works in</div>
         <div class="hint" data-i18n="options_work_in_hint">This tab: a conversation in a tab's side panel works in that tab with your logins (it shows an AI badge, and you can take it back). Its own window: the agent opens its own tabs in a separate window. Each conversation can change this.</div>
       </div>
@@ -210,7 +219,7 @@
   </section>
 
   <!-- Inspect & Ask -->
-  <section class="card">
+  <section class="card" data-panel-only hidden>
     <h2 data-i18n="options_inspect_heading">Inspect &amp; Ask</h2>
     <p class="lead" data-i18n="options_inspect_lead">Press the shortcut and click elements: they go into this tab's side-panel chat, or,
       on a site set to Terminal session, to the coding session working on that project (via ocs) with their source location and a screenshot.</p>

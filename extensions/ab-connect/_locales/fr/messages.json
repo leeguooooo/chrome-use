@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "La politique de votre organisation définit cela."
   },
+  "options_agent_panel_name": {
+    "message": "Activer le panneau latéral de l’agent"
+  },
+  "options_agent_panel_hint": {
+    "message": "Si le panneau est désactivé, le bouton de l’extension affiche l’état de la connexion. Les connexions CLI/MCP et les tâches en cours ne sont pas affectées."
+  },
+  "options_agent_panel_error": {
+    "message": "Impossible de charger ou d’enregistrer ce paramètre. Rechargez la page et réessayez."
+  },
   "options_work_in_heading": {
     "message": "Agent de panneau latéral"
   },
@@ -4268,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Enregistrez un flux à rejouer (aucun modèle requis)"
   },
+  "panel_teach_paused": {"message": "Enregistrement en pause : arrêter et vérifier"},
   "panel_teach_stop": {
     "message": "Arrêtez l'enregistrement et passez en revue les étapes"
   },

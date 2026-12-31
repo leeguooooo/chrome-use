@@ -310,7 +310,7 @@ function panelComposerView() {
 // in the click (or Enter) itself; the elements follow. The panel picks them
 // up whether it was open already or opens now.
 function addToPanel(event) {
-  if (!event?.isTrusted || state.busy || !state.annotations.length) return;
+  if (!event?.isTrusted || state.ended || state.busy || !state.annotations.length) return;
   let opened = Promise.reject(new Error('no tab'));
   if (Number.isInteger(state.tabId) && chrome.sidePanel?.open) {
     const tabId = state.tabId;

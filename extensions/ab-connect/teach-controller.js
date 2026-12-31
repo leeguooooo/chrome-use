@@ -49,32 +49,40 @@ export function redactRecording(recording) {
 }
 
 export class TeachController {
-  constructor({ chrome, now = () => Date.now() }) {
+  constructor({ chrome, now = () => Date.now(), enabled = () => true }) {
     this.chrome = chrome;
     this.now = now;
+    this.enabled = enabled;
     this.active = new Map();
   }
 
   /** Listen for the recorded tab's navigations and closing; restore state after a worker restart. */
-  install() {
+  install(preferenceReady) {
     const c = this.chrome;
     c.webNavigation.onCommitted.addListener(details => this.onCommitted(details));
     c.webNavigation.onHistoryStateUpdated.addListener(details => this.onSameDocument(details));
     c.webNavigation.onDOMContentLoaded.addListener(details => void this.onLoaded(details));
     c.tabs.onRemoved.addListener(tabId => this.onRemoved(tabId));
-    void this.restore();
+    // Status callers must wait for session data before reading either flag.
+    return this.restore(preferenceReady);
   }
 
   isRecording(tabId) {
-    return this.active.has(tabId);
+    return this.enabled() && this.active.has(tabId) && !this.isPaused(tabId);
   }
 
-  async restore() {
+  isPaused(tabId) {
+    return this.active.get(tabId)?.paused === true;
+  }
+
+  async restore(preferenceReady) {
     const all = await Promise.resolve(this.chrome.storage.session?.get(null)).catch(() => ({})) || {};
+    await preferenceReady;
     for (const [key, value] of Object.entries(all)) {
       const m = /^ab_teach_(\d+)$/.exec(key);
       if (m && value?.startUrl) this.active.set(Number(m[1]), value);
     }
+    if (!this.enabled()) await this.disable();
   }
 
   async save(tabId) {
@@ -83,11 +91,16 @@ export class TeachController {
   }
 
   async start(tabId) {
+    if (!this.enabled()) throw new Error('Teach is disabled');
+    if (this.isPaused(tabId)) throw new Error('Stop the paused recording before starting a new one');
     if (this.active.has(tabId)) return { started: true, already: true };
     const tab = await this.chrome.tabs.get(tabId);
     const url = tab?.url || '';
     if (!/^https?:/.test(url)) throw new Error('Recording works on web pages (http or https) only');
-    this.active.set(tabId, { startUrl: url, events: [], startedAt: this.now() });
+    if (!this.enabled()) throw new Error('Teach is disabled');
+    if (this.active.has(tabId)) throw new Error('A recording already exists in this tab');
+    const rec = { startUrl: url, events: [], startedAt: this.now() };
+    this.active.set(tabId, rec);
     try {
       await this.inject(tabId);
     } catch (error) {
@@ -95,6 +108,10 @@ export class TeachController {
       const message = String(error?.message || error);
       if (/permission|Cannot access/i.test(message)) return { needsPermission: `${new URL(url).origin}/*` };
       throw error;
+    }
+    if (rec.paused || !this.enabled()) {
+      await this.uninstall(tabId);
+      throw new Error('Teach is disabled');
     }
     await this.save(tabId);
     return { started: true };
@@ -115,9 +132,9 @@ export class TeachController {
 
   /** A recorder event from a content script. Only the recorded tab's top frame counts. */
   onEvent(message, sender) {
-    if (sender?.id !== this.chrome.runtime.id || !sender.tab || sender.frameId !== 0) return false;
+    if (!this.enabled() || sender?.id !== this.chrome.runtime.id || !sender.tab || sender.frameId !== 0) return false;
     const rec = this.active.get(sender.tab.id);
-    if (!rec) return false;
+    if (!rec || rec.paused) return false;
     const event = cleanEvent(message.event, this.now());
     if (!event || rec.events.length >= MAX_EVENTS) return false;
     rec.events.push(event);
@@ -128,7 +145,7 @@ export class TeachController {
   onCommitted(details) {
     if (details.frameId !== 0) return;
     const rec = this.active.get(details.tabId);
-    if (!rec) return;
+    if (!rec || rec.paused || !this.enabled()) return;
     rec.events.push(navEvent(details, this.now()));
     void this.save(details.tabId);
   }
@@ -136,15 +153,37 @@ export class TeachController {
   onSameDocument(details) {
     if (details.frameId !== 0) return;
     const rec = this.active.get(details.tabId);
-    if (!rec) return;
+    if (!rec || rec.paused || !this.enabled()) return;
     rec.events.push({ t: 'nav', url: details.url, sameDocument: true, ts: this.now() });
     void this.save(details.tabId);
   }
 
   /** A new document in the recorded tab: start the recorder there too. */
   async onLoaded(details) {
-    if (details.frameId !== 0 || !this.active.has(details.tabId)) return;
-    try { await this.inject(details.tabId); } catch {}
+    const rec = this.active.get(details.tabId);
+    if (details.frameId !== 0 || !rec || rec.paused || !this.enabled()) return;
+    try {
+      await this.inject(details.tabId);
+      if (rec.paused || !this.enabled()) await this.uninstall(details.tabId);
+    } catch {}
+  }
+
+  async uninstall(tabId) {
+    try {
+      await this.chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        func: () => { const r = globalThis.__cuTeachRecorder; return r ? r.uninstall() : true; },
+      });
+    } catch {}
+  }
+
+  /** Stop page capture but retain the recording so re-enabling can still stop it. */
+  async disable() {
+    await Promise.all([...this.active].map(async ([tabId, rec]) => {
+      if (rec.paused) return;
+      rec.paused = true;
+      await Promise.all([this.uninstall(tabId), this.save(tabId)]);
+    }));
   }
 
   onRemoved(tabId) {
@@ -158,12 +197,7 @@ export class TeachController {
     if (!rec) throw new Error('Nothing is being recorded in this tab');
     this.active.delete(tabId);
     await this.chrome.storage.session?.remove(teachKey(tabId)).catch(() => {});
-    try {
-      await this.chrome.scripting.executeScript({
-        target: { tabId, frameIds: [0] },
-        func: () => { const r = globalThis.__cuTeachRecorder; return r ? r.uninstall() : true; },
-      });
-    } catch {}
+    await this.uninstall(tabId);
     return { recording: redactRecording({ startUrl: rec.startUrl, events: rec.events }) };
   }
 }

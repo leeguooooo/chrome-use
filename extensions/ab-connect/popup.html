@@ -66,6 +66,7 @@
   .actions { display: flex; gap: 8px; margin-top: 14px; }
   .actions button { flex: 1; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 10px; padding: 8px 10px;
     border: 1px solid var(--line); background: var(--bg); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .actions button[hidden] { display: none; }
   .actions button:hover { background: var(--surface); }
   .actions button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
   .actions button.primary:hover { filter: brightness(1.08); }
@@ -120,7 +121,7 @@
 
     <p class="desc" id="inspectError" hidden></p>
     <div class="actions">
-      <button class="primary" data-action="inspect" title="Pick an element on this page and send a change request to your coding agent (Alt+Shift+C)" data-i18n="popup_inspect" data-i18n-title="popup_inspect_title">Inspect element</button>
+      <button id="inspect" hidden class="primary" data-action="inspect" title="Pick an element on this page and send a change request to your coding agent (Alt+Shift+C)" data-i18n="popup_inspect" data-i18n-title="popup_inspect_title">Inspect element</button>
       <button data-action="options" data-i18n="popup_settings">Settings</button>
     </div>
   </main>

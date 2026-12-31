@@ -1584,6 +1584,15 @@
   "options_close_restored_locked": {
     "message": "La política de su organización establece esto."
   },
+  "options_agent_panel_name": {
+    "message": "Activar el panel lateral del agente"
+  },
+  "options_agent_panel_hint": {
+    "message": "Si se desactiva, el botón de la extensión muestra el estado de la conexión. No afecta a las conexiones CLI/MCP ni a las tareas en curso."
+  },
+  "options_agent_panel_error": {
+    "message": "No se pudo cargar o guardar este ajuste. Recarga la página e inténtalo de nuevo."
+  },
   "options_work_in_heading": {
     "message": "Agente del panel lateral"
   },
@@ -4268,6 +4277,7 @@
   "panel_teach_start": {
     "message": "Grabe un flujo para reproducirlo (no se necesita modelo)"
   },
+  "panel_teach_paused": {"message": "Grabación en pausa: detener y revisar"},
   "panel_teach_stop": {
     "message": "Detener la grabación y revisar los pasos."
   },
