@@ -32,6 +32,10 @@ pub struct ActionPolicy {
     /// `sensitiveSites`, `firstVisit` and `ask`. See `site_policy`.
     #[serde(default)]
     sites: Option<super::site_policy::SiteLayer>,
+    /// Why the file cannot be used right now. While set, [`Self::check`]
+    /// denies: rules nobody can read must not turn into "no rules".
+    #[serde(skip)]
+    unusable: Option<String>,
 }
 
 /// Confirmation categories parsed from AGENT_BROWSER_CONFIRM_ACTIONS.
@@ -86,17 +90,37 @@ impl ActionPolicy {
         self.sites.as_ref()
     }
 
-    /// Load policy if AGENT_BROWSER_ACTION_POLICY env var is set.
-    /// Falls back to AGENT_BROWSER_POLICY for backwards compatibility.
-    pub fn load_if_exists() -> Option<Self> {
-        let path = env::var("AGENT_BROWSER_ACTION_POLICY")
-            .or_else(|_| env::var("AGENT_BROWSER_POLICY"))
-            .ok()?;
-        Self::load(&path).ok()
+    /// The policy named by AGENT_BROWSER_ACTION_POLICY (or, for backwards
+    /// compatibility, AGENT_BROWSER_POLICY); `None` when neither names one.
+    /// A file that cannot be used gives a policy that denies until a later
+    /// [`Self::reload`] reads it.
+    pub fn from_env() -> Option<Self> {
+        let path = ["AGENT_BROWSER_ACTION_POLICY", "AGENT_BROWSER_POLICY"]
+            .iter()
+            .find_map(|name| env::var(name).ok().filter(|v| !v.trim().is_empty()))?;
+        Some(Self::load(&path).unwrap_or_else(|error| Self {
+            path: PathBuf::from(&path),
+            default: None,
+            allow: None,
+            deny: None,
+            confirm: None,
+            sites: None,
+            unusable: Some(error),
+        }))
     }
 
     /// Check whether an action is allowed, denied, or requires confirmation.
     pub fn check(&self, action: &str) -> PolicyResult {
+        if let Some(error) = &self.unusable {
+            // Ending a session or turning a held action down needs no rules.
+            if matches!(action, "close" | "done" | "deny") {
+                return PolicyResult::Allow;
+            }
+            return PolicyResult::Deny(format!(
+                "the action policy file {} cannot be used: {error}. Fix the file and run the command again",
+                self.path.display()
+            ));
+        }
         if let Some(deny) = &self.deny {
             if deny.iter().any(|a| a == action) {
                 return PolicyResult::Deny(format!("Action '{}' is denied by policy", action));
@@ -135,15 +159,12 @@ impl ActionPolicy {
         PolicyResult::Allow
     }
 
-    /// Reload policy from the file. Re-reads the JSON and updates the policy.
-    pub fn reload(&mut self) -> Result<(), String> {
-        let contents = fs::read_to_string(&self.path)
-            .map_err(|e| format!("Failed to read policy file: {}", e))?;
-        let mut policy: ActionPolicy =
-            serde_json::from_str(&contents).map_err(|e| format!("Invalid policy JSON: {}", e))?;
-        policy.path = self.path.clone();
-        *self = policy;
-        Ok(())
+    /// Re-read the file. When that fails, the policy denies until it works.
+    pub fn reload(&mut self) {
+        match Self::load(&self.path.to_string_lossy()) {
+            Ok(policy) => *self = policy,
+            Err(error) => self.unusable = Some(error),
+        }
     }
 }
 
@@ -229,6 +250,40 @@ mod tests {
         let managed = ActionPolicy::from_value(&serde_json::json!({"deny": ["upload"]})).unwrap();
         assert!(matches!(managed.check("upload"), PolicyResult::Deny(_)));
         assert_eq!(managed.check("click"), PolicyResult::Allow);
+    }
+
+    /// A typo in the file, or a wrong path, must not switch the rules off.
+    #[test]
+    fn a_policy_file_that_cannot_be_used_denies_until_it_is_fixed() {
+        let guard = EnvGuard::new(&["AGENT_BROWSER_ACTION_POLICY", "AGENT_BROWSER_POLICY"]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("policy.json");
+        guard.remove("AGENT_BROWSER_POLICY");
+        guard.set("AGENT_BROWSER_ACTION_POLICY", path.to_str().unwrap());
+        let refused = |policy: &ActionPolicy, why: &str| match policy.check("click") {
+            PolicyResult::Deny(reason) => {
+                assert!(reason.contains(path.to_str().unwrap()), "{reason}");
+                assert!(reason.contains(why), "{reason}");
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        };
+
+        let mut policy = ActionPolicy::from_env().unwrap();
+        refused(&policy, "Failed to read policy file");
+        assert_eq!(policy.check("close"), PolicyResult::Allow);
+
+        fs::write(&path, r#"{"deny": ["upload"]}"#).unwrap();
+        policy.reload();
+        assert_eq!(policy.check("click"), PolicyResult::Allow);
+        assert!(matches!(policy.check("upload"), PolicyResult::Deny(_)));
+
+        fs::write(&path, r#"{"deny": ["upload"}"#).unwrap();
+        policy.reload();
+        refused(&policy, "Invalid policy JSON");
+        refused(&ActionPolicy::from_env().unwrap(), "Invalid policy JSON");
+
+        guard.set("AGENT_BROWSER_ACTION_POLICY", "");
+        assert!(ActionPolicy::from_env().is_none());
     }
 
     #[test]

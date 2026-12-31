@@ -138,6 +138,7 @@ Confirmation required:
       </div>
 
       <p><code>allow</code> 免确认，<code>deny</code> 直接拒绝，<code>confirm</code> 把站点加进先问列表；<code>sensitiveSites</code>、<code>firstVisit</code>、<code>ask</code> 的含义和选项页相同。策略文件里的 <code>sites</code> 对 <code>--launch</code>、<code>--cdp</code> 会话同样生效。想给内置列表补站点，欢迎直接提 PR 修改 <code>sensitive_sites.json</code>。</p>
+      <p>chrome-use 每次执行命令前都会重新读取策略文件。文件不存在或不是有效 JSON 时，所有操作都会被拒绝并说明原因；修好文件后重新运行命令即可。</p>
       <p>优先级从高到低：组织策略 → 你在扩展里的选择 → 策略文件 → 内置默认。屏蔽总是优先于允许；“每次都问”的操作即使在已允许站点上也会问。</p>
 
       <h2 id="managed">组织管理（Chrome 企业策略）</h2>

@@ -1237,7 +1237,7 @@ impl DaemonState {
             event_rx: None,
             navigations: Default::default(),
             screencasting: false,
-            policy: ActionPolicy::load_if_exists(),
+            policy: ActionPolicy::from_env(),
             pending_confirmation: None,
             site_policy_cache: None,
             site_session_allow: Vec::new(),
@@ -2779,7 +2779,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
 
     // Hot-reload and check action policy
     if let Some(ref mut policy) = state.policy {
-        let _ = policy.reload();
+        policy.reload();
         // Check all hard denials before offering one approval for the command.
         for gated_action in &gated_actions {
             if let PolicyResult::Deny(reason) = policy.check(gated_action) {
