@@ -50,6 +50,8 @@ struct Browser {
     created: u32,
     /// Reproduce a mixed user/agent window refusing the first target.
     refuse_create: bool,
+    /// The extension does not answer `ABExt.state`.
+    no_state: bool,
     /// Capabilities the extension announces.
     caps: Vec<String>,
     /// Every method received, with its params.
@@ -230,6 +232,7 @@ impl Fake {
                     _ => json!({"result": null}),
                 }
             }
+            "ABExt.state" if relay && b.no_state => return Err("no answer".to_string()),
             "ABExt.state" if relay => json!({
                 "version": "fake",
                 "ownedTabs": b.tabs.iter().filter(|t| t.agent).map(|t| t.chrome_id).collect::<Vec<_>>(),
@@ -984,6 +987,25 @@ fn relay_filters_narrow_before_limit_and_count_only_matches() {
     );
 }
 
+/// Without the extension's answer another session's tab is listed as the
+/// user's, so an owner filter must not pretend to know.
+#[test]
+fn owner_filter_is_refused_when_the_extension_does_not_say_who_owns_what() {
+    let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
+    let d = Daemon::start("at-filter-nostate", &url, true);
+    d.ok(&["tab", "list"]);
+    fake.0.lock().unwrap().no_state = true;
+    for owner in ["self", "session", "user"] {
+        let v = d.json(&["tab", "list", "--all", "--owner", owner]);
+        assert_eq!(v["success"], false, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("--owner"), "{v}");
+        assert!(!v.to_string().contains("shop.example"), "{v}");
+    }
+    let v = d.ok(&["tab", "list", "--all", "--host", "shop.example"]);
+    assert_eq!(handles(&v), ["chrome-tab:301"], "{v}");
+    assert!(v["data"]["ownershipNote"].is_string(), "{v}");
+}
+
 #[test]
 fn relay_host_filter_obeys_dot_boundaries() {
     let tabs = vec![
@@ -1022,6 +1044,10 @@ fn filtered_inventory_refuses_a_daemon_without_the_filter_capability() {
     assert!(error.contains("does not advertise"), "{error}");
     assert!(error.contains("tab-list-filters"), "{error}");
     assert!(error.contains("--cdp"), "{error}");
+    assert!(
+        error.contains("session stop at-filter-old-daemon"),
+        "{error}"
+    );
     assert!(
         fake.since(mark).is_empty(),
         "a daemon without the filter capability was asked to list unfiltered tabs: {:?}",
@@ -1089,6 +1115,10 @@ fn json_and_js_scripts_only_bind_matching_tabs() {
             .as_str()
             .unwrap()
             .contains("tab-list-filters"));
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("session stop at-script-filters"));
         assert!(!result.to_string().contains("mail.example"));
     }
     let calls = fake.since(mark);

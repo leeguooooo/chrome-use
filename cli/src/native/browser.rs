@@ -2123,9 +2123,12 @@ impl TabListFilter {
             return false;
         };
         let host = host.trim_end_matches('.').to_ascii_lowercase();
-        self.hosts
-            .iter()
-            .any(|pattern| super::site_policy::host_matches(pattern, &host))
+        // An IP address has no subdomains, and the pattern matcher would read
+        // the colons of an IPv6 address as a port.
+        self.hosts.iter().any(|pattern| {
+            host == *pattern
+                || !pattern.starts_with('[') && super::site_policy::host_matches(pattern, &host)
+        })
     }
 
     fn matches_owner(&self, owner: &TabOwner) -> bool {
@@ -2163,7 +2166,7 @@ fn fold_tab_text(text: &str) -> String {
 fn normalize_host_filter(value: &str) -> Result<String, String> {
     let invalid = || {
         format!(
-            "tab list --all: --host expects one hostname (no scheme, port, path or wildcard), got {value:?}"
+            "tab list --all: --host expects one hostname or IP address (no scheme, port, path or wildcard), got {value:?}"
         )
     };
     // Host::parse accepts percent-encoded input. A literal hostname never
@@ -2171,7 +2174,18 @@ fn normalize_host_filter(value: &str) -> Result<String, String> {
     if value.contains('%') || value.chars().any(char::is_whitespace) {
         return Err(invalid());
     }
+    // An IPv6 address is accepted with or without the brackets a URL needs.
+    if let Ok(ip) = value
+        .strip_prefix('[')
+        .and_then(|v| v.strip_suffix(']'))
+        .unwrap_or(value)
+        .parse::<std::net::Ipv6Addr>()
+    {
+        return Ok(url::Host::<String>::Ipv6(ip).to_string());
+    }
     let host = url::Host::parse(value).map_err(|_| invalid())?.to_string();
+    // Underscores are not valid in DNS hostnames, but browsers open such
+    // hosts and internal names use them.
     if host.len() > 253
         || host.split('.').any(|label| {
             label.is_empty()
@@ -2180,7 +2194,7 @@ fn normalize_host_filter(value: &str) -> Result<String, String> {
                 || label.ends_with('-')
                 || !label
                     .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
         })
     {
         return Err(invalid());
@@ -6288,6 +6302,15 @@ impl BrowserManager {
             .send_command("ABExt.state", None, None)
             .await
             .ok();
+        // Without it another session's tab looks like the user's, so an owner
+        // filter would return, or leave out, the wrong tabs.
+        if state.is_none() && !filter.owners.is_empty() {
+            return Err(
+                "tab list --all: the extension did not say which tabs belong to sessions, so \
+                 --owner cannot be applied. Retry, or list without --owner."
+                    .to_string(),
+            );
+        }
         let holdings = RelayHoldings::from_state(state.as_ref());
         let open: HashSet<i64> = tabs.iter().filter_map(|t| t["id"].as_i64()).collect();
         let mut held: HashMap<i64, HeldTab> = HashMap::new();
@@ -19052,6 +19075,33 @@ mod all_tabs_tests {
             assert!(
                 TabListFilter::from_command(&json!({"all": true, "host": [bad]})).is_err(),
                 "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn host_filter_takes_ip_addresses_and_underscores() {
+        let hosts = |host: &str| {
+            TabListFilter::from_command(&json!({"all": true, "host": [host]})).unwrap()
+        };
+        for host in ["::1", "[::1]", "[0:0:0:0:0:0:0:1]"] {
+            let filter = hosts(host);
+            assert_eq!(filter.hosts, vec!["[::1]"], "{host}");
+            assert!(filter.matches_text("", "http://[::1]:3000/a"));
+            assert!(!filter.matches_text("", "http://[::2]/"));
+            assert!(!filter.matches_text("", "http://localhost/"));
+        }
+        let v4 = hosts("127.0.0.1");
+        assert!(v4.matches_text("", "http://127.0.0.1:8080/"));
+        assert!(!v4.matches_text("", "http://127.0.0.11/"));
+        let internal = hosts("My_App.internal");
+        assert!(internal.matches_text("", "http://my_app.internal/"));
+        assert!(internal.matches_text("", "http://a.my_app.internal/"));
+        assert!(!internal.matches_text("", "http://notmy_app.internal/"));
+        for bad in ["[::1", "::1]", "[::1]:3000", "[example.com]"] {
+            assert!(
+                TabListFilter::from_command(&json!({"all": true, "host": [bad]})).is_err(),
+                "{bad}"
             );
         }
     }

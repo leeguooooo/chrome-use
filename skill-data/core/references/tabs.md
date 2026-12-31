@@ -88,8 +88,8 @@ Prefer a narrow query such as
 `chrome-use tab list --all --host docs.example --match report --owner user --limit 5`.
 `--match` searches literal title or URL text, ignoring case. `--host` includes
 subdomains. `--owner self|session|user` selects this session, other sessions
-or the user. Check `ownershipNote` if attribution is uncertain. Every filter
-applies before clipping and limiting. Repeat a flag for alternatives.
+or the user, and is refused when the extension cannot say who owns the tabs.
+Every filter applies before clipping and limiting. Repeat a flag for alternatives.
 Check for `--host <hostname>` in `chrome-use tab --help` when switching
 binaries. Older CLIs may silently drop the filters.
 Urls are as Chrome reports them and may carry tokens: quote only what the
