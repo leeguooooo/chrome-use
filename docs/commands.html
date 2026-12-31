@@ -224,7 +224,7 @@
 <span class="du-prompt">$</span> chrome-use drag @e1 @e2        <span class="du-cmt"># 拖放</span>
 <span class="du-prompt">$</span> chrome-use upload @e1 file.pdf <span class="du-cmt"># 上传文件</span>
 <span class="du-prompt">$</span> chrome-use download @e2 ./file.pdf <span class="du-flag">--timeout</span> 120000 <span class="du-cmt"># 从链接或控件下载</span>
-<span class="du-prompt">$</span> chrome-use wait --download ./report.pdf --timeout 120000 <span class="du-cmt"># 先启动等待，再触发下载。已开始的下载可能收不到开始事件。</span>
+<span class="du-prompt">$</span> chrome-use wait --download ./report.pdf --timeout 120000 <span class="du-cmt"># 先启动等待，再触发下载。已开始的下载可能收不到开始事件。等待本身不会点击；遇到 action_outcome_unknown 时先查看 Chrome 下载记录。</span>
 <span class="du-prompt">$</span> chrome-use download-url https://example.com/file.pdf ./file.pdf
 <span class="du-prompt">$</span> chrome-use downloads <span class="du-flag">--limit</span> 10 <span class="du-flag">--json</span> <span class="du-cmt"># 机器可读的 Chrome 下载记录</span></code></pre>
       </div>

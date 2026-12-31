@@ -51,7 +51,8 @@ chrome-use get text "#result"       # or: read, extract, get count
 4. An action that changed nothing: read its `why:` note and ⚠ warnings, fix
    the cause, retry the semantic verb. No coordinate clicks as a workaround.
 5. Inspect state after `action_outcome_unknown` or `observe_timeout`. Never
-   blindly replay a send, submit, purchase or delete.
+   blindly replay a send, submit, purchase or delete. Downloads: check
+   the download history.
 6. One authoritative page signal (receipt, selected option) ends
    verification. Stop when the task is done.
 7. Do not `open` the URL already in the tab. After `navigation_incomplete`,

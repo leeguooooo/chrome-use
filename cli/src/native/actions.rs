@@ -18333,7 +18333,7 @@ async fn handle_download(cmd: &Value, state: &mut DaemonState) -> Result<Value, 
         timeout_ms,
         Some(&download_dir),
         Some(&dest),
-        (!allowed_frames.is_empty()).then_some(&allowed_frames),
+        &allowed_frames,
         Vec::new(),
     )
     .await
@@ -18388,21 +18388,25 @@ async fn page_frames_before(
     Ok(ids)
 }
 
+/// Bind once to a start from this page. Before binding, a gap could hide
+/// the intended start; afterwards only progress for that GUID can finish us.
 async fn await_cdp_download(
     mut rx: tokio::sync::broadcast::Receiver<CdpEvent>,
     session_id: &str,
     timeout_ms: u64,
     download_dir: Option<&std::path::Path>,
     dest: Option<&std::path::Path>,
-    allowed_frames: Option<&HashSet<String>>,
+    allowed_frames: &HashSet<String>,
     pending: Vec<CdpEvent>,
 ) -> Result<Value, String> {
     let deadline = tokio::time::Instant::now() + tokio::time::Duration::from_millis(timeout_ms);
-    let mut allowed_frames = allowed_frames.cloned();
+    let mut allowed_frames = allowed_frames.clone();
     let mut pending = pending.into_iter();
     let mut downloaded_guid: Option<String> = None;
     let mut suggested_filename: Option<String> = None;
-    let mut ignored_guids: HashSet<String> = HashSet::new();
+    let unconfirmed = |reason: &str| {
+        format!("action_outcome_unknown: {reason}; cannot confirm the download. Check Chrome's downloads before starting another.")
+    };
 
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -18421,18 +18425,17 @@ async fn await_cdp_download(
             Ok(Ok(event)) => {
                 // Browser-domain download events may arrive without a sessionId
                 // or with a different sessionId than the page session, so we
-                // correlate them via `frameId` when known. Page-domain events
+                // correlate them via `frameId`. Page-domain events
                 // are matched by session to avoid cross-tab confusion.
                 let is_page_session = event.session_id.as_deref() == Some(session_id);
                 // A click may synchronously create the iframe that starts the export.
                 if event.method == "Page.frameAttached" {
-                    if let (Some(frames), Some(parent), Some(child)) = (
-                        allowed_frames.as_mut(),
+                    if let (Some(parent), Some(child)) = (
                         event.params["parentFrameId"].as_str(),
                         event.params["frameId"].as_str(),
                     ) {
-                        if frames.contains(parent) {
-                            frames.insert(child.to_owned());
+                        if allowed_frames.contains(parent) {
+                            allowed_frames.insert(child.to_owned());
                         }
                     }
                     continue;
@@ -18441,77 +18444,41 @@ async fn await_cdp_download(
                     method == browser_method || (method == page_method && is_page_session)
                 };
 
-                // Capture the initiating page's download GUID and suggested
-                // filename from downloadWillBegin. Ignore unrelated tabs'
-                // downloads and record their GUIDs so their progress events
-                // cannot complete or cancel this wait.
+                // Take the filename only from the start that supplies the GUID.
                 if is_download_event(
                     &event.method,
                     "Browser.downloadWillBegin",
                     "Page.downloadWillBegin",
                 ) {
-                    let event_guid = event
-                        .params
-                        .get("guid")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty());
-                    if event.method == "Browser.downloadWillBegin" {
-                        if let Some(frames) = allowed_frames.as_ref().filter(|f| !f.is_empty()) {
-                            let event_frame = event
-                                .params
-                                .get("frameId")
-                                .and_then(|v| v.as_str())
-                                .filter(|s| !s.is_empty());
-                            if let Some(fid) = event_frame {
-                                if !frames.contains(fid) {
-                                    if let Some(guid) = event_guid {
-                                        ignored_guids.insert(guid.to_string());
-                                    }
-                                    continue;
-                                }
-                            }
-                        }
+                    if downloaded_guid.is_some() {
+                        continue;
                     }
-                    if downloaded_guid.is_none() {
-                        if let Some(guid) = event_guid {
-                            downloaded_guid = Some(guid.to_string());
-                        }
-                        if let Some(name) = event
-                            .params
-                            .get("suggestedFilename")
-                            .and_then(|v| v.as_str())
-                        {
-                            if !name.is_empty() {
-                                suggested_filename = Some(name.to_string());
-                            }
-                        }
+                    if event.method == "Browser.downloadWillBegin"
+                        && !event.params["frameId"]
+                            .as_str()
+                            .is_some_and(|id| !id.is_empty() && allowed_frames.contains(id))
+                    {
+                        continue;
                     }
+                    let Some(guid) = event.params["guid"].as_str().filter(|s| !s.is_empty()) else {
+                        continue;
+                    };
+                    downloaded_guid = Some(guid.to_owned());
+                    suggested_filename = event.params["suggestedFilename"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned);
                 }
-                // Check for download completion or cancellation, scoped to the
-                // tracked GUID whenever one has been recorded.
+                // Progress alone has no frame identity.
                 if is_download_event(
                     &event.method,
                     "Browser.downloadProgress",
                     "Page.downloadProgress",
                 ) {
-                    let event_guid = event
-                        .params
-                        .get("guid")
-                        .and_then(|v| v.as_str())
-                        .filter(|s| !s.is_empty());
-                    if let Some(guid) = event_guid {
-                        if ignored_guids.contains(guid) {
-                            continue;
-                        }
-                    }
-                    // Progress alone has no frame identity. Never adopt an unrelated GUID.
-                    if downloaded_guid.is_none() {
+                    if downloaded_guid.is_none()
+                        || event.params["guid"].as_str() != downloaded_guid.as_deref()
+                    {
                         continue;
-                    }
-                    if let Some(ref tracked) = downloaded_guid {
-                        if event_guid != Some(tracked.as_str()) {
-                            continue;
-                        }
                     }
                     match event.params.get("state").and_then(|v| v.as_str()) {
                         Some("completed") => {
@@ -18524,8 +18491,16 @@ async fn await_cdp_download(
                     }
                 }
             }
-            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => continue,
-            Ok(Err(_)) => return Err("Event stream closed".to_string()),
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {
+                if downloaded_guid.is_none() {
+                    return Err(unconfirmed(
+                        "CDP events lost before identifying the download",
+                    ));
+                }
+            }
+            Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => {
+                return Err(unconfirmed("CDP event stream closed"));
+            }
             Err(_) => {
                 return Err(format!(
                     "Timeout waiting for download to complete after {}ms",
@@ -24166,23 +24141,15 @@ async fn handle_waitfordownload(cmd: &Value, state: &DaemonState) -> Result<Valu
         .unwrap_or_default();
     // A new destination applies only to downloads started after setting it.
     let pending = if dest.is_none() { pending } else { Vec::new() };
-    await_cdp_download(
-        rx,
-        &session_id,
-        remaining,
-        dir,
-        dest,
-        Some(&frames),
-        pending,
-    )
-    .await
-    .map_err(|e| {
-        e.replacen(
-            "Timeout waiting for download to complete",
-            "Timeout waiting for download",
-            1,
-        )
-    })
+    await_cdp_download(rx, &session_id, remaining, dir, dest, &frames, pending)
+        .await
+        .map_err(|e| {
+            e.replacen(
+                "Timeout waiting for download to complete",
+                "Timeout waiting for download",
+                1,
+            )
+        })
 }
 
 async fn handle_window_new(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
@@ -35496,6 +35463,107 @@ mod cdp_download_tests {
         }
     }
 
+    fn begin(guid: &str) -> CdpEvent {
+        ev(
+            "Browser.downloadWillBegin",
+            json!({"frameId":"main","guid":guid}),
+        )
+    }
+
+    fn completed(guid: &str) -> CdpEvent {
+        ev(
+            "Browser.downloadProgress",
+            json!({"guid":guid,"state":"completed"}),
+        )
+    }
+
+    fn assert_unconfirmed(err: &str) {
+        let meta = crate::error_envelope::classify_error(err);
+        assert_eq!(meta.code, "action_outcome_unknown", "{err}");
+        assert!(!meta.retryable);
+        assert!(!err.contains("click"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn lost_start_must_not_save_the_next_download_from_the_same_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("report.bin");
+        std::fs::write(dir.path().join("second"), b"wrong file").unwrap();
+        // Evict only the first start. Continuing after Lagged would move the
+        // second file to report.bin and report success.
+        let (tx, rx) = tokio::sync::broadcast::channel(2);
+        tx.send(begin("first")).unwrap();
+        tx.send(begin("second")).unwrap();
+        tx.send(completed("second")).unwrap();
+        let frames = ["main".to_string()].into();
+        let result = await_cdp_download(
+            rx,
+            "sid",
+            1000,
+            Some(dir.path()),
+            Some(&dest),
+            &frames,
+            vec![],
+        )
+        .await;
+        assert!(!dest.exists());
+        assert_unconfirmed(&result.unwrap_err());
+    }
+
+    #[tokio::test]
+    async fn lag_after_binding_keeps_the_original_guid() {
+        // Pending starts are consumed before the lagged receiver is polled.
+        let (tx, rx) = tokio::sync::broadcast::channel(2);
+        tx.send(begin("other")).unwrap();
+        tx.send(completed("other")).unwrap();
+        tx.send(completed("ours")).unwrap();
+        let frames = ["main".to_string()].into();
+        let out = await_cdp_download(rx, "sid", 1000, None, None, &frames, vec![begin("ours")])
+            .await
+            .unwrap();
+        assert_eq!(out["guid"], "ours");
+    }
+
+    #[tokio::test]
+    async fn only_attributable_starts_supply_guid_and_filename() {
+        // Browser starts need a frame; Page starts need the right session instead.
+        let (tx, rx) = tokio::sync::broadcast::channel(8);
+        for params in [
+            json!({"guid":"missing"}),
+            json!({"guid":"empty","frameId":""}),
+            json!({"guid":"","frameId":"main","suggestedFilename":"wrong"}),
+        ] {
+            tx.send(ev("Browser.downloadWillBegin", params)).unwrap();
+        }
+        for sid in ["other", "ours"] {
+            let mut event = ev("Page.downloadWillBegin", json!({"guid":sid}));
+            event.session_id = Some(sid.to_string());
+            tx.send(event).unwrap();
+            tx.send(completed(sid)).unwrap();
+        }
+        drop(tx);
+        let frames = ["main".to_string()].into();
+        let out = await_cdp_download(rx, "ours", 1000, None, None, &frames, vec![])
+            .await
+            .unwrap();
+        assert_eq!(out["guid"], "ours");
+        assert!(out.get("suggestedFilename").is_none());
+    }
+
+    #[tokio::test]
+    async fn closed_stream_is_not_retryable_before_or_after_binding() {
+        // Closing the stream tells us nothing about whether Chrome saved the file.
+        for pending in [vec![], vec![begin("ours")]] {
+            let (tx, rx) = tokio::sync::broadcast::channel(1);
+            drop(tx);
+            let frames = ["main".to_string()].into();
+            let err = await_cdp_download(rx, "sid", 1000, None, None, &frames, pending)
+                .await
+                .unwrap_err();
+            assert_unconfirmed(&err);
+        }
+    }
+
     #[tokio::test]
     async fn pathless_wait_recovers_only_the_owning_pages_in_flight_begin() {
         let (tx, rx) = tokio::sync::broadcast::channel(8);
@@ -35513,10 +35581,9 @@ mod cdp_download_tests {
             .unwrap();
         }
         let frames = std::collections::HashSet::from(["ours".to_string()]);
-        let result =
-            await_cdp_download(rx, "main", 1000, None, None, Some(&frames), pending.into())
-                .await
-                .unwrap();
+        let result = await_cdp_download(rx, "main", 1000, None, None, &frames, pending.into())
+            .await
+            .unwrap();
         assert_eq!(result["suggestedFilename"], "ours");
     }
 
@@ -35536,7 +35603,7 @@ mod cdp_download_tests {
                     5_000,
                     Some(&download_dir),
                     Some(&dest),
-                    None,
+                    &["main".to_string()].into(),
                     Vec::new(),
                 )
                 .await
@@ -35545,13 +35612,13 @@ mod cdp_download_tests {
 
         tx.send(ev(
             "Browser.downloadWillBegin",
-            json!({ "guid": "guid-ours", "suggestedFilename": "ours.bin" }),
+            json!({ "frameId": "main", "guid": "guid-ours", "suggestedFilename": "ours.bin" }),
         ))
         .unwrap();
         // Concurrent unrelated download begins, cancels, and completes — must be ignored.
         tx.send(ev(
             "Browser.downloadWillBegin",
-            json!({ "guid": "guid-other", "suggestedFilename": "other.bin" }),
+            json!({ "frameId": "main", "guid": "guid-other", "suggestedFilename": "other.bin" }),
         ))
         .unwrap();
         tx.send(ev(
@@ -35597,7 +35664,7 @@ mod cdp_download_tests {
                     5_000,
                     Some(&download_dir),
                     Some(&dest),
-                    None,
+                    &["main".to_string()].into(),
                     Vec::new(),
                 )
                 .await
@@ -35606,7 +35673,7 @@ mod cdp_download_tests {
 
         tx.send(ev(
             "Browser.downloadWillBegin",
-            json!({ "guid": "guid-missing", "suggestedFilename": "report.bin" }),
+            json!({ "frameId": "main", "guid": "guid-missing", "suggestedFilename": "report.bin" }),
         ))
         .unwrap();
         tx.send(ev(
@@ -35640,7 +35707,7 @@ mod cdp_download_tests {
                     5_000,
                     Some(&download_dir),
                     Some(&dest),
-                    Some(&frames),
+                    &frames,
                     Vec::new(),
                 )
                 .await
