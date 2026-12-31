@@ -8,12 +8,14 @@
 //! `bwu login --domain <url> --list`, then the item's `_autotype` steps; for
 //! 1Password `op item list --categories Login`, matched against the page's
 //! host here, with no values and no probe of the item), and runs the same
-//! command line again under `bwu run` (or `op run`, with `op://` references
-//! in its environment), which authorizes access
-//! for the item and puts the values in the child's environment only. The
-//! child ([`parse`] with `CU_BWU_CHILD` set) reads them, drops them from the
-//! environment before a daemon can inherit them, and sends one secret
-//! command (`auth_login_bwu`) whose response is scrubbed of every value.
+//! command line again under `bwu run --stdin`, which authorizes access for
+//! the item and writes the values to the child's standard input. For
+//! 1Password `op inject` resolves `op://` references over pipes, and this
+//! process passes the values on in the same way. Never in an environment:
+//! any program of the same user can read that (`ps -E`). Only a bwu
+//! without `run --stdin` still gets the old way, with a warning. The
+//! child ([`parse`] with `CU_BWU_CHILD` set) reads the values and sends one
+//! secret command (`auth_login_bwu`) whose response is scrubbed of them.
 //! Default TOTP login uses a second code-only child after observing the challenge;
 //! each phase has its own vault authorization and audit, with no code retries.
 //! Values are never arguments, output or part of the transcript.
@@ -121,7 +123,7 @@ impl Manager {
     }
 
     /// One value of an item for the child: `bwu run --env VAR=bw:<id>#<field>`,
-    /// or `VAR=op://<vault>/<id>/<field>` in `op run`'s environment.
+    /// or `VAR=op://<vault>/<id>/<field>`, resolved by `op inject`.
     fn env_ref(self, var: &str, vault: Option<&str>, id: &str, field: &str) -> String {
         match self {
             Self::Bitwarden => format!("{var}=bw:{id}#{field}"),
@@ -168,6 +170,8 @@ impl Manager {
 
 /// Set on the child so it fills instead of running `bwu` again.
 const CHILD: &str = "CU_BWU_CHILD";
+/// Set on the child whose values come as a JSON object on standard input.
+const STDIN: &str = "CU_BWU_STDIN";
 const USER: &str = "CU_BWU_USER";
 const PASS: &str = "CU_BWU_PW";
 const OTP: &str = "CU_BWU_OTP";
@@ -270,13 +274,19 @@ pub fn parse(args: &[&str], id: &str) -> Result<Value, ParseError> {
             "item": o.item, "noSubmit": o.no_submit, "passkey": o.passkey, "totpOnly": o.totp,
         }));
     }
-    // Under `bwu run` / `op run`: take the values and drop them from the
-    // environment before a daemon this command starts can inherit them, along
-    // with the service account token `op run` passes through.
-    let take = |k: &str| {
-        let v = std::env::var(k).ok().filter(|v| !v.is_empty());
+    // The child: the values are on standard input, or in the environment with
+    // a bwu that cannot do that. Either way nothing stays in the environment
+    // for a daemon this command starts to inherit, nor does 1Password's
+    // service account token.
+    let mut given = match std::env::var_os(STDIN) {
+        Some(_) => given_values(std::io::stdin().lock())?,
+        None => Default::default(),
+    };
+    std::env::remove_var(STDIN);
+    let mut take = |k: &str| {
+        let v = std::env::var(k).ok();
         std::env::remove_var(k);
-        v
+        given.remove(k).or(v).filter(|v| !v.is_empty())
     };
     let names: Vec<String> = take(FIELDS)
         .and_then(|j| serde_json::from_str(&j).ok())
@@ -330,6 +340,21 @@ pub fn parse(args: &[&str], id: &str) -> Result<Value, ParseError> {
         "steps": steps, "origin": origin, "item": item, "itemId": item_id, "noSubmit": o.no_submit,
         "passkeys": passkeys, "passkeyFirst": o.passkey, "totpOnly": o.totp, "deferOtp": defer_otp,
     }))
+}
+
+/// The values a parent wrote as `{"CU_BWU_PW": "…"}`. An error never quotes them.
+fn given_values(
+    mut input: impl std::io::Read,
+) -> Result<std::collections::HashMap<String, String>, ParseError> {
+    let mut text = String::new();
+    input
+        .read_to_string(&mut text)
+        .ok()
+        .and_then(|_| serde_json::from_str(&text).ok())
+        .ok_or_else(|| ParseError::InvalidValue {
+            message: "auth login: the password manager's values did not arrive".to_string(),
+            usage: USAGE,
+        })
 }
 
 fn fail(flags: &Flags, msg: &str) -> i32 {
@@ -905,26 +930,126 @@ fn prepare(
     })
 }
 
-/// `bwu run --env … -- chrome-use <child_args>` (or `op run --
-/// chrome-use …` with the `op://` references in its environment): the child
-/// fills the page.
-fn child_command(p: &Prepared, child_args: &[std::ffi::OsString]) -> Result<Command, String> {
-    let me =
-        std::env::current_exe().map_err(|e| format!("couldn't find chrome-use itself: {e}"))?;
-    let mut run = Command::new(&p.tool);
-    run.arg("run");
+/// This program, to run again as the child.
+fn own_exe(_p: &Prepared) -> Result<std::path::PathBuf, String> {
+    // A test's child is the script `me` beside its password manager.
+    #[cfg(test)]
+    if let Some(me) = _p
+        .tool
+        .parent()
+        .map(|d| d.join("me"))
+        .filter(|m| m.exists())
+    {
+        return Ok(me);
+    }
+    std::env::current_exe().map_err(|e| format!("couldn't find chrome-use itself: {e}"))
+}
+
+/// Whether this bwu can hand values over on standard input (`run --stdin`).
+fn bwu_has_stdin(tool: &std::path::Path) -> bool {
+    Command::new(tool)
+        .args(["run", "--help"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("--stdin"))
+}
+
+/// The item's values from 1Password, as the JSON object the child reads.
+/// `op inject` takes a template of `op://` references on standard input and
+/// prints it resolved. Every value stands between two random marks, so what
+/// is in it does not matter.
+fn op_values(p: &Prepared) -> Result<Vec<u8>, String> {
+    use std::io::Write as _;
+    let mark = uuid::Uuid::new_v4().simple().to_string();
+    let mut template = String::new();
+    let mut names = Vec::new();
     for e in &p.envs {
-        match p.manager {
-            Manager::Bitwarden => {
+        let (var, reference) = e.split_once('=').unwrap_or((e, ""));
+        template.push_str(&format!("{mark}<{{{{ {reference} }}}}>{mark}\n"));
+        names.push(var);
+    }
+    let failed = |e: std::io::Error| format!("couldn't run {}: {e}", p.tool.display());
+    let mut op = Command::new(&p.tool)
+        .arg("inject")
+        // Its warning about quotes in a value is for config files.
+        .env("OP_INJECT_NO_WARNING", "true")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit())
+        .spawn()
+        .map_err(failed)?;
+    if let Some(mut stdin) = op.stdin.take() {
+        // An `op` that ended early says why by its own error.
+        let _ = stdin.write_all(template.as_bytes());
+    }
+    let out = op.wait_with_output().map_err(failed)?;
+    if !out.status.success() {
+        let hint = if p.envs.iter().any(|e| e.starts_with(OTP)) {
+            "; for a code the item needs a one-time password field"
+        } else {
+            ""
+        };
+        return Err(format!(
+            "auth login --1password: op could not read the item's values: see its error \
+             above{hint}"
+        ));
+    }
+    let text = String::from_utf8(out.stdout).unwrap_or_default();
+    let (open, close) = (format!("{mark}<"), format!(">{mark}"));
+    let mut rest = text.as_str();
+    let mut values = serde_json::Map::new();
+    for name in names {
+        let value = rest
+            .split_once(&open)
+            .and_then(|(_, after)| after.split_once(&close));
+        let Some((value, after)) = value else {
+            return Err(
+                "auth login --1password: `op inject` printed something else than the \
+                        item's values"
+                    .to_string(),
+            );
+        };
+        values.insert(name.to_string(), json!(value));
+        rest = after;
+    }
+    Ok(Value::Object(values).to_string().into_bytes())
+}
+
+/// The child that fills the page, and what to write to its standard input:
+/// `bwu run --stdin --env … -- chrome-use <child_args>`, or for 1Password
+/// chrome-use itself with the values `op inject` gave.
+fn child_command(
+    p: &Prepared,
+    child_args: &[std::ffi::OsString],
+) -> Result<(Command, Option<Vec<u8>>), String> {
+    let me = own_exe(p)?;
+    let (mut run, input) = match p.manager {
+        Manager::Bitwarden => {
+            let mut run = Command::new(&p.tool);
+            run.arg("run");
+            if bwu_has_stdin(&p.tool) {
+                run.arg("--stdin").env(STDIN, "1");
+            } else {
+                run.env_remove(STDIN);
+                eprintln!(
+                    "auth login --bwu: this bwu hands the password over in the environment, \
+                     where other programs of this user can read it while the login runs. \
+                     Run `bwu upgrade`"
+                );
+            }
+            for e in &p.envs {
                 run.arg("--env").arg(e);
             }
-            Manager::OnePassword => {
-                let (var, reference) = e.split_once('=').unwrap_or((e, ""));
-                run.env(var, reference);
-            }
+            run.arg("--").arg(me);
+            (run, None)
         }
-    }
-    run.arg("--").arg(me).args(child_args);
+        Manager::OnePassword => {
+            let mut run = Command::new(me);
+            run.env(STDIN, "1").env_remove("OP_SERVICE_ACCOUNT_TOKEN");
+            (run, Some(op_values(p)?))
+        }
+    };
+    run.args(child_args);
     run.env(CHILD, "1")
         .env(ORIGIN, &p.origin)
         .env(ITEM, &p.name)
@@ -939,7 +1064,7 @@ fn child_command(p: &Prepared, child_args: &[std::ffi::OsString]) -> Result<Comm
         Some(s) => run.env(STEPS, serde_json::to_string(s).unwrap_or_default()),
         None => run.env_remove(STEPS),
     };
-    Ok(run)
+    Ok((run, input))
 }
 
 fn run_inner(flags: &Flags, cmd: &Value) -> Result<i32, String> {
@@ -1026,27 +1151,31 @@ fn login_response(
 ) -> Result<crate::connection::Response, String> {
     let mut args = args.to_vec();
     args.insert(0, "--json".into());
-    let output = child_command(p, &args)?
+    let (mut command, input) = child_command(p, &args)?;
+    let failed = |e: std::io::Error| format!("couldn't run {}: {e}", p.tool.display());
+    let mut child = command
+        .stdin(match input {
+            Some(_) => std::process::Stdio::piped(),
+            None => std::process::Stdio::inherit(),
+        })
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit())
-        .output()
-        .map_err(|e| format!("couldn't run {}: {e}", p.tool.display()))?;
+        .spawn()
+        .map_err(failed)?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        use std::io::Write as _;
+        // A child that ended early reports it by its own result.
+        let _ = stdin.write_all(&input);
+    }
+    let output = child.wait_with_output().map_err(failed)?;
     let response = String::from_utf8_lossy(&output.stdout)
         .lines()
         .rev()
         .find_map(|line| serde_json::from_str::<crate::connection::Response>(line).ok());
     let flag = p.manager.flag();
     let mut response = response.ok_or_else(|| {
-        let hint = match p.manager {
-            Manager::Bitwarden => "",
-            // `op run` stops before the child when a reference does not resolve.
-            Manager::OnePassword if p.envs.iter().any(|e| e.starts_with(OTP)) => {
-                " (op could not read the item's values: see its error above; for a code \
-                 the item needs a one-time password field)"
-            }
-            Manager::OnePassword => " (op could not read the item's values: see its error above)",
-        };
         format!(
-            "auth login {flag} exited with {} without a result{hint}",
+            "auth login {flag} exited with {} without a result",
             output.status
         )
     })?;
@@ -1514,6 +1643,9 @@ mod tests {
             &bwu,
             r#"#!/usr/bin/env python3
 import json, pathlib, sys
+if sys.argv[1:] == ['run', '--help']:
+    print('--stdin')
+    sys.exit()
 calls = pathlib.Path(__file__).with_name('calls')
 n = int(calls.read_text()) if calls.exists() else 0
 calls.write_text(str(n + 1))
@@ -1646,6 +1778,11 @@ else:
 import json, os, pathlib, sys
 calls = pathlib.Path(__file__).with_name('calls')
 args = sys.argv[1:]
+if args == ['run', '--help']:
+    print('--stdin')
+    sys.exit()
+assert args[:2] == ['run', '--stdin'], args
+assert os.environ.get('CU_BWU_STDIN') == '1'
 n = int(calls.read_text()) if calls.exists() else 0
 scenario = pathlib.Path(__file__).with_name('scenario').read_text()
 calls.write_text(str(n + 1))
@@ -1859,26 +1996,38 @@ else:
         );
     }
 
-    /// A mock `op`: `op run -- chrome-use …` with the item's `op://`
-    /// references (its vault in them) in the environment, never in the
-    /// arguments; `op run` puts the values only in the child's environment.
+    /// A mock `op inject` resolves the item's `op://` references (its vault in
+    /// them) from standard input; the child gets the values on its own
+    /// standard input, whatever characters they have. They are in no
+    /// argument and no environment.
     #[cfg(unix)]
     #[test]
-    fn op_run_gets_references_in_its_environment() {
+    fn op_values_reach_the_child_on_stdin_only() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let op = dir.path().join("op");
         std::fs::write(&op, r#"#!/usr/bin/env python3
+import os, sys
+assert sys.argv[1:] == ['inject'], sys.argv
+assert 'CU_BWU_CHILD' not in os.environ
+text = sys.stdin.read()
+assert '{{ op://vid/item1/username }}' in text and '{{ op://vid/item1/password }}' in text, text
+sys.stdout.write(text.replace('{{ op://vid/item1/username }}', 'alice').replace('{{ op://vid/item1/password }}', 'p"\\ {{x}} >\nend'))
+"#).unwrap();
+        let me = dir.path().join("me");
+        std::fs::write(&me, r#"#!/usr/bin/env python3
 import json, os, sys
-args = sys.argv[1:]
-assert args[:2] == ['run', '--'], args
-assert not any('op://' in a or '--env' == a or '--vault' == a for a in args), args
-assert os.environ['CU_BWU_USER'] == 'op://vid/item1/username'
-assert os.environ['CU_BWU_PW'] == 'op://vid/item1/password'
-assert os.environ.get('CU_BWU_CHILD') == '1'
+given = json.load(sys.stdin)
+assert given == {'CU_BWU_USER': 'alice', 'CU_BWU_PW': 'p"\\ {{x}} >\nend'}, given
+assert os.environ['CU_BWU_CHILD'] == '1' and os.environ['CU_BWU_STDIN'] == '1'
+assert 'OP_SERVICE_ACCOUNT_TOKEN' not in os.environ
+assert not any('alice' in v or '{{x}}' in v for v in [*os.environ.values(), *sys.argv])
+assert sys.argv[1:] == ['--json', 'auth', 'login', '--1password'], sys.argv
 print(json.dumps({'success': True, 'data': {'signedIn': True, 'filled': ['username', 'password']}, 'error': None}))
 "#).unwrap();
-        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o700)).unwrap();
+        for script in [&op, &me] {
+            std::fs::set_permissions(script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let p = Prepared {
             manager: Manager::OnePassword,
             tool: op,
@@ -1900,6 +2049,19 @@ print(json.dumps({'success': True, 'data': {'signedIn': True, 'filled': ['userna
             run_login_phases(&p, &["auth".into(), "login".into(), "--1password".into()]).unwrap();
         assert!(r.success, "{:?}", r.error);
         assert_eq!(r.data.unwrap()["signedIn"], true);
+    }
+
+    #[test]
+    fn values_that_did_not_arrive_are_an_error_that_quotes_nothing() {
+        let got = given_values(&br#"{"CU_BWU_PW":"hunter2"}"#[..]).unwrap();
+        assert_eq!(got[PASS], "hunter2");
+        for bad in [&b""[..], br#"{"CU_BWU_PW":"hunter2""#] {
+            let e = format!("{:?}", given_values(bad).unwrap_err());
+            assert!(
+                e.contains("did not arrive") && !e.contains("hunter2"),
+                "{e}"
+            );
+        }
     }
 
     // One test: both halves set and clear the same process-wide variables.

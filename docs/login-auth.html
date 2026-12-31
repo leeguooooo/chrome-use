@@ -212,7 +212,7 @@
 
       <h2>用 1Password 登录</h2>
       <p><code>auth login --1password</code> 做的事和 <code>--bwu</code> 一样，只是值从 1Password 取：选账号的规则和 <code>--item</code>、<code>--totp</code>、<code>--no-submit</code>、登录后再取动态码、<code>signedIn</code> 确认都相同（不支持 <code>_autotype</code>：登录前不读取条目）。每个主机上次登录成功的条目记在 <code>~/.chrome-use/1password-items.json</code>。1Password 不能交出 passkey，<code>--passkey</code> 只能配 <code>--bwu</code>。</p>
-      <p>它直接调用 PATH 里的官方 1Password 命令行 <code>op</code>：<code>op item list --categories Login --format json</code> 列出登录条目（不含值），chrome-use 留下网址属于当前网站的那些；再用 <code>op run -- chrome-use …</code> 启动子进程，环境变量里放 <code>op://&lt;库&gt;/&lt;条目&gt;/username</code>、<code>…/password</code>，要验证码时再放 <code>…/one-time password?attribute=otp</code>，值只进子进程。<code>op</code> 经 1Password App 登录（可能弹窗确认），或用 <code>OP_SERVICE_ACCOUNT_TOKEN</code>。条目没有一次性密码字段时，会停在验证码那一步。</p>
+      <p>它直接调用 PATH 里的官方 1Password 命令行 <code>op</code>：<code>op item list --categories Login --format json</code> 列出登录条目（不含值），chrome-use 留下网址属于当前网站的那些；再用 <code>op inject</code> 经管道取出 <code>op://&lt;库&gt;/&lt;条目&gt;/username</code>、<code>…/password</code>，要验证码时再取 <code>…/one-time password?attribute=otp</code>，负责填写的子进程从标准输入拿到值，不进环境变量。<code>op</code> 经 1Password App 登录（可能弹窗确认），或用 <code>OP_SERVICE_ACCOUNT_TOKEN</code>。条目没有一次性密码字段时，会停在验证码那一步。</p>
       <div class="du-code">
         <div class="du-code-head">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>

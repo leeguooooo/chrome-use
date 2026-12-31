@@ -139,8 +139,9 @@ chrome-use auth login --bwu --totp --item <id> # only the current authenticator 
   case). Ask the user when it is unclear which account they mean; an item it
   cannot tell apart is never picked.
 - **Values never pass through you.** chrome-use runs itself again under
-  `bwu run`, which logs the read and hands the values to that child process
-  only. Each phase may ask the user for Touch ID (not for items in a
+  `bwu run --stdin`, which logs the read and writes the values to that child's
+  standard input only. An older bwu puts them in its environment instead, and a
+  warning says so: tell the user to run `bwu upgrade`. Each phase may ask the user for Touch ID (not for items in a
   `reveal_folders` folder); a user who set `bwu config set require_touch_id
   false` has chosen unattended runs, and it does not ask at all. The response
   names which steps were filled, never the values.
@@ -154,7 +155,7 @@ chrome-use auth login --bwu --totp --item <id> # only the current authenticator 
 - **The password stays out of reach.** While the typed password is still in the login page, commands that could read it back fail with `login_guard: …`: page scripts (`eval`, `site`), `--reveal-values`, `expect value`, `pdf`, raw HTML, the `value` attribute (also in a selector such as `input[value^=a]`), `network request` details, HAR export and the CDP address. `screenshot` works while the field shows dots and is refused once the page shows the password in plain text; recordings and the live view skip those moments. `snapshot`, `click`, `fill` and `wait` keep working, with every field value masked. This ends by itself once the field is gone. When the site did not accept the login, empty the password field (`clear <ref>`) or `reload` first. Bodies of requests sent from the login page are not recorded until that page is replaced or reloaded. The guard belongs to this session's daemon: it does not stop another debugger attached to the browser, a trace started before the login, a script that was already in the page, or a page that keeps the password in its own script after the field is gone.
 
 Default password login fetches TOTP only after a code field appears, then continues
-once with the same vault item and origin. Each phase uses an audited `bwu run`;
+once with the same vault item and origin. Each phase uses an audited `bwu run --stdin`;
 authorization may be requested again for the code. On an existing authenticator
 challenge, use `chrome-use auth login --bwu --totp --item <id|name>` to read only
 TOTP, without replaying username/password or the item's `_autotype` sequence.
@@ -379,9 +380,9 @@ chrome-use auth login --1password --totp --item <id>
 
 It uses the official `op` CLI on PATH: `op item list --categories Login`
 (no values; chrome-use keeps the items with a website on the page's site),
-then `op run -- chrome-use …` with `op://<vault>/<item>/username`,
-`…/password` and `…/one-time password?attribute=otp` references in the
-child's environment. Unless `op` runs with `OP_SERVICE_ACCOUNT_TOKEN`, an
+then `op inject`, which resolves `op://<vault>/<item>/username`, `…/password`
+and `…/one-time password?attribute=otp` over a pipe to the child that fills
+the page. Unless `op` runs with `OP_SERVICE_ACCOUNT_TOKEN`, an
 approval in the 1Password app may appear on the user's Mac; wait for it rather
 than retrying, and tell the user if it times out. An item without a one-time
 password field stops at the code step.

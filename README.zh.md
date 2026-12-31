@@ -603,7 +603,7 @@ chrome-use --allow-focus-recovery click @e1
 密码还留在登录页上时，可能把它读回来的命令会报 `login_guard: …`：页面脚本（`eval`、`site`）、`--reveal-values`、`expect value`、`pdf`、原始 HTML、`value` 属性（包括 `input[value^=a]` 这样的选择器）、`network request` 详情、导出 HAR 和 CDP 地址。密码框显示圆点时 `screenshot` 照常能用，页面把密码显示成明文时才拒绝；录屏和实时画面会跳过登录这一段。`snapshot`、`click`、`fill`、`wait` 照常能用，但所有输入框的值都会遮住。密码框消失后自动解除。网站没接受登录时，先清空密码框（`clear <ref>`）或 `reload`。从登录页发出的请求正文不会被记录，直到这个页面被替换或重新载入。这层保护只在当前会话的守护进程里有效，拦不住另外连到浏览器的调试器、登录前就开始的 trace、登录前就在页面里的脚本，也拦不住密码框消失后仍把密码留在自己脚本里的页面。
 
 默认密码登录会等验证码框出现后再取 TOTP，使用同一个密码库条目和来源继续一次。
-每一步都通过 `bwu run` 读取并记录审计，因此取动态码时可能再次要求授权。
+每一步都通过 `bwu run --stdin` 读取并记录审计，因此取动态码时可能再次要求授权。值不进环境变量；旧版 bwu 不支持 `--stdin`，仍走环境变量并给出警告，运行 `bwu upgrade` 即可。
 已经停在身份验证器验证页时，用 `chrome-use auth login --bwu --totp --item <id|name>`
 只取动态码，不重填账号密码，也不执行条目的 `_autotype`。
 验证码框可能自动提交，所以 `--totp` 不能与 `--passkey` 或 `--no-submit` 同用。
@@ -638,7 +638,7 @@ chrome-use --session passkey-demo --launch snapshot -i
 `chrome-use auth login --1password` 用 1Password 做同样的事：选账号的规则、`--item`、`--totp`、`--no-submit`、登录后再取动态码、确认登录成功，都和 `--bwu` 一样。它直接调用 PATH 里的官方 1Password 命令行 `op`：
 
 - `op item list --categories Login --format json` 列出登录条目（不含值），chrome-use 留下网址属于当前网站的那些。
-- `op run -- chrome-use …` 启动子进程，环境变量里放 `op://<库>/<条目>/username`、`…/password`，要验证码时再放 `…/one-time password?attribute=otp`；值由 `op` 填进去，本进程看不到。
+- `op inject` 经管道取出 `op://<库>/<条目>/username`、`…/password`，要验证码时再取 `…/one-time password?attribute=otp`。负责填写的子进程从标准输入拿到值。值不进参数，也不进环境变量（同一用户的其他程序能读到环境变量）。
 
 `op` 照常登录：经 1Password App（可能弹窗确认），或用 `OP_SERVICE_ACCOUNT_TOKEN`。登录前不读取条目，所以 `_autotype` 只有 Bitwarden 支持；条目没有一次性密码字段时，会停在验证码那一步。1Password 不能交出 passkey，`--passkey` 只能配 `--bwu`。每个主机上次登录成功的条目记在 `~/.chrome-use/1password-items.json`，和 Bitwarden 的分开。
 

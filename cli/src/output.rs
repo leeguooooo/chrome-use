@@ -5827,7 +5827,7 @@ Bitwarden Login Options:
                            or its sign-in frame's host, else the matches are
                            listed)
   --1password              Use 1Password instead, through the official `op` CLI
-                           on PATH (`op item list`, then `op run`). Same options
+                           on PATH (`op item list`, `op inject`). Same options
                            except --passkey (1Password cannot hand out passkeys;
                            keep those in Bitwarden) and _autotype
   --passkey                Sign in with a vault passkey in --launch mode (bwu 0.9.0+)
@@ -5837,7 +5837,7 @@ Bitwarden Login Options:
   --no-submit              Fill only; skip TOTP and passkey authenticators
                            Cannot be combined with --passkey or --totp
   Default login fetches TOTP after a code field appears (a second bwu run, or
-  op run with --1password, possibly a second authorization). Rejected codes are
+  op inject with --1password, possibly a second authorization). Rejected codes are
   never retried automatically. Store the authenticator setup key in the
   Bitwarden login (1Password: its one-time password field), not just its password.
   Pending verification returns needs + next and leaves the page in place.
