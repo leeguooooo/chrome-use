@@ -27704,6 +27704,29 @@ fn auth_url_is_sign_in(url: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// A caller that named the origin (`--origin`) named the frame of the form with
+/// it, or none (`Some("")`): a form that is elsewhere now gets nothing. Only a
+/// code may also go into the page itself, whose origin was named as well.
+fn expect_auth_frame(
+    want: Option<&str>,
+    have: Option<&str>,
+    code_only: bool,
+) -> Result<(), String> {
+    let have = have.unwrap_or_default();
+    let place = |o: &str| match o {
+        "" => "on the page itself".to_string(),
+        o => format!("in a frame of {o}"),
+    };
+    match want {
+        Some(want) if want != have && !(code_only && have.is_empty()) => Err(format!(
+            "the sign-in form is {} now, not {}. Nothing was filled",
+            place(have),
+            place(want)
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// `auth login --bwu`, the half that runs under `bwu run`: the values arrive
 /// in the command (read from the environment and dropped by the CLI), the
 /// tab is the one the CLI picked the account for, and nothing navigates.
@@ -27730,6 +27753,8 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
     let otp = text("otp");
     let defer_otp = cmd["deferOtp"].as_bool().unwrap_or(false);
     let totp_only = cmd["totpOnly"].as_bool().unwrap_or(false);
+    // `--check`: say where the form is; no value came along and none is typed.
+    let check_only = cmd["checkOnly"].as_bool().unwrap_or(false);
     let item = text("item").unwrap_or_default();
     let origin = text("origin").ok_or("auth login --bwu: missing origin")?;
     let custom: HashMap<String, String> = cmd
@@ -27999,6 +28024,10 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                 Err(_) => {}
             }
         }
+        if check_only {
+            return Ok(());
+        }
+        expect_auth_frame(cmd["expectFrame"].as_str(), scope.frame_origin.as_deref(), totp_only)?;
         // The origin the fields must stay on: the frame's own in a frame.
         let here = scope.frame_origin.clone().unwrap_or_else(|| origin.clone());
         let here = here.as_str();
@@ -28319,6 +28348,13 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                      confirm, or open the site's sign-in page first if you meant to switch \
                      accounts.",
         }));
+    }
+    if check_only {
+        let mut out = json!({ "checked": true });
+        if let Some(frame) = &scope.frame_origin {
+            out["frame"] = json!(frame);
+        }
+        return Ok(out);
     }
     if filled.is_empty() && passkey_state != "used" && needs.is_none() {
         return Err("auth login --bwu: found no login field on this page to fill".to_string());
@@ -30915,6 +30951,19 @@ mod tests {
                 "{action}"
             );
         }
+    }
+
+    #[test]
+    fn a_form_elsewhere_than_the_caller_was_told_gets_nothing() {
+        let (a, b) = ("https://id.a.example", "https://b.a.example");
+        assert!(expect_auth_frame(None, Some(a), false).is_ok());
+        assert!(expect_auth_frame(Some(""), None, false).is_ok());
+        assert!(expect_auth_frame(Some(a), Some(a), false).is_ok());
+        assert!(expect_auth_frame(Some(a), Some(b), false).is_err());
+        assert!(expect_auth_frame(Some(a), Some(b), true).is_err());
+        assert!(expect_auth_frame(Some(""), Some(b), true).is_err());
+        assert!(expect_auth_frame(Some(a), None, false).is_err());
+        assert!(expect_auth_frame(Some(a), None, true).is_ok());
     }
 
     /// #449: credentials go into a child frame only when it is the same site

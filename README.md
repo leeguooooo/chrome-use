@@ -714,7 +714,9 @@ the page; one that did not is replaced by a click on the form's sign-in button.
 While the typed password is still in the login page, commands that could read it back fail with `login_guard: …`: page scripts (`eval`, `site`), `--reveal-values`, `expect value`, `pdf`, raw HTML, the `value` attribute (also in a selector such as `input[value^=a]`), `network request` details, HAR export and the CDP address. `screenshot` works while the field shows dots and is refused once the page shows the password in plain text; recordings and the live view skip those moments. `snapshot`, `click`, `fill` and `wait` keep working, with every field value masked. This ends by itself once the field is gone. When the site did not accept the login, empty the password field (`clear <ref>`) or `reload` first. Bodies of requests sent from the login page are not recorded until that page is replaced or reloaded. The guard belongs to this session's daemon: it does not stop another debugger attached to the browser, a trace started before the login, a script that was already in the page, or a page that keeps the password in its own script after the field is gone.
 
 Default password login fetches TOTP only after a code field appears, then continues
-once with the same vault item and origin. Each phase uses an audited `bwu run`;
+once with the same vault item and origin. Each phase uses an audited `bwu run --stdin`,
+which keeps the values out of the environment (a bwu without it still uses the
+environment and prints a warning: run `bwu upgrade`);
 authorization may be requested again for the code. On an existing authenticator
 challenge, use `chrome-use auth login --bwu --totp --item <id|name>` to read only
 TOTP, without replaying username/password or the item's `_autotype` sequence.
@@ -741,6 +743,9 @@ expires, inspect the page and use `--totp` on its authenticator challenge.
 | `--totp` | Fill and submit only the current TOTP challenge; read no password |
 | `--passkey` | Sign in with a vault passkey in `--launch` mode |
 | `--no-submit` | Fill only; skips TOTP and passkey authenticators; incompatible with `--passkey` and `--totp` |
+| `--check` | Fill nothing: print where the login form is (`origin`, `frame`) and which login would be used (`item`, `name`), or the `candidates` |
+| `--origin <origin>` | Go on only if the tab is still on this origin, and the form is in no frame of another origin |
+| `--frame <origin>` | With `--origin`: the form is in a frame of this origin, as `--check` said |
 
 ```bash
 chrome-use open https://github.com/login
@@ -761,9 +766,10 @@ confirmation. It uses the official 1Password CLI, `op`, on PATH:
 
 - `op item list --categories Login --format json` lists the Login items (no
   values); chrome-use keeps those with a website on the page's site.
-- `op run -- chrome-use …` starts the child with `op://<vault>/<item>/username`,
-  `…/password` and, for a code, `…/one-time password?attribute=otp` in its
-  environment; `op` puts the values there, so this process never sees them.
+- `op inject` resolves `op://<vault>/<item>/username`, `…/password` and, for a
+  code, `…/one-time password?attribute=otp` over a pipe, and the child that fills
+  the page gets the values on its standard input. They are never in arguments or
+  in an environment, which other programs of the same user can read.
 
 `op` signs in as usual: through the 1Password app (which may ask for approval),
 or with `OP_SERVICE_ACCOUNT_TOKEN`. The item is not read before the login, so

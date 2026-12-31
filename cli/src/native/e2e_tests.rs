@@ -9232,6 +9232,46 @@ async fn e2e_auth_login_bwu_fails_when_the_form_stays() {
     .await;
 }
 
+/// `--check` finds the form, types nothing and leaves no trace on the page.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_check_only_types_nothing() {
+    let (base_url, _server) = start_bwu_confirm_server().await;
+    let mut state = DaemonState::new();
+    let launch = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&launch);
+    let open = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": format!("{base_url}/stays") }),
+        &mut state,
+    )
+    .await;
+    assert_success(&open);
+    let check = Box::pin(execute_command(
+        &json!({ "id": "3", "action": "auth_login_bwu", "checkOnly": true, "origin": base_url }),
+        &mut state,
+    ))
+    .await;
+    assert_success(&check);
+    assert_eq!(get_data(&check), &json!({ "checked": true }), "{check}");
+    assert_evaluate(
+        &mut state,
+        "4",
+        "[...document.querySelectorAll('input')].map((e) => e.value).join('')",
+        json!(""),
+    )
+    .await;
+    let other = Box::pin(execute_command(
+        &json!({ "id": "5", "action": "auth_login_bwu", "checkOnly": true, "origin": "https://other.example" }),
+        &mut state,
+    ))
+    .await;
+    assert_eq!(other["success"], false, "{other}");
+}
+
 /// #482: an Enter the page never saw is replaced by the sign-in button, and
 /// the login is reported with the evidence that it went through.
 #[tokio::test]
@@ -10058,6 +10098,47 @@ async fn framed_bwu_login(isolate: bool) {
         data["url"].as_str().unwrap_or_default().ends_with("/home"),
         "{data}"
     );
+}
+
+/// The caller was told where the form is: one that is in another frame since
+/// then, or in a frame at all, gets nothing.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_stays_in_the_frame_that_was_named() {
+    let (origin, frame_port, _server, _frame_server) = start_framed_login_servers(100).await;
+    let frame = format!("http://idmsa.test.localhost:{frame_port}");
+    let mut state = DaemonState::new();
+    let launch = json!({ "id": "1", "action": "launch", "headless": true });
+    assert_success(&execute_command(&launch, &mut state).await);
+    let open = json!({ "id": "n", "action": "navigate", "url": format!("{origin}/login") });
+    assert_success(&execute_command(&open, &mut state).await);
+    let check =
+        json!({ "id": "c", "action": "auth_login_bwu", "checkOnly": true, "origin": origin });
+    let check = Box::pin(execute_command(&check, &mut state)).await;
+    assert_eq!(get_data(&check)["frame"], json!(frame), "{check}");
+    for named in ["", "http://other.test.localhost:1", frame.as_str()] {
+        let login = Box::pin(execute_command(
+            &json!({
+                "id": "l", "action": "auth_login_bwu", "origin": origin, "item": "e2e",
+                "username": "user@example.com", "password": "super-secret", "expectFrame": named,
+            }),
+            &mut state,
+        ))
+        .await;
+        if named == frame {
+            // The form was still empty: the username went in first.
+            assert_success(&login);
+            assert_eq!(
+                get_data(&login)["filled"],
+                json!(["username", "password"]),
+                "{login}"
+            );
+        } else {
+            let error = login["error"].as_str().unwrap_or_default();
+            assert!(error.contains("Nothing was filled"), "{login}");
+            assert!(error.contains(&frame), "{login}");
+        }
+    }
 }
 
 #[tokio::test]
