@@ -1011,10 +1011,18 @@ impl SessionSetup {
         session_id: String,
         session_identifier: String,
     ) -> String {
+        self.track_init_script(source, HashMap::from([(session_id, session_identifier)]))
+    }
+
+    /// Record a script with the sessions it is registered in so far: none for
+    /// a connection that has no page yet.
+    fn track_init_script(
+        &mut self,
+        source: String,
+        session_identifiers: HashMap<String, String>,
+    ) -> String {
         self.next_init_script_handle += 1;
         let identifier = format!("init-script-{}", self.next_init_script_handle);
-        let mut session_identifiers = HashMap::new();
-        session_identifiers.insert(session_id, session_identifier);
         self.init_scripts.push(InitScriptSetup {
             identifier: identifier.clone(),
             source,
@@ -3048,6 +3056,7 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             }
         }
 
+        let mut first_tab = None;
         if let Some(ref mut mgr) = state.browser {
             // With no current tab (#507) nothing is opened behind the
             // caller's back: only `tab new` opens a tab.
@@ -3056,6 +3065,16 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                 && !closes_a_named_tab(cmd)
             {
                 let _ = mgr.ensure_page().await;
+                first_tab = mgr.active_target_id().ok().map(str::to_string);
+            }
+        }
+        // Connecting applies stealth and the init scripts to the page it
+        // finds. A tab opened only now has neither, so it gets them before
+        // the command can load anything in it.
+        if let Some(target) = first_tab {
+            state.pending_new_tab_setup.insert(target);
+            if let Err(e) = Box::pin(finish_pending_tab_setup(state)).await {
+                return error_response(&id, &e);
             }
         }
 
@@ -4944,6 +4963,12 @@ async fn apply_launch_init_scripts(state: &mut DaemonState, base: SessionSetup) 
         return;
     };
     let Ok(session_id) = mgr.active_session_id().map(str::to_string) else {
+        // No page yet: the first tab gets them from `apply_session_setup`.
+        for source in sources {
+            state
+                .session_setup
+                .track_init_script(source, HashMap::new());
+        }
         return;
     };
     let mut registered = Vec::with_capacity(sources.len());

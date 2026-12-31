@@ -388,6 +388,7 @@ impl Fake {
                     _ => json!({"result": {"type": "number", "value": 1}}),
                 }
             }
+            "Page.addScriptToEvaluateOnNewDocument" => json!({"identifier": "1"}),
             "Page.createIsolatedWorld" => json!({"executionContextId":42}),
             "Page.getFrameTree" => {
                 let session = req.get("sessionId").and_then(Value::as_str);
@@ -446,12 +447,23 @@ struct Daemon {
 
 impl Daemon {
     fn start(session: &str, cdp: &str, relay_mode: bool) -> Self {
-        Self::start_with(session, cdp, relay_mode, true)
+        Self::start_with(session, cdp, relay_mode, true, None)
+    }
+
+    /// On the relay, with `feature` in `AGENT_BROWSER_ENABLE`.
+    fn start_enabling(session: &str, cdp: &str, feature: &str) -> Self {
+        Self::start_with(session, cdp, true, true, Some(feature))
     }
 
     /// `daemon_cdp: false` starts the daemon without `AGENT_BROWSER_CDP`, as
     /// a daemon spawned for an auto-discovered relay runs.
-    fn start_with(session: &str, cdp: &str, relay_mode: bool, daemon_cdp: bool) -> Self {
+    fn start_with(
+        session: &str,
+        cdp: &str,
+        relay_mode: bool,
+        daemon_cdp: bool,
+        enable: Option<&str>,
+    ) -> Self {
         let home = tempfile::tempdir().unwrap();
         let sock = tempfile::Builder::new()
             .prefix("cua")
@@ -481,6 +493,9 @@ impl Daemon {
             // the test host.
             c.env_remove("AGENT_BROWSER_CDP")
                 .env("AGENT_BROWSER_EXECUTABLE_PATH", "/usr/bin/false");
+        }
+        if let Some(feature) = enable {
+            c.env("AGENT_BROWSER_ENABLE", feature);
         }
         d.child = c
             .env("AGENT_BROWSER_DAEMON", "1")
@@ -670,7 +685,7 @@ fn relay_profile() -> Vec<Tab> {
 #[test]
 fn a_daemon_without_a_browser_still_lists_tabs() {
     let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
-    let d = Daemon::start_with("at-nobrowser", &url, true, false);
+    let d = Daemon::start_with("at-nobrowser", &url, true, false, None);
     let mark = fake.mark();
     let mut command = Command::new(BIN);
     let out = d
@@ -1302,6 +1317,34 @@ fn a_fresh_session_force_closes_a_blank_tab_and_opens_none() {
     // The session still gets its own tab once it needs one.
     d.ok(&["tab", "new", "https://mine.example/"]);
     assert!(fake.0.lock().unwrap().created > 0);
+}
+
+/// The first tab opened after such a close gets what connecting would have
+/// given it: the stealth patch and the `--enable` scripts.
+#[test]
+fn the_first_tab_after_a_close_only_connect_is_set_up() {
+    let (fake, url) = Fake::start(true, profile_with_blank(false), CAPS_0534);
+    fake.0.lock().unwrap().attaches_blank = true;
+    let d = Daemon::start_enabling("at-blank-setup", &url, "react-devtools");
+    d.ok(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+
+    d.json(&["eval", "1"]);
+    let log = fake.since(0);
+    let at = |what: &str, found: &dyn Fn(&str, &Value) -> bool| {
+        log.iter()
+            .position(|(m, p)| found(m, p))
+            .unwrap_or_else(|| panic!("no {what}: {log:?}"))
+    };
+    let created = at("createTarget", &|m, _| m == "Target.createTarget");
+    let stealth = at("stealth", &|m, _| m == "Emulation.setAutomationOverride");
+    let hook = at("react hook", &|m, p| {
+        m == "Page.addScriptToEvaluateOnNewDocument"
+            && p["source"]
+                .as_str()
+                .is_some_and(|s| s.contains("__REACT_DEVTOOLS_GLOBAL_HOOK__"))
+    });
+    assert!(created < stealth && stealth < hook, "{log:?}");
 }
 
 /// #1040 with an extension that refuses blank tabs: one it already holds is
