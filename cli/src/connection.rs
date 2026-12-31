@@ -3423,6 +3423,15 @@ pub(crate) fn is_internal(cmd: &Value) -> bool {
     cmd.get("_internal").and_then(Value::as_bool) == Some(true)
 }
 
+/// How to get past a running daemon of another build with the same version,
+/// which the CLI does not replace on its own.
+fn restart_daemon_advice(session: &str) -> String {
+    format!(
+        "end that session with `chrome-use session stop {session}` (this closes the tabs it \
+         opened) and run the command again, or use another --session."
+    )
+}
+
 /// Guard direct commands and batch steps at their common send point.
 /// Different builds can share the same version string.
 fn expected_tab_filters(cmd: &Value, session: &str) -> Result<Option<Value>, String> {
@@ -3436,7 +3445,8 @@ fn expected_tab_filters(cmd: &Value, session: &str) -> Result<Option<Value>, Str
     if !crate::upgrade_handoff::daemon_supports_tab_list_filters(session) {
         return Err(format!(
             "tab list --all: the daemon for session '{session}' does not advertise tab-list-filters. \
-             Name the existing browser with --cdp or retry after that session ends."
+             Name the existing browser with --cdp, or {}",
+            restart_daemon_advice(session)
         ));
     }
     Ok(Some(filter.to_json()))
@@ -3493,7 +3503,8 @@ pub fn send_command(mut cmd: Value, session: &str) -> Result<Response, String> {
 
     if cmd["action"] == "script" {
         let supported = crate::upgrade_handoff::daemon_supports_tab_list_filters(session);
-        crate::native::script::guard_tab_filters(&mut cmd, supported)?;
+        crate::native::script::guard_tab_filters(&mut cmd, supported)
+            .map_err(|e| format!("{e} To run it, {}", restart_daemon_advice(session)))?;
     }
     let expected_filters = expected_tab_filters(&cmd, session)?;
 

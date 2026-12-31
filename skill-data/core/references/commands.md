@@ -539,8 +539,9 @@ Use nonblank text without a leading hyphen.
 Pass a bare hostname to `--host`. For example, `docs.example` includes
 `www.docs.example` and excludes `baddocs.example`. Use `--owner self` for
 this session's created or adopted tabs, `--owner session` for other sessions
-and `--owner user` for tabs classified as the user's. Check `ownershipNote`
-when the relay cannot confirm other sessions' tabs. A passive listing can
+and `--owner user` for tabs classified as the user's. When the extension does
+not say which tabs belong to sessions, `--owner` is refused and an unfiltered
+listing carries `ownershipNote`. `--host` also takes an IP address. A passive listing can
 identify an adoption from this session's record when the browser and target
 match. It reports `ownership: adopted` without assigning a session tab ref.
 

@@ -97,8 +97,8 @@ pub(crate) fn guard_tab_filters(cmd: &mut Value, supported: bool) -> Result<(), 
     }
     if !supported {
         return Err(
-            "script: the daemon does not advertise tab-list-filters. Use a compatible session \
-             for JavaScript, nested scripts or filtered tab listings."
+            "script: this session's daemon is from another build and does not advertise \
+             tab-list-filters, which JavaScript, nested scripts and filtered tab listings need."
                 .into(),
         );
     }
