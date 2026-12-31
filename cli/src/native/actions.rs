@@ -1077,6 +1077,9 @@ pub struct DaemonState {
     pub inspect_server: Option<InspectServer>,
     pub routes: Arc<RwLock<Vec<RouteEntry>>>,
     pub tracked_requests: super::tracked_requests::TrackedRequests,
+    /// Passwords a vault login typed that may still be on their page: what
+    /// could read them back is refused meanwhile.
+    pub login_guard: super::login_guard::LoginGuard,
     pub request_tracking: bool,
     /// The last `tab select` / `tab adopt` whose liveness probe never answered,
     /// as (what the caller asked for, when). A tab-gone error after one of these
@@ -1248,6 +1251,7 @@ impl DaemonState {
             policy: ActionPolicy::load_if_exists(),
             pending_confirmation: None,
             site_policy_cache: None,
+            login_guard: Default::default(),
             site_session_allow: Vec::new(),
             site_session_allow_kinds: Vec::new(),
             har_recording: false,
@@ -1930,6 +1934,7 @@ impl DaemonState {
         let mut destroyed_targets: Vec<String> = Vec::new();
         let mut attached_iframe_sessions: Vec<(String, String)> = Vec::new();
         let mut detached_iframe_sessions: Vec<String> = Vec::new();
+        let withhold_bodies = self.login_guard.open();
 
         loop {
             match rx.try_recv() {
@@ -2181,12 +2186,13 @@ impl DaemonState {
                                         .unwrap_or(0.0);
                                     let request_headers =
                                         har_extract_headers(request.get("headers"));
-                                    let post_data = request
-                                        .get("postData")
-                                        .and_then(|v| v.as_str())
-                                        .map(String::from);
-                                    let request_body_size =
-                                        post_data.as_ref().map(|s| s.len() as i64).unwrap_or(0);
+                                    let post_data = request_body(request, withhold_bodies);
+                                    // Not the length either: it is the password's.
+                                    let request_body_size = match &post_data {
+                                        Some(_) if withhold_bodies => -1,
+                                        Some(s) => s.len() as i64,
+                                        None => 0,
+                                    };
                                     let resource_type = event
                                         .params
                                         .get("type")
@@ -2231,10 +2237,7 @@ impl DaemonState {
                                         timestamp,
                                         resource_type,
                                         request_id,
-                                        post_data: request
-                                            .get("postData")
-                                            .and_then(|v| v.as_str())
-                                            .map(String::from),
+                                        post_data: request_body(request, withhold_bodies),
                                         status: None,
                                         response_headers: None,
                                         mime_type: None,
@@ -3332,6 +3335,20 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         };
         if let Err(error) = validate_confirmation_target(&binding, state).await {
             return error_response(&id, &error);
+        }
+    }
+
+    // A vault login's password may still be in the page: nothing that could
+    // read it back runs until it is gone.
+    if state.login_guard.open() || super::login_guard::guards(action, cmd) {
+        Box::pin(refresh_login_guard(state)).await;
+        let target = state
+            .browser
+            .as_ref()
+            .and_then(|m| m.active_target_id().ok());
+        if let Some(refusal) = super::login_guard::refusal(&state.login_guard, action, cmd, target)
+        {
+            return error_response(&id, &refusal);
         }
     }
 
@@ -20317,6 +20334,14 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
     // `auth login --bwu` carries several (username, password, code, custom
     // fields) in `secrets`.
     let secrets = command_secrets(cmd);
+    // While a vault login's password may still be in the page, every field
+    // reads as sensitive ("show password" turns it into a plain text field).
+    if state.login_guard.open() {
+        // Bodies sent during the login are recorded (withheld) first.
+        state.drain_cdp_events_background().await;
+        Box::pin(refresh_login_guard(state)).await;
+    }
+    let login_open = state.login_guard.open();
     let requested = cmd["_clearExtensionFrames"]
         .as_bool()
         .unwrap_or_else(super::browser::clear_extension_frames_enabled);
@@ -20342,7 +20367,7 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
         }
         out
     };
-    if secrets.is_empty() {
+    if secrets.is_empty() && !login_open {
         return Box::pin(run).await;
     }
     let mut out = super::sensitive::SECRET_COMMAND
@@ -20350,6 +20375,24 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
         .await;
     super::sensitive::scrub_value(&mut out, &secrets);
     out
+}
+
+/// Settle the typed vault passwords that are off their page by now.
+async fn refresh_login_guard(state: &mut DaemonState) {
+    if let Some(mgr) = state.browser.as_ref() {
+        super::login_guard::refresh(&mut state.login_guard, mgr).await;
+    }
+}
+
+/// A request's body for the request log and HAR, or a note in its place while
+/// a vault login's password may be in it.
+fn request_body(request: &Value, withhold: bool) -> Option<String> {
+    let body = request.get("postData").and_then(Value::as_str);
+    if withhold {
+        let sent = body.is_some() || request["hasPostData"] == true;
+        return sent.then(|| super::login_guard::WITHHELD_BODY.to_string());
+    }
+    body.map(String::from)
 }
 
 /// The values a `"secret": true` command must never echo: `value` (`fill
@@ -28039,6 +28082,28 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                     code_pending = true;
                 }
                 continue;
+            }
+            // Before it is typed, so a command cancelled in between is
+            // covered too.
+            if step != "username" {
+                if let (Some(n), Ok(target)) = (scope.marked_node(&tag), mgr.active_target_id()) {
+                    state.login_guard.add(super::login_guard::FilledSecret {
+                        target_id: target.to_string(),
+                        frame_session: (scope.session_id != session_id)
+                            .then(|| scope.session_id.clone()),
+                        frame_id: scope.frame_id.clone(),
+                        loader_id: super::login_guard::loader_id(
+                            &mgr.client,
+                            &scope.session_id,
+                            scope.frame_id.as_deref(),
+                        )
+                        .await
+                        .ok()
+                        .flatten(),
+                        node: n.node,
+                        open: true,
+                    });
+                }
             }
             match auth_fill(&mgr.client, &scope, &state.ref_map, &state.iframe_sessions, &sel, value).await {
                 Ok(()) => {}

@@ -151,6 +151,8 @@ chrome-use auth login --bwu --totp --item <id> # only the current authenticator 
   that appears after submitting gets the item's TOTP, and so does a page that
   asks only for the code (run it again there, e.g. after choosing "use your
   authenticator app"). A site that submits the code by itself is fine.
+- **The password stays out of reach.** While the typed password is still in the login page, commands that could read it back fail with `login_guard: …`: page scripts (`eval`, `site`), `screenshot`, `pdf`, raw HTML, the `value` attribute, `network request` details, HAR export and the CDP address. `snapshot`, `click`, `fill` and `wait` keep working, with every field value masked. This ends by itself once the page is left. When the site did not accept the login, empty the password field (`clear <ref>`) or `reload` first. Bodies of requests sent during the login are not recorded at all. The guard belongs to this session's daemon: it does not stop another debugger attached to the browser or a script that was already in the page.
+
 Default password login fetches TOTP only after a code field appears, then continues
 once with the same vault item and origin. Each phase uses an audited `bwu run`;
 authorization may be requested again for the code. On an existing authenticator

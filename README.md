@@ -711,6 +711,8 @@ takes only the one beside the password field, never a site search box. It
 checks that its Enter reached
 the page; one that did not is replaced by a click on the form's sign-in button.
 
+While the typed password is still in the login page, commands that could read it back fail with `login_guard: …`: page scripts (`eval`, `site`), `screenshot`, `pdf`, raw HTML, the `value` attribute, `network request` details, HAR export and the CDP address. `snapshot`, `click`, `fill` and `wait` keep working, with every field value masked. This ends by itself once the page is left. When the site did not accept the login, empty the password field (`clear <ref>`) or `reload` first. Bodies of requests sent during the login are not recorded at all. The guard belongs to this session's daemon: it does not stop another debugger attached to the browser or a script that was already in the page.
+
 Default password login fetches TOTP only after a code field appears, then continues
 once with the same vault item and origin. Each phase uses an audited `bwu run`;
 authorization may be requested again for the code. On an existing authenticator

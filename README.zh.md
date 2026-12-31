@@ -600,6 +600,8 @@ chrome-use --allow-focus-recovery click @e1
 并说明页面现在是什么样。表单消失后落到验证页（地址路径里有 `verify`、`challenge`、`checkpoint`、
 `captcha`、`2fa` 或 `mfa`，比如手机验证）也算没确认，会写出落到的地址。认不出用户名框时，只在密码框旁边找文本框，不会填进站内搜索框。它会确认回车键确实到了页面上，没到就改点表单的登录按钮。
 
+密码还留在登录页上时，可能把它读回来的命令会报 `login_guard: …`：页面脚本（`eval`、`site`）、`screenshot`、`pdf`、原始 HTML、`value` 属性、`network request` 详情、导出 HAR 和 CDP 地址。`snapshot`、`click`、`fill`、`wait` 照常能用，但所有输入框的值都会遮住。离开登录页后自动解除。网站没接受登录时，先清空密码框（`clear <ref>`）或 `reload`。登录期间发出的请求正文不会被记录。这层保护只在当前会话的守护进程里有效，拦不住另外连到浏览器的调试器，也拦不住登录前就在页面里的脚本。
+
 默认密码登录会等验证码框出现后再取 TOTP，使用同一个密码库条目和来源继续一次。
 每一步都通过 `bwu run` 读取并记录审计，因此取动态码时可能再次要求授权。
 已经停在身份验证器验证页时，用 `chrome-use auth login --bwu --totp --item <id|name>`

@@ -61,6 +61,7 @@ pub(crate) mod relay_targets;
 #[allow(dead_code)]
 pub mod screenshot;
 pub mod semantic_locator;
+pub mod login_guard;
 pub mod sensitive;
 pub mod site_policy;
 
