@@ -9,7 +9,8 @@
 //!
 //! Limits: the record lives in this daemon. It does not cover another session
 //! that takes the tab over, a daemon that was restarted, a debugger attached
-//! before the login, or a script put into the page earlier.
+//! before the login, or a script put into the page earlier. Selectors on the
+//! `value` attribute are recognised by their text.
 
 use serde_json::{json, Value};
 
@@ -54,9 +55,13 @@ pub struct LoginGuard {
     records: Vec<FilledSecret>,
     /// Events queued before the page was seen to be replaced are being read.
     pub draining: bool,
-    /// `fill` is checking its own value after an interrupted write; the
-    /// value is compared, never returned.
-    pub reading_back: bool,
+}
+
+tokio::task_local! {
+    /// `fill` is checking its own value after an interrupted write; the value
+    /// is compared, never returned. Scoped to that read, so a command that is
+    /// cancelled in the middle cannot leave the guard lifted.
+    pub static READING_BACK: bool;
 }
 
 /// What the page shows of one record.
@@ -118,7 +123,7 @@ impl LoginGuard {
 
 /// What a refused command would have read.
 fn scope_of(action: &str, cmd: &Value) -> Option<Scope> {
-    if cmd["revealValues"] == true {
+    if cmd["revealValues"] == true || (!action.starts_with("auth_") && selects_by_value(cmd)) {
         return Some(Scope::Tab);
     }
     match action {
@@ -180,6 +185,32 @@ fn scope_of(action: &str, cmd: &Value) -> Option<Scope> {
     }
 }
 
+/// A selector on the `value` attribute answers one guess at a time where a
+/// framework copies what was typed into it (React's controlled inputs).
+/// Escapes in an attribute selector could spell the same name.
+fn selects_by_value(cmd: &Value) -> bool {
+    match cmd {
+        Value::String(s) => {
+            let s: String = s
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+                .to_ascii_lowercase();
+            ["[value", "|value", "@value", "@*", "attribute::"]
+                .iter()
+                .any(|p| s.contains(p))
+                || (s.contains('[') && (s.contains('\\') || s.contains("/*")))
+        }
+        Value::Array(all) => all.iter().any(selects_by_value),
+        Value::Object(map) => map
+            .iter()
+            // What is typed, shown or opened, not where.
+            .filter(|(k, _)| !matches!(k.as_str(), "value" | "text" | "url" | "id" | "action"))
+            .any(|(_, v)| selects_by_value(v)),
+        _ => false,
+    }
+}
+
 /// Browsers drop control characters and leading blanks before the scheme.
 fn is_script_url(url: &str) -> bool {
     let scheme: String = url
@@ -220,7 +251,8 @@ pub fn guards(action: &str, cmd: &Value) -> bool {
 pub async fn refresh(guard: &mut LoginGuard, mgr: &BrowserManager) {
     let pages = mgr.pages_list();
     let mut kept = Vec::with_capacity(guard.records.len());
-    for mut record in std::mem::take(&mut guard.records) {
+    // Replaced only at the end: cancelled in between, nothing is forgotten.
+    for mut record in guard.records.clone() {
         // A tab this session no longer has took the field with it.
         let Some(page) = pages.iter().find(|p| p.target_id == record.target_id) else {
             continue;
@@ -245,7 +277,7 @@ pub fn refusal(
     cmd: &Value,
     target: Option<&str>,
 ) -> Option<String> {
-    if guard.reading_back {
+    if READING_BACK.try_with(|v| *v).unwrap_or(false) {
         return None;
     }
     let scope = scope_of(action, cmd)?;
@@ -257,7 +289,8 @@ pub fn refusal(
         format!(
             "login_guard: `{action}` is refused while a password from the vault is still in the \
              login page: it could read the password back. `snapshot -i`, `click`, `fill` and \
-             `wait` still work. This ends by itself once the page is left. If the site did not \
+             `wait` still work, with refs or selectors that do not name the \
+             `value` attribute. This ends by itself once the page is left. If the site did not \
              accept the login, empty the password field (`clear <ref>`) or `reload` first."
         )
     })
@@ -436,6 +469,50 @@ mod tests {
                 "{action}"
             );
         }
+    }
+
+    #[test]
+    fn a_selector_cannot_guess_the_value() {
+        for selector in [
+            "input[value^='a']",
+            "INPUT[ Value *= a ]",
+            "[*|value]",
+            "[\\76 alue^=a]",
+            "[/**/value^=a]",
+            "//input[starts-with(@value,'a')]",
+            "//input[@*='a']",
+        ] {
+            for action in ["count", "isvisible", "wait", "click"] {
+                let cmd = json!({ "action": action, "selector": selector });
+                assert!(guards(action, &cmd), "{action} {selector}");
+            }
+            let nested = json!({ "steps": [{ "selector": selector }] });
+            assert!(guards("click", &nested), "{selector}");
+        }
+        for cmd in [
+            json!({ "selector": "input[type=password]" }),
+            json!({ "selector": "[data-value='a']" }),
+            json!({ "selector": "@e3", "value": "x[value=1]" }),
+        ] {
+            assert!(!guards("fill", &cmd), "{cmd}");
+        }
+        // A password may look like a selector.
+        let login = json!({ "password": "[value" });
+        assert!(!guards("auth_login_bwu", &login));
+    }
+
+    #[tokio::test]
+    async fn reading_a_fill_back_lifts_the_guard_for_that_read_only() {
+        let mut guard = LoginGuard::default();
+        guard.add(record("T1", true));
+        let cmd = json!({ "revealValues": true });
+        let refused = || refusal(&guard, "inputvalue", &cmd, Some("T1")).is_some();
+        assert!(!READING_BACK.scope(true, async { refused() }).await);
+        // Cancelled in the middle of the read.
+        let read = READING_BACK.scope(true, std::future::pending::<()>());
+        let wait = std::time::Duration::from_millis(5);
+        assert!(tokio::time::timeout(wait, read).await.is_err());
+        assert!(refused());
     }
 
     #[test]

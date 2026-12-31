@@ -20388,6 +20388,8 @@ async fn refresh_login_guard(state: &mut DaemonState) {
     if let Some(mgr) = state.browser.as_ref() {
         super::login_guard::refresh(&mut state.login_guard, mgr).await;
     }
+    // Left set when an earlier drain was cancelled: then it is done again.
+    state.login_guard.draining = false;
     // The login request may have been queued after the drain above and before
     // the page was seen to be gone.
     if withheld && !state.login_guard.withholds_bodies() {
@@ -20664,14 +20666,16 @@ async fn read_back_fill(
 ) -> Option<Value> {
     let selector = cmd.get("selector").and_then(|v| v.as_str())?.to_string();
     let wanted = cmd.get("value").and_then(|v| v.as_str())?.to_string();
-    state.login_guard.reading_back = true;
-    let read = Box::pin(execute_command(
-        &json!({ "id": cmd.get("id").cloned().unwrap_or(Value::Null),
-                 "action": "inputvalue", "selector": selector, "revealValues": true }),
-        state,
-    ))
-    .await;
-    state.login_guard.reading_back = false;
+    let read = super::login_guard::READING_BACK
+        .scope(
+            true,
+            Box::pin(execute_command(
+                &json!({ "id": cmd.get("id").cloned().unwrap_or(Value::Null),
+                         "action": "inputvalue", "selector": selector, "revealValues": true }),
+                state,
+            )),
+        )
+        .await;
     let actual = read.pointer("/data/value").and_then(|v| v.as_str())?;
     if actual != wanted {
         return None;
@@ -27686,20 +27690,6 @@ const AUTH_BWU_PASSKEY_WAIT_MS: u64 = 12_000;
 /// How long after submitting the default flow waits for a one-time-code field.
 const AUTH_BWU_OTP_WAIT_MS: u64 = 10_000;
 
-/// `auth login --bwu`, the half that runs under `bwu run`: the values arrive
-/// in the command (read from the environment and dropped by the CLI), the
-/// tab is the one the CLI picked the account for, and nothing navigates.
-///
-/// `steps` is the item's `_autotype` (rofi-rbw syntax, parsed by bwu):
-/// `username`, `password`, `totp`, `custom:<name>` fill a field; `tab` and
-/// `enter` press that key; `delay` waits a second. Without it the default is
-/// username, password, Enter, with two extras: a password field that only
-/// appears after the username was sent (one field per page) is waited for,
-/// and a one-time-code field that appears after submitting gets the code.
-///
-/// Enter is pressed only after the filled fields were read back; this
-/// command is never repeated by the #373 recovery (not `safe_to_repeat`),
-/// so a login is never submitted twice.
 /// Tell the guard which field a vault value is about to be typed into. A
 /// one-time code (`code`) only keeps the bodies of requests out of the log.
 async fn remember_typed(
@@ -27747,6 +27737,20 @@ fn auth_url_is_sign_in(url: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// `auth login --bwu`, the half that runs under `bwu run`: the values arrive
+/// in the command (read from the environment and dropped by the CLI), the
+/// tab is the one the CLI picked the account for, and nothing navigates.
+///
+/// `steps` is the item's `_autotype` (rofi-rbw syntax, parsed by bwu):
+/// `username`, `password`, `totp`, `custom:<name>` fill a field; `tab` and
+/// `enter` press that key; `delay` waits a second. Without it the default is
+/// username, password, Enter, with two extras: a password field that only
+/// appears after the username was sent (one field per page) is waited for,
+/// and a one-time-code field that appears after submitting gets the code.
+///
+/// Enter is pressed only after the filled fields were read back; this
+/// command is never repeated by the #373 recovery (not `safe_to_repeat`),
+/// so a login is never submitted twice.
 async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let text = |k: &str| {
         cmd.get(k)
