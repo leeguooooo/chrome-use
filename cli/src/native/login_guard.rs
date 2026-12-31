@@ -35,14 +35,35 @@ pub struct FilledSecret {
     /// then only the element itself decides.
     pub loader_id: Option<String>,
     pub node: i64,
+    /// A one-time code: gone in seconds, so it may be read, but it is kept out
+    /// of recorded requests like the password.
+    pub code: bool,
     /// Not yet seen to be off the page. A settled record is kept, because
     /// Back can bring the same document, and the value, back.
     pub open: bool,
+    /// The value may be readable on screen: the field is not a visible
+    /// password field, or the page shows the value elsewhere too.
+    pub shown: bool,
+    /// The document it was typed into is still loaded. A page that replaced
+    /// its form may still send the password from its own script.
+    pub document: bool,
 }
 
 #[derive(Default)]
 pub struct LoginGuard {
     records: Vec<FilledSecret>,
+    /// Events queued before the page was seen to be replaced are being read.
+    pub draining: bool,
+    /// `fill` is checking its own value after an interrupted write; the
+    /// value is compared, never returned.
+    pub reading_back: bool,
+}
+
+/// What the page shows of one record.
+struct Seen {
+    held: Held,
+    shown: bool,
+    document: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,6 +88,28 @@ impl LoginGuard {
         self.records.iter().any(|r| r.open)
     }
 
+    /// Whether a request sent now may carry a typed password: until the
+    /// document it was typed into is replaced, not only while the field is
+    /// there.
+    pub fn withholds_bodies(&self) -> bool {
+        self.draining || self.records.iter().any(|r| r.open || r.document)
+    }
+
+    /// The refusal for a picture of the tab `target` while a typed password
+    /// can be read on it. Dots in a password field are fine. Call [`refresh`]
+    /// first.
+    pub fn picture_refusal(&self, target: Option<&str>) -> Option<String> {
+        self.records
+            .iter()
+            .any(|r| r.open && r.shown && target.is_none_or(|t| t == r.target_id))
+            .then(|| {
+                "login_guard: no picture is taken while the page may show the password from the \
+                 vault in plain text. Hide it again (the field's show/hide button), empty the \
+                 field (`clear <ref>`) or `reload` first."
+                    .to_string()
+            })
+    }
+
     #[cfg(all(test, feature = "e2e-tests"))]
     pub fn clear(&mut self) {
         self.records.clear();
@@ -75,6 +118,9 @@ impl LoginGuard {
 
 /// What a refused command would have read.
 fn scope_of(action: &str, cmd: &Value) -> Option<Scope> {
+    if cmd["revealValues"] == true {
+        return Some(Scope::Tab);
+    }
     match action {
         // They read or draw the current page, or run code in it.
         "evaluate"
@@ -86,6 +132,7 @@ fn scope_of(action: &str, cmd: &Value) -> Option<Scope> {
         | "addscript"
         | "addinitscript"
         | "addstyle"
+        | "setcontent"
         | "expose"
         | "content"
         | "innerhtml"
@@ -97,8 +144,7 @@ fn scope_of(action: &str, cmd: &Value) -> Option<Scope> {
         | "react_renders_stop"
         | "react_suspense"
         | "canvas_capture"
-        | "screenshot"
-        | "diff_screenshot"
+        | "select_text"
         | "pdf"
         | "clipboard" => Some(Scope::Tab),
         "getattribute"
@@ -109,12 +155,54 @@ fn scope_of(action: &str, cmd: &Value) -> Option<Scope> {
             Some(Scope::Tab)
         }
         "wait" if cmd.get("function").is_some() || cmd.get("fn").is_some() => Some(Scope::Tab),
+        // An assertion tells the value too, one guess at a time.
+        "expect"
+            if cmd["kind"] == "value"
+                || (cmd["kind"] == "attr"
+                    && cmd["attr"]
+                        .as_str()
+                        .is_some_and(|a| a.trim().eq_ignore_ascii_case("value"))) =>
+        {
+            Some(Scope::Tab)
+        }
+        "navigate" | "tab_new" | "window_new" if cmd["url"].as_str().is_some_and(is_script_url) => {
+            Some(Scope::Session)
+        }
+        // A field switched to plain text can be copied, then pasted elsewhere.
+        "press" | "keyboard" | "keydown" if copies(cmd) => Some(Scope::Tab),
         // They reach every tab of the session, or record what follows.
-        "cdp_url" | "inspect" | "request_detail" | "responsebody" | "har_stop" | "ws_read"
-        | "sse_read" | "trace_start" | "trace_stop" | "recording_start" | "recording_restart"
-        | "video_start" | "screencast_start" => Some(Scope::Session),
+        "cdp_url" | "inspect" | "tab_inspect" | "extension_call" | "request_detail"
+        | "responsebody" | "har_stop" | "ws_read" | "sse_read" | "trace_start" | "trace_stop"
+        | "recording_start" | "recording_restart" | "video_start" | "screencast_start" => {
+            Some(Scope::Session)
+        }
         _ => None,
     }
+}
+
+/// Browsers drop control characters and leading blanks before the scheme.
+fn is_script_url(url: &str) -> bool {
+    let scheme: String = url
+        .chars()
+        .filter(|c| !c.is_control() && !c.is_whitespace())
+        .take(11)
+        .collect();
+    scheme.eq_ignore_ascii_case("javascript:")
+}
+
+/// Copy and cut chords, however the key is spelled.
+fn copies(cmd: &Value) -> bool {
+    ["key", "keys", "text"]
+        .iter()
+        .filter_map(|k| cmd[*k].as_str())
+        .any(|k| {
+            let k = k.to_ascii_lowercase();
+            let (mods, key) = k.rsplit_once('+').unwrap_or(("", &k));
+            let chord = ["control", "ctrl", "meta", "cmd", "command", "mod"]
+                .iter()
+                .any(|m| mods.contains(m));
+            chord && matches!(key.trim(), "c" | "x" | "insert" | "keyc" | "keyx")
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,10 +226,15 @@ pub async fn refresh(guard: &mut LoginGuard, mgr: &BrowserManager) {
             continue;
         };
         let session = record.frame_session.as_deref().unwrap_or(&page.session_id);
-        record.open = still_held(&mgr.client, session, &record).await != Held::No;
+        let seen = look(&mgr.client, session, &record).await;
+        record.open = !record.code && seen.held != Held::No;
+        record.shown = seen.shown;
+        record.document = seen.document;
         kept.push(record);
     }
     guard.records = kept;
+    // Recordings and the live view started before the login skip frames.
+    mgr.client.hold_frames(guard.open());
 }
 
 /// The refusal for `action` on the tab `target`, if a typed secret is still
@@ -152,6 +245,9 @@ pub fn refusal(
     cmd: &Value,
     target: Option<&str>,
 ) -> Option<String> {
+    if guard.reading_back {
+        return None;
+    }
     let scope = scope_of(action, cmd)?;
     let held = guard
         .records
@@ -192,15 +288,42 @@ fn loader_in(tree: &Value, frame_id: Option<&str>) -> Option<String> {
         .find_map(|child| loader_in(child, frame_id))
 }
 
-async fn still_held(client: &CdpClient, session: &str, record: &FilledSecret) -> Held {
+async fn look(client: &CdpClient, session: &str, record: &FilledSecret) -> Seen {
     if let Some(loader) = &record.loader_id {
-        match loader_id(client, session, record.frame_id.as_deref()).await {
-            Ok(Some(now)) if now == *loader => {}
+        let held = match loader_id(client, session, record.frame_id.as_deref()).await {
+            Ok(Some(now)) if now == *loader => Held::Yes,
             // Another document, or the frame is not there any more.
-            Ok(_) => return Held::No,
-            Err(e) => return from_error(&e),
+            Ok(_) => Held::No,
+            Err(e) => from_error(&e),
+        };
+        if held != Held::Yes {
+            return Seen {
+                held,
+                shown: true,
+                document: held != Held::No,
+            };
         }
     }
+    let (held, shown) = field(client, session, record).await;
+    Seen {
+        held,
+        shown,
+        document: record.loader_id.is_some() || held != Held::No,
+    }
+}
+
+/// Whether the field still holds its value, and whether it can be read on
+/// screen. Runs in the document [`look`] found to be the same.
+const FIELD: &str = "function() {
+  const v = this.value || this.textContent || '';
+  if (!this.isConnected || v === '') return 'gone';
+  if (this.type !== 'password' || !this.getClientRects().length) return 'shown';
+  for (const e of document.querySelectorAll('input,textarea'))
+    if (e !== this && e.type !== 'password' && e.value === v) return 'shown';
+  return v.length > 3 && document.body.innerText.includes(v) ? 'shown' : 'masked';
+}";
+
+async fn field(client: &CdpClient, session: &str, record: &FilledSecret) -> (Held, bool) {
     let resolved = client
         .send_command(
             "DOM.resolveNode",
@@ -211,17 +334,16 @@ async fn still_held(client: &CdpClient, session: &str, record: &FilledSecret) ->
     let object = match resolved {
         Ok(r) => match r["object"]["objectId"].as_str() {
             Some(id) => id.to_string(),
-            None => return Held::Unknown,
+            None => return (Held::Unknown, true),
         },
-        Err(e) => return from_error(&e),
+        Err(e) => return (from_error(&e), true),
     };
     let read = client
         .send_command(
             "Runtime.callFunctionOn",
             Some(json!({
                 "objectId": object,
-                "functionDeclaration":
-                    "function() { return this.isConnected && (this.value || this.textContent || '') !== ''; }",
+                "functionDeclaration": FIELD,
                 "returnByValue": true,
             })),
             Some(session),
@@ -235,12 +357,13 @@ async fn still_held(client: &CdpClient, session: &str, record: &FilledSecret) ->
         )
         .await;
     match read {
-        Ok(r) => match r["result"]["value"].as_bool() {
-            Some(false) => Held::No,
-            Some(true) => Held::Yes,
-            None => Held::Unknown,
+        Ok(r) => match r["result"]["value"].as_str() {
+            Some("gone") => (Held::No, false),
+            Some("masked") => (Held::Yes, false),
+            Some(_) => (Held::Yes, true),
+            None => (Held::Unknown, true),
         },
-        Err(e) => from_error(&e),
+        Err(e) => (from_error(&e), true),
     }
 }
 
@@ -271,7 +394,10 @@ mod tests {
             frame_id: None,
             loader_id: Some("L1".into()),
             node: 7,
+            code: false,
             open,
+            shown: false,
+            document: open,
         }
     }
 
@@ -279,14 +405,7 @@ mod tests {
     fn refuses_readers_on_the_login_tab_only() {
         let mut guard = LoginGuard::default();
         guard.add(record("T1", true));
-        for action in [
-            "evaluate",
-            "screenshot",
-            "content",
-            "site",
-            "extract",
-            "pdf",
-        ] {
+        for action in ["evaluate", "content", "site", "extract", "pdf"] {
             assert!(
                 refusal(&guard, action, &json!({}), Some("T1")).is_some(),
                 "{action}"
@@ -317,6 +436,276 @@ mod tests {
                 "{action}"
             );
         }
+    }
+
+    #[test]
+    fn a_picture_is_refused_only_while_the_value_can_be_read() {
+        let mut guard = LoginGuard::default();
+        guard.add(record("T1", true));
+        assert!(guard.picture_refusal(Some("T1")).is_none());
+        guard.records[0].shown = true;
+        assert!(guard.picture_refusal(Some("T1")).is_some());
+        assert!(guard.picture_refusal(None).is_some());
+        assert!(guard.picture_refusal(Some("T2")).is_none());
+        guard.records[0].open = false;
+        assert!(guard.picture_refusal(Some("T1")).is_none());
+    }
+
+    #[test]
+    fn bodies_are_withheld_until_the_document_is_replaced() {
+        let mut guard = LoginGuard::default();
+        guard.add(record("T1", true));
+        guard.records[0].open = false;
+        assert!(!guard.open() && guard.withholds_bodies());
+        guard.records[0].document = false;
+        assert!(!guard.withholds_bodies());
+        guard.draining = true;
+        assert!(guard.withholds_bodies());
+    }
+
+    #[test]
+    fn ways_around_the_mask_are_refused() {
+        for (action, cmd) in [
+            ("inputvalue", json!({ "revealValues": true })),
+            ("snapshot", json!({ "revealValues": true })),
+            ("expect", json!({ "kind": "value" })),
+            ("expect", json!({ "kind": "attr", "attr": "VALUE" })),
+            ("press", json!({ "key": "Meta+c" })),
+            ("press", json!({ "key": "Control+Shift+X" })),
+            ("navigate", json!({ "url": " java\nscript:alert(1)" })),
+        ] {
+            assert!(guards(action, &cmd), "{action} {cmd}");
+        }
+        for (action, cmd) in [
+            ("inputvalue", json!({ "revealValues": false })),
+            ("snapshot", json!({})),
+            ("expect", json!({ "kind": "text" })),
+            ("expect", json!({ "kind": "attr", "attr": "href" })),
+            ("press", json!({ "key": "Enter" })),
+            ("press", json!({ "key": "c" })),
+            (
+                "navigate",
+                json!({ "url": "https://example.com/javascript:" }),
+            ),
+        ] {
+            assert!(!guards(action, &cmd), "{action} {cmd}");
+        }
+    }
+
+    /// Commands the guard lets through, or refuses only for some arguments.
+    /// Before adding one here: can it return, draw, store or copy the value of
+    /// a field, or run code in the page? Then it belongs in [`scope_of`].
+    const LET_THROUGH: &[&str] = &[
+        // Pages, tabs and the session.
+        "launch",
+        "navigate",
+        "url",
+        "title",
+        "close",
+        "keep",
+        "done",
+        "upgrade_handoff",
+        "stealth_status",
+        "back",
+        "forward",
+        "reload",
+        "tab_list",
+        "tab_new",
+        "tab_duplicate",
+        "tab_switch",
+        "tab_adopt",
+        "tab_close",
+        "window_new",
+        "bringtofront",
+        "current",
+        "frame",
+        "mainframe",
+        "frames",
+        "viewport",
+        "useragent",
+        "user_agent",
+        "set_media",
+        "emulatemedia",
+        "timezone",
+        "locale",
+        "geolocation",
+        "permissions",
+        "device",
+        "device_list",
+        "headers",
+        "offline",
+        "credentials",
+        "pause",
+        "confirm",
+        "deny",
+        "extension_state",
+        "renameGroup",
+        "actions",
+        "cf_status",
+        "pushstate",
+        // Each step is a command of its own and is checked again.
+        "script",
+        "do",
+        // Page text and structure: field values are masked while a login is open.
+        "read",
+        "snapshot",
+        "inputvalue",
+        "gettext",
+        "innertext",
+        "getattribute",
+        "isvisible",
+        "isenabled",
+        "ischecked",
+        "count",
+        "styles",
+        "boundingbox",
+        "getbyrole",
+        "getbytext",
+        "getbylabel",
+        "getbyplaceholder",
+        "getbyalttext",
+        "getbytitle",
+        "getbytestid",
+        "nth",
+        "find",
+        "findfuzzy",
+        "expect",
+        "diagnose",
+        "diff_snapshot",
+        "diff_url",
+        "vitals",
+        "canvas_list",
+        "console",
+        "errors",
+        // Input.
+        "click",
+        "dblclick",
+        "fill",
+        "type",
+        "press",
+        "pick",
+        "hover",
+        "scroll",
+        "select",
+        "check",
+        "uncheck",
+        "wait",
+        "waitforurl",
+        "waitforloadstate",
+        "focus",
+        "clear",
+        "selectall",
+        "scrollintoview",
+        "dispatch",
+        "highlight",
+        "tap",
+        "setvalue",
+        "form_fill",
+        "drag",
+        "solve_slider",
+        "multiselect",
+        "upload",
+        "dialog",
+        "mouse",
+        "keyboard",
+        "wheel",
+        "swipe",
+        "input_mouse",
+        "input_keyboard",
+        "input_touch",
+        "keydown",
+        "keyup",
+        "inserttext",
+        "mousemove",
+        "mousedown",
+        "mouseup",
+        "paste",
+        "position_marker",
+        // Pictures: checked where they are taken; streams and recordings skip
+        // their frames ([`CdpClient::frames_held`]).
+        "screenshot",
+        "diff_screenshot",
+        "recording_stop",
+        "video_stop",
+        "screencast_stop",
+        "stream_enable",
+        "stream_disable",
+        "stream_status",
+        // Network: bodies are withheld when they are recorded.
+        "requests",
+        "har_start",
+        "ws_start",
+        "ws_stop",
+        "sse_start",
+        "sse_stop",
+        "route",
+        "unroute",
+        "download",
+        "download_url",
+        "downloads",
+        "waitfordownload",
+        // Stored data and accounts.
+        "cookies_get",
+        "cookies_set",
+        "cookies_clear",
+        "storage_get",
+        "storage_set",
+        "storage_clear",
+        "state_save",
+        "state_load",
+        "state_list",
+        "state_show",
+        "state_clear",
+        "state_clean",
+        "state_rename",
+        "credentials_set",
+        "credentials_get",
+        "credentials_delete",
+        "credentials_list",
+        "auth_save",
+        "auth_login",
+        "auth_login_bwu",
+        "auth_list",
+        "auth_delete",
+        "auth_show",
+        "removeinitscript",
+        "profiler_start",
+        "profiler_stop",
+        "teach_start",
+        "teach_stop",
+        "teach_status",
+    ];
+
+    /// A new command is let through by default, so it has to be sorted here.
+    #[test]
+    fn every_command_is_sorted() {
+        let source = include_str!("actions.rs");
+        let start = source.find("let attempt_result = match action {").unwrap();
+        let body = &source[start..];
+        let body = &body[..body.find("Not yet implemented: {}").unwrap()];
+        let mut names = Vec::new();
+        for line in body.lines() {
+            // The arms of this match only, not of one inside an arm.
+            let Some(arm) = line.strip_prefix("            ") else {
+                continue;
+            };
+            if !arm.starts_with('"') && !arm.starts_with("| \"") {
+                continue;
+            }
+            let arm = arm.split("=>").next().unwrap();
+            names.extend(arm.split('"').skip(1).step_by(2).map(str::to_string));
+        }
+        assert!(names.len() > 150, "{}", names.len());
+        let unsorted: Vec<&String> = names
+            .iter()
+            .filter(|n| !LET_THROUGH.contains(&n.as_str()) && !guards(n, &json!({})))
+            .collect();
+        assert!(unsorted.is_empty(), "sort these commands: {unsorted:?}");
+        let both: Vec<&&str> = LET_THROUGH
+            .iter()
+            .filter(|n| guards(n, &json!({})) || !names.iter().any(|m| m == **n))
+            .collect();
+        assert!(both.is_empty(), "refused or unknown: {both:?}");
     }
 
     #[test]

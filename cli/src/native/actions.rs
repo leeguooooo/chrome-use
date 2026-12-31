@@ -1934,7 +1934,7 @@ impl DaemonState {
         let mut destroyed_targets: Vec<String> = Vec::new();
         let mut attached_iframe_sessions: Vec<(String, String)> = Vec::new();
         let mut detached_iframe_sessions: Vec<String> = Vec::new();
-        let withhold_bodies = self.login_guard.open();
+        let withhold_bodies = self.login_guard.withholds_bodies();
 
         loop {
             match rx.try_recv() {
@@ -3732,7 +3732,10 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             "responsebody" => handle_responsebody(cmd, state).await,
             "waitfordownload" => handle_waitfordownload(cmd, state).await,
             "window_new" => handle_window_new(cmd, state).await,
-            "diff_screenshot" => handle_diff_screenshot(cmd, state).await,
+            "diff_screenshot" => match check_picture(state).await {
+                Ok(()) => handle_diff_screenshot(cmd, state).await,
+                Err(refusal) => Err(refusal),
+            },
             "video_start" => handle_video_start(cmd, state).await,
             "video_stop" => handle_video_stop(state).await,
             "har_start" => handle_har_start(state).await,
@@ -10208,6 +10211,7 @@ const UNIFORM_CAPTURE_MIN_HEIGHT: u64 = 400;
 const UNIFORM_CAPTURE_MIN_TEXT: u64 = 20;
 
 async fn handle_screenshot(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    check_picture(state).await?;
     let allow_window_restore = cmd
         .get("allowWindowRestore")
         .and_then(Value::as_bool)
@@ -20336,9 +20340,7 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
     let secrets = command_secrets(cmd);
     // While a vault login's password may still be in the page, every field
     // reads as sensitive ("show password" turns it into a plain text field).
-    if state.login_guard.open() {
-        // Bodies sent during the login are recorded (withheld) first.
-        state.drain_cdp_events_background().await;
+    if state.login_guard.withholds_bodies() {
         Box::pin(refresh_login_guard(state)).await;
     }
     let login_open = state.login_guard.open();
@@ -20379,8 +20381,36 @@ async fn execute_command_recovering_scrubbed(cmd: &Value, state: &mut DaemonStat
 
 /// Settle the typed vault passwords that are off their page by now.
 async fn refresh_login_guard(state: &mut DaemonState) {
+    let withheld = state.login_guard.withholds_bodies();
+    if withheld {
+        state.drain_cdp_events_background().await;
+    }
     if let Some(mgr) = state.browser.as_ref() {
         super::login_guard::refresh(&mut state.login_guard, mgr).await;
+    }
+    // The login request may have been queued after the drain above and before
+    // the page was seen to be gone.
+    if withheld && !state.login_guard.withholds_bodies() {
+        state.login_guard.draining = true;
+        state.drain_cdp_events_background().await;
+        state.login_guard.draining = false;
+    }
+}
+
+/// Refuses a picture of the active tab while a vault password can be read on
+/// it. Every way to a screenshot goes through here, companions included.
+async fn check_picture(state: &mut DaemonState) -> Result<(), String> {
+    if !state.login_guard.open() {
+        return Ok(());
+    }
+    Box::pin(refresh_login_guard(state)).await;
+    let target = state
+        .browser
+        .as_ref()
+        .and_then(|m| m.active_target_id().ok());
+    match state.login_guard.picture_refusal(target) {
+        Some(refusal) => Err(refusal),
+        None => Ok(()),
     }
 }
 
@@ -20634,12 +20664,14 @@ async fn read_back_fill(
 ) -> Option<Value> {
     let selector = cmd.get("selector").and_then(|v| v.as_str())?.to_string();
     let wanted = cmd.get("value").and_then(|v| v.as_str())?.to_string();
+    state.login_guard.reading_back = true;
     let read = Box::pin(execute_command(
         &json!({ "id": cmd.get("id").cloned().unwrap_or(Value::Null),
                  "action": "inputvalue", "selector": selector, "revealValues": true }),
         state,
     ))
     .await;
+    state.login_guard.reading_back = false;
     let actual = read.pointer("/data/value").and_then(|v| v.as_str())?;
     if actual != wanted {
         return None;
@@ -27668,6 +27700,42 @@ const AUTH_BWU_OTP_WAIT_MS: u64 = 10_000;
 /// Enter is pressed only after the filled fields were read back; this
 /// command is never repeated by the #373 recovery (not `safe_to_repeat`),
 /// so a login is never submitted twice.
+/// Tell the guard which field a vault value is about to be typed into. A
+/// one-time code (`code`) only keeps the bodies of requests out of the log.
+async fn remember_typed(
+    guard: &mut super::login_guard::LoginGuard,
+    mgr: &BrowserManager,
+    scope: &AuthScope,
+    page_session: &str,
+    tag: &str,
+    code: bool,
+) {
+    let (Some(n), Ok(target)) = (scope.marked_node(tag), mgr.active_target_id()) else {
+        return;
+    };
+    guard.add(super::login_guard::FilledSecret {
+        target_id: target.to_string(),
+        frame_session: (scope.session_id != page_session).then(|| scope.session_id.clone()),
+        frame_id: scope.frame_id.clone(),
+        loader_id: super::login_guard::loader_id(
+            &mgr.client,
+            &scope.session_id,
+            scope.frame_id.as_deref(),
+        )
+        .await
+        .ok()
+        .flatten(),
+        node: n.node,
+        code,
+        open: !code,
+        shown: true,
+        document: true,
+    });
+    if !code {
+        mgr.client.hold_frames(true);
+    }
+}
+
 /// How long `auth login --bwu` looks for a login field on a page that is not a
 /// sign-in URL before concluding the session is already signed in.
 const AUTH_BWU_SIGNED_IN_PROBE_MS: u64 = 3_000;
@@ -28072,6 +28140,7 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                 filled_tags.push(tag.clone());
                 otp_state = "filled";
                 otp_attempted = true;
+                remember_typed(&mut state.login_guard, mgr, &scope, &session_id, &tag, true).await;
                 if type_code_once(&mgr.client, &scope, &sel, value, here).await? {
                     submitted = true;
                     skip_enter = true;
@@ -28086,24 +28155,7 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
             // Before it is typed, so a command cancelled in between is
             // covered too.
             if step != "username" {
-                if let (Some(n), Ok(target)) = (scope.marked_node(&tag), mgr.active_target_id()) {
-                    state.login_guard.add(super::login_guard::FilledSecret {
-                        target_id: target.to_string(),
-                        frame_session: (scope.session_id != session_id)
-                            .then(|| scope.session_id.clone()),
-                        frame_id: scope.frame_id.clone(),
-                        loader_id: super::login_guard::loader_id(
-                            &mgr.client,
-                            &scope.session_id,
-                            scope.frame_id.as_deref(),
-                        )
-                        .await
-                        .ok()
-                        .flatten(),
-                        node: n.node,
-                        open: true,
-                    });
-                }
+                remember_typed(&mut state.login_guard, mgr, &scope, &session_id, &tag, false).await;
             }
             match auth_fill(&mgr.client, &scope, &state.ref_map, &state.iframe_sessions, &sel, value).await {
                 Ok(()) => {}
@@ -28191,6 +28243,7 @@ async fn handle_auth_login_bwu(cmd: &Value, state: &mut DaemonState) -> Result<V
                     unblocked!(mark_usable_auth_element(&mgr.client, &scope, AUTH_OTP_SELECTORS, &tag, wait, true, pin).await)
                 {
                     otp_attempted = true;
+                    remember_typed(&mut state.login_guard, mgr, &scope, &session_id, &tag, true).await;
                     let auto_submitted = type_code_once(&mgr.client, &scope, &sel, code, here).await?;
                     filled.push("totp".to_string());
                     filled_tags.push(tag.clone());

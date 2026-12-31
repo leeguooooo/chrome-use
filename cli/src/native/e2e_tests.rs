@@ -8945,7 +8945,11 @@ async fn e2e_auth_login_bwu_password_cannot_be_read_back() {
         json!({ "id": "r", "action": "getattribute", "selector": "[name=pass]", "attribute": "value" }),
         json!({ "id": "r", "action": "innerhtml", "selector": "body" }),
         json!({ "id": "r", "action": "content" }),
-        json!({ "id": "r", "action": "screenshot" }),
+        json!({ "id": "r", "action": "inputvalue", "selector": "[name=pass]", "revealValues": true }),
+        json!({ "id": "r", "action": "snapshot", "revealValues": true }),
+        json!({ "id": "r", "action": "expect", "kind": "value", "selector": "[name=pass]", "predicate": "contains", "expected": "s", "noWait": true }),
+        json!({ "id": "r", "action": "navigate", "url": "javascript:document.title=document.forms[0].pass.value" }),
+        json!({ "id": "r", "action": "press", "key": "Meta+c" }),
         json!({ "id": "r", "action": "pdf" }),
         json!({ "id": "r", "action": "har_stop" }),
         json!({ "id": "r", "action": "cdp_url" }),
@@ -8992,6 +8996,150 @@ async fn e2e_auth_login_bwu_password_cannot_be_read_back() {
     )
     .await;
     let _ = execute_command(&json!({ "id": "x", "action": "close" }), &mut state).await;
+}
+
+/// A one-time code typed for the user stays out of the request log too.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_code_body_is_withheld() {
+    let page = r#"<!doctype html><title>Code</title><form id="f">
+<input id="otp" name="totp" autocomplete="one-time-code"><button>Verify</button></form><script>
+if (location.pathname === '/home') { f.remove(); document.title = 'Home'; }
+f.onsubmit = async (e) => { e.preventDefault();
+  await fetch('/verify', { method: 'POST', body: JSON.stringify({ code: otp.value }) });
+  location.href = '/home'; };
+</script>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let origin = format!("http://127.0.0.1:{port}");
+    let mut state = DaemonState::new();
+    launch_on(port, &mut state).await;
+    for cmd in [
+        json!({ "id": "q", "action": "requests", "clear": true }),
+        json!({ "id": "n", "action": "navigate", "url": format!("{origin}/login") }),
+        json!({ "id": "l", "action": "auth_login_bwu", "origin": origin, "item": "e2e", "otp": "482913", "totpOnly": true }),
+    ] {
+        assert_success(&Box::pin(execute_command(&cmd, &mut state)).await);
+    }
+    let out = execute_command(&json!({ "id": "q2", "action": "requests" }), &mut state).await;
+    assert_success(&out);
+    assert!(!out.to_string().contains("482913"), "{out}");
+    let requests = get_data(&out)["requests"].as_array().unwrap().clone();
+    let post = requests
+        .iter()
+        .find(|r| r["method"] == "POST")
+        .expect("the verification request");
+    assert_eq!(
+        post["postData"],
+        crate::native::login_guard::WITHHELD_BODY,
+        "{post}"
+    );
+    let _ = execute_command(&json!({ "id": "x", "action": "close" }), &mut state).await;
+    server.abort();
+}
+
+/// Dots may be photographed, the plain password may not, whichever command
+/// takes the picture. A page that swapped its form for a second step keeps the
+/// password in its script: request bodies stay withheld until it is left.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_pictures_and_late_bodies() {
+    let page = r#"<!doctype html><title>Login</title><form id="f">
+<input id="user" type="email"><input id="pw" type="password">
+<button type="button" id="eye" onclick="pw.type = pw.type === 'text' ? 'password' : 'text'">Show</button>
+<button>Sign in</button></form><button id="next" hidden>Next</button><p role="alert" id="err"></p><script>
+let kept; let tries = 0;
+f.onsubmit = (e) => { e.preventDefault(); kept = pw.value;
+  if (tries++) { f.remove(); next.hidden = false; } else err.textContent = 'Try again'; };
+next.onclick = () => fetch('/late', { method: 'POST', body: kept });
+</script>"#;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let origin = format!("http://127.0.0.1:{port}");
+    let mut state = DaemonState::new();
+    launch_on(port, &mut state).await;
+    assert_success(
+        &execute_command(
+            &json!({ "id": "q", "action": "requests", "clear": true }),
+            &mut state,
+        )
+        .await,
+    );
+    let login = bwu_login_guarded(&mut state, &origin, "/login").await;
+    assert_eq!(login["success"], false, "{login}");
+
+    let dir = tempfile::tempdir().unwrap();
+    let shot = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+    assert_success(
+        &execute_command(
+            &json!({ "id": "s1", "action": "screenshot", "path": shot("dots.png") }),
+            &mut state,
+        )
+        .await,
+    );
+    let click = |id: &str, sel: &str| json!({ "id": id, "action": "click", "selector": sel });
+    assert_success(&execute_command(&click("c1", "#eye"), &mut state).await);
+    let refused = execute_command(
+        &json!({ "id": "s2", "action": "screenshot", "path": shot("plain.png") }),
+        &mut state,
+    )
+    .await;
+    assert!(
+        refused["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("login_guard:"),
+        "{refused}"
+    );
+    let companion = shot("companion.png");
+    for cmd in [
+        json!({ "id": "s3", "action": "snapshot", "withScreenshot": companion }),
+        json!({ "id": "s4", "action": "hover", "selector": "#eye", "observe": true, "withScreenshot": companion }),
+    ] {
+        let out = Box::pin(execute_command_recovering(&cmd, &mut state)).await;
+        assert!(!out.to_string().contains("super-secret"), "{out}");
+        assert!(!std::path::Path::new(&companion).exists(), "{cmd}: {out}");
+    }
+    assert!(state.browser.as_ref().unwrap().client.frames_held());
+    assert_success(&execute_command(&click("c2", "#eye"), &mut state).await);
+    assert_success(
+        &execute_command(
+            &json!({ "id": "s5", "action": "screenshot", "path": shot("dots2.png") }),
+            &mut state,
+        )
+        .await,
+    );
+
+    // The second submit takes the form away; the password lives on in `kept`.
+    assert_success(&execute_command(&click("c3", "#f button:not([type])"), &mut state).await);
+    assert_success(&execute_command(&click("c4", "#next"), &mut state).await);
+    tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+    let out = execute_command(&json!({ "id": "q2", "action": "requests" }), &mut state).await;
+    assert_success(&out);
+    assert!(!out.to_string().contains("super-secret"), "{out}");
+    let requests = get_data(&out)["requests"].as_array().unwrap().clone();
+    let late = requests
+        .iter()
+        .find(|r| r["url"].as_str().is_some_and(|u| u.ends_with("/late")))
+        .expect("the late request");
+    assert_eq!(
+        late["postData"],
+        crate::native::login_guard::WITHHELD_BODY,
+        "{late}"
+    );
+    assert!(!state.browser.as_ref().unwrap().client.frames_held());
+
+    // A new document: bodies are recorded again.
+    assert_success(&execute_command(&json!({ "id": "r", "action": "reload" }), &mut state).await);
+    assert_evaluate(
+        &mut state,
+        "f",
+        "fetch('/after', { method: 'POST', body: 'plain-body' }).then(() => 1)",
+        json!(1),
+    )
+    .await;
+    let out = execute_command(&json!({ "id": "q3", "action": "requests" }), &mut state).await;
+    assert!(out.to_string().contains("plain-body"), "{out}");
+    let _ = execute_command(&json!({ "id": "x", "action": "close" }), &mut state).await;
+    server.abort();
 }
 
 /// The body of the login request is not kept, and a page that was left is

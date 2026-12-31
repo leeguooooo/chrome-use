@@ -208,6 +208,9 @@ pub fn spawn_recording_task(
             let result: Result<CaptureScreenshotResult, _> = client
                 .send_command_typed("Page.captureScreenshot", &params, Some(&session_id))
                 .await;
+            if client.frames_held() {
+                continue;
+            }
 
             let screenshot = match result {
                 Ok(s) => s,
@@ -293,6 +296,9 @@ fn spawn_gif_recording_task(
             let result: Result<CaptureScreenshotResult, _> = client
                 .send_command_typed("Page.captureScreenshot", &params, Some(&session_id))
                 .await;
+            if client.frames_held() {
+                continue;
+            }
             let screenshot = match result {
                 Ok(s) => s,
                 Err(e) => {

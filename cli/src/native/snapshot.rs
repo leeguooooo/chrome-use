@@ -2720,6 +2720,27 @@ async fn mark_sensitive_values(client: &CdpClient, session_id: &str, nodes: &mut
             None => super::sensitive::sensitive_by_name(&node.ax_name),
         };
     }
+    blank_sensitive_text(nodes);
+}
+
+/// A plain text field has its value a second time, as the text inside it.
+fn blank_sensitive_text(nodes: &mut [TreeNode]) {
+    let mut inside: Vec<usize> = nodes
+        .iter()
+        .filter(|n| n.sensitive)
+        .flat_map(|n| n.children.iter().copied())
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(i) = inside.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        if !nodes[i].has_ref {
+            nodes[i].name.clear();
+            nodes[i].value_text = None;
+        }
+        inside.extend(nodes[i].children.iter().copied());
+    }
 }
 
 fn render_tree(
