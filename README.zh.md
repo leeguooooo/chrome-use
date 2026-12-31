@@ -624,6 +624,9 @@ Bitwarden 登录条目的身份验证器字段必须存有 TOTP 设置密钥或 
 | `--totp` | 只填写并提交当前 TOTP 验证，不读取密码 |
 | `--passkey` | 在 `--launch` 浏览器中用密码库 passkey 登录 |
 | `--no-submit` | 只填不提交，跳过 TOTP 和 passkey 验证器；不能与 `--passkey` 或 `--totp` 同用 |
+| `--check` | 什么都不填：说出登录框在哪（`origin`、`frame`）、会用哪条登录（`item`、`name`），有几条时列出 `candidates` |
+| `--origin <origin>` | 标签页还在这个来源、登录框不在别的来源的框架里，才继续 |
+| `--frame <origin>` | 和 `--origin` 一起用：登录框在这个来源的框架里，照 `--check` 说的填 |
 
 ```bash
 chrome-use open https://github.com/login

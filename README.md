@@ -744,7 +744,8 @@ expires, inspect the page and use `--totp` on its authenticator challenge.
 | `--passkey` | Sign in with a vault passkey in `--launch` mode |
 | `--no-submit` | Fill only; skips TOTP and passkey authenticators; incompatible with `--passkey` and `--totp` |
 | `--check` | Fill nothing: print where the login form is (`origin`, `frame`) and which login would be used (`item`, `name`), or the `candidates` |
-| `--origin <origin>` | Go on only if the tab is still on this origin |
+| `--origin <origin>` | Go on only if the tab is still on this origin, and the form is in no frame of another origin |
+| `--frame <origin>` | With `--origin`: the form is in a frame of this origin, as `--check` said |
 
 ```bash
 chrome-use open https://github.com/login

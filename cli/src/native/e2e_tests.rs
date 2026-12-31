@@ -10100,6 +10100,47 @@ async fn framed_bwu_login(isolate: bool) {
     );
 }
 
+/// The caller was told where the form is: one that is in another frame since
+/// then, or in a frame at all, gets nothing.
+#[tokio::test]
+#[ignore]
+async fn e2e_auth_login_bwu_stays_in_the_frame_that_was_named() {
+    let (origin, frame_port, _server, _frame_server) = start_framed_login_servers(100).await;
+    let frame = format!("http://idmsa.test.localhost:{frame_port}");
+    let mut state = DaemonState::new();
+    let launch = json!({ "id": "1", "action": "launch", "headless": true });
+    assert_success(&execute_command(&launch, &mut state).await);
+    let open = json!({ "id": "n", "action": "navigate", "url": format!("{origin}/login") });
+    assert_success(&execute_command(&open, &mut state).await);
+    let check =
+        json!({ "id": "c", "action": "auth_login_bwu", "checkOnly": true, "origin": origin });
+    let check = Box::pin(execute_command(&check, &mut state)).await;
+    assert_eq!(get_data(&check)["frame"], json!(frame), "{check}");
+    for named in ["", "http://other.test.localhost:1", frame.as_str()] {
+        let login = Box::pin(execute_command(
+            &json!({
+                "id": "l", "action": "auth_login_bwu", "origin": origin, "item": "e2e",
+                "username": "user@example.com", "password": "super-secret", "expectFrame": named,
+            }),
+            &mut state,
+        ))
+        .await;
+        if named == frame {
+            // The form was still empty: the username went in first.
+            assert_success(&login);
+            assert_eq!(
+                get_data(&login)["filled"],
+                json!(["username", "password"]),
+                "{login}"
+            );
+        } else {
+            let error = login["error"].as_str().unwrap_or_default();
+            assert!(error.contains("Nothing was filled"), "{login}");
+            assert!(error.contains(&frame), "{login}");
+        }
+    }
+}
+
 #[tokio::test]
 #[ignore]
 async fn e2e_auth_login_bwu_two_step_sign_in_frame() {

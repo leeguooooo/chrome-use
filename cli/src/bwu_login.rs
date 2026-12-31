@@ -29,7 +29,7 @@ use crate::commands::ParseError;
 use crate::flags::Flags;
 
 const USAGE: &str =
-    "chrome-use auth login --bwu|--1password [--item <id|name>] [--passkey | --totp] [--no-submit] [--origin <origin>] | --check";
+    "chrome-use auth login --bwu|--1password [--item <id|name>] [--passkey | --totp] [--no-submit] [--origin <origin> [--frame <origin>]] | --check";
 
 /// The password manager `auth login` takes the account from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +198,8 @@ struct Opts {
     /// The only origin the tab may be on, for a caller that asked the user
     /// about that one.
     origin: Option<String>,
+    /// With it, the origin of the frame that the form is in, as `--check` said.
+    frame: Option<String>,
 }
 
 fn opts(args: &[&str]) -> Result<Opts, ParseError> {
@@ -209,6 +211,7 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
         totp: false,
         check: false,
         origin: None,
+        frame: None,
     };
     if args.contains(&"--bwu") && args.contains(&"--1password") {
         return Err(ParseError::InvalidValue {
@@ -225,7 +228,7 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
             "--passkey" => o.passkey = true,
             "--totp" => o.totp = true,
             "--check" => o.check = true,
-            flag @ ("--item" | "--origin") => {
+            flag @ ("--item" | "--origin" | "--frame") => {
                 let value = args
                     .get(i + 1)
                     .ok_or_else(|| ParseError::MissingArguments {
@@ -233,10 +236,10 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
                         usage: USAGE,
                     })?
                     .to_string();
-                if flag == "--item" {
-                    o.item = Some(value);
-                } else {
-                    o.origin = Some(value);
+                match flag {
+                    "--item" => o.item = Some(value),
+                    "--origin" => o.origin = Some(value),
+                    _ => o.frame = Some(value),
                 }
                 i += 1;
             }
@@ -267,7 +270,13 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
             usage: USAGE,
         });
     }
-    if o.check && (o.passkey || o.totp || o.no_submit) {
+    if o.frame.is_some() && o.origin.is_none() {
+        return Err(ParseError::InvalidValue {
+            message: "--frame goes with --origin, both as --check said them".to_string(),
+            usage: USAGE,
+        });
+    }
+    if o.check && (o.passkey || o.totp || o.no_submit || o.frame.is_some()) {
         return Err(ParseError::InvalidValue {
             message: "--check fills nothing, so it takes only --item and --origin".to_string(),
             usage: USAGE,
@@ -358,6 +367,8 @@ pub fn parse(args: &[&str], id: &str) -> Result<Value, ParseError> {
         "username": username, "password": password, "otp": otp, "fields": fields,
         "steps": steps, "origin": origin, "item": item, "itemId": item_id, "noSubmit": o.no_submit,
         "passkeys": passkeys, "passkeyFirst": o.passkey, "totpOnly": o.totp, "deferOtp": defer_otp,
+        // Empty: the caller was told of no frame, so there may be none.
+        "expectFrame": o.origin.is_some().then(|| o.frame.unwrap_or_default()),
     }))
 }
 
@@ -2255,6 +2266,16 @@ print(json.dumps({'success': True, 'data': {'signedIn': True, 'filled': ['userna
             assert!(opts(&["--bwu", "--check", no]).is_err(), "{no}");
         }
         assert!(opts(&["--bwu", "--origin"]).is_err());
+        let of = |more: &[&str]| opts(&[&["--bwu"], more].concat());
+        let both = of(&[
+            "--origin",
+            "https://a.example",
+            "--frame",
+            "https://id.a.example",
+        ]);
+        assert_eq!(both.unwrap().frame.as_deref(), Some("https://id.a.example"));
+        assert!(of(&["--frame", "https://id.a.example"]).is_err());
+        assert!(of(&["--check", "--origin", "https://a.example", "--frame", "x"]).is_err());
     }
 
     // One test: both halves set and clear the same process-wide variables.

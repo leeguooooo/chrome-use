@@ -5829,7 +5829,10 @@ Bitwarden Login Options:
   --check                  Fill nothing: say where the login form is (origin,
                            frame) and which login would be used (item, name),
                            or list the candidates
-  --origin <origin>        Go on only if the tab is still on this origin
+  --origin <origin>        Go on only if the tab is still on this origin, and
+                           the form in no frame of another origin
+  --frame <origin>         With --origin: the form is in a frame of this origin,
+                           as --check said
   --1password              Use 1Password instead, through the official `op` CLI
                            on PATH (`op item list`, `op inject`). Same options
                            except --passkey (1Password cannot hand out passkeys;

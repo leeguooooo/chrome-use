@@ -121,6 +121,8 @@ chrome-use open https://github.com/login
 chrome-use auth login --bwu                 # the only vault login for this site
 chrome-use auth login --bwu --item <id>     # one of several; the error lists them
 chrome-use auth login --bwu --no-submit     # fill only, press nothing
+chrome-use auth login --bwu --check         # fill nothing: say origin, frame, item, name
+chrome-use auth login --bwu --item <id> --origin <origin> [--frame <origin>]   # only where --check said
 chrome-use auth login --bwu --passkey       # sign in with the vault passkey
 chrome-use auth login --bwu --totp --item <id> # only the current authenticator challenge
 ```
