@@ -1495,6 +1495,22 @@ pub(crate) fn adoption_session_for_test(session: Option<&str>) {
     TEST_ADOPTION_SESSION.set(session.map(str::to_string));
 }
 
+tokio::task_local! {
+    /// Set around a connect made only to close a tab the command names: a
+    /// session with no tab of its own then opens none (#1040).
+    static WITHOUT_FIRST_TAB: ();
+}
+
+/// Run `connect` without opening a first tab for a session that has none.
+pub(crate) async fn without_first_tab<F: Future>(connect: F) -> F::Output {
+    WITHOUT_FIRST_TAB.scope((), connect).await
+}
+
+/// Whether this connect must not open a first tab.
+pub(crate) fn opens_no_first_tab() -> bool {
+    WITHOUT_FIRST_TAB.try_with(|_| ()).is_ok()
+}
+
 fn no_current_tab_path() -> Option<std::path::PathBuf> {
     let session = DAEMON_SESSION.get()?;
     Some(crate::connection::get_socket_dir().join(format!("{session}.no-current-tab")))
@@ -1915,6 +1931,8 @@ const ALL_TABS_WINDOW_LOOKUP_BUDGET: Duration = Duration::from_millis(1_500);
 pub const CHROME_TAB_HANDLE_PREFIX: &str = "chrome-tab:";
 /// First ab-connect that attaches one tab by its Chrome tab id.
 pub const ATTACH_BY_ID_MIN_EXTENSION_VERSION: &str = "0.5.30";
+/// The first ab-connect that attaches a named about:blank tab (#1040).
+const ATTACH_BLANK_MIN_EXTENSION_VERSION: &str = "0.7.5";
 /// First ab-connect that can release (detach from) a tab it did not create.
 pub const RELEASE_TAB_MIN_EXTENSION_VERSION: &str = "0.5.34";
 /// Extension capability for `ABExt.releaseTab`.
@@ -5913,7 +5931,7 @@ impl BrowserManager {
             .client
             .send_command_typed(
                 "ABExt.attachTabById",
-                &json!({ "chromeTabId": chrome_tab_id }),
+                &json!({ "chromeTabId": chrome_tab_id, "allowBlank": true }),
                 None,
             )
             .await
@@ -5924,6 +5942,26 @@ impl BrowserManager {
             .unwrap_or_default()
             .to_string();
         if resp.get("attached").and_then(Value::as_bool) != Some(true) {
+            if url == "about:blank" {
+                // An older extension refuses every blank tab, also one it
+                // already holds: take that one by the target it reports.
+                if let Some(target_id) = self.held_target_of_chrome_tab(chrome_tab_id).await {
+                    return Ok(TargetInfo {
+                        target_id,
+                        target_type: "page".to_string(),
+                        title: String::new(),
+                        url,
+                        attached: Some(true),
+                        browser_context_id: None,
+                        opener_id: None,
+                    });
+                }
+                return Err(format!(
+                    "`{handle}` was not attached: it is a blank tab, which needs ab-connect \
+                     {ATTACH_BLANK_MIN_EXTENSION_VERSION} or newer; update the extension from \
+                     chrome://extensions, or close the tab in Chrome"
+                ));
+            }
             return Err(format!(
                 "`{handle}` was not attached: Chrome does not let an extension drive that page \
                  ({url}), or it has not loaded yet"
@@ -5947,6 +5985,24 @@ impl BrowserManager {
             browser_context_id: None,
             opener_id: None,
         })
+    }
+
+    /// The target the extension holds for Chrome tab `chrome_tab_id`, if any.
+    async fn held_target_of_chrome_tab(&self, chrome_tab_id: i64) -> Option<String> {
+        let state = self
+            .client
+            .send_command("ABExt.state", None, None)
+            .await
+            .ok()?;
+        state
+            .get("attachedTargets")?
+            .as_array()?
+            .iter()
+            .find(|t| t.get("tabId").and_then(Value::as_i64) == Some(chrome_tab_id))?
+            .get("targetId")?
+            .as_str()
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
     }
 
     /// Attach `target`, track it as adopted (never created) and pin it.
@@ -7033,7 +7089,11 @@ impl BrowserManager {
             .filter(|t| !is_disowned(&t.target_id))
             .collect();
 
-        if page_targets.is_empty() {
+        if opens_no_first_tab()
+            && (page_targets.is_empty() || (self.agent_group().is_some() && !scoped))
+        {
+            self.active_target_id = None;
+        } else if page_targets.is_empty() {
             self.open_first_tab().await?;
         } else if self.agent_group().is_some() && !scoped {
             // STRICT MULTI-AGENT ISOLATION fallback (relay, but the group announce

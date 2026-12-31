@@ -12,6 +12,7 @@ function deps(tabs, attached) {
       return t;
     },
     eligible,
+    reattachable: (t) => eligible(t) || t.url === 'about:blank',
     attachTab: async (id) => {
       attached.push(id);
       return { targetId: `T${id}` };
@@ -39,6 +40,20 @@ test('a blank or privileged tab is reported, not attached', async () => {
   const out = await attachTabById({ chromeTabId: 3 }, deps(tabs, attached));
   assert.deepEqual(attached, []);
   assert.equal(out.attached, false);
+});
+
+test('allowBlank attaches a named about:blank tab and nothing else privileged', async () => {
+  const tabs = new Map([
+    [3, { id: 3, url: 'about:blank' }],
+    [4, { id: 4, url: 'about:settings' }],
+  ]);
+  const attached = [];
+  const out = await attachTabById({ chromeTabId: 3, allowBlank: true }, deps(tabs, attached));
+  assert.equal(out.attached, true);
+  assert.equal(out.targetId, 'T3');
+  assert.equal((await attachTabById({ chromeTabId: 4, allowBlank: true }, deps(tabs, attached))).attached, false);
+  assert.equal((await attachTabById({ chromeTabId: 3, allowBlank: 'yes' }, deps(tabs, attached))).attached, false);
+  assert.deepEqual(attached, [3]);
 });
 
 test('a missing tab or a non-id is an error and attaches nothing', async () => {

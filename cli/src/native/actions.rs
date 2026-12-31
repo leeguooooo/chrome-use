@@ -1011,10 +1011,18 @@ impl SessionSetup {
         session_id: String,
         session_identifier: String,
     ) -> String {
+        self.track_init_script(source, HashMap::from([(session_id, session_identifier)]))
+    }
+
+    /// Record a script with the sessions it is registered in so far: none for
+    /// a connection that has no page yet.
+    fn track_init_script(
+        &mut self,
+        source: String,
+        session_identifiers: HashMap<String, String>,
+    ) -> String {
         self.next_init_script_handle += 1;
         let identifier = format!("init-script-{}", self.next_init_script_handle);
-        let mut session_identifiers = HashMap::new();
-        session_identifiers.insert(session_id, session_identifier);
         self.init_scripts.push(InitScriptSetup {
             identifier: identifier.clone(),
             source,
@@ -2990,7 +2998,14 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
                 // only thing that can tell the caller their window is gone.
                 replaced_browser = Some(reason);
             }
-            if let Err(e) = auto_launch(state).await {
+            let connect = Box::pin(async {
+                if connects_only_to_close(cmd, &state.session_id) {
+                    super::browser::without_first_tab(auto_launch(state)).await
+                } else {
+                    auto_launch(state).await
+                }
+            });
+            if let Err(e) = connect.await {
                 // Nothing was launched: the first tab was refused or failed and
                 // the error says exactly how (#486). Say only that.
                 if super::first_tab::is_first_tab_refusal(&e) || super::browser::is_failed_adopt(&e)
@@ -3041,11 +3056,25 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
             }
         }
 
+        let mut first_tab = None;
         if let Some(ref mut mgr) = state.browser {
             // With no current tab (#507) nothing is opened behind the
             // caller's back: only `tab new` opens a tab.
-            if mgr.page_count() == 0 && super::browser::no_current_tab().is_none() {
+            if mgr.page_count() == 0
+                && super::browser::no_current_tab().is_none()
+                && !closes_a_named_tab(cmd)
+            {
                 let _ = mgr.ensure_page().await;
+                first_tab = mgr.active_target_id().ok().map(str::to_string);
+            }
+        }
+        // Connecting applies stealth and the init scripts to the page it
+        // finds. A tab opened only now has neither, so it gets them before
+        // the command can load anything in it.
+        if let Some(target) = first_tab {
+            state.pending_new_tab_setup.insert(target);
+            if let Err(e) = Box::pin(finish_pending_tab_setup(state)).await {
+                return error_response(&id, &e);
             }
         }
 
@@ -3474,7 +3503,14 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     let result = loop {
         let attempt_result = match action {
             "launch" => {
-                let res = handle_launch(cmd, state).await;
+                let launch = Box::pin(async {
+                    if connects_only_to_close(cmd, &state.session_id) {
+                        super::browser::without_first_tab(handle_launch(cmd, state)).await
+                    } else {
+                        handle_launch(cmd, state).await
+                    }
+                });
+                let res = launch.await;
                 if res.is_ok() {
                     crate::connection::clear_session_ended(&state.session_id);
                 }
@@ -4422,6 +4458,9 @@ async fn connect_auto_with_fresh_tab() -> Result<BrowserManager, String> {
     if super::browser::no_current_tab().is_some() {
         return Ok(mgr);
     }
+    if mgr.page_count() == 0 && super::browser::opens_no_first_tab() {
+        return Ok(mgr);
+    }
     if should_create_fresh_tab_after_connect(mgr.page_count()) {
         // tab_new creates the tab in the background (CreateTargetParams.background),
         // so attaching to the user's Chrome never steals their foreground tab.
@@ -4924,6 +4963,12 @@ async fn apply_launch_init_scripts(state: &mut DaemonState, base: SessionSetup) 
         return;
     };
     let Ok(session_id) = mgr.active_session_id().map(str::to_string) else {
+        // No page yet: the first tab gets them from `apply_session_setup`.
+        for source in sources {
+            state
+                .session_setup
+                .track_init_script(source, HashMap::new());
+        }
         return;
     };
     let mut registered = Vec::with_capacity(sources.len());
@@ -20117,6 +20162,28 @@ fn end_lost_tab_refusal_on_ok(
         super::browser::clear_no_current_tab();
     }
     result
+}
+
+/// `tab close <id>`: it acts on the tab it names, never on a current one.
+fn closes_a_named_tab(cmd: &Value) -> bool {
+    cmd.get("action").and_then(Value::as_str) == Some("tab_close")
+        && cmd
+            .get("tabId")
+            .and_then(Value::as_str)
+            .is_some_and(|t| !t.is_empty())
+}
+
+/// Whether `cmd` connects this session only to close a tab it names, so that
+/// no first tab is opened and left behind (#1040): the close itself, or the
+/// client's `launch` sent ahead of it (`noFirstTab`). Not for a session with
+/// tabs or a page to restore: its connect takes those back.
+fn connects_only_to_close(cmd: &Value, session: &str) -> bool {
+    let asked = closes_a_named_tab(cmd)
+        || (cmd.get("action").and_then(Value::as_str) == Some("launch")
+            && cmd.get("noFirstTab").and_then(Value::as_bool) == Some(true));
+    asked
+        && !crate::connection::has_created_targets(session)
+        && !get_restore_url_path(session).exists()
 }
 
 /// Whether `action` may run while the session has no current tab (#507):

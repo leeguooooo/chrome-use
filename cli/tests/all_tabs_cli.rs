@@ -52,6 +52,8 @@ struct Browser {
     refuse_create: bool,
     /// The extension does not answer `ABExt.state`.
     no_state: bool,
+    /// The extension attaches a named about:blank tab (ab-connect 0.7.5+).
+    attaches_blank: bool,
     /// Capabilities the extension announces.
     caps: Vec<String>,
     /// Every method received, with its params.
@@ -243,9 +245,13 @@ impl Fake {
             }),
             "ABExt.attachTabById" if relay => {
                 let id = params["chromeTabId"].as_i64().unwrap_or(-1);
+                let blank_allowed = b.attaches_blank && params["allowBlank"] == true;
                 let Some(t) = b.tabs.iter_mut().find(|t| t.chrome_id == id) else {
                     return Err(format!("attachTabById: Chrome tab {id} does not exist"));
                 };
+                if t.url == "about:blank" && !blank_allowed {
+                    return Ok(json!({"attached": false, "chromeTabId": id, "url": t.url}));
+                }
                 t.attached = true;
                 json!({"attached": true, "chromeTabId": id, "targetId": t.target,
                        "url": t.url, "title": t.title, "agentPopup": t.agent_popup})
@@ -382,6 +388,7 @@ impl Fake {
                     _ => json!({"result": {"type": "number", "value": 1}}),
                 }
             }
+            "Page.addScriptToEvaluateOnNewDocument" => json!({"identifier": "1"}),
             "Page.createIsolatedWorld" => json!({"executionContextId":42}),
             "Page.getFrameTree" => {
                 let session = req.get("sessionId").and_then(Value::as_str);
@@ -440,12 +447,23 @@ struct Daemon {
 
 impl Daemon {
     fn start(session: &str, cdp: &str, relay_mode: bool) -> Self {
-        Self::start_with(session, cdp, relay_mode, true)
+        Self::start_with(session, cdp, relay_mode, true, None)
+    }
+
+    /// On the relay, with `feature` in `AGENT_BROWSER_ENABLE`.
+    fn start_enabling(session: &str, cdp: &str, feature: &str) -> Self {
+        Self::start_with(session, cdp, true, true, Some(feature))
     }
 
     /// `daemon_cdp: false` starts the daemon without `AGENT_BROWSER_CDP`, as
     /// a daemon spawned for an auto-discovered relay runs.
-    fn start_with(session: &str, cdp: &str, relay_mode: bool, daemon_cdp: bool) -> Self {
+    fn start_with(
+        session: &str,
+        cdp: &str,
+        relay_mode: bool,
+        daemon_cdp: bool,
+        enable: Option<&str>,
+    ) -> Self {
         let home = tempfile::tempdir().unwrap();
         let sock = tempfile::Builder::new()
             .prefix("cua")
@@ -475,6 +493,9 @@ impl Daemon {
             // the test host.
             c.env_remove("AGENT_BROWSER_CDP")
                 .env("AGENT_BROWSER_EXECUTABLE_PATH", "/usr/bin/false");
+        }
+        if let Some(feature) = enable {
+            c.env("AGENT_BROWSER_ENABLE", feature);
         }
         d.child = c
             .env("AGENT_BROWSER_DAEMON", "1")
@@ -664,7 +685,7 @@ fn relay_profile() -> Vec<Tab> {
 #[test]
 fn a_daemon_without_a_browser_still_lists_tabs() {
     let (fake, url) = Fake::start(true, relay_profile(), CAPS_0534);
-    let d = Daemon::start_with("at-nobrowser", &url, true, false);
+    let d = Daemon::start_with("at-nobrowser", &url, true, false, None);
     let mark = fake.mark();
     let mut command = Command::new(BIN);
     let out = d
@@ -1255,6 +1276,96 @@ fn relay_force_acts_in_place_and_close_leaves_forced_tabs_open() {
             .all(|t| t.as_str().unwrap().starts_with("MINE")),
         "{closed:?}"
     );
+}
+
+/// A profile with a blank tab an ended session left behind, held by the
+/// extension or not.
+fn profile_with_blank(held: bool) -> Vec<Tab> {
+    let mut blank = tab("BLANK", 401, 2, 2, "about:blank");
+    blank.agent = true;
+    blank.other_session = held;
+    let mut tabs = relay_profile();
+    tabs.push(blank);
+    tabs
+}
+
+/// #1040: a fresh session closes a leftover about:blank tab by its handle, and
+/// opens no tab of its own to do it.
+#[test]
+fn a_fresh_session_force_closes_a_blank_tab_and_opens_none() {
+    let (fake, url) = Fake::start(true, profile_with_blank(false), CAPS_0534);
+    fake.0.lock().unwrap().attaches_blank = true;
+    let d = Daemon::start("at-blank", &url, true);
+
+    let v = d.ok(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(v["data"]["closed"], true, "{v}");
+    assert_eq!(v["data"]["verifiedAbsent"], true, "{v}");
+    assert_eq!(v["data"]["forcedTab"]["url"], "about:blank", "{v}");
+    assert!(!fake.open("BLANK"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+    for target in ["UA", "UB", "UC", "OTHER1"] {
+        assert!(fake.open(target), "{target} was closed");
+    }
+    no_activation(&fake.since(0), "tab close --force in a fresh session");
+
+    // Refused closes open none either.
+    let v = d.json(&["tab", "close", "chrome-tab:101"]);
+    assert_eq!(v["success"], false, "{v}");
+    assert!(fake.open("UA"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+
+    // The session still gets its own tab once it needs one.
+    d.ok(&["tab", "new", "https://mine.example/"]);
+    assert!(fake.0.lock().unwrap().created > 0);
+}
+
+/// The first tab opened after such a close gets what connecting would have
+/// given it: the stealth patch and the `--enable` scripts.
+#[test]
+fn the_first_tab_after_a_close_only_connect_is_set_up() {
+    let (fake, url) = Fake::start(true, profile_with_blank(false), CAPS_0534);
+    fake.0.lock().unwrap().attaches_blank = true;
+    let d = Daemon::start_enabling("at-blank-setup", &url, "react-devtools");
+    d.ok(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+
+    d.json(&["eval", "1"]);
+    let log = fake.since(0);
+    let at = |what: &str, found: &dyn Fn(&str, &Value) -> bool| {
+        log.iter()
+            .position(|(m, p)| found(m, p))
+            .unwrap_or_else(|| panic!("no {what}: {log:?}"))
+    };
+    let created = at("createTarget", &|m, _| m == "Target.createTarget");
+    let stealth = at("stealth", &|m, _| m == "Emulation.setAutomationOverride");
+    let hook = at("react hook", &|m, p| {
+        m == "Page.addScriptToEvaluateOnNewDocument"
+            && p["source"]
+                .as_str()
+                .is_some_and(|s| s.contains("__REACT_DEVTOOLS_GLOBAL_HOOK__"))
+    });
+    assert!(created < stealth && stealth < hook, "{log:?}");
+}
+
+/// #1040 with an extension that refuses blank tabs: one it already holds is
+/// closed by its target, one it does not hold is refused with what to update.
+#[test]
+fn an_older_extension_closes_only_a_blank_tab_it_holds() {
+    let (fake, url) = Fake::start(true, profile_with_blank(true), CAPS_0534);
+    let d = Daemon::start("at-blank-held", &url, true);
+    let v = d.ok(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(v["data"]["closed"], true, "{v}");
+    assert!(!fake.open("BLANK"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
+
+    let (fake, url) = Fake::start(true, profile_with_blank(false), CAPS_0534);
+    let d = Daemon::start("at-blank-loose", &url, true);
+    let v = d.json(&["tab", "close", "chrome-tab:401", "--force"]);
+    assert_eq!(v["success"], false, "{v}");
+    let e = v["error"].as_str().unwrap();
+    assert!(e.contains("ab-connect 0.7.5 or newer"), "{e}");
+    assert!(fake.open("BLANK"));
+    assert_eq!(fake.0.lock().unwrap().created, 0, "a tab was opened");
 }
 
 /// `tab select` of a `chrome-tab:<id>` handle the session does not own is
