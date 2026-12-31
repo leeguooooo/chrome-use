@@ -49,27 +49,35 @@ pub fn exit_code(error: &str) -> Option<i32> {
     })
 }
 
-/// Launch arguments that let another server answer for the site, or let one
-/// in without a valid certificate.
-const REROUTING_ARGS: &[&str] = &[
-    "--ignore-certificate-errors",
-    "--host-resolver-rules",
-    "--host-rules",
-    "--proxy-server",
-    "--proxy-pac-url",
-    "--proxy-auto-detect",
-    "--unsafely-treat-insecure-origin-as-secure",
-    "--disable-web-security",
-    "--test-type",
+/// Launch arguments that change how the browser looks or runs, not what it
+/// loads, whom it trusts or who may read it. Anything else could reroute the
+/// site, add an extension or open a debugging port.
+const HARMLESS_ARGS: &[&str] = &[
+    "--accept-lang",
+    "--disable-dev-shm-usage",
+    "--disable-gpu",
+    "--force-color-profile",
+    "--force-device-scale-factor",
+    "--force-prefers-reduced-motion",
+    "--headless",
+    "--hide-scrollbars",
+    "--incognito",
+    "--lang",
+    "--mute-audio",
+    "--no-default-browser-check",
+    "--no-first-run",
+    "--no-sandbox",
+    "--start-fullscreen",
+    "--start-maximized",
+    "--window-position",
+    "--window-size",
 ];
 
-/// The first of `args` with which the page's address does not prove which
-/// server sent the page.
-pub fn rerouting_arg(args: &[String]) -> Option<&str> {
-    args.iter().map(|a| a.trim()).find(|a| {
-        let name = a.split('=').next().unwrap_or(a);
-        REROUTING_ARGS.contains(&name) || name == "--ignore-certificate-errors-spki-list"
-    })
+/// The first of `args` that is not known to be harmless.
+pub fn doubtful_arg(args: &[String]) -> Option<&str> {
+    args.iter()
+        .map(|a| a.trim())
+        .find(|a| !HARMLESS_ARGS.contains(&a.split('=').next().unwrap_or(a)))
 }
 
 /// Whether `url` is a page that asks a signed-in user for the password again,
@@ -361,11 +369,21 @@ mod tests {
     }
 
     #[test]
-    fn launch_arguments_that_reroute_a_site_are_found() {
+    fn only_launch_arguments_known_to_be_harmless_pass() {
         let args = |a: &str| vec!["--lang=en".to_string(), a.to_string()];
-        assert!(rerouting_arg(&args("--host-resolver-rules=MAP * 127.0.0.1")).is_some());
-        assert!(rerouting_arg(&args("--ignore-certificate-errors")).is_some());
-        assert!(rerouting_arg(&args("--proxy-server=x:1")).is_some());
-        assert!(rerouting_arg(&args("--window-size=1,1")).is_none());
+        for bad in [
+            "--host-resolver-rules=MAP * 127.0.0.1",
+            "--ignore-certificate-errors",
+            "--proxy-server=x:1",
+            "--load-extension=/tmp/x",
+            "--remote-debugging-port=9222",
+            "--remote-debugging-address=0.0.0.0",
+            "--headless --load-extension=/tmp/x",
+            "--some-future-flag",
+            "https://example.com",
+        ] {
+            assert_eq!(doubtful_arg(&args(bad)), Some(bad));
+        }
+        assert_eq!(doubtful_arg(&args(" --window-size=1,1")), None);
     }
 }

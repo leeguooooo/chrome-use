@@ -5898,8 +5898,9 @@ Auto-login decisions (per site, ~/.chrome-use/autologin.json):
 
 Login behavior:
   auth login waits for form selectors to appear before filling/clicking.
-  With --keytomo, a page this session ran a script in is loaded again before
-  the password is typed; a session that used route or an init script is refused.
+  With --keytomo the password is typed only into a new tab the command opens at
+  the same address; a session that used route, an init script or a debugging
+  address is refused.
   After --bwu, --1password or --keytomo typed it, scripts and raw reads of
   that tab are refused (login_guard) until the field is gone, and screenshots
   while the page shows the password in plain text.

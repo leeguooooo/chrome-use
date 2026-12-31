@@ -53,10 +53,9 @@ pub struct FilledSecret {
 #[derive(Default)]
 pub struct LoginGuard {
     records: Vec<FilledSecret>,
-    /// Documents this session ran its own code in: (target, loader).
-    scripted: Vec<(String, Option<String>)>,
-    /// This session answers requests itself or adds code to new pages: what
-    /// a page shows is not proof of what the site sent.
+    /// This session answers requests itself, adds code to new pages or handed
+    /// out a way to debug them: a tab it opens is not proof of what the site
+    /// sent.
     rewrites: bool,
     /// Events queued before the page was seen to be replaced are being read.
     pub draining: bool,
@@ -84,62 +83,23 @@ enum Held {
     Unknown,
 }
 
-/// Whether `action` puts code or content of the caller's into the page.
-pub fn plants(action: &str, cmd: &Value) -> bool {
-    match action {
-        "navigate" | "tab_new" | "window_new" => cmd["url"].as_str().is_some_and(is_script_url),
-        "evaluate" | "eval" | "evalhandle" | "waitforfunction" | "site" | "site_analyze"
-        | "addscript" | "addstyle" | "expose" | "setcontent" | "inspect" | "cdp_url" | "route"
-        | "addinitscript" => true,
-        "wait" => cmd.get("function").is_some() || cmd.get("fn").is_some(),
-        _ => false,
-    }
-}
-
-/// Why a page is not good enough to type a vault password into.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Prepared {
-    /// Code of the caller's ran in this document: a fresh one is clean.
-    Scripted,
-    /// This session changes every page it loads.
-    Rewritten,
-}
-
 impl LoginGuard {
-    /// This session adds its own code to every page it opens.
+    /// This session was started with code for every page it opens.
     pub fn rewrites_pages(&mut self) {
         self.rewrites = true;
     }
 
-    /// Remember that `action` is about to put the caller's code into a page.
-    pub fn note(
-        &mut self,
-        action: &str,
-        cmd: &Value,
-        target: Option<&str>,
-        loader: Option<String>,
-    ) {
-        self.rewrites |= matches!(action, "route" | "addinitscript");
-        if let (true, Some(target)) = (plants(action, cmd), target) {
-            let entry = (target.to_string(), loader);
-            if !self.scripted.contains(&entry) {
-                self.scripted.push(entry);
-            }
-        }
+    /// Remember an `action` after which even a new tab is not the site's own.
+    pub fn note(&mut self, action: &str) {
+        self.rewrites |= matches!(
+            action,
+            "route" | "addinitscript" | "cdp_url" | "inspect" | "tab_inspect" | "extension_call"
+        );
     }
 
-    /// Whether this session could have prepared the document `loader` of the
-    /// tab `target` to catch what is typed into it.
-    pub fn prepared(&self, target: &str, loader: Option<&str>) -> Option<Prepared> {
-        if self.rewrites {
-            return Some(Prepared::Rewritten);
-        }
-        self.scripted
-            .iter()
-            .any(|(t, l)| {
-                t == target && (l.is_none() || loader.is_none() || l.as_deref() == loader)
-            })
-            .then_some(Prepared::Scripted)
+    /// Whether this session could change or read a tab it opens from now on.
+    pub fn reaches_new_tabs(&self) -> bool {
+        self.rewrites
     }
 
     pub fn add(&mut self, record: FilledSecret) {
@@ -497,29 +457,19 @@ mod tests {
     }
 
     #[test]
-    fn a_page_this_session_scripted_is_not_trusted() {
-        let mut guard = LoginGuard::default();
-        let l1 = || Some("L1".to_string());
-        guard.note("snapshot", &json!({}), Some("T1"), l1());
-        guard.note("wait", &json!({ "selector": "a" }), Some("T1"), l1());
-        assert_eq!(guard.prepared("T1", Some("L1")), None);
-        guard.note("evaluate", &json!({}), Some("T1"), l1());
-        assert_eq!(guard.prepared("T1", Some("L1")), Some(Prepared::Scripted));
-        // Reloaded, or another tab.
-        assert_eq!(guard.prepared("T1", Some("L2")), None);
-        assert_eq!(guard.prepared("T2", Some("L1")), None);
-        // Not readable: not trusted.
-        assert_eq!(guard.prepared("T1", None), Some(Prepared::Scripted));
-        guard.note("route", &json!({}), None, None);
-        assert_eq!(guard.prepared("T2", Some("L9")), Some(Prepared::Rewritten));
-        assert!(plants(
-            "navigate",
-            &json!({ "url": " JavaScript:alert(1)" })
-        ));
-        assert!(!plants(
-            "navigate",
-            &json!({ "url": "https://example.com" })
-        ));
+    fn what_reaches_new_tabs_is_remembered() {
+        for (action, reaches) in [
+            ("evaluate", false),
+            ("snapshot", false),
+            ("route", true),
+            ("addinitscript", true),
+            ("cdp_url", true),
+        ] {
+            let mut guard = LoginGuard::default();
+            guard.note(action);
+            guard.note("unroute");
+            assert_eq!(guard.reaches_new_tabs(), reaches, "{action}");
+        }
     }
 
     #[test]

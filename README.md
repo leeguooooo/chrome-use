@@ -797,17 +797,21 @@ refuses the bare binary (`AGENT_BROWSER_NO_APP_BUNDLE=1`).
   sets out to steal it: see the limits below.
 - The site and the sign-in frame are read from the browser. Only https pages
   count, and `--item <id|name>` picks one of several permissions.
-- A page this session ran a script in is loaded again first. A session that
-  used `route` or an init script (`--init-script` and `--enable` included)
-  gets nothing: start a new one. So does a browser with its own proxy, ignored
-  certificate errors or extra extensions, and one attached over a debugging
-  address. `--bwu` and `--1password` do none of this.
+- The password goes only into a new tab that the command opens itself at the
+  same address, so no script that ran earlier can reach it. A login box that
+  only appears after a click does not work: open an address that shows it. A
+  session that used `route`, an init script (`--init-script` and `--enable`
+  included) or a debugging address (`get cdp-url`, `inspect`) gets nothing:
+  start a new one. So does a browser with its own proxy or executable, ignored
+  certificate errors, extra extensions or any `--args` not known to be
+  harmless, and one attached over a debugging address. `--bwu` and
+  `--1password` do none of this.
 - Pages that ask a signed-in user for the password again, or change it, are
   refused. They are recognised by their address, which can miss some.
 - A sign-in is tried once. If the site refuses the password, the permission is
   withdrawn until the owner confirms again. After a sign-in that was not
-  confirmed, KeyTomo holds the site (`held`): request it again and the owner can
-  say to retry, else it ends after an hour.
+  confirmed, KeyTomo holds the site (`held`): request it again and the owner can say to retry, else it ends after an hour. `--no-submit` counts
+  as not confirmed.
 
 `--no-submit` and `--totp` work; `--passkey`, `--check`, `--origin` and `--frame`
 do not. `KEYTOMO_TASK` (a UUID)
@@ -818,8 +822,10 @@ own status: 10 not set up, 12 not running, 20 no permission, 21 expired,
 22 taken back, 23 needs confirming again, 24 another site, 26 used up, 27 held,
 40 not possible here.
 
-What it cannot stop: another program that debugs the same browser, and whatever
-a session does on the site once it is signed in.
+What it cannot stop: another program that debugs the same browser, a browser
+profile folder that was prepared for it, code a script left in the site's
+own storage that the site then runs, and whatever a session does on the site
+once it is signed in. With `--totp` the code goes into the tab as it is.
 
 Login walls and the hints in errors use one password manager:
 `AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password|keytomo`, else an

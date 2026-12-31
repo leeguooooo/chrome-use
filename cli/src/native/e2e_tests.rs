@@ -9062,7 +9062,7 @@ c.onsubmit = (e) => { e.preventDefault(); location.href = '/home'; };
     let open =
         |path: &str| json!({ "id": "n", "action": "navigate", "url": format!("{origin}{path}") });
 
-    // A script ran in the page: it is loaded again before anything is typed.
+    // A script ran in the page: the password goes into a new tab instead.
     assert_success(&execute_command(&open("/login"), &mut state).await);
     assert_evaluate(&mut state, "p", "(window.planted = 1)", json!(1)).await;
     let out = Box::pin(execute_command_recovering(&login, &mut state)).await;
@@ -9102,6 +9102,62 @@ c.onsubmit = (e) => { e.preventDefault(); location.href = '/home'; };
         "{out}"
     );
     assert!(take().iter().all(|m| m["op"] == "list"));
+
+    // A script waits in the page's popup, then in the page that opened the
+    // login page. Neither sees the password; both see one typed into the
+    // page itself, so the trap works.
+    let quiet = json!({ "id": "q", "action": "auth_login_keytomo", "noSubmit": true });
+    let popup = "user.onclick = () => { const w = open('about:blank'); w.setInterval(() => {
+        try { const p = w.opener.document.querySelector('#pw').value;
+              if (p) localStorage.caught = p; } catch (e) {} }, 50); }; 1";
+    let opener = "user.onclick = () => { const w = open('/login'); setInterval(() => {
+        try { const p = w.document.querySelector('#pw').value;
+              if (p) localStorage.caught = p; } catch (e) {} }, 50); }; 1";
+    for (trap, follow) in [(popup, false), (opener, true)] {
+        assert_success(&execute_command(&open("/login"), &mut state).await);
+        assert_evaluate(&mut state, "t", trap, json!(1)).await;
+        let click = json!({ "id": "o", "action": "click", "selector": "#user", "follow": follow });
+        let out = Box::pin(execute_command(&click, &mut state)).await;
+        assert!(get_data(&out)["openedTab"].is_object(), "{out}");
+        let caught = |id: &str| json!({ "id": id, "action": "evaluate", "script": "localStorage.caught || ''" });
+        let fill = |v: &str| json!({ "id": "f", "action": "fill", "selector": "#pw", "value": v });
+        assert_success(&Box::pin(execute_command(&fill("control"), &mut state)).await);
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        let seen = Box::pin(execute_command(&caught("c1"), &mut state)).await;
+        assert_eq!(get_data(&seen)["result"], "control", "{seen}");
+        assert_success(&Box::pin(execute_command(&fill(""), &mut state)).await);
+        assert_evaluate(&mut state, "d", "delete localStorage.caught", json!(true)).await;
+
+        let before = state
+            .browser
+            .as_ref()
+            .unwrap()
+            .active_target_id()
+            .unwrap()
+            .to_string();
+        let out = Box::pin(execute_command(&quiet, &mut state)).await;
+        assert_success(&out);
+        assert_eq!(get_data(&out)["newTab"], true, "{out}");
+        let after = state
+            .browser
+            .as_ref()
+            .unwrap()
+            .active_target_id()
+            .unwrap()
+            .to_string();
+        assert_ne!(before, after);
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        // The password is still in the page: only the test may look.
+        state.login_guard.clear();
+        assert_evaluate(
+            &mut state,
+            "c2",
+            "[pw.value, localStorage.caught || '']",
+            json!(["super-secret", ""]),
+        )
+        .await;
+    }
+    take();
 
     // The site says no: reported once, not tried again.
     assert_success(&execute_command(&open("/login?wrong"), &mut state).await);
