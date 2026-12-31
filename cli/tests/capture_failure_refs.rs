@@ -255,8 +255,9 @@ impl Fake {
                 p.ext_blurs += 1;
                 if !p.site_access {
                     return Err("blurFocusedField: no site access (Cannot access contents \
-                                of the page); the user grants it once: the chrome-use icon \
-                                in Chrome's toolbar → \"Allow on all sites\""
+                                of the page); the user grants it once: right-click the \
+                                chrome-use icon in Chrome's toolbar → Options → Site \
+                                access → \"Allow chrome-use on all sites\""
                         .into());
                 }
                 p.blocked = false;
@@ -925,7 +926,7 @@ fn a_covered_window_without_site_access_names_the_option() {
     assert!(!out.status.success(), "{all}");
     assert!(fake.ext_blurs() >= 1, "{all}");
     assert!(all.contains("Chrome is not the window in front"), "{all}");
-    assert!(all.contains("Allow on all sites"), "{all}");
+    assert!(all.contains("Allow chrome-use on all sites"), "{all}");
 }
 
 #[test]
@@ -950,5 +951,5 @@ fn a_background_tab_without_site_access_names_the_option_too() {
         all.contains("Taking focus out of the field did not close it either"),
         "{all}"
     );
-    assert!(all.contains("Allow on all sites"), "{all}");
+    assert!(all.contains("Allow chrome-use on all sites"), "{all}");
 }

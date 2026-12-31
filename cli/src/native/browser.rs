@@ -2715,7 +2715,8 @@ const MENU_COVERED_WINDOW: &str = "the menu was still open after chrome-use hid 
     Space), macOS reports every tab in it as hidden, so hiding the tab closes nothing. Ask the \
     user to bring that Chrome window to the front once; chrome-use then closes the menu by \
     itself on the next command. Once the user allows \
-    chrome-use on all sites (the chrome-use icon in Chrome's toolbar → \"Allow on all sites\"), \
+    chrome-use on all sites (right-click the chrome-use icon in Chrome's toolbar → Options → \
+    Site access → \"Allow chrome-use on all sites\"), \
     chrome-use closes it without that, except for a key press, which needs the field focused";
 
 /// Password managers whose inline autofill menu is a frame of their own
@@ -20852,7 +20853,7 @@ mod protected_url_tests {
             (
                 true,
                 false,
-                json!({"error":"clearExtensionFrames: no site access (Cannot access contents of the page. Extension manifest must request permission to access the respective host.); the user grants it once: the chrome-use icon in Chrome's toolbar → \"Allow on all sites\" (or Settings → Site access)"}),
+                json!({"error":"clearExtensionFrames: no site access (Cannot access contents of the page. Extension manifest must request permission to access the respective host.); the user grants it once: right-click the chrome-use icon in Chrome's toolbar → Options → Site access → \"Allow chrome-use on all sites\""}),
                 "not_applicable",
                 1,
             ),
@@ -20898,7 +20899,7 @@ mod protected_url_tests {
                 .is_some_and(|d| d.contains(CLEANUP_NO_SITE_ACCESS));
             assert_eq!(no_site_access, calls == 1 && status == "not_applicable");
             assert_eq!(
-                error.contains("Allow on all sites"),
+                error.contains("Allow chrome-use on all sites"),
                 no_site_access,
                 "{error}"
             );

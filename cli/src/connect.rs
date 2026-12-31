@@ -4499,8 +4499,11 @@ pub const SITE_ACCESS_OFF: &str = "site access is off: when a password manager's
     (Bitwarden, 1Password...) covers a field on a chrome-use tab while Chrome is behind another \
     app, chrome-use cannot close it and waits for the user to close it";
 /// How the user grants it: Chrome asks only after a click in the extension.
-pub const SITE_ACCESS_FIX: &str =
-    "click the chrome-use icon in Chrome's toolbar, then \"Allow on all sites\" (once)";
+/// The switch on the options page, not the popup's button: once the side panel
+/// is available a click on the toolbar icon opens the panel, never the popup
+/// (#1032).
+pub const SITE_ACCESS_FIX: &str = "right-click the chrome-use icon in Chrome's toolbar, choose \
+    Options, and under Site access turn on \"Allow chrome-use on all sites\" (once)";
 
 impl Default for RelayHealth {
     fn default() -> Self {

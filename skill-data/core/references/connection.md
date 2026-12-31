@@ -259,7 +259,7 @@ hide the extension's autofill prompt on that site, then resume with
 `snapshot -i` in the same session.
 On the extension relay the error also names what is left to try: with
 `not_requested`, the `--clear-extension-frames` opt-in for a tab this session
-opened; when cleanup lacks site access, the "Allow on all sites" grant; and when
+opened; when cleanup lacks site access, the "Allow chrome-use on all sites" grant; and when
 cleanup lacks site access or ran without unblocking the tab (`none_removed`,
 `still_blocked`), a separate isolated browser for a step that does not need
 the profile's sign-in: `chrome-use --session <new-name> --launch open <url>`

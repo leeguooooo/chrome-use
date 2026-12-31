@@ -98,7 +98,7 @@ export async function clearExtensionFrames(tabId, deps) {
   } catch (e) {
     const message = String(e?.message || e)
     if (/permission|Cannot access/i.test(message)) {
-      throw new Error(`clearExtensionFrames: no site access (${message}); the user grants it once: the chrome-use icon in Chrome's toolbar → "Allow on all sites" (or Settings → Site access)`)
+      throw new Error(`clearExtensionFrames: no site access (${message}); the user grants it once: right-click the chrome-use icon in Chrome's toolbar → Options → Site access → "Allow chrome-use on all sites"`)
     }
     throw new Error(`clearExtensionFrames: ${message}`)
   }
