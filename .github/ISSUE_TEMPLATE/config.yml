@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability · 私下报告安全漏洞
+    url: https://github.com/leeguooooo/chrome-use/security/advisories/new
+    about: Send sensitive details privately to the maintainers. 请勿在公开 Issue 中披露漏洞细节。
+  - name: Troubleshooting · 常见问题
+    url: https://chrome-use.leeguoo.com/en/troubleshooting.html
+    about: Check installation, extension connectivity and profile selection. 排查安装、扩展连接与账号选择问题。

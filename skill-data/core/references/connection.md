@@ -1,5 +1,9 @@
 # Connecting to Chrome
 
+## Managed Chrome
+
+If managed Chrome has no site access switch, ask your administrator to check `runtime_blocked_hosts` and `runtime_allowed_hosts` under `ExtensionSettings` in `chrome://policy`. The extension checks access across HTTP and HTTPS sites. This does not establish whether one specific site is accessible.
+
 ## Driving the user's real, already-open Chrome (extension)
 
 Use the **extension connect** flow to drive the user's *live*, logged-in Chrome

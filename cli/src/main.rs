@@ -5175,7 +5175,7 @@ fn main() {
             let raw_eval = cmd.get("rawEval").and_then(|v| v.as_bool()) == Some(true);
             let is_site = cmd.get("action").and_then(|v| v.as_str()) == Some("site") && !raw_eval;
             if is_site {
-                site::promote_adapter_error(&mut resp);
+                site::normalize_site_error(&cmd, &mut resp);
             }
             // #479: an adapter that failed because the site is not signed in
             // is a login wall: say so, and with auto-login on, sign in and

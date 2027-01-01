@@ -4494,16 +4494,16 @@ pub struct RelayHealth {
     pub site_access: Option<bool>,
 }
 
-/// What `status` and `doctor` say while the extension lacks site access.
-pub const SITE_ACCESS_OFF: &str = "site access is off: when a password manager's menu \
-    (Bitwarden, 1Password...) covers a field on a chrome-use tab while Chrome is behind another \
-    app, chrome-use cannot close it and waits for the user to close it";
-/// How the user grants it: Chrome asks only after a click in the extension.
-/// The switch on the options page, not the popup's button: once the side panel
-/// is available a click on the toolbar icon opens the panel, never the popup
-/// (#1032).
-pub const SITE_ACCESS_FIX: &str = "right-click the chrome-use icon in Chrome's toolbar, choose \
-    Options, and under Site access turn on \"Allow chrome-use on all sites\" (once)";
+/// The extension checks optional HTTP and HTTPS host access. Chrome's
+/// managed installation UI may not expose the same controls as a user install.
+pub const SITE_ACCESS_OFF: &str =
+    "the extension did not report access to all HTTP and HTTPS sites. \
+    A password manager menu may need to be closed manually";
+/// Give managed users a policy check rather than a missing toolbar control.
+pub const SITE_ACCESS_FIX: &str = "in chrome-use Options, under Site access, turn on \
+    \"Allow chrome-use on all sites\" if available. For managed Chrome, check chrome://policy \
+    with your administrator for ExtensionSettings host restrictions (runtime_blocked_hosts \
+    and runtime_allowed_hosts).";
 
 impl Default for RelayHealth {
     fn default() -> Self {

@@ -2464,16 +2464,43 @@ pub fn verify_result(spec: &str, result: &Value, write_fixture: bool) -> (bool, 
     )
 }
 
-/// Map CLI args to the adapter's `args` object. Positional args fill the adapter's
-/// declared `args` keys in order; `--key value` overrides by name. The adapter
-/// validates required args itself.
-///
-/// Caveat (issue #125): a `--key` whose name collides with a reserved global flag
-/// (e.g. `--state`, `--profile`, `--session`) is consumed by the global flag
-/// parser before it reaches here, so it never lands in `named`. Pass such args
-/// positionally, or after the `--` end-of-options marker
-/// (`site <name>/<cmd> -- --state closed`), which forwards everything verbatim.
-/// The CLI warns when it detects this collision.
+/// A 429 is a stop signal even if a second adapter could perform the read.
+/// Older X adapters used a query-id hint for every HTTP error.
+fn rate_limited(result: &Value) -> bool {
+    result["error"]
+        .as_str()
+        .is_some_and(|e| e == "HTTP 429" || e.ends_with(": HTTP 429"))
+}
+
+/// Keep both the nested result and the CLI error accurate for cached adapters.
+/// Preserve any server timing returned by the current profile adapter.
+pub fn normalize_site_error(cmd: &Value, resp: &mut crate::connection::Response) {
+    if let Some(result) = resp.data.as_mut().and_then(|data| data.get_mut("result")) {
+        if rate_limited(result) {
+            let operation = match (cmd["spec"].as_str(), result["error"].as_str()) {
+                (Some("twitter/user"), _)
+                | (Some("twitter/tweets"), Some("Failed to resolve user: HTTP 429")) => {
+                    Some("UserByScreenName")
+                }
+                (Some("twitter/tweets"), _) => Some("timeline"),
+                (Some("twitter/search"), _) => Some("search"),
+                (Some("twitter/thread"), _) => Some("thread"),
+                _ => None,
+            };
+            if let Some(operation) = operation {
+                let hint = result["hint"].as_str().unwrap_or_default();
+                if hint.is_empty() || hint.contains("queryId") {
+                    result["operation"] = json!(operation);
+                    result["hint"] = json!(format!(
+                        "X rate limited {operation}. Stop the batch. Retry time unknown."
+                    ));
+                }
+            }
+        }
+    }
+    promote_adapter_error(resp);
+}
+
 /// #122: a `site` adapter can return an application-level error (e.g.
 /// `{error:"HTTP 429", hint:...}`) while the *eval* itself succeeds, so the
 /// transport envelope stays `success:true` / exit 0 and automation can't tell
@@ -2585,6 +2612,11 @@ pub fn opencli_fallback_allowed(
         && !site_wall
         && !login_verification_refusal(resp)
         && !domain_verification_refusal(resp)
+        && !resp
+            .data
+            .as_ref()
+            .and_then(|d| d.get("result"))
+            .is_some_and(rate_limited)
         && !resp.success
 }
 
@@ -2781,7 +2813,7 @@ pub fn apply_site_login_wall(
             // The rerun's reply replaces this one: it carries the dialogs this
             // one reported, the sign-in's among them, before its own.
             again.prepend_handled_dialogs(resp.take_handled_dialogs());
-            promote_adapter_error(&mut again);
+            normalize_site_error(cmd, &mut again);
             if let Some(still) = wall_for(cmd, &again) {
                 // Signed in, and the adapter still says it is not: report
                 // that, and do not loop.
@@ -2809,6 +2841,16 @@ pub fn apply_site_login_wall(
     true
 }
 
+/// Map CLI args to the adapter's `args` object. Positional args fill the adapter's
+/// declared `args` keys in order; `--key value` overrides by name. The adapter
+/// validates required args itself.
+///
+/// Caveat (issue #125): a `--key` whose name collides with a reserved global flag
+/// (e.g. `--state`, `--profile`, `--session`) is consumed by the global flag
+/// parser before it reaches here, so it never lands in `named`. Pass such args
+/// positionally, or after the `--` end-of-options marker
+/// (`site <name>/<cmd> -- --state closed`), which forwards everything verbatim.
+/// The CLI warns when it detects this collision.
 pub fn map_args(adapter: &Adapter, positional: &[String], named: &[(String, String)]) -> Value {
     let mut obj = serde_json::Map::new();
     // Positional args fill the adapter's declared args in DECLARATION order
@@ -3812,6 +3854,33 @@ async function(args){ return args; }"#;
             ),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn rate_limits_stop_fallback_and_correct_stale_x_hints() {
+        for (spec, error) in [
+            ("twitter/user", "HTTP 429"),
+            ("twitter/tweets", "Failed to resolve user: HTTP 429"),
+        ] {
+            let mut resp = site_resp(json!({"error": error, "hint":"queryId may have changed"}));
+            normalize_site_error(&json!({"spec":spec}), &mut resp);
+            assert!(!resp.success);
+            assert!(!opencli_fallback_allowed(true, false, &resp));
+            let message = resp.error.unwrap();
+            assert!(message.contains("Stop the batch") && !message.contains("queryId"));
+            let result = &resp.data.as_ref().unwrap()["result"];
+            assert_eq!(result["operation"], "UserByScreenName");
+            assert!(result["hint"].as_str().unwrap().contains("unknown"));
+        }
+        let timed =
+            json!({"error":"HTTP 429","hint":"Retry after 60 seconds.","retryAfterSeconds":60});
+        let mut resp = site_resp(timed.clone());
+        normalize_site_error(&json!({"spec":"twitter/user"}), &mut resp);
+        assert_eq!(resp.data.unwrap()["result"], timed);
+        let mut resp = site_resp(json!({"error":"HTTP 404","hint":"queryId may have changed"}));
+        normalize_site_error(&json!({"spec":"twitter/user"}), &mut resp);
+        assert!(opencli_fallback_allowed(true, false, &resp));
+        assert!(resp.error.unwrap().contains("queryId"));
     }
 
     fn site_cmd(read_only: bool) -> Value {
