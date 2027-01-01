@@ -116,7 +116,7 @@ which may send task and page context to their configured model service.</pre>
   <tr><td class="field">downloads</td><td>Starts downloads explicitly requested by the local chrome-use CLI, reports completion and the local filename, and lets the user list or clear Chrome download history. Clearing history never deletes files. No download data is sent to a remote server.</td></tr>
   <tr><td class="field">nativeMessaging</td><td>The sole communication channel: a local native-messaging connection to the chrome-use CLI installed on the same machine. No network is used.</td></tr>
   <tr><td class="field">sidePanel</td><td>Display local-agent conversations, permission requests and configuration controls outside webpage DOM.</td></tr>
-  <tr><td class="field">storage</td><td>Persist small local pairing/configuration state, panel selections and message identifiers. Conversation text is kept in the native service journal.</td></tr>
+  <tr><td class="field">storage</td><td>Persist small local pairing/configuration state, panel selections and message identifiers, and for a session without a tab group the addresses of its tabs. Conversation text is kept in the native service journal.</td></tr>
   <tr><td class="field">alarms</td><td>Keep the MV3 service worker alive during longer automation sessions.</td></tr>
   <tr><td class="field">idle</td><td>Detect when the machine goes idle or wakes from sleep so the extension can clean up finished automation sessions and re-establish the local native-messaging connection. No idle data leaves the device.</td></tr>
   <tr><td class="field">webNavigation</td><td>Detect page loads/navigations so automation can wait for the right moment before acting.</td></tr>

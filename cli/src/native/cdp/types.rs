@@ -180,12 +180,20 @@ pub struct CreateTargetParams {
     /// real-Chrome endpoint never receives an unknown parameter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dedicated_window: Option<bool>,
+    /// Non-CDP hint consumed only by the `ab-connect` extension: `false` leaves
+    /// the tab out of the group `agent_group` names, and files it under that
+    /// name all the same. `None` unless the session asked for no tab group.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab_group: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateTargetResult {
     pub target_id: String,
+    /// `Some(false)` from an extension that followed `tab_group: false`.
+    #[serde(default)]
+    pub tab_group: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]

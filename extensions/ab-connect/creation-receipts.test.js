@@ -10,6 +10,8 @@ test('first-tab receipt is single-use and scoped to the creating session',async(
   assert.deepEqual(await read('other'),{})
   assert.deepEqual(await read('mine'),{targetId:'t'})
   assert.deepEqual(await read('mine'),{})
+  r.remember(key,'mine',4,'t',true)
+  assert.deepEqual(await read('mine'),{targetId:'t',tabGroup:false})
 })
 test('first-tab receipt never adopts a switched, replaced, expired or navigated tab',async()=>{
   let at=0

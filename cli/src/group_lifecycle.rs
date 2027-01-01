@@ -1008,9 +1008,11 @@ async fn sweep_session(
     match closed {
         Ok(closed) => {
             for target in closed {
-                if let Some(row) = rows.get(&target) {
-                    report.closed.push(row.clone());
-                }
+                // A tab Chrome replaced closes under its new target, without a row.
+                report.closed.push(match rows.get(&target) {
+                    Some(row) => row.clone(),
+                    None => json!({ "target": target, "session": session }),
+                });
             }
         }
         Err(e) => report.errors.push(format!("session {session}: {e}")),

@@ -35,6 +35,7 @@ function fixture({ inventory = [], attached = new Map(), queryError, refusal } =
       return { targetId: `target-${id}` };
     },
     markOwned: (id) => calls.markOwned.push(id),
+    letGoOfRestored: async () => {},
     buildHelloIdentity: async () => {
       calls.identity++;
       return { profileId: 'profile-123', profileEmail: 'person@example.org' };

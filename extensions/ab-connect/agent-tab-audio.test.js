@@ -137,7 +137,7 @@ test('missing mute metadata cannot erase an automatic mute record', async () => 
 });
 
 // Run the actual extension command paths with a synthetic Chrome boundary.
-function handoff({ groupId = -1, groupTitle = '', ungroup = async () => {}, detach = async () => {}, save = async () => {} } = {}) {
+function handoff({ groupId = -1, groupTitle = '', ungroup = async () => {}, detach = async () => {}, save = async () => {}, handOver = async () => {} } = {}) {
   const source = readFileSync(new URL('./background.js', import.meta.url), 'utf8');
   const section = (start, end) => {
     const from = source.indexOf(start);
@@ -154,7 +154,7 @@ function handoff({ groupId = -1, groupTitle = '', ungroup = async () => {}, deta
       debugger: { detach },
       storage: { local: { set: save }, session: { set: save } },
     },
-    taskTabAudio: audio, UnverifiedTaskAudioError, ownedTabs, isAgentGroupTitle,
+    taskTabAudio: audio, UnverifiedTaskAudioError, ownedTabs, isAgentGroupTitle, ungroupedTabs: { handOver },
     agentPopups: new Set(), navigationPopups: new Set(), releasedTabs: new Set(),
     AGENT_POPUPS_KEY: 'popups', NAVIGATION_POPUPS_KEY: 'navigation',
     loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
@@ -199,6 +199,15 @@ test('done checks the group after ungroup and leaves a user mute alone', async (
     assert.equal(release.audioRestored, true);
     assert.deepEqual(calls, []);
   }
+});
+
+test('a tab kept for the user is no longer filed under its session', async () => {
+  const handedOver = [];
+  const { send } = handoff({ handOver: async id => { handedOver.push(id); } });
+  await send('ABExt.ungroupTab', personalId);
+  assert.deepEqual(handedOver, []);
+  await send('ABExt.ungroupTab');
+  assert.deepEqual(handedOver, [taskId]);
 });
 
 test('a tab outside extension ownership is neither ungrouped nor detached', async () => {

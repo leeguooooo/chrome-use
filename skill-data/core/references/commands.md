@@ -1264,6 +1264,8 @@ AGENT_BROWSER_BACKGROUND_LINKS="all"         # (#468) open target=_blank links i
                                              #   with --window dedicated; "off"/"0" = never;
                                              #   "cross-site"/"1"/"on" = other sites only.
                                              #   Read at daemon start
+AGENT_BROWSER_NO_TAB_GROUP="1"               # Leave the session's tabs out of any tab group (same
+                                             #   as --no-tab-group). Read at daemon start
 AGENT_BROWSER_RESTORE_FOCUS="0"              # Turn off (#468, macOS, on by default): putting the app the
                                              #   user was in back in front when a tab a click opened
                                              #   raised Chrome. Read at daemon start

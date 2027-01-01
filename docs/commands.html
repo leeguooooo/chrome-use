@@ -1047,6 +1047,7 @@ AGENT_BROWSER_PROVIDER=<span class="du-str">"browserbase"</span>         <span c
 AGENT_BROWSER_STREAM_PORT=<span class="du-str">"9223"</span>             <span class="du-cmt"># 覆盖 WebSocket 流端口</span>
 AGENT_BROWSER_DASHBOARD_ALLOWED_HOSTS=<span class="du-str">"ws.example.com"</span>  <span class="du-cmt"># dashboard 额外允许的主机名（反向代理用）；默认只接受本机回环地址</span>
 AGENT_BROWSER_CLICK_MODE=<span class="du-str">"dom"</span>               <span class="du-cmt"># 点击策略：""(默认) / "coord" / "dom"</span>
+AGENT_BROWSER_NO_TAB_GROUP=<span class="du-str">"1"</span>               <span class="du-cmt"># 会话的标签不进任何标签组（同 --no-tab-group）；daemon 启动时读取</span>
 AGENT_BROWSER_BACKGROUND_LINKS=<span class="du-str">"all"</span>  <span class="du-cmt"># target=_blank 链接在后台标签打开（#468）。不设：共用窗口时为 "all"，--window dedicated 时不接管；"cross-site"/"1"/"on" 只管跨站；"off"/"0" 不接管；daemon 启动时读取</span></code></pre>
       </div>
 

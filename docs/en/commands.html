@@ -1115,6 +1115,7 @@ AGENT_BROWSER_PROVIDER=<span class="du-str">"browserbase"</span>         <span c
 AGENT_BROWSER_STREAM_PORT=<span class="du-str">"9223"</span>             <span class="du-cmt"># override the WebSocket stream port</span>
 AGENT_BROWSER_DASHBOARD_ALLOWED_HOSTS=<span class="du-str">"ws.example.com"</span>  <span class="du-cmt"># extra hostnames the dashboard accepts (reverse proxy); loopback names only otherwise</span>
 AGENT_BROWSER_CLICK_MODE=<span class="du-str">"dom"</span>               <span class="du-cmt"># click strategy: ""(default) / "coord" / "dom"</span>
+AGENT_BROWSER_NO_TAB_GROUP=<span class="du-str">"1"</span>               <span class="du-cmt"># leave the session's tabs out of any tab group (same as --no-tab-group); read at daemon start</span>
 AGENT_BROWSER_BACKGROUND_LINKS=<span class="du-str">"all"</span>  <span class="du-cmt"># open target=_blank links in a background tab (#468). unset: "all" in the shared window, never with --window dedicated; "cross-site"/"1"/"on" other sites only; "off"/"0" never; read at daemon start</span></code></pre>
       </div>
 

@@ -60,6 +60,8 @@ async fn execute_command_stamped_inner(cmd: &Value, state: &mut DaemonState) -> 
     // it does not show.
     if !crate::connection::is_internal(cmd) {
         state.report_handled_dialogs(&mut response).await;
+        // So does the warning about a tab group the session asked not to have.
+        super::browser::report_tab_group_kept(&mut response);
     }
     if let Some(entry) = logged {
         log_finish(entry, &response);
