@@ -418,6 +418,7 @@ mod tests {
         let off = run(Some(false)).unwrap();
         assert_eq!(off.status, Status::Warn);
         let fix = off.fix.unwrap();
+        assert!(fix.contains("right-click") && fix.contains("Options"));
         assert!(fix.contains("Allow chrome-use on all sites"));
         assert!(fix.contains("chrome://policy") && fix.contains("runtime_blocked_hosts"));
     }

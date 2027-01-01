@@ -4500,7 +4500,8 @@ pub const SITE_ACCESS_OFF: &str =
     "the extension did not report access to all HTTP and HTTPS sites. \
     A password manager menu may need to be closed manually";
 /// Give managed users a policy check rather than a missing toolbar control.
-pub const SITE_ACCESS_FIX: &str = "in chrome-use Options, under Site access, turn on \
+pub const SITE_ACCESS_FIX: &str = "right-click the chrome-use icon in Chrome's toolbar, choose \
+    Options, and under Site access turn on \
     \"Allow chrome-use on all sites\" if available. For managed Chrome, check chrome://policy \
     with your administrator for ExtensionSettings host restrictions (runtime_blocked_hosts \
     and runtime_allowed_hosts).";

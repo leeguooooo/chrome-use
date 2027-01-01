@@ -25,7 +25,7 @@ Sleep 450ms
 Enter
 Sleep 150ms
 
-Type "chrome-use site hackernews/top --json 2>/dev/null | jq -c '.data.result.posts[:3][] | {rank, title: .title[:44], score}'"
+Type "chrome-use site hackernews/top --count 3 --json 2>/dev/null | jq -c '.data.result.data.posts[] | {rank, title: .title[:44], score}'"
 Sleep 400ms
 Enter
 Sleep 3800ms
