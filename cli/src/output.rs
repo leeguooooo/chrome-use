@@ -6483,6 +6483,8 @@ A full window says "in the last 10 min"; otherwise "since the extension worker
 started <age> ago", using whole seconds below 120 s (45s), then whole minutes (3 min).
 New hosts skip attachAll; older running hosts trigger their usual attachAll once
 and a notice to reload the extension after upgrading to start the new host.
+On managed Chrome, check ExtensionSettings in chrome://policy with your
+administrator if the site access switch is unavailable.
 Possible duplicates use sidecar identities and concurrent TCP-only liveness;
 matching account/browser with different extension ids does not prove one profile.
 Only disable one if both are installed in the same Chrome profile.
@@ -7275,6 +7277,9 @@ chrome-use site - Run a community site adapter over your logged-in session
 If the current tab URL cannot be read, site_domain_unverified stops domain
 navigation and adapter fallback. Check get url and snapshot before trying again;
 a URL-read timeout does not establish that the tab is on the wrong site.
+
+An adapter reporting HTTP 429 stops the OpenCLI fallback. Pause the batch.
+Use site update for X profile retry times when the server provides them.
 
 Usage:
   chrome-use site <name>/<command> [positional...] [--key value]

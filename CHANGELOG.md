@@ -1,8 +1,29 @@
 # Changelog
 
-## 1.7.14
+## 1.7.15
 
 <!-- release:start -->
+### New Features
+
+- **Keep agent tabs out of Chrome's tab groups.** Start a new session with `--no-tab-group` or set `AGENT_BROWSER_NO_TAB_GROUP=1`. This avoids saved group labels in the bookmarks bar. Extension 0.7.7 remembers the address and position of these tabs locally for session recovery. An older extension still groups them and the CLI warns you (#1052).
+
+### Bug Fixes
+
+- **Stop on HTTP 429.** A rate-limited adapter no longer falls back to a second read through OpenCLI. X profile lookups explain the rate limit. Run `chrome-use site update` to get retry timing when X supplies it (#1045).
+- **Managed Chrome permissions.** If the site access switch is unavailable, `status` and `doctor` point to the host restrictions an administrator can check in Chrome policy (#1032).
+
+### Documentation
+
+- **Shorter quick start.** The English and Chinese READMEs now link to task guides. Issue forms collect reproduction steps and direct security reports to a private channel.
+
+### Contributors
+
+- @DeMonkeyCoder
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.14
+
 ### Security
 
 - **Update the extension to 0.7.6 along with the CLI.** The CLI checks that an approval matches the request shown in Chrome. If the extension cannot return the request, the action stops. Purchases and card fields reached through `find` follow the same rules as direct clicks and fills.
@@ -16,7 +37,6 @@
 
 - @zmievsa
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.13
 

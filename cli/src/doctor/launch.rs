@@ -417,7 +417,10 @@ mod tests {
         assert_eq!(run(Some(true)).unwrap().status, Status::Pass);
         let off = run(Some(false)).unwrap();
         assert_eq!(off.status, Status::Warn);
-        assert!(off.fix.unwrap().contains("Allow chrome-use on all sites"));
+        let fix = off.fix.unwrap();
+        assert!(fix.contains("right-click") && fix.contains("Options"));
+        assert!(fix.contains("Allow chrome-use on all sites"));
+        assert!(fix.contains("chrome://policy") && fix.contains("runtime_blocked_hosts"));
     }
 
     /// #524: a pending extension update is a doctor check with its blocker
