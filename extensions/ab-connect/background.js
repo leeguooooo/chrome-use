@@ -3294,6 +3294,13 @@ chrome.debugger.onDetach.addListener(
 
 // ---- tab lifecycle --------------------------------------------------------
 
+// Chrome also supplies openerTabId for the user's "Open link in new tab".
+// Cancel and idle detach retain the entry for later commands. Ownership or a
+// remembered entry alone must not start a new debugger session on the child.
+function hasAttachedOpener(tab) {
+  return typeof tab?.openerTabId === 'number' && tabs.get(tab.openerTabId)?.attached === true;
+}
+
 // EARLY-attach a popup our own tab opened (window.open / OAuth account-chooser),
 // the moment Chrome creates it — before it finishes loading. The old path only
 // attached on chrome.tabs.onUpdated('complete'), which for a cross-origin OAuth
@@ -3302,7 +3309,7 @@ chrome.debugger.onDetach.addListener(
 // resolved". Attaching at creation makes the account-chooser debuggable
 // immediately so the daemon can select the Google account and finish the login.
 //
-// Gated to popups whose opener is a tab WE drive (owned/attached) so we never
+// Gated to popups whose opener is a tab we are currently driving so we never
 // attach the USER's own window.open, and so the relay can tag the popup into the
 // opener's tab-group (the synthesized targetInfo carries openerTargetId) —
 // keeping multi-agent isolation intact: only the session that opened it sees it.
@@ -3314,18 +3321,17 @@ chrome.tabs.onCreated.addListener(
     void whenReady(async () => {
       if (!port || !tab || tab.id == null) return;
       if (await isNativeDuplicateLifecycleEvent(tab)) return;
-      const opener = tab.openerTabId;
-      if (typeof opener !== 'number') return;
-      if (!ownedTabs.has(opener) && !tabs.has(opener)) return;
+      if (!hasAttachedOpener(tab)) return;
       // Opened by an agent tab (created by the agent, or a verified agent
       // pop-up): the agent's. Opened by a merely attached tab (a user tab taken
       // with adopt/inspect): attached as before, but it keeps user identity.
       await loadAgentPopups();
       // A failed query is unknown (null), never an empty list.
       const all = await chrome.tabs.query({}).catch(() => null);
+      if (!hasAttachedOpener(tab)) return;
       if (isVerifiedAgentPopup(tab, all, agentTabPredicate(ownedTabs, agentPopups)))
         await markAgentPopup(tab.id);
-      if (tabs.has(tab.id)) return;
+      if (tabs.has(tab.id) || !hasAttachedOpener(tab)) return;
       // A fresh popup is often still at about:blank (no url yet) — that's fine to
       // attach; only bail on a clearly-restricted scheme. attachTab tolerates the
       // rest, and the cross-process onDetach reattach picks up the OAuth nav.
@@ -3353,10 +3359,7 @@ chrome.tabs.onUpdated.addListener(
       }
       // Only tabs that are ours (agent-created) or opened BY ours (an OAuth popup
       // that was still about:blank when created) — never the user's own tabs.
-      const ours =
-        ownedTabs.has(tabId) ||
-        (typeof tab?.openerTabId === 'number' &&
-          (ownedTabs.has(tab.openerTabId) || tabs.has(tab.openerTabId)));
+      const ours = ownedTabs.has(tabId) || hasAttachedOpener(tab);
       if (changeInfo.status === 'complete' && eligible(tab) && !tabs.has(tabId) && port && ours) {
         try {
           await attachTab(tabId);
