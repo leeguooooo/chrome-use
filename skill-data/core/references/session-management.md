@@ -97,8 +97,9 @@ Use `chrome-use tabs sleep preview` for exact duplicates in one window, `apply` 
   back to that session instead, where the extension can tell it from the other
   tabs by its address and its place in the window: the next command still opens
   a new tab, and `close`, `done` or the cleanup closes the restored one too. It
-  stays open for the user when it is in front of its window, when the user has
-  stayed on it for 1.5 seconds, and when a session adopts it.
+  stays open for the user when it comes back at another place in its window,
+  when it is in front of it, when the user has stayed on it for 1.5 seconds,
+  and when a session adopts it.
 
 With ab-connect 0.5.50+, native-host disconnect schedules a first connection retry after 1 second.
 Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; a
