@@ -8110,7 +8110,7 @@ Options:
                              the CLI (piped output stays the page's bytes); on by default in
                              `chrome-use mcp` and the agent panel
   --max-output <chars>       Truncate page output to N chars (or AGENT_BROWSER_MAX_OUTPUT)
-  --allowed-domains <list>   Restrict navigation domains (or AGENT_BROWSER_ALLOWED_DOMAINS)
+  --allowed-domains <list>   Restrict navigation in a dedicated --launch session (or AGENT_BROWSER_ALLOWED_DOMAINS)
   --action-policy <path>     Action policy JSON file (or AGENT_BROWSER_ACTION_POLICY); its "sites" block sets per-site allow/deny/confirm.
                              While the file is missing or not valid JSON, only close, done and deny work
   --confirm-actions <list>   Categories requiring confirmation (or AGENT_BROWSER_CONFIRM_ACTIONS)
@@ -8179,6 +8179,13 @@ Options:
   --no-timing                Leave the `timing` object out of replies (or
                              AGENT_BROWSER_TIMING=0); timing.jsonl is still written
   --version, -V              Show version
+
+Permissions:
+  find click and fill follow the same rules as direct actions. Update the extension
+  with the CLI so it can verify each approval. Limited phones can decline requests only.
+  Agents can create new library skills. Edit existing skills on the computer.
+  Install site adapters from the terminal. Pi browser-only uploads use attachments
+  and conversation outputs. Appium started for iOS listens on loopback only.
 
 Configuration:
   chrome-use looks for chrome-use.json in these locations (lowest to highest priority):

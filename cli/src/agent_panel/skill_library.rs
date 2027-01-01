@@ -355,20 +355,43 @@ fn name_valid(name: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
+/// A schedule may already depend on any existing entry. Only the human
+/// editor may replace one. Reserve the name atomically before writing.
+pub(super) fn create_from_agent(directory: &Path, name: &str, content: &str) -> Result<(), String> {
+    validate_save(name, content)?;
+    let library = directory.join("skill-library");
+    private_tree(&library)?;
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(library.join(name)).map_err(|_| {
+        "Cannot create skill. Use a new name or edit the existing skill on the computer."
+    })?;
+    save(directory, name, content)
+}
+
 /// Only profile-owned library entries are writable. Import copies files; it
 /// never grants an agent authority to overwrite the user's existing skills.
 pub(super) fn save(directory: &Path, name: &str, content: &str) -> Result<(), String> {
-    if !name_valid(name) || content.is_empty() || content.len() > MAX_TEXT {
-        return Err("Skill needs a lowercase name and bounded nonempty instructions".into());
-    }
-    if metadata(content, "name").is_some_and(|own| own != name) {
-        return Err("Skill frontmatter name differs from the library name".into());
-    }
+    validate_save(name, content)?;
     let folder = directory.join("skill-library").join(name);
     private_tree(&folder)?;
     atomic_write(&folder.join("SKILL.md"), content.as_bytes(), None)?;
     if read_text(&folder.join("SKILL.md"), MAX_TEXT)? != content {
         return Err("Skill save readback failed".into());
+    }
+    Ok(())
+}
+
+fn validate_save(name: &str, content: &str) -> Result<(), String> {
+    if !name_valid(name) || content.is_empty() || content.len() > MAX_TEXT {
+        return Err("Skill needs a lowercase name and bounded nonempty instructions".into());
+    }
+    if metadata(content, "name").is_some_and(|own| own != name) {
+        return Err("Skill frontmatter name differs from the library name".into());
     }
     Ok(())
 }
@@ -497,7 +520,9 @@ mod tests {
     fn library_saves_are_scoped_and_refs_cannot_escape() {
         let dir = tempfile::tempdir().unwrap();
         let text = "---\nname: example\ndescription: Example\n---\nRead the page.";
-        save(dir.path(), "example", text).unwrap();
+        create_from_agent(dir.path(), "example", text).unwrap();
+        assert!(create_from_agent(dir.path(), "example", "replacement").is_err());
+        assert!(create_from_agent(dir.path(), "../outside", "invalid").is_err());
         assert!(save(dir.path(), "../user", text).is_err());
         assert!(save(dir.path(), "other", text).is_err());
         assert_eq!(

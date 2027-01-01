@@ -873,9 +873,15 @@ async fn perform(
                     require_access(shared, session, &row).await?;
                 }
                 "conversationRespond" if !policy::declines(&params["decision"]) => {
+                    // A prompt can grant more than the conversation's default access.
+                    if !device_allows_full_access(shared, &session.device).await {
+                        return Err(Refusal {
+                            code: "accessTooHigh",
+                            message: "Approve on the computer or a phone with full access.".into(),
+                        });
+                    }
                     let id = params["conversationId"].as_str().unwrap_or("");
-                    let row = conversation_row(shared, profile, id).await?;
-                    require_access(shared, session, &row).await?;
+                    conversation_row(shared, profile, id).await?;
                 }
                 "scheduleRun" => {
                     let id = params["id"].as_str().unwrap_or("");

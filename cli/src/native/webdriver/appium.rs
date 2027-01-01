@@ -163,10 +163,18 @@ async fn is_appium_running(port: u16) -> bool {
     .unwrap_or(false)
 }
 
+// Appium serves a local driver only, including when npx is unavailable.
+fn appium_args(port: &str) -> [&str; 4] {
+    ["--address", "127.0.0.1", "--port", port]
+}
+
 fn launch_appium(port: u16) -> Result<Child, String> {
+    let port = port.to_string();
+    let args = appium_args(&port);
     // Try npx appium first, then direct appium
     let result = Command::new("npx")
-        .args(["appium", "--relaxed-security", "--port", &port.to_string()])
+        .arg("appium")
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -175,7 +183,7 @@ fn launch_appium(port: u16) -> Result<Child, String> {
     match result {
         Ok(child) => Ok(child),
         Err(_) => Command::new("appium")
-            .args(["--relaxed-security", "--port", &port.to_string()])
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -208,6 +216,10 @@ mod tests {
 
     #[test]
     fn test_appium_constants() {
+        assert_eq!(
+            appium_args("4723"),
+            ["--address", "127.0.0.1", "--port", "4723"]
+        );
         assert_eq!(APPIUM_DEFAULT_PORT, 4723);
         assert_eq!(APPIUM_STARTUP_TIMEOUT_SECS, 30);
     }

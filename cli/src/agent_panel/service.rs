@@ -2408,7 +2408,7 @@ async fn dispatch(
                             .into(),
                     );
                 }
-                super::skill_library::save(
+                super::skill_library::create_from_agent(
                     &e.store.directory,
                     p.name.as_deref().ok_or("Skill name is required")?,
                     p.content.as_deref().ok_or("Skill content is required")?,

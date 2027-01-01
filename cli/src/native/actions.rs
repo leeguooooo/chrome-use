@@ -5738,6 +5738,24 @@ async fn handle_launch(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
         use_real_keychain: false,
     };
 
+    // A reused browser keeps its installed Fetch policy. Never report a new
+    // restriction as active when the running session has another one.
+    if let Some(domains) = cmd.get("allowedDomains").and_then(Value::as_str) {
+        let requested = DomainFilter::new(domains);
+        if requested.allowed_domains.is_empty() {
+            return Err("--allowed-domains needs at least one domain".into());
+        }
+        if state.browser.is_some()
+            && state
+                .domain_filter
+                .read()
+                .await
+                .as_ref()
+                .is_none_or(|filter| filter.allowed_domains != requested.allowed_domains)
+        {
+            return Err("Use a new --launch session to change --allowed-domains".into());
+        }
+    }
     let new_hash = launch_hash(&launch_options);
 
     // Hash comparison and fast process-exit check are evaluated before the
@@ -30238,11 +30256,10 @@ fn clip_utf16(text: &str, max: usize) -> String {
 }
 
 /// Whether the answer in `reply` was given to the request `asked`. An
-/// extension older than this check reports no request; its answer is taken as
-/// before.
+/// older extension cannot prove which request the user saw.
 fn answers_request(asked: &Value, reply: &Value) -> bool {
     let Some(shown) = reply.get("request").filter(|r| r.is_object()) else {
-        return true;
+        return false;
     };
     let host = |v: &Value| {
         v["host"]
@@ -30281,6 +30298,9 @@ async fn wait_for_site_decision(
             return Ok(None);
         };
         match reply.get("decision").and_then(|v| v.as_str()) {
+            Some("once" | "always") if !reply["request"].is_object() => {
+                return Err("Nothing was run. Update the chrome-use extension to verify which request you approved.".into());
+            }
             Some("once" | "always") if !answers_request(&site.asked, &reply) => {
                 return Err(format!(
                     "Nothing was run: the approval recorded for {} answered a different request (on {}). Another program on this computer may be filing approval requests. Run the command again to be asked again.",
@@ -31236,8 +31256,14 @@ mod tests {
         assert!(expect_auth_frame(Some(a), None, true).is_ok());
     }
 
-    /// #449: credentials go into a child frame only when it is the same site
-    /// as the page, over https when the page is.
+    #[test]
+    fn approval_requires_the_original_request() {
+        let asked = json!({"host":"example.test","action":"click"});
+        assert!(!answers_request(&asked, &json!({"decision":"once"})));
+        assert!(!answers_request(&asked, &json!({"request":null})));
+        assert!(answers_request(&asked, &json!({"request":asked})));
+    }
+
     #[test]
     fn a_saved_password_stays_on_the_site_it_was_saved_for() {
         for (saved, form) in [
@@ -31263,6 +31289,8 @@ mod tests {
         }
     }
 
+    /// #449: credentials go into a child frame only when it is the same site
+    /// as the page, over https when the page is.
     #[test]
     fn login_frames_must_be_the_same_site() {
         assert_eq!(
