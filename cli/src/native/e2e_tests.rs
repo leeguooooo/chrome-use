@@ -10360,6 +10360,10 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
     let (port, server) = spawn_html_server(login_page).await;
     let (swap_port, swap_server) = spawn_html_server(swapping_page).await;
     // Another site: the saved login page sends the browser to it.
+    let (script_port, script_server) = spawn_html_server(format!(
+        "<script>location.replace('http://localhost:{port}/login')</script>"
+    ))
+    .await;
     let (moved_port, moved_server) = spawn_http_response(format!(
         "HTTP/1.1 302 Found\r\nLocation: http://localhost:{port}/login\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     ))
@@ -10374,10 +10378,12 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
     let name = format!("e2e-auth-guard-{stamp}");
     let swap_name = format!("e2e-auth-swap-{stamp}");
     let moved_name = format!("e2e-auth-moved-{stamp}");
+    let script_name = format!("e2e-auth-script-{stamp}");
     for (n, p) in [
         (&name, port),
         (&swap_name, swap_port),
         (&moved_name, moved_port),
+        (&script_name, script_port),
     ] {
         let resp = Box::pin(execute_command(
             &json!({ "id": "s", "action": "auth_save", "name": n,
@@ -10473,29 +10479,31 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
         "nothing submitted, and the markers are gone after a stopped login too"
     );
 
-    // 5. The saved URL leads to another site: the password stays here.
-    let resp = Box::pin(execute_command(
-        &json!({ "id": "7", "action": "auth_login", "name": moved_name }),
-        &mut state,
-    ))
-    .await;
-    assert_eq!(resp["success"], false, "{resp}");
-    let err = resp["error"].as_str().unwrap();
-    assert!(
-        err.contains("http://localhost:") && err.contains("Nothing was filled"),
-        "{err}"
-    );
-    let resp = Box::pin(execute_command(
-        &eval("[location.hostname, email.value, pass.value, !!window.__submitted]"),
-        &mut state,
-    ))
-    .await;
-    assert_eq!(
-        get_data(&resp)["result"],
-        json!(["localhost", "", "", false])
-    );
+    // Both HTTP and script redirects must leave the destination form untouched.
+    for redirected in [&moved_name, &script_name] {
+        let resp = Box::pin(execute_command(
+            &json!({ "id": "7", "action": "auth_login", "name": redirected }),
+            &mut state,
+        ))
+        .await;
+        assert_eq!(resp["success"], false, "{resp}");
+        let err = resp["error"].as_str().unwrap();
+        assert!(
+            err.contains("http://localhost:") && err.contains("Nothing was filled"),
+            "{err}"
+        );
+        let resp = Box::pin(execute_command(
+            &eval("[location.hostname, email.value, pass.value, !!window.__submitted]"),
+            &mut state,
+        ))
+        .await;
+        assert_eq!(
+            get_data(&resp)["result"],
+            json!(["localhost", "", "", false])
+        );
+    }
 
-    for n in [name, swap_name, moved_name] {
+    for n in [name, swap_name, moved_name, script_name] {
         let _ = Box::pin(execute_command(
             &json!({ "id": "d", "action": "auth_delete", "name": n }),
             &mut state,
@@ -10510,6 +10518,7 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
     server.abort();
     swap_server.abort();
     moved_server.abort();
+    script_server.abort();
 }
 
 // ---------------------------------------------------------------------------
