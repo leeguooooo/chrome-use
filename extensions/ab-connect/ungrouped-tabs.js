@@ -10,8 +10,9 @@
 // here: the name, and for a pop-up the tab webNavigation named as its source.
 //
 // Kept in chrome.storage.local like the owned tabs, so the records outlive a
-// worker restart and an extension update. Tab ids mean nothing after a browser
-// restart, which clears them.
+// worker restart and an extension update. They also outlive the browser by one
+// start: a tab Chrome restores has a new id, and without a group nothing but
+// its page and its place in the window says which session's it was.
 // Kept free of `chrome.*` globals so it is unit-testable.
 
 export const UNGROUPED_TABS_KEY = 'ab_ungrouped_tabs'
@@ -20,9 +21,18 @@ const DROPPED_LIMIT = 16
 
 /** `storage` is chrome.storage.local. Call `load()` before reading or changing a record. */
 export function createUngroupedTabs(storage) {
-  const records = new Map() // tabId -> { scope, source }
+  const records = new Map() // tabId -> { scope, source, url, index, was }
   const dropped = new Map()
   const save = () => storage.set({ [UNGROUPED_TABS_KEY]: [...records] }).catch(() => {})
+  const drop = (tabId) => {
+    const record = records.get(tabId)
+    if (!record) return
+    records.delete(tabId)
+    dropped.set(tabId, record)
+    if (dropped.size > DROPPED_LIMIT) dropped.delete(dropped.keys().next().value)
+    return record
+  }
+  const isRestored = (tabId) => Array.isArray(records.get(tabId)?.was)
   const withSource = (tab) => {
     const source = records.get(tab?.id)?.source
     return Number.isInteger(source) ? { ...tab, sourceTabId: source } : tab
@@ -64,12 +74,7 @@ export function createUngroupedTabs(storage) {
     },
 
     forget(tabId) {
-      const record = records.get(tabId)
-      if (!record) return
-      records.delete(tabId)
-      dropped.set(tabId, record)
-      if (dropped.size > DROPPED_LIMIT) dropped.delete(dropped.keys().next().value)
-      return save()
+      if (drop(tabId)) return save()
     },
 
     /** The tab is the user's from now on, and stays so under a new id. */
@@ -85,10 +90,49 @@ export function createUngroupedTabs(storage) {
       return mine.length
     },
 
-    clear() {
-      records.clear()
-      return save()
+    /**
+     * Note the page and the place in its window of every recorded tab. `query`
+     * gives Chrome's tabs. An incognito tab is never restored, and its address
+     * is not written down.
+     */
+    async note(query) {
+      if (!records.size) return
+      let changed = false
+      for (const { id, url, index, incognito } of await query().catch(() => [])) {
+        const record = records.get(id)
+        if (!record || incognito || (record.url === url && record.index === index)) continue
+        Object.assign(record, { url, index })
+        changed = true
+      }
+      if (changed) await save()
     },
+
+    /**
+     * Once Chrome may have restored tabs: the record of a tab that is gone
+     * moves to the one Chrome restored for it, or goes. `cameBack(tab)` says
+     * whether Chrome restored a tab. The user can have the same page open, so a
+     * tab is taken only when no other one has its page and its place too, and
+     * not when it is in front of its window. With no tab at all, Chrome has yet
+     * to open a window.
+     */
+    async restore(query, cameBack) {
+      const before = [...records.keys()]
+      const tabs = before.length ? await query().catch(() => []) : []
+      const gone = tabs.length ? before.filter((id) => !tabs.some((tab) => tab.id === id)) : []
+      for (const id of gone) {
+        const { scope, url, index, was = [] } = drop(id) || {}
+        const [tab, ...others] = tabs.filter((tab) => url && tab.url === url && tab.index === index)
+        if (!tab || others.length || tab.active || !cameBack(tab)) continue
+        records.set(tab.id, { scope, url, index, was: [...was, id] })
+      }
+      if (gone.length) await save()
+    },
+
+    /** Whether Chrome restored this tab for a session that has it under an earlier id. */
+    isRestored,
+
+    /** The tab Chrome restored for the one that had this id, in whichever run of the browser. */
+    restoredFor: (tabId) => [...records].find(([, { was }]) => was?.includes(tabId))?.[0],
 
     /** What chrome.tabs.query or tabs.get answered, with `sourceTabId` on each recorded pop-up. */
     withSources: (answer) => (Array.isArray(answer) ? answer.map(withSource) : withSource(answer)),

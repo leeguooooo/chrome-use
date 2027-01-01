@@ -7866,7 +7866,8 @@ Sessions:
   group from the start. When Chrome restores its last session, the extension
   takes the restored agent tabs out of their group and leaves them for the
   user, or closes them when the extension's option "Close agent tabs Chrome
-  restores" or the managed policy closeRestoredAgentTabs says so.
+  restores" or the managed policy closeRestoredAgentTabs says so. A restored
+  tab of a session without a group goes back to it, and is closed with it.
   `open` reuses the session's tab
   already on a page; `open --new-tab` opens another.
   If a registered daemon loses its socket, the next command stops the unreachable

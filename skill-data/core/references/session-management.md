@@ -93,7 +93,9 @@ Use `chrome-use tabs sleep preview` for exact duplicates in one window, `apply` 
   `closeRestoredAgentTabs` is set to true (a set policy decides instead of the
   option), the extension closes them at browser start instead;
   `chrome-use extension state` reports the setting as `closeRestoredAgentTabs`
-  when the extension supports it.
+  when the extension supports it. A tab of a session with `--no-tab-group` goes
+  back to that session instead: its next command still opens a new tab, and its
+  `close`, `done` or the cleanup closes the restored one too.
 
 With ab-connect 0.5.50+, native-host disconnect schedules a first connection retry after 1 second.
 Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; a

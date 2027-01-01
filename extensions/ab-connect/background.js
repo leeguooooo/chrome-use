@@ -771,7 +771,9 @@ const blankTargetRecovery = createBlankTargetRecovery();
 // Agent tabs the user switched to and stayed on (see user-touched.js). The
 // CLI's cleanup of an ended session leaves these open for the user. Kept in
 // storage.session: a tab id means nothing after Chrome restarts.
-const userTouched = new UserTouchedTabs({ isAgentTab: (id) => ownedTabs.has(id) || agentPopups.has(id) });
+const userTouched = new UserTouchedTabs({
+  isAgentTab: (id) => ownedTabs.has(id) || agentPopups.has(id) || ungroupedTabs.isRestored(id),
+});
 const USER_TOUCHED_KEY = 'ab_user_touched_tabs';
 const userTouchedLoaded = chrome.storage.session
   .get(USER_TOUCHED_KEY)
@@ -1775,7 +1777,7 @@ function guardTab(tabId, agentSession) {
 }
 
 // Read-only reports about tabs; they name a tab without acting on it.
-const TAB_READS = new Set(['ABExt.inspectTab', 'ABExt.tabPresence', 'ABExt.state', 'ABExt.attachedTargets', 'ABExt.userTabMetadata']);
+const TAB_READS = new Set(['ABExt.inspectTab', 'ABExt.tabPresence', 'ABExt.restoredTab', 'ABExt.state', 'ABExt.attachedTargets', 'ABExt.userTabMetadata']);
 
 async function handleForwardCdpCommand(msg) {
   const method = String(msg?.params?.method || '');
@@ -1831,6 +1833,7 @@ async function handleForwardCdpCommand(msg) {
     const tabId = params?.targetId ? tabForTarget(params.targetId) : null;
     if (!scope || !(ownedTabs.has(tabId) || agentPopups.has(tabId))) return { kept: false };
     await ungroupedTabs.add(tabId, scope);
+    noteUngroupedTabs();
     const { groupId } = await chrome.tabs.get(tabId);
     if (groupId >= 0 && (await chrome.tabGroups.get(groupId)).title === scope) await chrome.tabs.ungroup(tabId);
     return { kept: true };
@@ -2034,6 +2037,19 @@ async function handleForwardCdpCommand(msg) {
         getTab: (id) => chrome.tabs.get(id),
       },
     );
+  }
+
+  // Which tab Chrome restored for the one a session without a tab group had
+  // under this id before the browser was restarted (see ungrouped-tabs.js), for
+  // `close` to close it. A restored tab answers no command before it has loaded,
+  // so it is named as it stands.
+  if (method === 'ABExt.restoredTab') {
+    await Promise.all([loadOwnedTabs(), ungroupedRestored]);
+    const chromeTabId = ungroupedTabs.restoredFor(params?.tabId);
+    if (chromeTabId == null) return {};
+    const targets = await withRelayTimeout(chrome.debugger.getTargets(), 'restored tab registry');
+    const target = targets.find(({ type, tabId }) => type === 'page' && tabId === chromeTabId);
+    return target ? { targetId: target.id, chromeTabId } : {};
   }
 
   // A password manager's menu blocks the debugger on an agent tab and the tab
@@ -2241,6 +2257,7 @@ async function handleForwardCdpCommand(msg) {
       // Chrome puts a duplicate in the group of its source, which can be the user's.
       keepUngrouped: async (tabId, group) => {
         await ungroupedTabs.add(tabId, group);
+        noteUngroupedTabs();
         await chrome.tabs.ungroup(tabId);
       },
       attachTab,
@@ -2454,6 +2471,7 @@ async function handleForwardCdpCommand(msg) {
       const ungrouped = group && params?.tabGroup === false;
       if (ungrouped) {
         await ungroupedTabs.add(tab.id, group);
+        noteUngroupedTabs();
       } else if (group) {
         try { await groupTabInto(tab.id, group); } catch {}
       }
@@ -2489,7 +2507,7 @@ async function handleForwardCdpCommand(msg) {
       if (matches.length !== 1) return { success: false };
       tabId = matches[0].tabId;
       // Missing attachment state cannot authorize closing a user's tab.
-      if (!ownedTabs.has(tabId) && !agentPopups.has(tabId)) return { success: false };
+      if (!ownedTabs.has(tabId) && !agentPopups.has(tabId) && !ungroupedTabs.isRestored(tabId)) return { success: false };
       guardTab(tabId, agentSession);
     }
     if (!Number.isInteger(tabId)) return { success: false };
@@ -4016,17 +4034,43 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
     if (!userTouched.activated(tabId)) return;
     setTimeout(async () => {
       const tab = await chrome.tabs.get(tabId).catch(() => null);
-      if (userTouched.confirm(tabId, tab?.active === true)) saveUserTouched();
+      if (!userTouched.confirm(tabId, tab?.active === true)) return;
+      saveUserTouched();
+      if (ungroupedTabs.isRestored(tabId)) await ungroupedTabs.handOver(tabId);
     }, DWELL_MS);
   })().catch(() => {});
 });
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (userTouched.removed(tabId)) saveUserTouched();
 });
-// The records of tabs without a group follow their tabs, and end with the browser run.
-chrome.tabs.onRemoved.addListener(tabId => void loadOwnedTabs().then(() => ungroupedTabs.forget(tabId)));
+// The records of tabs without a group follow their tabs, and note the page and
+// the place each has, by which a tab is known when Chrome restores it.
+const noteUngroupedTabs = () => void loadOwnedTabs().then(() => ungroupedTabs.note(() => chrome.tabs.query({})));
+for (const event of [chrome.tabs.onCreated, chrome.tabs.onMoved, chrome.tabs.onAttached]) event.addListener(noteUngroupedTabs);
+chrome.tabs.onUpdated.addListener((_tabId, { url }) => { if (url) noteUngroupedTabs(); });
 chrome.tabs.onReplaced.addListener((added, removed) => void loadOwnedTabs().then(() => ungroupedTabs.replaced(removed, added)));
-chrome.runtime.onStartup.addListener(() => void loadOwnedTabs().then(ungroupedTabs.clear));
+chrome.tabs.onRemoved.addListener((tabId, { isWindowClosing }) => {
+  const forget = () => void loadOwnedTabs().then(() => ungroupedTabs.forget(tabId)).then(noteUngroupedTabs);
+  if (!isWindowClosing) return forget();
+  // Chrome restores the tabs of its last window, so their records stay.
+  setTimeout(async () => { if ((await chrome.windows.getAll({ windowTypes: ['normal'] })).length) forget(); }, 2000);
+});
+// At a browser start, how each tab came to its first page. A tab Chrome restored
+// has its address before it loads, and loads it as a reload; a start page has neither.
+const firstPages = new Map();
+chrome.webNavigation.onCommitted.addListener(({ tabId, frameId, transitionType }) => {
+  if (frameId === 0 && !firstPages.has(tabId)) firstPages.set(tabId, transitionType);
+});
+chrome.tabs.onRemoved.addListener(tabId => firstPages.delete(tabId));
+const cameBack = ({ id, status, url, pendingUrl }) =>
+  firstPages.has(id) ? firstPages.get(id) === 'reload' : status === 'unloaded' || url === pendingUrl;
+// Chrome can run on without a window, as on macOS, and restore the tabs into the next one.
+let ungroupedRestored = null;
+for (const event of [chrome.runtime.onStartup, chrome.windows.onCreated]) {
+  event.addListener(() => {
+    ungroupedRestored = loadOwnedTabs().then(() => ungroupedTabs.restore(() => chrome.tabs.query({}), cameBack));
+  });
+}
 // The same event is the one trustworthy record of who opened the tab, so it
 // also marks the pop-up as the agent's and keeps it in the source's group, or
 // out of any other when the source's session has none (Chrome adds a background
