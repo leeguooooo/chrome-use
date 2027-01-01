@@ -27838,7 +27838,10 @@ async fn keytomo_form(
 /// opened or in the one that opened it hold no handle to a tab the browser
 /// made, and nothing has to be remembered about them. A service worker is
 /// bypassed as well, since a script of the site's origin can fill its cache.
-async fn open_keytomo_tab(state: &mut DaemonState) -> Result<(), String> {
+async fn open_keytomo_tab(
+    state: &mut DaemonState,
+    bypassed: &mut Option<String>,
+) -> Result<(), String> {
     let active = |state: &DaemonState| -> Result<(String, String), String> {
         let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
         Ok((
@@ -27855,13 +27858,8 @@ async fn open_keytomo_tab(state: &mut DaemonState) -> Result<(), String> {
         return Err("no new tab was opened".into());
     }
     let mgr = state.browser.as_ref().ok_or("Browser not launched")?;
-    mgr.client
-        .send_command(
-            "Network.setBypassServiceWorker",
-            Some(json!({ "bypass": true })),
-            Some(&session),
-        )
-        .await?;
+    *bypassed = Some(session.clone());
+    bypass_service_worker(&mgr.client, &session, true).await?;
     Box::pin(handle_navigate(&json!({ "url": url }), state)).await?;
     if active(state)? != (tab, session) {
         return Err("the login page opened in another tab".into());
@@ -27875,6 +27873,38 @@ async fn open_keytomo_tab(state: &mut DaemonState) -> Result<(), String> {
 /// its local agent hands the values to this process for the page in the tab.
 /// The site and the frame are read from the browser, never from the command.
 async fn handle_auth_login_keytomo(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
+    let mut bypassed = None;
+    let result = keytomo_sign_in(cmd, state, &mut bypassed).await;
+    // However it ended, the tab stays: the site may use its worker again.
+    if let (Some(session), Some(mgr)) = (bypassed, state.browser.as_ref()) {
+        let _ = bypass_service_worker(&mgr.client, &session, false).await;
+    }
+    result
+}
+
+async fn bypass_service_worker(
+    client: &super::cdp::client::CdpClient,
+    session: &str,
+    bypass: bool,
+) -> Result<(), String> {
+    let params = json!({ "bypass": bypass });
+    client
+        .send_command(
+            "Network.setBypassServiceWorker",
+            Some(params),
+            Some(session),
+        )
+        .await
+        .map(|_| ())
+}
+
+/// `bypassed` is set to the session of the new tab once its service workers
+/// are bypassed.
+async fn keytomo_sign_in(
+    cmd: &Value,
+    state: &mut DaemonState,
+    bypassed: &mut Option<String>,
+) -> Result<Value, String> {
     use super::keytomo::{self, refused};
     let flag = |k: &str| cmd[k].as_bool().unwrap_or(false);
     let (totp_only, no_submit) = (flag("totpOnly"), flag("noSubmit"));
@@ -27941,7 +27971,7 @@ async fn handle_auth_login_keytomo(cmd: &Value, state: &mut DaemonState) -> Resu
         }));
     };
     if !totp_only {
-        open_keytomo_tab(state).await.map_err(|e| {
+        open_keytomo_tab(state, bypassed).await.map_err(|e| {
             let why = format!("the login page could not be opened in a new tab: {e}");
             refused("unsupported", &why)
         })?;
@@ -28019,20 +28049,6 @@ async fn handle_auth_login_keytomo(cmd: &Value, state: &mut DaemonState) -> Resu
     };
     // Best effort: without an answer the agent treats it as not confirmed.
     let _ = keytomo::ask(json!({ "op": "outcome", "requestId": request, "result": outcome })).await;
-    // The password is typed: the site may use its service worker again.
-    if let Some(mgr) = state.browser.as_ref() {
-        if let Ok(session) = mgr.active_session_id() {
-            let params = json!({ "bypass": false });
-            let _ = mgr
-                .client
-                .send_command(
-                    "Network.setBypassServiceWorker",
-                    Some(params),
-                    Some(session),
-                )
-                .await;
-        }
-    }
     let result = result.map(|mut data| {
         data["newTab"] = json!(true);
         data
