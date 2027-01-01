@@ -65,6 +65,74 @@ pub(crate) fn panel_mcp_context() -> Option<(String, String)> {
     }
     Some((profile, caller))
 }
+/// The conversation folder, in the environment of the browser tools of a
+/// conversation that may use browser tools only and whose agent never asks
+/// before a tool runs (Pi). It limits what those tools read from this computer.
+pub(crate) const BROWSER_ONLY_ENV: &str = "CHROME_USE_PANEL_BROWSER_ONLY";
+
+/// Refuse a local file such a conversation may not read: it can hand a page
+/// what the user attached and what it saved itself, nothing else. A path that
+/// names no file is left to the command, which reports it. Other callers have
+/// their own file access or ask the user, so nothing is limited there.
+pub(crate) fn check_file_for_page(path: &str) -> Result<(), String> {
+    let Some(workspace) = std::env::var_os(BROWSER_ONLY_ENV).filter(|v| !v.is_empty()) else {
+        return Ok(());
+    };
+    file_within_conversation(std::path::Path::new(&workspace), path)
+}
+
+fn file_within_conversation(workspace: &std::path::Path, path: &str) -> Result<(), String> {
+    let Ok(file) = std::fs::canonicalize(path) else {
+        return Ok(());
+    };
+    let own = ["attachments", artifacts::OUTPUT_ROOT]
+        .iter()
+        .filter_map(|folder| std::fs::canonicalize(workspace.join(folder)).ok())
+        .any(|folder| file.starts_with(folder));
+    if own {
+        return Ok(());
+    }
+    Err(format!(
+        "{path} was not used: this conversation has browser tools only, so it can give a page only files the user attached here or it saved itself. The user can attach the file, or allow this conversation to read files"
+    ))
+}
+
+#[cfg(test)]
+mod browser_only_tests {
+    use super::file_within_conversation;
+
+    #[test]
+    fn a_browser_only_conversation_gives_pages_only_its_own_files() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        let saved = workspace.join(".chrome-use-out/a1");
+        std::fs::create_dir_all(&saved).unwrap();
+        std::fs::create_dir_all(workspace.join("attachments")).unwrap();
+        let private = root.path().join("id_ed25519");
+        for file in [
+            &private,
+            &workspace.join("mcp.json"),
+            &saved.join("report.pdf"),
+            &workspace.join("attachments/photo.png"),
+        ] {
+            std::fs::write(file, "x").unwrap();
+        }
+        let check =
+            |path: &std::path::Path| file_within_conversation(&workspace, path.to_str().unwrap());
+        assert!(check(&saved.join("report.pdf")).is_ok());
+        assert!(check(&workspace.join("attachments/photo.png")).is_ok());
+        assert!(check(&root.path().join("missing")).is_ok());
+        assert!(check(&private).unwrap_err().contains("browser tools only"));
+        assert!(check(&workspace.join("mcp.json")).is_err());
+        assert!(check(&saved.join("../../../id_ed25519")).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&private, saved.join("link")).unwrap();
+            assert!(check(&saved.join("link")).is_err());
+        }
+    }
+}
+
 pub(crate) fn call_panel_mcp(tool: &str, arguments: &Value) -> Result<Value, String> {
     let (profile, caller) = panel_mcp_context()
         .ok_or("This tool is available only in a bound agent-panel conversation")?;

@@ -279,7 +279,7 @@ test('an unattached owned target can close through the exact live Chrome registr
     tabGrants: { load: async () => {}, get: () => null },
     LENT_TAB_CLOSE: 'the agent cannot close it', agentSession: 'task',
     tabForTarget: () => null,
-    ownedTabs: new Set([7]), agentPopups: new Set(),
+    ownedTabs: new Set([7]), agentPopups: new Set(), ungroupedTabs: { isRestored: () => false },
     loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
     chrome: { debugger: { getTargets: async () => [{ id: 'T7', tabId: 7, type: 'page' }] } },
     onExtensionPage: () => false, extensionFrameTabs: new Set(), requireNoExtensionPage: async () => {}, withRelayTimeout: p => p,
@@ -311,4 +311,13 @@ test('an unattached owned target can close through the exact live Chrome registr
   context.guardTab = () => { throw new Error('session access denied') }
   await assert.rejects(context.closeTarget({ targetId: 'T7' }), /session access denied/)
   assert.deepEqual(removed, [])
+
+  // No session owns a tab Chrome restored until it is closed for the one it was restored for.
+  context.guardTab = () => {}
+  context.ownedTabs.clear()
+  for (const restored of [false, true]) {
+    context.ungroupedTabs.isRestored = id => restored && id === 7
+    assert.equal((await context.closeTarget({ targetId: 'T7' })).success, restored)
+    assert.deepEqual(removed, restored ? [7] : [])
+  }
 })

@@ -22,6 +22,11 @@ the renderer and leaves the discarded tabs in place. Older relays without
 another tab anyway; `tab new <url>` always does. Different
 projects never share tabs. The user's own tabs are never moved or grouped.
 `AGENT_BROWSER_DEDICATED_WINDOW=1` puts them in a separate agent window instead.
+`--no-tab-group` or `AGENT_BROWSER_NO_TAB_GROUP=1`, read when the session's daemon
+starts, leaves the session's tabs out of any group: Chrome saves a group that is
+open when its window closes, and no extension can delete it. An extension older
+than the option makes the group all the same; the reply that opened the tab then
+carries a `warning`, and the session works as usual.
 `tab list --all` uses a passive connection even in a fresh session: no daemon,
 window, tab or page attachment is created. Its `--match`, `--host` and
 `--owner` filters work on that passive path too. When a daemon is running,
@@ -88,7 +93,13 @@ Use `chrome-use tabs sleep preview` for exact duplicates in one window, `apply` 
   `closeRestoredAgentTabs` is set to true (a set policy decides instead of the
   option), the extension closes them at browser start instead;
   `chrome-use extension state` reports the setting as `closeRestoredAgentTabs`
-  when the extension supports it.
+  when the extension supports it. A tab of a session with `--no-tab-group` goes
+  back to that session instead, where the extension can tell it from the other
+  tabs by its address and its place in the window: the next command still opens
+  a new tab, and `close`, `done` or the cleanup closes the restored one too. It
+  stays open for the user when it comes back at another place in its window,
+  when it is in front of it, when the user has stayed on it for 1.5 seconds,
+  and when a session adopts it.
 
 With ab-connect 0.5.50+, native-host disconnect schedules a first connection retry after 1 second.
 Repeated failures back off through 2, 4, 8, 16 and at most 30 seconds; a

@@ -265,6 +265,12 @@ async fn drive(
     }
     match setup.agent_id.as_str() {
         "pi" => {
+            // Pi never asks before a tool runs, so without file access the
+            // browser tools must not read the user's files for it either.
+            if setup.options.effective_access("pi", setup.full_access) == ToolAccess::BrowserOnly {
+                browser_env[super::BROWSER_ONLY_ENV] = serde_json::to_value(&setup.workspace)
+                    .map_err(|_| "Cannot encode the conversation folder")?;
+            }
             pi_workspace(setup, &browser_env)?;
             command.args(["--mode", "rpc", "--approve"]);
             if let Some(file) = setup

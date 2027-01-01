@@ -112,6 +112,12 @@ content can be retained in the local panel journal. Under `~/.chrome-use` it sto
 - browser state you choose to export with `state save`, and screenshots,
   downloads or recordings you ask for, where you ask for them.
 
+For a session started with `--no-tab-group`, the extension keeps the address of
+each of its tabs in Chrome storage, to know the tab again when Chrome restores
+it. An address is kept until the tab is closed or left to you; that of a tab
+still open when Chrome's last window closes is kept until Chrome opens a window
+again.
+
 Deleting `~/.chrome-use` removes chrome-use's local state. Agent-managed history
 and credentials remain in the CLI's own locations; use the panel's conversation
 delete action for the session cleanup described above. Your browser's own data

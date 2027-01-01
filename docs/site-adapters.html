@@ -94,6 +94,9 @@
           <p>以后同样的事一条命令完成。</p>
         </div>
       </div>
+      <h2>请求限流</h2>
+      <p>站点适配器返回 HTTP 429 时请暂停批量任务，CLI 不会自动改用 OpenCLI 重试。用 <code>chrome-use site update</code> 更新 <code>twitter/user</code>。X 提供重试时间时，结果会给出 <code>retryAfterSeconds</code>（秒）或 <code>retryAt</code>（UTC），否则恢复时间未知。</p>
+
       <h2>agent 会怎么做</h2>
       <ol>
         <li>打开有适配器的网站时，chrome-use 会提示这个域名有哪些适配器，agent 直接用提示里的命令。</li>

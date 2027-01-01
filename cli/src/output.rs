@@ -3481,6 +3481,11 @@ Global Options:
                        window per profile instead.
                        Extension-relay path only; applies when the session starts.
                        Env: AGENT_BROWSER_DEDICATED_WINDOW=1 (on) / 0 (off).
+  --no-tab-group       Leave this session's tabs out of any tab group: plain
+                       background tabs. Chrome saves a group that is open when
+                       its window closes, and no extension can delete it.
+                       Extension-relay path only; applies when the session starts.
+                       Env: AGENT_BROWSER_NO_TAB_GROUP=1.
   --enable react-devtools   Inject the React DevTools hook before any page JS
   --init-script <path>      Register a page init script (repeatable)
   --prefer-spa         When the page is already on the target's origin and the
@@ -5907,6 +5912,8 @@ Login behavior:
   Selector wait timeout follows the default action timeout.
   It fills the first visible, enabled field and checks the values are still in
   place before it submits; otherwise it stops without submitting.
+  The form must be on the site of the saved URL (any host of it). When that URL
+  redirects to another site, nothing is filled.
 
 Global Options:
   --json                   Output as JSON
@@ -6491,6 +6498,8 @@ A full window says "in the last 10 min"; otherwise "since the extension worker
 started <age> ago", using whole seconds below 120 s (45s), then whole minutes (3 min).
 New hosts skip attachAll; older running hosts trigger their usual attachAll once
 and a notice to reload the extension after upgrading to start the new host.
+On managed Chrome, check ExtensionSettings in chrome://policy with your
+administrator if the site access switch is unavailable.
 Possible duplicates use sidecar identities and concurrent TCP-only liveness;
 matching account/browser with different extension ids does not prove one profile.
 Only disable one if both are installed in the same Chrome profile.
@@ -7284,6 +7293,9 @@ If the current tab URL cannot be read, site_domain_unverified stops domain
 navigation and adapter fallback. Check get url and snapshot before trying again;
 a URL-read timeout does not establish that the tab is on the wrong site.
 
+An adapter reporting HTTP 429 stops the OpenCLI fallback. Pause the batch.
+Use site update for X profile retry times when the server provides them.
+
 Usage:
   chrome-use site <name>/<command> [positional...] [--key value]
                                        [--until-done] [--timeout <secs|Ns|Nm>]
@@ -7871,10 +7883,14 @@ Sessions:
   are grouped per project (git repository or working directory): when a
   project's last session idles out its tabs leave the group, so Chrome keeps
   no saved tab group for it, and the project's next session takes them over
-  and groups them again. When Chrome restores its last session, the extension
+  and groups them again. --no-tab-group leaves a session's tabs out of any
+  group from the start. When Chrome restores its last session, the extension
   takes the restored agent tabs out of their group and leaves them for the
   user, or closes them when the extension's option "Close agent tabs Chrome
-  restores" or the managed policy closeRestoredAgentTabs says so.
+  restores" or the managed policy closeRestoredAgentTabs says so. A restored
+  tab of a session without a group goes back to it and is closed with it, unless
+  the extension cannot tell it from another tab, it is in front of its window,
+  or the user has gone to it.
   `open` reuses the session's tab
   already on a page; `open --new-tab` opens another.
   If a registered daemon loses its socket, the next command stops the unreachable
@@ -8124,13 +8140,15 @@ Options:
                              the CLI (piped output stays the page's bytes); on by default in
                              `chrome-use mcp` and the agent panel
   --max-output <chars>       Truncate page output to N chars (or AGENT_BROWSER_MAX_OUTPUT)
-  --allowed-domains <list>   Restrict navigation domains (or AGENT_BROWSER_ALLOWED_DOMAINS)
+  --allowed-domains <list>   Restrict navigation in a dedicated --launch session (or AGENT_BROWSER_ALLOWED_DOMAINS)
   --action-policy <path>     Action policy JSON file (or AGENT_BROWSER_ACTION_POLICY); its "sites" block sets per-site allow/deny/confirm.
                              While the file is missing or not valid JSON, only close, done and deny work
   --confirm-actions <list>   Categories requiring confirmation (or AGENT_BROWSER_CONFIRM_ACTIONS)
   --confirm-interactive      Interactive confirmation prompts; auto-denies if stdin is not a TTY (or AGENT_BROWSER_CONFIRM_INTERACTIVE)
   --engine <name>            Browser engine: chrome (default), lightpanda (or AGENT_BROWSER_ENGINE)
   --no-auto-dialog           Disable automatic dismissal of alert/beforeunload dialogs (or AGENT_BROWSER_NO_AUTO_DIALOG)
+  --no-tab-group             Leave the session's tabs out of any tab group on the extension relay;
+                             applies when the session starts (or AGENT_BROWSER_NO_TAB_GROUP)
   --if-present, --optional   Skip a selector action (success, no-op) instead of
                              erroring when the target element is absent
   --observe                  After a mutating action, return only what changed
@@ -8194,10 +8212,17 @@ Options:
                              AGENT_BROWSER_TIMING=0); timing.jsonl is still written
   --version, -V              Show version
 
+Permissions:
+  find click and fill follow the same rules as direct actions. Update the extension
+  with the CLI so it can verify each approval. Limited phones can decline requests only.
+  Agents can create new library skills. Edit existing skills on the computer.
+  Install site adapters from the terminal. Pi browser-only uploads use attachments
+  and conversation outputs. Appium started for iOS listens on loopback only.
+
 Configuration:
   chrome-use looks for chrome-use.json in these locations (lowest to highest priority):
     1. ~/.chrome-use/config.json      User-level defaults
-    2. ./chrome-use.json              Project-level overrides
+    2. ./chrome-use.json              Project-level overrides (preferences only, see below)
     3. Environment variables             Override config file values
     4. CLI flags                         Override everything
 
@@ -8209,9 +8234,14 @@ Configuration:
     --headed false     (disables "headed": true from config)
     --hide-scrollbars false (keeps native scrollbars visible in headless Chromium screenshots)
 
-  Extensions from user and project configs are merged (not replaced).
+  A repository can bring its own ./chrome-use.json, so that file may set preferences and add
+  guards (confirmActions, allowedDomains), but not choose a browser, profile, extension,
+  script, proxy or policy file, or drop a guard you set. Such keys are ignored with a warning,
+  unless your user config trusts the folder:
+    {{"trustedProjects": ["~/code/my-app"]}}
+  Extensions from user and trusted project configs are merged (not replaced).
 
-  Example chrome-use.json:
+  Example ~/.chrome-use/config.json:
     {{"headed": true, "hideScrollbars": false, "proxy": "http://localhost:8080"}}
 
 Environment:
@@ -8235,6 +8265,8 @@ Environment:
   AGENT_BROWSER_KEEP_HIDDEN      1: background agent tabs stay hidden and unfocused (no focus
                                  emulation; frames are drawn without showing the page).
                                  Read by the daemon: `chrome-use daemon restart` after a change
+  AGENT_BROWSER_NO_TAB_GROUP     1: the session's tabs stay out of any tab group (same as
+                                 --no-tab-group). Read when the session's daemon starts
   AGENT_BROWSER_EXECUTABLE_PATH  Custom browser executable path
   AGENT_BROWSER_EXTENSIONS       Comma-separated browser extension paths
   AGENT_BROWSER_INIT_SCRIPTS     Comma-separated paths to page init scripts

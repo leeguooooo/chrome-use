@@ -319,6 +319,9 @@ pub struct SitePending {
     /// The extension holds the request and only its UI (or a terminal
     /// prompt) may approve it; `chrome-use confirm` alone cannot.
     pub user_approval: bool,
+    /// The request as filed with the extension (null when none was). The
+    /// answer counts only when it was given to exactly this.
+    pub asked: Value,
 }
 
 /// Authority established internally for one validated confirmation rerun.
@@ -2824,6 +2827,11 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
     // audit and the compound navigation so an audit cannot bypass navigation
     // policy or confirmation rules.
     let mut gated_actions = vec![action];
+    // `find … click` is a click too: a rule on `click` covers it.
+    let effective_action = super::site_policy::effective_action(action, cmd);
+    if effective_action != action {
+        gated_actions.push(effective_action);
+    }
     let clipboard_requested = matches!(action, "fill" | "inputvalue")
         && cmd["allowClipboardFallback"].as_bool() == Some(true);
     if clipboard_requested {
@@ -2913,7 +2921,8 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
 
     // Per-site permissions and the managed action policy (#781).
     if action != "confirm" && action != "deny" {
-        if let Some(response) = site_gate(cmd, action, &id, state).await {
+        let effective = super::site_policy::effective_action(action, cmd);
+        if let Some(response) = site_gate(cmd, effective, &id, state).await {
             return response;
         }
     }
@@ -3430,7 +3439,8 @@ async fn execute_command_inner(cmd: &Value, state: &mut DaemonState) -> Value {
         };
         // Site policy must name the routed page, not the tab that happened to
         // be pinned when this command entered the dispatcher.
-        if let Some(response) = site_gate(cmd, action, &id, state).await {
+        let effective = super::site_policy::effective_action(action, cmd);
+        if let Some(response) = site_gate(cmd, effective, &id, state).await {
             return response;
         }
         if let Some(manager) = state.browser.as_ref() {
@@ -5781,6 +5791,24 @@ async fn handle_launch(cmd: &Value, state: &mut DaemonState) -> Result<Value, St
         use_real_keychain: false,
     };
 
+    // A reused browser keeps its installed Fetch policy. Never report a new
+    // restriction as active when the running session has another one.
+    if let Some(domains) = cmd.get("allowedDomains").and_then(Value::as_str) {
+        let requested = DomainFilter::new(domains);
+        if requested.allowed_domains.is_empty() {
+            return Err("--allowed-domains needs at least one domain".into());
+        }
+        if state.browser.is_some()
+            && state
+                .domain_filter
+                .read()
+                .await
+                .as_ref()
+                .is_none_or(|filter| filter.allowed_domains != requested.allowed_domains)
+        {
+            return Err("Use a new --launch session to change --allowed-domains".into());
+        }
+    }
     let new_hash = launch_hash(&launch_options);
 
     // Hash comparison and fast process-exit check are evaluated before the
@@ -22742,6 +22770,19 @@ async fn finish_located(
             }
         }
     }
+    // The gate before dispatch knew the site but not the element. Now that the
+    // element is known, ask about a purchase or a card field like `click` and
+    // `fill` do, before anything is sent to it.
+    if let Ok(pin) = super::element::SEMANTIC_PIN.try_with(Clone::clone) {
+        let id = cmd.get("id").and_then(Value::as_str).unwrap_or("");
+        let gate = Box::pin(site_gate_on(cmd, subaction, Some(&pin), id, state)).await;
+        if let Some(response) = gate {
+            return match response["error"].as_str() {
+                Some(error) => Err(error.to_string()),
+                None => Ok(response["data"].clone()),
+            };
+        }
+    }
     let watch = match (subaction == "click", state.browser.as_ref()) {
         (true, Some(mgr)) => match mgr.active_session_id() {
             Ok(sid) => {
@@ -27151,6 +27192,42 @@ async fn handle_auth_save(cmd: &Value) -> Result<Value, String> {
     )
 }
 
+/// Refuse a login form that is not on the site the credential was saved for:
+/// opening the saved URL can end anywhere (a redirect, a script), and the
+/// password must not follow. Another host of the same site is that site
+/// (`app.example.com` to `login.example.com`); plain http is not https.
+fn check_login_site(saved_url: &str, form_origin: &str) -> Result<(), String> {
+    let web = |u: &str| {
+        url::Url::parse(u)
+            .ok()
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+            .and_then(|u| Some((u.scheme() == "https", u.host_str()?.to_string())))
+    };
+    // A URL saved without a scheme (`example.com/login`) promised no https.
+    let saved = web(saved_url).or_else(|| {
+        super::site_policy::host_of(saved_url)
+            .filter(|_| !saved_url.contains("://"))
+            .map(|host| (false, host))
+    });
+    let same = match (saved, web(form_origin)) {
+        (Some((saved_tls, saved)), Some((tls, host))) => {
+            (tls || !saved_tls) && super::login_wall::same_login_site(&saved, &host)
+        }
+        // A saved file: or data: page has no site; its form has none either.
+        (None, None) => true,
+        _ => false,
+    };
+    if same {
+        return Ok(());
+    }
+    Err(format!(
+        "auth login stopped: {saved_url} led to a login form on {form_origin}, which is not the \
+         site this credential was saved for. Nothing was filled. If the user really signs in \
+         there, save the credential with that page's URL, open the login page and run \
+         `auth login <name> --no-navigate`."
+    ))
+}
+
 async fn handle_auth_login(cmd: &Value, state: &mut DaemonState) -> Result<Value, String> {
     let name = cmd
         .get("name")
@@ -27330,12 +27407,26 @@ async fn handle_auth_login(cmd: &Value, state: &mut DaemonState) -> Result<Value
             }
         };
         scope = found;
-        // In a frame, its fields stay on the frame's origin.
-        let here: Option<String> = scope
+        // From here on the fields stay where the first one was found: on the
+        // frame's origin, the one `--no-navigate` asked for, or the page's.
+        let here = match scope
             .frame_origin
             .clone()
-            .or_else(|| origin.map(str::to_string));
-        let pin = here.as_deref();
+            .or_else(|| origin.map(str::to_string))
+        {
+            Some(known) => known,
+            None => unblocked!(scope_eval(&mgr.client, &scope, "location.origin", true).await)?
+                .result
+                .value
+                .as_ref()
+                .and_then(Value::as_str)
+                .ok_or("auth login stopped: the page's address could not be read. Nothing was filled")?
+                .to_string(),
+        };
+        if !no_navigate {
+            check_login_site(&url, &here)?;
+        }
+        let pin = Some(here.as_str());
 
         // Fill one marked field; a password manager's menu that opened on it
         // is closed and the field checked before it is written again.
@@ -29841,7 +29932,7 @@ async fn handle_confirm(cmd: &Value, state: &mut DaemonState) -> Result<Value, S
             .filter(|_| !site.user_approval);
         let decision = match typed {
             Some(d) => d.to_string(),
-            None if site.user_approval => match wait_for_site_decision(state, &site.id).await {
+            None if site.user_approval => match wait_for_site_decision(state, site).await? {
                 Some(d) => d,
                 None => {
                     let message = format!(
@@ -30077,10 +30168,12 @@ async fn site_policy_layers(
 /// `DOM.describeNode` for a typed-into field
 /// (a CDP read that runs nothing in the page). `fill --from-env` is judged by
 /// its target field like any other fill: a secret is not a payment by itself.
+/// `located` is the element a `find` settled on; it has no selector of its own.
 async fn site_gate_kind(
     action: &str,
     category: &str,
     cmd: &Value,
+    located: Option<&super::element::SemanticPin>,
     state: &DaemonState,
 ) -> Result<Option<super::site_policy::SiteActionKind>, String> {
     use super::site_policy::{field_kind, field_kind_from_text, is_purchase_name, SiteActionKind};
@@ -30095,7 +30188,11 @@ async fn site_gate_kind(
     };
     let mgr = state.browser.as_ref().ok_or_else(unavailable)?;
     let (target, session, _) = mgr.confirmation_page(confirmation_tab_spec(cmd, action))?;
-    let selector = cmd.get("selector").and_then(Value::as_str).unwrap_or("");
+    let selector = cmd
+        .get("selector")
+        .and_then(Value::as_str)
+        .filter(|_| located.is_none())
+        .unwrap_or("");
     let ref_id = super::element::parse_ref(selector);
     // Before --tab routing, the active ref map belongs to another page. Peek
     // the intended target's saved map and iframe sessions without switching it.
@@ -30126,19 +30223,23 @@ async fn site_gate_kind(
                 let fields = cmd.get("map").map(|m| m.to_string()).unwrap_or_default();
                 return Ok(field_kind_from_text(&fields).map(SiteActionKind::new));
             }
-            if selector.is_empty() {
+            if selector.is_empty() && located.is_none() {
                 return Ok(None);
             }
-            let (_, effective_session) = super::element::resolve_ax_session(
+            let (_, mut effective_session) = super::element::resolve_ax_session(
                 entry.and_then(|e| e.frame_id.as_deref()),
                 &session,
                 frames,
             );
-            let node = match entry {
-                Some(e) => {
+            if let Some(pin) = located {
+                effective_session = &pin.session;
+            }
+            let node = match (entry, located) {
+                (_, Some(pin)) => json!({"backendNodeId":pin.target}),
+                (Some(e), None) => {
                     json!({"backendNodeId":e.backend_node_id.ok_or_else(|| unreadable("ref has no backend node"))?})
                 }
-                None => {
+                (None, None) => {
                     let doc = mgr
                         .client
                         .send_command(
@@ -30170,7 +30271,11 @@ async fn site_gate_kind(
             };
             let described = mgr
                 .client
-                .send_command("DOM.describeNode", Some(node), Some(effective_session))
+                .send_command(
+                    "DOM.describeNode",
+                    Some(node.clone()),
+                    Some(effective_session),
+                )
                 .await
                 .map_err(|error| unreadable(&error))?;
             let attrs = described
@@ -30189,7 +30294,16 @@ async fn site_gate_kind(
             // are judged together: a card mark anywhere wins, and a
             // one-time-code mark anywhere keeps an ambiguous "security code"
             // from reading as a card field (#846).
-            let label = entry.map_or(("snapshot label", ""), |entry| {
+            // Without a snapshot the field's label is read now.
+            let live_label = match entry {
+                Some(_) => String::new(),
+                None => accessible_names(&mgr.client, effective_session, &node)
+                    .await
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default(),
+            };
+            let label = entry.map_or(("accessible name", live_label.as_str()), |entry| {
                 use super::element::DerivedName;
                 let source = match entry
                     .ax_identity
@@ -30212,23 +30326,141 @@ async fn site_gate_kind(
             Ok(field_kind(local_name, &attrs, selector, label))
         }
         "click" => {
-            let name = entry.map(|e| e.name.as_str()).unwrap_or_else(|| {
-                selector
-                    .trim()
-                    .strip_prefix("text=")
-                    .unwrap_or(selector)
-                    .trim_matches('"')
-            });
-            Ok(is_purchase_name(name).then_some(SiteActionKind::new("purchase")))
+            let purchase = || Ok(Some(SiteActionKind::new("purchase")));
+            if let Some(entry) = entry {
+                return if is_purchase_name(&entry.name) {
+                    purchase()
+                } else {
+                    Ok(None)
+                };
+            }
+            let named = selector
+                .trim()
+                .strip_prefix("text=")
+                .unwrap_or(selector)
+                .trim_matches('"');
+            if is_purchase_name(named) {
+                return purchase();
+            }
+            // `#buy` says nothing about the control: read what it is called. A
+            // selector that matches nothing is the click's own error.
+            let (node, node_session) = match located {
+                Some(pin) => (json!({"backendNodeId":pin.target}), pin.session.clone()),
+                None if selector.is_empty() => return Ok(None),
+                None => {
+                    let resolved = super::element::resolve_element_object_id(
+                        &mgr.client,
+                        &session,
+                        refs,
+                        selector,
+                        frames,
+                    )
+                    .await;
+                    let Ok((object, node_session)) = resolved else {
+                        return Ok(None);
+                    };
+                    (json!({"objectId":object}), node_session)
+                }
+            };
+            let mut names = accessible_names(&mgr.client, &node_session, &node).await;
+            names.extend(own_text(&mgr.client, &node_session, &node).await);
+            if names.iter().any(|name| is_purchase_name(name)) {
+                return purchase();
+            }
+            Ok(None)
         }
         _ => Ok(None),
     }
 }
 
+/// The accessible name of `node` (`{"backendNodeId"}` or `{"objectId"}`), then
+/// that of the control around it: a click on the text inside a button presses
+/// the button. Chrome computes them; nothing runs in the page.
+async fn accessible_names(client: &CdpClient, session: &str, node: &Value) -> Vec<String> {
+    const CONTROLS: &[&str] = &[
+        "button", "link", "menuitem", "tab", "option", "checkbox", "radio", "switch",
+    ];
+    let mut params = node.clone();
+    params["fetchRelatives"] = json!(true);
+    let Ok(tree) = client
+        .send_command(
+            "Accessibility.getPartialAXTree",
+            Some(params),
+            Some(session),
+        )
+        .await
+    else {
+        return Vec::new();
+    };
+    let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
+    let name_of = |n: &Value| n["name"]["value"].as_str().unwrap_or("").to_string();
+    // The node asked about comes first.
+    let mut current = nodes.first();
+    let mut names: Vec<String> = current.map(name_of).into_iter().collect();
+    for _ in 0..nodes.len() {
+        let Some(parent) = current.and_then(|n| n["parentId"].as_str()) else {
+            break;
+        };
+        current = nodes.iter().find(|n| n["nodeId"] == parent);
+        if let Some(control) = current.filter(|n| {
+            n["role"]["value"]
+                .as_str()
+                .is_some_and(|role| CONTROLS.contains(&role))
+        }) {
+            names.push(name_of(control));
+            break;
+        }
+    }
+    names
+}
+
+/// The text inside `node`, for a control with no accessible name (a `div` with
+/// a click handler). A list's options are not its name.
+async fn own_text(client: &CdpClient, session: &str, node: &Value) -> Option<String> {
+    fn collect(node: &Value, out: &mut String) {
+        if node["nodeType"] == 3 {
+            out.push_str(node["nodeValue"].as_str().unwrap_or(""));
+            out.push(' ');
+        }
+        for child in node["children"].as_array().into_iter().flatten() {
+            collect(child, out);
+        }
+    }
+    let mut params = node.clone();
+    params["depth"] = json!(6);
+    let described = client
+        .send_command("DOM.describeNode", Some(params), Some(session))
+        .await
+        .ok()?;
+    let node = &described["node"];
+    if matches!(
+        node["localName"].as_str(),
+        Some("select" | "script" | "style")
+    ) {
+        return None;
+    }
+    let mut text = String::new();
+    collect(node, &mut text);
+    Some(text.split_whitespace().collect::<Vec<_>>().join(" "))
+}
+
 /// Run the per-site gate and the managed action policy for one command.
 /// `None` lets it run; `Some` is the reply instead (a refusal, or a pending
-/// approval).
+/// approval). `action` is what the command does to the page
+/// ([`super::site_policy::effective_action`]). A `find` passes twice: before
+/// it runs, when only its site is known, then with the element it `located`.
 async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState) -> Option<Value> {
+    site_gate_on(cmd, action, None, id, state).await
+}
+
+/// [`site_gate`] for a control `find` already located.
+async fn site_gate_on(
+    cmd: &Value,
+    action: &str,
+    located: Option<&super::element::SemanticPin>,
+    id: &str,
+    state: &mut DaemonState,
+) -> Option<Value> {
     use super::site_policy::{self as sp, SiteGate, SitePolicy};
     let resource = http_resource_command(cmd);
     if site_gate_skips(action) || (state.browser.is_none() && !resource) {
@@ -30267,6 +30499,10 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
     if let Some(value) = policy.managed.action_policy.as_ref() {
         if let Ok(managed) = ActionPolicy::from_value(value) {
             let mut capabilities = vec![action];
+            let command = cmd["action"].as_str().unwrap_or(action);
+            if command != action {
+                capabilities.push(command);
+            }
             if matches!(action, "fill" | "inputvalue")
                 && cmd["allowClipboardFallback"].as_bool() == Some(true)
             {
@@ -30318,10 +30554,12 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
                 &format!("Action '{action}' refused: {reason}"),
             ));
         }
-        let kind = if policy.ask().is_empty() {
+        let element_unknown =
+            located.is_none() && sp::is_find(cmd["action"].as_str().unwrap_or(""));
+        let kind = if policy.ask().is_empty() || element_unknown {
             None
         } else {
-            match site_gate_kind(action, category, cmd, state).await {
+            match site_gate_kind(action, category, cmd, located, state).await {
                 Ok(kind) => kind,
                 Err(error) => return Some(error_response(id, &error)),
             }
@@ -30374,6 +30612,7 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
 
     let confirmation_id = format!("s_{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
     let mut user_approval = false;
+    let mut asked = Value::Null;
     if extension_holds_requests {
         if let Some(mgr) = state.browser.as_ref() {
             let request = json!({
@@ -30382,15 +30621,16 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
                 "host": host,
                 "category": category,
                 "reason": reason,
-                "description": detail,
-                "action": action,
-                "session": state.session_id,
+                "description": clip_utf16(&detail, 300),
+                "action": clip_utf16(action, 40),
+                "session": clip_utf16(&state.session_id, 80),
             });
             user_approval = mgr
                 .client
-                .send_command("ABExt.siteApproval", Some(request), None)
+                .send_command("ABExt.siteApproval", Some(request.clone()), None)
                 .await
                 .is_ok();
+            asked = request;
         }
     }
     state.pending_confirmation = Some(PendingConfirmation {
@@ -30403,6 +30643,7 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
             category: category.clone(),
             reason: reason.to_string(),
             user_approval,
+            asked,
         }),
     });
     Some(json!({
@@ -30420,32 +30661,81 @@ async fn site_gate(cmd: &Value, action: &str, id: &str, state: &mut DaemonState)
     }))
 }
 
+/// `text` cut to what the extension keeps of it (JavaScript counts UTF-16
+/// units), so what it reports back can be compared with what was sent.
+fn clip_utf16(text: &str, max: usize) -> String {
+    let mut units = 0;
+    text.chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= max
+        })
+        .collect()
+}
+
+/// Whether the answer in `reply` was given to the request `asked`. An
+/// older extension cannot prove which request the user saw.
+fn answers_request(asked: &Value, reply: &Value) -> bool {
+    let Some(shown) = reply.get("request").filter(|r| r.is_object()) else {
+        return false;
+    };
+    let host = |v: &Value| {
+        v["host"]
+            .as_str()
+            .map(super::site_policy::normalize_pattern)
+            .unwrap_or_default()
+    };
+    asked.is_object()
+        && host(asked) == host(shown)
+        && ["category", "reason", "description", "action", "session"]
+            .iter()
+            .all(|key| asked[*key] == shown[*key])
+}
+
 /// Poll the extension for the person's choice on a pending request. `None`
-/// when they have not chosen within [`SITE_APPROVAL_WAIT`].
-async fn wait_for_site_decision(state: &DaemonState, request_id: &str) -> Option<String> {
-    let mgr = state.browser.as_ref()?;
+/// when they have not chosen within [`SITE_APPROVAL_WAIT`], an error when
+/// their choice was made on something other than this request.
+async fn wait_for_site_decision(
+    state: &DaemonState,
+    site: &SitePending,
+) -> Result<Option<String>, String> {
+    let Some(mgr) = state.browser.as_ref() else {
+        return Ok(None);
+    };
     let deadline = std::time::Instant::now() + SITE_APPROVAL_WAIT;
     loop {
-        let reply = mgr
+        let Ok(reply) = mgr
             .client
             .send_command(
                 "ABExt.siteApproval",
-                Some(json!({ "op": "status", "id": request_id })),
+                Some(json!({ "op": "status", "id": site.id })),
                 None,
             )
             .await
-            .ok()?;
+        else {
+            return Ok(None);
+        };
         match reply.get("decision").and_then(|v| v.as_str()) {
-            Some(d @ ("once" | "always" | "decline")) => return Some(d.to_string()),
+            Some("once" | "always") if !reply["request"].is_object() => {
+                return Err("Nothing was run. Update the chrome-use extension to verify which request you approved.".into());
+            }
+            Some("once" | "always") if !answers_request(&site.asked, &reply) => {
+                return Err(format!(
+                    "Nothing was run: the approval recorded for {} answered a different request (on {}). Another program on this computer may be filing approval requests. Run the command again to be asked again.",
+                    site.host,
+                    reply["request"]["host"].as_str().unwrap_or("another site"),
+                ));
+            }
+            Some(d @ ("once" | "always" | "decline")) => return Ok(Some(d.to_string())),
             _ if reply.get("known").and_then(|v| v.as_bool()) == Some(false) => {
                 // The extension restarted and lost the request: refuse
                 // rather than guess.
-                return Some("decline".to_string());
+                return Ok(Some("decline".to_string()));
             }
             _ => {}
         }
         if std::time::Instant::now() >= deadline {
-            return None;
+            return Ok(None);
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -31382,6 +31672,39 @@ mod tests {
         assert!(expect_auth_frame(Some(""), Some(b), true).is_err());
         assert!(expect_auth_frame(Some(a), None, false).is_err());
         assert!(expect_auth_frame(Some(a), None, true).is_ok());
+    }
+
+    #[test]
+    fn approval_requires_the_original_request() {
+        let asked = json!({"host":"example.test","action":"click"});
+        assert!(!answers_request(&asked, &json!({"decision":"once"})));
+        assert!(!answers_request(&asked, &json!({"request":null})));
+        assert!(answers_request(&asked, &json!({"request":asked})));
+    }
+
+    #[test]
+    fn a_saved_password_stays_on_the_site_it_was_saved_for() {
+        for (saved, form) in [
+            ("https://example.com/login", "https://example.com"),
+            ("https://app.example.com", "https://login.example.com"),
+            ("http://example.com", "https://www.example.com"),
+            ("example.com/login", "https://example.com"),
+            ("http://localhost:3000/login", "http://localhost:4000"),
+            ("localhost:3000/login", "http://localhost:3000"),
+            ("file:///tmp/login.html", "null"),
+        ] {
+            assert!(check_login_site(saved, form).is_ok(), "{saved} -> {form}");
+        }
+        for (saved, form) in [
+            ("https://example.com/login", "https://example.com.evil.test"),
+            ("https://example.com/login", "http://example.com"),
+            ("https://alice.github.io", "https://mallory.github.io"),
+            ("https://example.com/login", "null"),
+            ("file:///tmp/login.html", "https://evil.test"),
+        ] {
+            let error = check_login_site(saved, form).unwrap_err();
+            assert!(error.contains("Nothing was filled"), "{error}");
+        }
     }
 
     /// #449: credentials go into a child frame only when it is the same site
@@ -34147,6 +34470,23 @@ mod tests {
         assert!(state.browser.is_none());
     }
 
+    /// `find … click` is a click: a rule on `click` covers it.
+    #[tokio::test]
+    async fn action_rules_cover_what_a_find_does_with_its_match() {
+        let find = |subaction: &str| json!({"id": "f", "action": "getbyrole", "role": "button", "subaction": subaction});
+        let mut state = DaemonState::new();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("policy.json");
+        std::fs::write(&path, r#"{"deny": ["click"]}"#).unwrap();
+        state.policy = Some(ActionPolicy::load(path.to_str().unwrap()).unwrap());
+        let denied = execute_command(&find("click"), &mut state).await;
+        assert!(
+            denied["error"].as_str().unwrap().contains("'click' denied"),
+            "{denied}"
+        );
+        assert!(state.browser.is_none());
+    }
+
     #[tokio::test]
     async fn confirm_refuses_an_id_that_is_not_the_pending_one() {
         let mut state = DaemonState::new();
@@ -34160,6 +34500,7 @@ mod tests {
                 category: "click".into(),
                 reason: "sensitive_site".into(),
                 user_approval: true,
+                asked: Value::Null,
             }),
         });
         let err = handle_confirm(&json!({"confirmationId": "s_other"}), &mut state)
@@ -34188,6 +34529,7 @@ mod tests {
                 category: "navigation".into(),
                 reason: "sensitive_site".into(),
                 user_approval: false,
+                asked: Value::Null,
             }),
         });
         let out = handle_confirm(

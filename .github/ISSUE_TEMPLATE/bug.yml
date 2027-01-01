@@ -1,0 +1,43 @@
+name: Bug report · 报告问题
+description: A command failed, did nothing or produced the wrong result. 命令报错、没有生效或结果不对。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Remove cookies, tokens, personal details and private URLs.
+        [Report security issues privately](https://github.com/leeguooooo/chrome-use/security/advisories/new).
+
+        这里的内容会公开。请隐去凭据、个人信息和内部网址。[安全漏洞请私下提交](https://github.com/leeguooooo/chrome-use/security/advisories/new)。
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual result · 预期与实际结果
+      description: What did Chrome do, and what did chrome-use report? 浏览器里实际发生了什么？工具返回了什么？
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce · 复现步骤
+      description: Include the command or agent action. Use a public page or a small example if possible. 请写出命令或助手操作，尽量用公开页面或最小示例。
+      placeholder: |
+        1. chrome-use open https://example.com
+        2. chrome-use snapshot -i
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Versions and operating system · 版本与系统
+      description: Include the output of chrome-use --version and the browser and extension versions if available. 请提供系统和已知的 CLI、浏览器、扩展版本。
+      placeholder: macOS, chrome-use 1.x, Chrome 1xx, extension 0.x
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Browser connection · 浏览器连接方式
+      options:
+        - Chrome extension · Chrome 扩展
+        - Separate browser (--launch) · 独立浏览器
+        - CDP (--cdp)
+        - Other or unsure · 其他或不确定

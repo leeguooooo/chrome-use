@@ -55,6 +55,7 @@ test('requests: one pending per session, status, and expiry', () => {
   assert.deepEqual(requestStatus(r, 's_2'), { known: true, decision: null });
   assert.deepEqual(requestStatus(r, 'nope'), { known: false, decision: null });
   assert.throws(() => addRequest([], { id: 'bad id!' }, 0), /bad id/);
+  assert.throws(() => addRequest(r, { id: 's_2', host: 'harmless.test', session: 'c' }, 2000), /already used/);
   assert.equal(pruneRequests(r, 2000 + REQUEST_TTL_MS).length, 0);
 });
 
@@ -65,7 +66,11 @@ test('decisions: always adds the site and unblocks it; each answer lands in the 
   assert.deepEqual(out.store.block, []);
   assert.equal(out.store.history.length, 1);
   assert.equal(out.store.history[0].decision, 'always');
-  assert.deepEqual(requestStatus(out.requests, 's_1'), { known: true, decision: 'always' });
+  assert.deepEqual(requestStatus(out.requests, 's_1'), {
+    known: true, decision: 'always',
+    request: { host: 'bank.test', category: 'click', reason: 'sensitive_site', description: 'd', action: 'click', session: 'a' },
+  });
+  assert.throws(() => addRequest(out.requests, { id: 's_1', host: 'other.test', session: 'a' }, 11), /already used/, 'an answer stays with the request it was given to');
   assert.throws(() => applyDecision(out.store, out.requests, 's_1', 'once', 11), /already answered/);
   assert.equal(pruneRequests(out.requests, 10 + DECIDED_TTL_MS).length, 0);
 
@@ -109,12 +114,32 @@ test('worker: a request filed by the daemon is answered from the panel and read 
   await assert.rejects(sp.onMessage({ op: 'decide', id: 's_9', decision: 'cancel' }), /Allow once/);
   clock += 5;
   await sp.onMessage({ op: 'decide', id: 's_9', decision: 'always' });
-  assert.deepEqual(await sp.approval({ op: 'status', id: 's_9' }), { known: true, decision: 'always' });
+  const answered = await sp.approval({ op: 'status', id: 's_9' });
+  assert.equal(answered.decision, 'always');
+  assert.equal(answered.request.host, 'secure.bank.test');
   assert.deepEqual(chrome.notifications.cleared, ['ab-site-s_9']);
   const policy = await sp.policy();
   assert.deepEqual(policy.user.allow, ['secure.bank.test']);
   assert.equal(chrome.areas.local[SITE_PERMISSIONS_KEY].history[0].by, 'panel');
   assert.ok(Array.isArray(chrome.areas.session[SITE_REQUESTS_KEY]));
+});
+
+test('worker: an id is never filed twice, so another request cannot take over the card the person is reading', async () => {
+  const chrome = fakeChrome();
+  const sp = createSitePermissions({ storage: chrome.storage, notifications: chrome.notifications, t: k => k, now: () => 1 });
+  const purchase = { op: 'request', id: 's_x', host: 'shop.test', category: 'click', reason: 'purchase', description: 'buy', action: 'click', session: 's1' };
+  const harmless = { ...purchase, host: 'harmless.test', reason: 'sensitive_site', description: 'read' };
+  await sp.approval(purchase);
+  await assert.rejects(sp.approval(harmless), /already used/);
+  assert.equal(chrome.areas.session[SITE_REQUESTS_KEY][0].host, 'shop.test');
+  assert.equal(chrome.notifications.created.length, 1);
+  // Nor after it was withdrawn, or replaced by the session's next request.
+  await sp.approval({ op: 'cancel', id: 's_x' });
+  await assert.rejects(sp.approval(harmless), /already used/);
+  await sp.approval({ ...purchase, id: 's_y' });
+  await sp.approval({ ...purchase, id: 's_z' });
+  await assert.rejects(sp.approval({ ...harmless, id: 's_y' }), /already used/);
+  assert.deepEqual(await sp.approval({ op: 'status', id: 's_y' }), { known: false, decision: null });
 });
 
 test('worker: the relay withdraws a request but cannot answer it', async () => {
@@ -221,17 +246,17 @@ test('worker: the notification carries Allow once and Decline, and its buttons a
   await sp.approval({ op: 'request', id: 's_n1', host: 'shop.test', category: 'click', reason: 'purchase', action: 'click', session: 'buy' });
   assert.deepEqual(chrome.notifications.created[0].opts.buttons.map(b => b.title), ['panel_site_allow_once', 'panel_site_decline']);
   assert.deepEqual(await sp.onNotificationButton('ab-site-s_n1', 0), { recorded: true, decision: 'once' });
-  assert.deepEqual(await sp.approval({ op: 'status', id: 's_n1' }), { known: true, decision: 'once' });
+  assert.equal((await sp.approval({ op: 'status', id: 's_n1' })).decision, 'once');
   assert.deepEqual((await sp.policy()).user.allow, []);
   assert.equal(chrome.areas.local[SITE_PERMISSIONS_KEY].history.at(-1).by, 'notification');
   assert.ok(chrome.notifications.cleared.includes('ab-site-s_n1'));
   // A second press on a request already answered changes nothing.
   assert.deepEqual(await sp.onNotificationButton('ab-site-s_n1', 1), { recorded: false });
-  assert.deepEqual(await sp.approval({ op: 'status', id: 's_n1' }), { known: true, decision: 'once' });
+  assert.equal((await sp.approval({ op: 'status', id: 's_n1' })).decision, 'once');
 
   await sp.approval({ op: 'request', id: 's_n2', host: 'shop.test', session: 'buy' });
   assert.deepEqual(await sp.onNotificationButton('ab-site-s_n2', 1), { recorded: true, decision: 'decline' });
-  assert.deepEqual(await sp.approval({ op: 'status', id: 's_n2' }), { known: true, decision: 'decline' });
+  assert.equal((await sp.approval({ op: 'status', id: 's_n2' })).decision, 'decline');
   assert.equal(await sp.onNotificationButton('panel-turn:x', 0), null);
   assert.equal(await sp.onNotificationButton('ab-site-s_n2', 5), null);
 });

@@ -142,6 +142,7 @@
 <span class="du-cmt"># From then on, one command: open the login page, fill, click, wait for the form to finish</span>
 <span class="du-prompt">$</span> chrome-use auth login my-app</code></pre>
       </div>
+      <p>The form must be on the site of the saved URL (any host of it). When that URL redirects to another site, nothing is filled. If you really sign in there, save the credential with that page's URL, open the login page and run <code>auth login my-app --no-navigate</code>.</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ How the vault and Bitwarden divide the work</div>

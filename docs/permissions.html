@@ -68,6 +68,10 @@
 
       <p class="du-lede">agent 用的是你已登录的 Chrome，所以它能做的事和你一样多。chrome-use 在每个操作前按<strong>站点</strong>检查一次：敏感站点和高风险操作会先停下来等你决定。检查发生在 CLI 里，页面看不到任何痕迹。</p>
 
+      <p>请同时更新 CLI 和扩展。扩展无法确认你批准的是哪条请求时，CLI 会停止执行。<code>find</code> 点击和填表时遵循与直接操作相同的审批规则。保存的密码只在原站点填写，从 HTTPS 跳到 HTTP 时停止填写。</p>
+      <p>使用 <code>--allowed-domains</code> 时，请用 <code>--launch</code> 启动独立会话。修改名单需要新建会话。只把检查过的目录加入 <code>~/.chrome-use/config.json</code> 的 <code>trustedProjects</code>。该目录及其子目录里的项目配置都能指定可执行程序和策略文件。</p>
+      <p>请在终端安装站点适配器。Pi 在“仅浏览器”模式下只能上传对话附件和对话生成的文件。助手只能新建技能，已有技能请在电脑上编辑。受限手机可以拒绝审批，批准操作需要在电脑或有完全访问权限的手机上进行。chrome-use 为 iOS 启动的 Appium 只监听本机回环地址。</p>
+
       <h2 id="what-asks">什么时候会先问你</h2>
       <p>通过扩展驱动你自己的 Chrome 时，前三行默认会停下来等你确认，后三行默认关闭、可按需打开：</p>
       <table>

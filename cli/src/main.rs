@@ -412,6 +412,15 @@ fn print_json_error_with_type(message: impl AsRef<str>, error_type: &str) {
     }));
 }
 
+/// Only a locally launched browser installs the network domain filter.
+fn supports_domain_filter(flags: &flags::Flags, command: &str) -> bool {
+    flags.force_launch
+        && flags.cdp.is_none()
+        && flags.provider.is_none()
+        && flags.browser.is_none()
+        && command != "connect"
+}
+
 fn should_send_hide_scrollbars_launch_option(
     cli_hide_scrollbars: bool,
     hide_scrollbars: bool,
@@ -1842,6 +1851,13 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         warnings.push(notice.message.clone());
     }
 
+    // A running daemon keeps to the option it started with.
+    let without_group = match current {
+        Some(_) => flags::daemon_without_tab_group(session),
+        None => native::browser::no_tab_group_enabled(),
+    };
+    let tab_group = (!without_group).then(|| session_title::display_name(session));
+
     if json_mode {
         let sessions: Vec<_> = inventory
             .sessions
@@ -1872,7 +1888,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
                 })
             });
         // Where an agent finds its tabs again: the group they sit in.
-        current_session["tabGroup"] = json!(session_title::display_name(session));
+        current_session["tabGroup"] = json!(tab_group);
         current_session["tabsRecorded"] = json!(connection::created_target_count(session));
         let (profile_id, profile_email) = profile
             .as_ref()
@@ -1999,7 +2015,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     let recorded = connection::created_target_count(session);
     println!(
         "  tab group: {} ({} tab{} recorded)",
-        session_title::display_name(session),
+        tab_group.as_deref().unwrap_or("none (--no-tab-group)"),
         recorded,
         if recorded == 1 { "" } else { "s" }
     );
@@ -3682,6 +3698,9 @@ fn main() {
         clean.first().map(String::as_str),
         Some("close") | Some("quit") | Some("exit") | Some("done")
     ) && !done_reconnects;
+    if !is_close && flags.allowed_domains.is_some() && !supports_domain_filter(&flags, &clean[0]) {
+        fail_command(&flags, "--allowed-domains requires a dedicated --launch session. The extension and external browsers cannot enforce this network filter.");
+    }
     // `--profile` / AGENT_BROWSER_PROFILE doubles as a profile selector when it
     // names a Chrome profile (display name, directory, email, id). A path or
     // an unknown name keeps its launch-mode meaning.
@@ -4531,12 +4550,15 @@ fn main() {
     if !daemon_result.already_running && relay_bound {
         if let Some(joined) = joined.as_ref().filter(|j| !j.took_over.is_empty()) {
             if !flags.json {
+                let place = if native::browser::no_tab_group_enabled() {
+                    "this project".to_string()
+                } else {
+                    format!("this project's tab group ✦ {}", joined.title)
+                };
                 eprintln!(
                     "{}",
                     color::dim(&format!(
-                        "continuing in this project's tab group ✦ {}, with the tabs of ended \
-                         session(s) {}",
-                        joined.title,
+                        "continuing in {place}, with the tabs of ended session(s) {}",
                         joined.took_over.join(", ")
                     ))
                 );
@@ -4614,6 +4636,7 @@ fn main() {
             flags.cli_hide_scrollbars.then_some("--hide-scrollbars"),
             flags.cli_download_path.then_some("--download-path"),
             flags.cli_headed.then_some("--headed"),
+            flags.cli_no_tab_group.then_some("--no-tab-group"),
         ]
         .into_iter()
         .flatten()
@@ -4890,6 +4913,7 @@ fn main() {
         )
         || flags.color_scheme.is_some()
         || flags.download_path.is_some()
+        || flags.allowed_domains.is_some()
         || flags.engine.is_some()
         || !flags.extensions.is_empty())
         && flags.cdp.is_none()
@@ -4992,7 +5016,7 @@ fn main() {
         }
 
         if let Some(ref domains) = flags.allowed_domains {
-            launch_cmd["allowedDomains"] = json!(domains);
+            launch_cmd["allowedDomains"] = json!(domains.join(","));
         }
 
         if let Some(ref engine) = flags.engine {
@@ -5151,7 +5175,7 @@ fn main() {
             let raw_eval = cmd.get("rawEval").and_then(|v| v.as_bool()) == Some(true);
             let is_site = cmd.get("action").and_then(|v| v.as_str()) == Some("site") && !raw_eval;
             if is_site {
-                site::promote_adapter_error(&mut resp);
+                site::normalize_site_error(&cmd, &mut resp);
             }
             // #479: an adapter that failed because the site is not signed in
             // is a login wall: say so, and with auto-login on, sign in and
@@ -6171,6 +6195,18 @@ mod tests {
             parsed["error"],
             "Daemon process exited during startup:\nline \"quoted\"\u{001b}[2mansi\u{001b}[22m"
         );
+    }
+
+    #[test]
+    fn domain_filter_requires_a_dedicated_browser() {
+        let mut options = flags::parse_flags(&["chrome-use".into(), "--launch".into()]);
+        assert!(supports_domain_filter(&options, "open"));
+        assert!(!supports_domain_filter(&options, "connect"));
+        options.force_launch = false;
+        assert!(!supports_domain_filter(&options, "open"));
+        options.force_launch = true;
+        options.cdp = Some("9222".into());
+        assert!(!supports_domain_filter(&options, "open"));
     }
 
     #[test]

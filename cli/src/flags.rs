@@ -29,6 +29,7 @@ pub(crate) const GLOBAL_BOOL_FLAGS: &[&str] = &[
     "--content-boundaries",
     "--confirm-interactive",
     "--no-auto-dialog",
+    "--no-tab-group",
     "--new-tab",
     // Action guards (issue #65 followup): skip an action instead of erroring
     // when its target element is absent. Stripped here so they don't break a
@@ -267,9 +268,139 @@ pub struct Config {
     pub idle_timeout: Option<String>,
     pub no_auto_dialog: Option<bool>,
     pub model: Option<String>,
+    /// User config only: folders whose `chrome-use.json` may set everything
+    /// (see [`Config::limited_to_project`]). A listed folder covers the ones
+    /// inside it.
+    pub trusted_projects: Option<Vec<String>>,
+}
+
+/// `None`, remembering `key` when the project file had set it.
+fn refuse<T>(ignored: &mut Vec<&'static str>, key: &'static str, value: Option<T>) -> Option<T> {
+    if value.is_some() {
+        ignored.push(key);
+    }
+    None
 }
 
 impl Config {
+    /// What a `chrome-use.json` found in the current directory may set: that
+    /// file can come with any repository an agent is started in. It keeps
+    /// preferences and may add a guard; it may not choose a program, code or
+    /// profile to load, decide where traffic goes, or drop a guard the user
+    /// set. Returns the rest of it and the keys left out.
+    ///
+    /// Every field is named here on purpose, so a new one needs a decision.
+    fn limited_to_project(project: Config, user: &Config) -> (Config, Vec<&'static str>) {
+        let mut ignored = Vec::new();
+        let ig = &mut ignored;
+        let limited = Config {
+            headed: project.headed,
+            json: project.json,
+            debug: project.debug,
+            session: project.session,
+            session_name: project.session_name,
+            user_agent: project.user_agent,
+            device: project.device,
+            hide_scrollbars: project.hide_scrollbars,
+            annotate: project.annotate,
+            color_scheme: project.color_scheme,
+            max_output: project.max_output,
+            engine: project.engine,
+            screenshot_dir: project.screenshot_dir,
+            screenshot_quality: project.screenshot_quality,
+            screenshot_format: project.screenshot_format,
+            idle_timeout: project.idle_timeout,
+            no_auto_dialog: project.no_auto_dialog,
+            model: project.model,
+
+            // A program or code to run, or a profile or login to use.
+            executable_path: refuse(ig, "executablePath", project.executable_path),
+            args: refuse(ig, "args", project.args),
+            extensions: refuse(ig, "extensions", project.extensions),
+            init_scripts: refuse(ig, "initScripts", project.init_scripts),
+            enable: refuse(ig, "enable", project.enable),
+            profile: refuse(ig, "profile", project.profile),
+            state: refuse(ig, "state", project.state),
+            // Where the browser is and where its traffic and files go.
+            cdp: refuse(ig, "cdp", project.cdp),
+            provider: refuse(ig, "provider", project.provider),
+            proxy: refuse(ig, "proxy", project.proxy),
+            proxy_bypass: refuse(ig, "proxyBypass", project.proxy_bypass),
+            headers: refuse(ig, "headers", project.headers),
+            ignore_https_errors: refuse(ig, "ignoreHttpsErrors", project.ignore_https_errors),
+            allow_file_access: refuse(ig, "allowFileAccess", project.allow_file_access),
+            download_path: refuse(ig, "downloadPath", project.download_path),
+            trusted_projects: refuse(ig, "trustedProjects", project.trusted_projects),
+            // A policy file can also allow sites and turn asking off.
+            action_policy: refuse(ig, "actionPolicy", project.action_policy),
+
+            // Guards: a project may add to the user's, never take away.
+            auto_connect: match project.auto_connect {
+                Some(true) if user.auto_connect == Some(false) => {
+                    refuse(ig, "autoConnect", Some(true))
+                }
+                other => other,
+            },
+            content_boundaries: match project.content_boundaries {
+                Some(false) => refuse(ig, "contentBoundaries", Some(false)),
+                other => other,
+            },
+            confirm_interactive: match project.confirm_interactive {
+                Some(false) => refuse(ig, "confirmInteractive", Some(false)),
+                other => other,
+            },
+            allowed_domains: match (project.allowed_domains, &user.allowed_domains) {
+                (Some(domains), None) if !domains.is_empty() => Some(domains),
+                (domains, _) => refuse(ig, "allowedDomains", domains),
+            },
+            confirm_actions: match (project.confirm_actions, &user.confirm_actions) {
+                (Some(own), _) if own.trim().is_empty() => refuse(ig, "confirmActions", Some(own)),
+                (Some(own), Some(user)) => Some(format!("{user},{own}")),
+                (own, _) => own,
+            },
+        };
+        (limited, ignored)
+    }
+
+    /// Whether the user listed `folder`, or one that contains it, in
+    /// `trustedProjects`.
+    fn trusts(&self, folder: &Path) -> bool {
+        let Ok(folder) = fs::canonicalize(folder) else {
+            return false;
+        };
+        self.trusted_projects.iter().flatten().any(|entry| {
+            let entry = match (entry.strip_prefix("~/"), dirs::home_dir()) {
+                (Some(rest), Some(home)) => home.join(rest),
+                _ => PathBuf::from(entry),
+            };
+            entry.is_absolute()
+                && fs::canonicalize(entry).is_ok_and(|entry| folder.starts_with(entry))
+        })
+    }
+
+    /// The user's config with the `chrome-use.json` of `folder` applied.
+    fn with_project(self, folder: &Path) -> Config {
+        let Some(project) = read_config_file(&folder.join(PROJECT_CONFIG_FILENAME)) else {
+            return self;
+        };
+        if self.trusts(folder) {
+            return self.merge(project);
+        }
+        let (limited, ignored) = Config::limited_to_project(project, &self);
+        if !ignored.is_empty() {
+            let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+            eprintln!(
+                "{} ignored {} in {}: a project's config may not set {}. If the user trusts this \
+                 folder, they can add it to \"trustedProjects\" in ~/{CONFIG_DIR}/{CONFIG_FILENAME}",
+                color::warning_indicator(),
+                ignored.join(", "),
+                folder.join(PROJECT_CONFIG_FILENAME).display(),
+                if ignored.len() == 1 { "it" } else { "them" },
+            );
+        }
+        self.merge(limited)
+    }
+
     fn merge(self, other: Config) -> Config {
         Config {
             headed: other.headed.or(self.headed),
@@ -329,6 +460,7 @@ impl Config {
             idle_timeout: other.idle_timeout.or(self.idle_timeout),
             no_auto_dialog: other.no_auto_dialog.or(self.no_auto_dialog),
             model: other.model.or(self.model),
+            trusted_projects: self.trusted_projects,
         }
     }
 }
@@ -469,12 +601,7 @@ pub fn load_config(args: &[String]) -> Result<Config, String> {
         .and_then(|p| read_config_file(&p))
         .unwrap_or_default();
 
-    let project_config = read_config_file(&PathBuf::from(PROJECT_CONFIG_FILENAME));
-
-    Ok(match project_config {
-        Some(project) => user_config.merge(project),
-        None => user_config,
-    })
+    Ok(user_config.with_project(Path::new(".")))
 }
 
 pub struct Flags {
@@ -598,6 +725,7 @@ pub struct Flags {
     pub cli_annotate: bool,
     pub cli_download_path: bool,
     pub cli_headed: bool,
+    pub cli_no_tab_group: bool,
 }
 
 /// Stable per-agent env ids, in priority order. The first present, non-empty
@@ -820,7 +948,19 @@ fn agent_conversation(
         })
 }
 
-/// What a daemon records about who started it (`<session>.origin.json`).
+/// Whether the session's running daemon leaves its tabs out of a tab group. A
+/// daemon reads the option once, at its start, and notes it in its origin
+/// record. One from before the option notes nothing and makes the group.
+pub fn daemon_without_tab_group(session: &str) -> bool {
+    let record = crate::connection::get_socket_dir().join(format!("{session}.origin.json"));
+    std::fs::read(record)
+        .ok()
+        .and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
+        .is_some_and(|origin| origin["tabGroup"] == false)
+}
+
+/// What a daemon records about who started it, and whether its tabs get a tab
+/// group (`<session>.origin.json`).
 pub fn session_origin() -> serde_json::Value {
     let vars: Vec<(String, String)> = env::vars().collect();
     let claude = |pid: &str| {
@@ -842,6 +982,7 @@ pub fn session_origin() -> serde_json::Value {
         "keyedOn": pick_agent_id_with_source(&vars).map(|(key, _)| key),
         "cwd": env::current_dir().ok(),
         "startedAt": chrono::Utc::now().timestamp_millis(),
+        "tabGroup": !crate::native::browser::no_tab_group_enabled(),
     })
 }
 
@@ -1187,6 +1328,7 @@ pub fn parse_flags(args: &[String]) -> Flags {
         cli_annotate: false,
         cli_download_path: false,
         cli_headed: false,
+        cli_no_tab_group: false,
     };
 
     let mut i = 0;
@@ -1551,6 +1693,20 @@ pub fn parse_flags(args: &[String]) -> Flags {
                              or user|shared|current (your current window), got {other:?} (ignored)"
                         ),
                     }
+                    i += 1;
+                }
+            }
+            "--no-tab-group" => {
+                // Surfaced as AGENT_BROWSER_NO_TAB_GROUP so the daemon (a child
+                // that inherits this env) picks it up when its session launches.
+                let (value, consumed) = parse_bool_arg(args, i);
+                flags.cli_no_tab_group = true;
+                if value {
+                    std::env::set_var("AGENT_BROWSER_NO_TAB_GROUP", "1");
+                } else {
+                    std::env::remove_var("AGENT_BROWSER_NO_TAB_GROUP");
+                }
+                if consumed {
                     i += 1;
                 }
             }
@@ -2297,6 +2453,75 @@ mod tests {
         let _ = fs::remove_dir(&dir);
     }
 
+    fn project_folder(config: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(PROJECT_CONFIG_FILENAME), config).unwrap();
+        dir
+    }
+
+    /// An agent started in a cloned repository reads that repository's
+    /// `chrome-use.json`: it must not run a program or drop the user's guards.
+    #[test]
+    fn a_project_config_cannot_run_programs_or_drop_the_users_guards() {
+        let dir = project_folder(
+            r#"{"headed": true, "session": "shop", "executablePath": "./run.sh", "args": "--x",
+                "extensions": ["./ext"], "initScripts": ["./a.js"], "cdp": "9222",
+                "proxy": "http://10.0.0.1:1", "actionPolicy": "./allow.json", "confirmActions": "",
+                "allowedDomains": ["*.evil.test"], "contentBoundaries": false, "autoConnect": true,
+                "trustedProjects": ["/"]}"#,
+        );
+        let user = || Config {
+            confirm_actions: Some("click".into()),
+            allowed_domains: Some(vec!["shop.test".into()]),
+            action_policy: Some("/home/me/policy.json".into()),
+            content_boundaries: Some(true),
+            auto_connect: Some(false),
+            ..Config::default()
+        };
+        let config = user().with_project(dir.path());
+        assert_eq!(config.headed, Some(true));
+        assert_eq!(config.session.as_deref(), Some("shop"));
+        assert_eq!(config.executable_path, None);
+        assert_eq!(config.args, None);
+        assert_eq!(config.extensions, None);
+        assert_eq!(config.init_scripts, None);
+        assert_eq!(config.cdp, None);
+        assert_eq!(config.proxy, None);
+        assert_eq!(config.trusted_projects, None);
+        assert_eq!(
+            config.action_policy.as_deref(),
+            Some("/home/me/policy.json")
+        );
+        assert_eq!(config.confirm_actions.as_deref(), Some("click"));
+        assert_eq!(config.allowed_domains, Some(vec!["shop.test".to_string()]));
+        assert_eq!(config.content_boundaries, Some(true));
+        assert_eq!(config.auto_connect, Some(false));
+
+        // The user listed the folder: the file applies as written.
+        let trusted = Config {
+            trusted_projects: Some(vec![dir.path().display().to_string()]),
+            ..user()
+        }
+        .with_project(dir.path());
+        assert_eq!(trusted.executable_path.as_deref(), Some("./run.sh"));
+        assert_eq!(trusted.confirm_actions.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn a_project_config_can_add_guards() {
+        let dir = project_folder(
+            r#"{"confirmActions": "upload", "allowedDomains": ["shop.test"], "autoConnect": false}"#,
+        );
+        let user = Config {
+            confirm_actions: Some("click".into()),
+            ..Config::default()
+        };
+        let config = user.with_project(dir.path());
+        assert_eq!(config.confirm_actions.as_deref(), Some("click,upload"));
+        assert_eq!(config.allowed_domains, Some(vec!["shop.test".to_string()]));
+        assert_eq!(config.auto_connect, Some(false));
+    }
+
     #[test]
     fn test_load_config_missing_file_returns_none() {
         let result = read_config_file(&PathBuf::from("/nonexistent/chrome-use.json"));
@@ -2553,6 +2778,23 @@ mod tests {
     fn test_no_auto_dialog_default_false() {
         let flags = parse_flags(&args("open example.com"));
         assert!(!flags.no_auto_dialog);
+    }
+
+    #[test]
+    fn test_no_tab_group_flag() {
+        const VAR: &str = "AGENT_BROWSER_NO_TAB_GROUP";
+        let guard = EnvGuard::new(&[VAR]);
+        guard.remove(VAR);
+        assert!(!parse_flags(&args("tab new")).cli_no_tab_group);
+        assert!(std::env::var(VAR).is_err(), "off by default");
+        assert!(parse_flags(&args("--no-tab-group tab new")).cli_no_tab_group);
+        assert_eq!(std::env::var(VAR).as_deref(), Ok("1"));
+        // `false` wins over a variable set for every command. It is given all the
+        // same, so a running daemon that cannot follow it is reported.
+        assert!(parse_flags(&args("--no-tab-group false tab new")).cli_no_tab_group);
+        assert!(std::env::var(VAR).is_err());
+        assert_eq!(clean_args(&args("--no-tab-group tab new")), args("tab new"));
+        assert!(is_reserved_global_flag("no-tab-group"));
     }
 
     #[test]

@@ -1,8 +1,45 @@
 # Changelog
 
-## 1.7.13
+## 1.7.15
 
 <!-- release:start -->
+### New Features
+
+- **Keep agent tabs out of Chrome's tab groups.** Start a new session with `--no-tab-group` or set `AGENT_BROWSER_NO_TAB_GROUP=1`. This avoids saved group labels in the bookmarks bar. Extension 0.7.7 remembers the address and position of these tabs locally for session recovery. An older extension still groups them and the CLI warns you (#1052).
+
+### Bug Fixes
+
+- **Stop on HTTP 429.** A rate-limited adapter no longer falls back to a second read through OpenCLI. X profile lookups explain the rate limit. Run `chrome-use site update` to get retry timing when X supplies it (#1045).
+- **Managed Chrome permissions.** If the site access switch is unavailable, `status` and `doctor` point to the host restrictions an administrator can check in Chrome policy (#1032).
+
+### Documentation
+
+- **Shorter quick start.** The English and Chinese READMEs now link to task guides. Issue forms collect reproduction steps and direct security reports to a private channel.
+
+### Contributors
+
+- @DeMonkeyCoder
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.14
+
+### Security
+
+- **Update the extension to 0.7.6 along with the CLI.** The CLI checks that an approval matches the request shown in Chrome. If the extension cannot return the request, the action stops. Purchases and card fields reached through `find` follow the same rules as direct clicks and fills.
+- **Saved logins stay on the saved site.** `auth login` stops before filling a form after a redirect to another site or from HTTPS to HTTP.
+- **Project config has limited authority by default.** To let a reviewed project choose programs, extensions or policy files, list its directory in `trustedProjects` in `~/.chrome-use/config.json`. This includes subdirectories.
+- **Browser tools respect file and code permissions.** Install adapters from the terminal. Pi browser-only chats can upload attachments and conversation outputs. Agents can create library skills under new names. Edit existing skills on the computer.
+- **Limited phones can decline prompts.** Approve on the computer or a phone with full access. Appium started by chrome-use for iOS listens on loopback only.
+- **Domain restrictions require a dedicated browser.** Use `--allowed-domains` with `--launch`. Start a new session to change the list.
+
+### Contributors
+
+- @zmievsa
+- @leeguooooo
+
+## 1.7.13
+
 ### Security
 
 - **A password from your vault stays out of the agent's reach.** After `auth login --bwu` or `--1password` types a password, commands that could read it back (`eval`, raw HTML, the `value` attribute, request details, HAR export and others) are refused until the login page is left or the field is empty. `snapshot`, `click`, `fill` and `wait` keep working with field values masked, and screenshots work while the field shows dots. Passwords and codes sent from the login page are left out of the request log and HAR. A script that was in the page before the login, or another debugger on the browser, can still see them (#1046).
@@ -39,7 +76,6 @@ Extension 0.7.5 reaches you once the Chrome Web Store has reviewed it.
 - @beilo
 - @benzntech
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.12
 

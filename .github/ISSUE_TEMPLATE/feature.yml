@@ -1,0 +1,23 @@
+name: Feature request · 功能建议
+description: Describe a browser task you want to make easier. 说说你希望简化的浏览器操作。
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What are you trying to do? · 想完成什么任务？
+      description: Where does the current workflow get in your way? 现在的流程卡在哪一步？
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would success look like? · 希望得到什么结果？
+      description: A sample command or a short before-and-after example helps. 可以举一个命令或操作前后的例子。
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current workaround · 目前怎么解决？
+      description: Optional. Leave out private URLs and account details. 选填，请隐去私人网址和账号信息。

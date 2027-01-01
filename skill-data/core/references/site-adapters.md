@@ -84,6 +84,10 @@ chrome-use site github/issues owner/repo --json   # run it → JSON (navigates t
 > where the packs haven't been fetched yet, a named `site <name>/<cmd>` may say it's not installed —
 > run `site update` once, then re-run the command.)
 
+## Rate limits
+
+Pause the batch on HTTP 429. The CLI skips the OpenCLI fallback. Run `chrome-use site update` to refresh `twitter/user`. When X provides retry timing, the result includes `retryAfterSeconds` or `retryAt` (UTC). Otherwise the reset time is unknown.
+
 ## When a site you keep driving has no adapter
 
 If you work on the same site a lot and no adapter covers it, chrome-use adds

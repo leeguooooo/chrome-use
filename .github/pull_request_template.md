@@ -1,19 +1,19 @@
-## What and why
+## What changed
 
-<!-- What changes, why, and the issue it fixes. -->
+<!-- Link the issue if there is one. Describe the user-visible difference. English or 中文 is welcome. -->
+
+## Verification
+
+<!-- Give the command or steps, expected result and observed result. Include the OS and browser mode for live checks. Say what remains untested. Remove secrets and private URLs. -->
 
 ## Stealth mode
 
-<!-- Stealth mode is on by default (AGENTS.md, "Stealth first"). Tick one and explain. -->
+<!-- Choose one. For browser changes, explain what you checked, including input, timing and site requests. -->
 
-- [ ] Nothing here is visible to the pages chrome-use drives.
-- [ ] Something here is page-visible (DOM node, page global, listener, synthetic event, fixed timing, extra request), and it only runs with stealth mode off: <!-- how it is gated -->
+- [ ] Pages see no new behavior from chrome-use.
+- [ ] Page-visible behavior only runs with stealth mode off. I described the guard above.
 
-## Tests
+## Documentation
 
-<!-- What you ran (unit, e2e, live) and on which machine. -->
-
-## Docs
-
-- [ ] `--help`, README (EN/ZH), skill-data and docs/ (ZH + docs/en) updated, or not needed.
-- [ ] CHANGELOG.md and both docs changelogs, when this ships in a release.
+- [ ] Updated CLI help, both READMEs, skill-data, Chinese and English docs and inline comments where applicable.
+- [ ] For releases, updated CHANGELOG.md and both website changelogs.

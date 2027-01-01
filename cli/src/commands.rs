@@ -7144,6 +7144,7 @@ mod tests {
             cli_annotate: false,
             cli_download_path: false,
             cli_headed: false,
+            cli_no_tab_group: false,
             annotate: false,
             color_scheme: None,
             download_path: None,
