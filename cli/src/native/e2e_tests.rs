@@ -306,23 +306,31 @@ fn serve_fixture_site(mut stream: std::net::TcpStream) {
 /// race. Read/write errors are ignored for the same reason — an abandoned
 /// speculative connection is normal browser behaviour, not a test failure.
 async fn spawn_html_server(html: String) -> (u16, tokio::task::JoinHandle<()>) {
+    spawn_http_response(format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        html.len(),
+        html
+    ))
+    .await
+}
+
+// A speculative connection may send no request. Keep accepting the connection
+// carrying the navigation, including when Chrome follows a cross-site redirect.
+async fn spawn_http_response(response: String) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("HTTP listener should bind");
-    let port = listener
-        .local_addr()
-        .expect("HTTP listener should have an address")
-        .port();
+    let port = listener.local_addr().unwrap().port();
+    let response = std::sync::Arc::new(response);
     let task = tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
-            let mut request = [0_u8; 4096];
-            let _ = stream.read(&mut request).await;
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                html.len(),
-                html
-            );
-            let _ = stream.write_all(response.as_bytes()).await;
+            let response = response.clone();
+            tokio::spawn(async move {
+                let mut request = [0_u8; 4096];
+                if stream.read(&mut request).await.unwrap_or(0) > 0 {
+                    let _ = stream.write_all(response.as_bytes()).await;
+                }
+            });
         }
     });
     (port, task)
@@ -10352,8 +10360,8 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
     let (port, server) = spawn_html_server(login_page).await;
     let (swap_port, swap_server) = spawn_html_server(swapping_page).await;
     // Another site: the saved login page sends the browser to it.
-    let (moved_port, moved_server) = spawn_html_server(format!(
-        "<script>location.replace('http://localhost:{port}/login')</script>"
+    let (moved_port, moved_server) = spawn_http_response(format!(
+        "HTTP/1.1 302 Found\r\nLocation: http://localhost:{port}/login\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     ))
     .await;
     let mut state = DaemonState::new();
