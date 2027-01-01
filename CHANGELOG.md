@@ -1,8 +1,25 @@
 # Changelog
 
-## 1.7.13
+## 1.7.14
 
 <!-- release:start -->
+### Security
+
+- **Update the extension to 0.7.6 along with the CLI.** The CLI checks that an approval matches the request shown in Chrome. If the extension cannot return the request, the action stops. Purchases and card fields reached through `find` follow the same rules as direct clicks and fills.
+- **Saved logins stay on the saved site.** `auth login` stops before filling a form after a redirect to another site or from HTTPS to HTTP.
+- **Project config has limited authority by default.** To let a reviewed project choose programs, extensions or policy files, list its directory in `trustedProjects` in `~/.chrome-use/config.json`. This includes subdirectories.
+- **Browser tools respect file and code permissions.** Install adapters from the terminal. Pi browser-only chats can upload attachments and conversation outputs. Agents can create library skills under new names. Edit existing skills on the computer.
+- **Limited phones can decline prompts.** Approve on the computer or a phone with full access. Appium started by chrome-use for iOS listens on loopback only.
+- **Domain restrictions require a dedicated browser.** Use `--allowed-domains` with `--launch`. Start a new session to change the list.
+
+### Contributors
+
+- @zmievsa
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.13
+
 ### Security
 
 - **A password from your vault stays out of the agent's reach.** After `auth login --bwu` or `--1password` types a password, commands that could read it back (`eval`, raw HTML, the `value` attribute, request details, HAR export and others) are refused until the login page is left or the field is empty. `snapshot`, `click`, `fill` and `wait` keep working with field values masked, and screenshots work while the field shows dots. Passwords and codes sent from the login page are left out of the request log and HAR. A script that was in the page before the login, or another debugger on the browser, can still see them (#1046).
@@ -39,7 +56,6 @@ Extension 0.7.5 reaches you once the Chrome Web Store has reviewed it.
 - @beilo
 - @benzntech
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.12
 

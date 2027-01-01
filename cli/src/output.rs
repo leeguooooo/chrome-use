@@ -5893,6 +5893,8 @@ Login behavior:
   Selector wait timeout follows the default action timeout.
   It fills the first visible, enabled field and checks the values are still in
   place before it submits; otherwise it stops without submitting.
+  The form must be on the site of the saved URL (any host of it). When that URL
+  redirects to another site, nothing is filled.
 
 Global Options:
   --json                   Output as JSON
@@ -8108,7 +8110,7 @@ Options:
                              the CLI (piped output stays the page's bytes); on by default in
                              `chrome-use mcp` and the agent panel
   --max-output <chars>       Truncate page output to N chars (or AGENT_BROWSER_MAX_OUTPUT)
-  --allowed-domains <list>   Restrict navigation domains (or AGENT_BROWSER_ALLOWED_DOMAINS)
+  --allowed-domains <list>   Restrict navigation in a dedicated --launch session (or AGENT_BROWSER_ALLOWED_DOMAINS)
   --action-policy <path>     Action policy JSON file (or AGENT_BROWSER_ACTION_POLICY); its "sites" block sets per-site allow/deny/confirm.
                              While the file is missing or not valid JSON, only close, done and deny work
   --confirm-actions <list>   Categories requiring confirmation (or AGENT_BROWSER_CONFIRM_ACTIONS)
@@ -8178,10 +8180,17 @@ Options:
                              AGENT_BROWSER_TIMING=0); timing.jsonl is still written
   --version, -V              Show version
 
+Permissions:
+  find click and fill follow the same rules as direct actions. Update the extension
+  with the CLI so it can verify each approval. Limited phones can decline requests only.
+  Agents can create new library skills. Edit existing skills on the computer.
+  Install site adapters from the terminal. Pi browser-only uploads use attachments
+  and conversation outputs. Appium started for iOS listens on loopback only.
+
 Configuration:
   chrome-use looks for chrome-use.json in these locations (lowest to highest priority):
     1. ~/.chrome-use/config.json      User-level defaults
-    2. ./chrome-use.json              Project-level overrides
+    2. ./chrome-use.json              Project-level overrides (preferences only, see below)
     3. Environment variables             Override config file values
     4. CLI flags                         Override everything
 
@@ -8193,9 +8202,14 @@ Configuration:
     --headed false     (disables "headed": true from config)
     --hide-scrollbars false (keeps native scrollbars visible in headless Chromium screenshots)
 
-  Extensions from user and project configs are merged (not replaced).
+  A repository can bring its own ./chrome-use.json, so that file may set preferences and add
+  guards (confirmActions, allowedDomains), but not choose a browser, profile, extension,
+  script, proxy or policy file, or drop a guard you set. Such keys are ignored with a warning,
+  unless your user config trusts the folder:
+    {{"trustedProjects": ["~/code/my-app"]}}
+  Extensions from user and trusted project configs are merged (not replaced).
 
-  Example chrome-use.json:
+  Example ~/.chrome-use/config.json:
     {{"headed": true, "hideScrollbars": false, "proxy": "http://localhost:8080"}}
 
 Environment:

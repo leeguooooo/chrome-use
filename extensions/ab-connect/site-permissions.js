@@ -14,6 +14,9 @@
 // the real APIs into `createSitePermissions`.
 
 export const SITE_PERMISSIONS_KEY = 'ab_site_permissions';
+/** Ids already filed in this browser session; one is never filed twice. */
+export const SITE_REQUEST_IDS_KEY = 'siteApprovalRequestIds';
+const MAX_USED_IDS = 1000;
 export const SITE_REQUESTS_KEY = 'ab_site_requests';
 export const CATEGORIES = Object.freeze(['navigation', 'click', 'typing', 'upload', 'download']);
 export const KINDS = Object.freeze(['payment_input', 'purchase', 'password_input', 'download']);
@@ -138,10 +141,15 @@ export function pruneRequests(requests, now) {
 
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
 
-/** File a request from the daemon. Throws on a malformed one. */
-export function addRequest(requests, params, now) {
+/**
+ * File a request from the daemon. Throws on a malformed one, and on an id
+ * that was filed before (`used`), answered or withdrawn: a second request
+ * under the same id would take over the card, or the answer, of the first.
+ */
+export function addRequest(requests, params, now, used = []) {
   const id = text(params?.id, 64), host = normalizeHost(params?.host);
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('siteApproval: bad id');
+  if (used.includes(id) || (requests || []).some(r => r.id === id)) throw new Error('siteApproval: this request id was already used');
   const request = {
     id, host,
     category: text(params?.category, 32),
@@ -153,13 +161,20 @@ export function addRequest(requests, params, now) {
   };
   // One pending request per session: a new gated action replaces the last,
   // as the daemon's own pending slot does.
-  const rest = pruneRequests(requests, now).filter(r => r.id !== id && !(r.session === request.session && !r.decision));
+  const rest = pruneRequests(requests, now).filter(r => !(r.session === request.session && !r.decision));
   return [...rest, request].slice(-MAX_PENDING);
 }
 
+/**
+ * What the daemon reads back. An answer carries the request it was given to,
+ * so the daemon can tell that the person saw the action it is holding.
+ */
 export function requestStatus(requests, id) {
   const r = (requests || []).find(x => x.id === id);
-  return r ? { known: true, decision: r.decision || null } : { known: false, decision: null };
+  if (!r) return { known: false, decision: null };
+  if (!r.decision) return { known: true, decision: null };
+  const { host, category, reason, description, action, session } = r;
+  return { known: true, decision: r.decision, request: { host, category, reason, description, action, session } };
 }
 
 function historyEntry(request, decision, now, by) {
@@ -282,9 +297,11 @@ export function createSitePermissions(api) {
       const op = params?.op;
       if (op === 'status') return loadRequests().then(requests => requestStatus(requests, params.id));
       if (op === 'request') return serial(async () => {
-        const requests = addRequest(await loadRequests(), params, now());
-        await saveRequests(requests);
+        const used = (await api.storage.session.get(SITE_REQUEST_IDS_KEY))?.[SITE_REQUEST_IDS_KEY] || [];
+        const requests = addRequest(await loadRequests(), params, now(), used);
         const request = requests[requests.length - 1];
+        await api.storage.session.set({ [SITE_REQUEST_IDS_KEY]: [...used, request.id].slice(-MAX_USED_IDS) });
+        await saveRequests(requests);
         try {
           api.notifications?.create?.(`ab-site-${request.id}`, {
             type: 'basic', iconUrl: 'icons/icon128.png', priority: 2, requireInteraction: true,

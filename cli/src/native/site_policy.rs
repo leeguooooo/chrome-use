@@ -299,6 +299,24 @@ pub fn field_kind(
         .or_else(|| password.then_some(SiteActionKind::new("password_input")))
 }
 
+/// Whether `action` is a `find`: it locates an element and may then act on it.
+pub fn is_find(action: &str) -> bool {
+    action.starts_with("getby") || action == "nth"
+}
+
+/// What a command does to the page. For `find … click` that is `click`, so
+/// every rule on clicking covers it; a `find` that only locates or reads, and
+/// any other command, is itself.
+pub fn effective_action<'a>(action: &'a str, cmd: &'a Value) -> &'a str {
+    if !is_find(action) {
+        return action;
+    }
+    match cmd.get("subaction").and_then(Value::as_str) {
+        None | Some("" | "locate" | "text") => action,
+        Some(subaction) => subaction,
+    }
+}
+
 /// The category of a daemon action, or `None` for actions that only read
 /// (snapshot, get, screenshot ...), manage the session, or are not tied to a
 /// page the agent acts on.
@@ -789,6 +807,20 @@ mod tests {
     #[test]
     fn categories_cover_acting_commands_and_skip_reads() {
         let none = json!({});
+        for (subaction, category) in [("click", "click"), ("fill", "typing")] {
+            let find = json!({"subaction": subaction});
+            assert_eq!(
+                category_of(effective_action("getbyrole", &find), &find),
+                Some(category)
+            );
+        }
+        for find in [
+            json!({}),
+            json!({"subaction":"locate"}),
+            json!({"subaction":"text"}),
+        ] {
+            assert_eq!(category_of(effective_action("nth", &find), &find), None);
+        }
         assert_eq!(category_of("navigate", &none), Some("navigation"));
         assert_eq!(
             category_of("tab_new", &json!({"url":"a.com"})),

@@ -412,6 +412,15 @@ fn print_json_error_with_type(message: impl AsRef<str>, error_type: &str) {
     }));
 }
 
+/// Only a locally launched browser installs the network domain filter.
+fn supports_domain_filter(flags: &flags::Flags, command: &str) -> bool {
+    flags.force_launch
+        && flags.cdp.is_none()
+        && flags.provider.is_none()
+        && flags.browser.is_none()
+        && command != "connect"
+}
+
 fn should_send_hide_scrollbars_launch_option(
     cli_hide_scrollbars: bool,
     hide_scrollbars: bool,
@@ -3682,6 +3691,9 @@ fn main() {
         clean.first().map(String::as_str),
         Some("close") | Some("quit") | Some("exit") | Some("done")
     ) && !done_reconnects;
+    if !is_close && flags.allowed_domains.is_some() && !supports_domain_filter(&flags, &clean[0]) {
+        fail_command(&flags, "--allowed-domains requires a dedicated --launch session. The extension and external browsers cannot enforce this network filter.");
+    }
     // `--profile` / AGENT_BROWSER_PROFILE doubles as a profile selector when it
     // names a Chrome profile (display name, directory, email, id). A path or
     // an unknown name keeps its launch-mode meaning.
@@ -4890,6 +4902,7 @@ fn main() {
         )
         || flags.color_scheme.is_some()
         || flags.download_path.is_some()
+        || flags.allowed_domains.is_some()
         || flags.engine.is_some()
         || !flags.extensions.is_empty())
         && flags.cdp.is_none()
@@ -4992,7 +5005,7 @@ fn main() {
         }
 
         if let Some(ref domains) = flags.allowed_domains {
-            launch_cmd["allowedDomains"] = json!(domains);
+            launch_cmd["allowedDomains"] = json!(domains.join(","));
         }
 
         if let Some(ref engine) = flags.engine {
@@ -6164,6 +6177,18 @@ mod tests {
             parsed["error"],
             "Daemon process exited during startup:\nline \"quoted\"\u{001b}[2mansi\u{001b}[22m"
         );
+    }
+
+    #[test]
+    fn domain_filter_requires_a_dedicated_browser() {
+        let mut options = flags::parse_flags(&["chrome-use".into(), "--launch".into()]);
+        assert!(supports_domain_filter(&options, "open"));
+        assert!(!supports_domain_filter(&options, "connect"));
+        options.force_launch = false;
+        assert!(!supports_domain_filter(&options, "open"));
+        options.force_launch = true;
+        options.cdp = Some("9222".into());
+        assert!(!supports_domain_filter(&options, "open"));
     }
 
     #[test]

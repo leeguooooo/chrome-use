@@ -136,6 +136,7 @@
 <span class="du-cmt"># 之后一条命令：打开登录页、回填、点击、等待表单完成</span>
 <span class="du-prompt">$</span> chrome-use auth login my-app</code></pre>
       </div>
+      <p>登录表单必须在保存的 URL 所属的站点上（同站的其他主机也可以）。如果该 URL 跳转到了别的站点，不会填写任何内容。确实要在那个站点登录时，用那个页面的 URL 保存凭证，打开登录页，再运行 <code>auth login my-app --no-navigate</code>。</p>
 
       <div class="du-callout tip">
         <div class="du-callout-title">✅ 保险库 + Bitwarden 的分工</div>

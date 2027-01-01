@@ -142,7 +142,10 @@ browser concurrently; outside the cases above, none drives another's tabs, or
 yours. The session comes from `--session`, else `AGENT_BROWSER_SESSION`, else a
 `session` in the config: the `chrome-use.json` in the current directory over
 `~/.chrome-use/config.json`, or the one file `--config` or
-`AGENT_BROWSER_CONFIG` names. An `AGENT_BROWSER_SESSION` set to an empty value
+`AGENT_BROWSER_CONFIG` names. A project's `chrome-use.json` sets preferences and
+may add guards; it cannot choose a browser, profile, extension, script, proxy or
+policy file, or drop a guard you set, unless you list the folder under
+`trustedProjects` in `~/.chrome-use/config.json`. An `AGENT_BROWSER_SESSION` set to an empty value
 skips the config's `session` too. Otherwise chrome-use derives a stable session
 from the agent's ID, such as Codex's `CODEX_THREAD_ID`, else from the terminal's
 ID, such as `TMUX_PANE`, and otherwise uses the `default` session. Agents that
@@ -266,7 +269,7 @@ The permission switch applies to one conversation. New conversations start with 
 
 - **Codex / Claude Code:** turn it off for **Ask first** and review approval requests. Full access runs without those permission prompts and automatically answers supported approvals; agent questions still need your response.
 - **OpenCode:** turning it off selects **CLI permissions**. OpenCode's own rules may allow tools without asking. Requests it does send appear in the panel; full access answers them with **Allow once** and does not change its stored permission rules.
-- **Pi:** there is no per-tool approval mechanism. Turning full access off selects **Browser only**, exposing only the `chrome_use` MCP tools, without shell or file tools. Turning it on enables the CLI's full tool set.
+- **Pi:** there is no per-tool approval mechanism. Turning full access off selects **Browser only**, exposing only the `chrome_use` MCP tools, without shell or file tools; those can give a page only files you attached to the conversation or files it saved itself. Turning it on enables the CLI's full tool set.
 
 Open the side panel’s … menu and choose Language. Follow Chrome or select English, Simplified or Traditional Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German, French, Russian, Italian or Indonesian. Apply reloads this panel. Finish drafts first. Quick tasks insert localized prompts. Existing messages and agent replies are unchanged.
 
@@ -889,6 +892,12 @@ Don't take our word for it. Point your connected Chrome at the toughest public d
 Use independent detectors to evaluate fingerprints. [Botcheck](https://botcheck.leeguoo.com/) complements them with page-artifact and input-sequence checks; its pass does not replace Worker consistency or real-site acceptance.
 
 ## Permissions & safety
+
+Update the CLI and extension together. If the extension cannot identify the approved request, the CLI stops. `find` clicks and fills follow the same approval rules as direct actions. Saved passwords stay on the saved site and never follow an HTTPS downgrade.
+
+Use `--allowed-domains` with a dedicated `--launch` session. Start a new session to change the list. Only add a reviewed directory to `trustedProjects` in `~/.chrome-use/config.json`. Trust includes subdirectories and allows the project to choose executables and policy files.
+
+Install site adapters from the terminal. Pi in Browser only mode can upload attachments and conversation outputs. Agents can create skills under new names. Edit existing skills on the computer. Limited phones can decline prompts. Approval requires the computer or a phone with full access. Appium started by chrome-use for iOS listens on loopback only.
 
 The Smart Effort review prompt in Cursor accepts rules about security-related code changes. When a field triggers payment confirmation during a fill, the description can identify the field attribute and the kind of payment cue it matched. Include that reason when reporting a false positive.
 

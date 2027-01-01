@@ -68,6 +68,10 @@
 
       <p class="du-lede">Agents act in your signed-in Chrome, so they can do anything you can. chrome-use checks every action against the <strong>site</strong> it lands on: sensitive sites and risky actions stop and wait for you. The check runs in the CLI and leaves nothing a page can see.</p>
 
+      <p>Update the CLI and extension together. If the extension cannot identify the approved request, the CLI stops. <code>find</code> clicks and fills follow the same approval rules as direct actions. Saved passwords stay on the saved site and never follow an HTTPS downgrade.</p>
+      <p>Use <code>--allowed-domains</code> with a dedicated <code>--launch</code> session. Start a new session to change the list. Only add a reviewed directory to <code>trustedProjects</code> in <code>~/.chrome-use/config.json</code>. Trust includes subdirectories and allows the project to choose executables and policy files.</p>
+      <p>Install site adapters from the terminal. Pi in Browser only mode can upload attachments and conversation outputs. Agents can create skills under new names. Edit existing skills on the computer. Limited phones can decline prompts. Approval requires the computer or a phone with full access. Appium started by chrome-use for iOS listens on loopback only.</p>
+
       <h2 id="what-asks">When chrome-use asks first</h2>
       <p>While it drives your own Chrome through the extension, the first three wait for your decision by default; the last three are off until you turn them on:</p>
       <table>

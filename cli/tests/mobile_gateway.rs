@@ -675,7 +675,17 @@ async fn phone_pairs_drives_the_panel_and_gets_an_encrypted_push() {
             json!({"conversationId":CONVERSATION,"requestId":7,"generation":1,"requestRevision":3,"decision":"allow"}),
         )
         .await;
-    assert_eq!(answer["result"]["response"]["dispatched"], true);
+    // Even a normal conversation can ask to run a command. The limited
+    // phone receives the push but cannot authorize that request.
+    assert_eq!(answer["error"]["code"], "accessTooHigh");
+    assert_eq!(state.lock().unwrap().phase, "waitingInput");
+    let declined = phone
+        .request(
+            "conversationRespond",
+            json!({"conversationId":CONVERSATION,"requestId":7,"generation":1,"requestRevision":3,"decision":"deny"}),
+        )
+        .await;
+    assert_eq!(declined["result"]["response"]["dispatched"], true);
 
     // The Worker now refuses the token: the next push reports it to the
     // phone, and registering the same token again is refused.
@@ -805,6 +815,13 @@ async fn phone_pairs_drives_the_panel_and_gets_an_encrypted_push() {
     assert_eq!(granted["fullAccessAllowed"], true);
     let hello = second.request("hello", json!({})).await;
     assert_eq!(hello["result"]["fullAccessAllowed"], true);
+    let approved = second
+        .request(
+            "conversationRespond",
+            json!({"conversationId":CONVERSATION,"requestId":8,"generation":1,"requestRevision":4,"decision":"allow"}),
+        )
+        .await;
+    assert_eq!(approved["result"]["response"]["dispatched"], true);
     let sent = second.request("conversationSend", send_elevated).await;
     assert_eq!(sent["result"]["message"]["accepted"], true);
     let listed = cli(&relay, &home, &["devices", "--json"]);
