@@ -1851,6 +1851,9 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         warnings.push(notice.message.clone());
     }
 
+    let tab_group =
+        (!native::browser::no_tab_group_enabled()).then(|| session_title::display_name(session));
+
     if json_mode {
         let sessions: Vec<_> = inventory
             .sessions
@@ -1881,7 +1884,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
                 })
             });
         // Where an agent finds its tabs again: the group they sit in.
-        current_session["tabGroup"] = json!(session_title::display_name(session));
+        current_session["tabGroup"] = json!(tab_group);
         current_session["tabsRecorded"] = json!(connection::created_target_count(session));
         let (profile_id, profile_email) = profile
             .as_ref()
@@ -2008,7 +2011,7 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
     let recorded = connection::created_target_count(session);
     println!(
         "  tab group: {} ({} tab{} recorded)",
-        session_title::display_name(session),
+        tab_group.as_deref().unwrap_or("none (--no-tab-group)"),
         recorded,
         if recorded == 1 { "" } else { "s" }
     );
@@ -4543,12 +4546,15 @@ fn main() {
     if !daemon_result.already_running && relay_bound {
         if let Some(joined) = joined.as_ref().filter(|j| !j.took_over.is_empty()) {
             if !flags.json {
+                let place = if native::browser::no_tab_group_enabled() {
+                    "this project".to_string()
+                } else {
+                    format!("this project's tab group ✦ {}", joined.title)
+                };
                 eprintln!(
                     "{}",
                     color::dim(&format!(
-                        "continuing in this project's tab group ✦ {}, with the tabs of ended \
-                         session(s) {}",
-                        joined.title,
+                        "continuing in {place}, with the tabs of ended session(s) {}",
                         joined.took_over.join(", ")
                     ))
                 );
@@ -4626,6 +4632,7 @@ fn main() {
             flags.cli_hide_scrollbars.then_some("--hide-scrollbars"),
             flags.cli_download_path.then_some("--download-path"),
             flags.cli_headed.then_some("--headed"),
+            flags.cli_no_tab_group.then_some("--no-tab-group"),
         ]
         .into_iter()
         .flatten()

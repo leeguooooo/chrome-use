@@ -104,6 +104,7 @@ import {
 import { attachedTargetsFrom } from './attached-targets.js';
 import { executeCall, policySummary, POLICY_VERSION } from './api-passthrough.js';
 import { createSitePermissions } from './site-permissions.js';
+import { createUngroupedTabs } from './ungrouped-tabs.js';
 import { createUserTabOrganizer, USER_TAB_GROUPS_VERSION, USER_TAB_GROUPS_JOIN, USER_TAB_GROUPS_RENAME } from './user-tab-organizer.js';
 import { createTabGrants, LENT_TAB_CLOSE } from './tab-grant.js';
 import { bindingsFrom, openTabPanel, panelTabKey, PANEL_TAB_PREFIX, tabForConversation } from './panel-tabs.js';
@@ -763,6 +764,8 @@ if (chrome.windows && chrome.windows.onFocusChanged) {
 // chrome.storage.local so a service-worker restart re-attaches exactly these and
 // not the whole window. (Issue: banner occludes the user's foreground tab.)
 const ownedTabs = new Set();
+// The ones whose session asked for no tab group, loaded with them.
+const ungroupedTabs = createUngroupedTabs(chrome.storage.local);
 
 const blankTargetRecovery = createBlankTargetRecovery();
 // Agent tabs the user switched to and stayed on (see user-touched.js). The
@@ -825,6 +828,7 @@ async function loadOwnedTabs() {
         const g = await chrome.storage.local.get('ab_owned_tabs');
         for (const id of g.ab_owned_tabs || []) ownedTabs.add(id);
       } catch {}
+      await ungroupedTabs.load();
       ownedLoaded = true;
     })();
   }
@@ -951,14 +955,15 @@ async function groupTabInto(tabId, name) {
 // targetInfo so it can attribute each tab:
 //   - abGroup: the tab's Chrome tab-group TITLE (= the owning session name), so
 //     the relay can re-attribute existing tabs after a restart (createTarget
-//     tagging won't re-run for already-open tabs).
+//     tagging won't re-run for already-open tabs). A tab whose session asked
+//     for no group has that name in `ungroupedTabs`.
 //   - openerTargetId: the targetId of the tab that opened this one, so a pop-up
 //     (window.open / target=_blank / OAuth result) inherits its opener's group
 //     and the agent that opened it can follow it — without foreign tabs leaking.
 // Best-effort: any failure yields empty strings, which the relay ignores.
 async function tabScopeHints(tabId) {
   let openerTargetId = '';
-  let abGroup = creatingTabGroups.get(tabId) || '';
+  let abGroup = creatingTabGroups.get(tabId) || ungroupedTabs.scope(tabId);
   try {
     const t = await chrome.tabs.get(tabId);
     if (t) {
@@ -1810,10 +1815,25 @@ async function handleForwardCdpCommand(msg) {
       // is ours to restore only on a tab the extension owns.
       const audioRestored = owned ? await restoreTaskAudio(tabId) : null;
       const ungrouped = await ungroupTaskTab(tabId);
+      await ungroupedTabs.handOver(tabId);
       return { ...about, tabId, ungrouped, audioRestored };
     }
     if (!owned) return { ...about, released: false, tabId, reason: 'not-owned' };
     return { ...about, ...await releaseTaskTab(tabId) };
+  }
+
+  // A session without a tab group took this tab over from an ended one, which
+  // may have had a group: file it under the session as one it opened itself
+  // (see ungrouped-tabs.js). It leaves that group, and stays in one of the user's.
+  if (method === 'ABExt.keepUngrouped') {
+    await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
+    const scope = typeof params?.agentGroup === 'string' ? params.agentGroup.trim() : '';
+    const tabId = params?.targetId ? tabForTarget(params.targetId) : null;
+    if (!scope || !(ownedTabs.has(tabId) || agentPopups.has(tabId))) return { kept: false };
+    await ungroupedTabs.add(tabId, scope);
+    const { groupId } = await chrome.tabs.get(tabId);
+    if (groupId >= 0 && (await chrome.tabGroups.get(groupId)).title === scope) await chrome.tabs.ungroup(tabId);
+    return { kept: true };
   }
 
   // Relabel this session's existing tab group. `session name` writes the new
@@ -1830,7 +1850,8 @@ async function handleForwardCdpCommand(msg) {
     }
     if (from === to) return { renamed: 0 };
     const groups = await chrome.tabGroups.query({ title: from }).catch(() => []);
-    let renamed = 0;
+    await loadOwnedTabs();
+    let renamed = ungroupedTabs.rename(from, to);
     for (const g of groups || []) {
       try {
         await chrome.tabGroups.update(g.id, { title: to, color: colorForName(to) });
@@ -1839,8 +1860,9 @@ async function handleForwardCdpCommand(msg) {
       } catch {}
     }
     groupIdByName.delete(from);
-    // Report the count rather than a bare ok: zero means the group was not
-    // found, which the caller must be able to tell apart from a rename.
+    // Report the count rather than a bare ok: zero means neither the group nor
+    // a tab filed under its name without one was found, which the caller must be
+    // able to tell apart from a rename.
     return { renamed };
   }
 
@@ -2216,6 +2238,11 @@ async function handleForwardCdpCommand(msg) {
       markOwned,
       unmarkOwned,
       groupTabInto,
+      // Chrome puts a duplicate in the group of its source, which can be the user's.
+      keepUngrouped: async (tabId, group) => {
+        await ungroupedTabs.add(tabId, group);
+        await chrome.tabs.ungroup(tabId);
+      },
       attachTab,
       completeTab: (tabId) => nativeDuplicateTabs.delete(tabId),
       isolateTab: async (tabId) => {
@@ -2293,6 +2320,10 @@ async function handleForwardCdpCommand(msg) {
     if (params?.namespace === 'tabs' && params?.method === 'update' && params?.args?.[1]?.active === true) {
       for (const id of [params.args[0]].flat()) if (Number.isInteger(id)) userTouched.agentActivating(id);
     }
+    // The CLI's cleanup leaves a tab to the user this way, also one that has no group.
+    if (params?.namespace === 'tabs' && params?.method === 'ungroup') {
+      for (const id of [params.args?.[0]].flat()) await ungroupedTabs.handOver(id);
+    }
     return await executeCall(params, {
       api: chrome,
       isOwned: (tabId) => ownedTabs.has(tabId),
@@ -2301,6 +2332,7 @@ async function handleForwardCdpCommand(msg) {
         (await chrome.tabs.query({ groupId }).catch(() => [])).map((t) => t.id),
       tabsInWindow: async (windowId) =>
         (await chrome.tabs.query({ windowId }).catch(() => [])).map((t) => t.id),
+      tabsAnswer: ungroupedTabs.withSources,
     });
   }
 
@@ -2419,7 +2451,10 @@ async function handleForwardCdpCommand(msg) {
       void conversationWindows.observe(agentSession, tab.id).catch(() => {});
       await markOwned(tab.id); // agent-created, ours to attach after worker restart
       await muteOperation;
-      if (group) {
+      const ungrouped = group && params?.tabGroup === false;
+      if (ungrouped) {
+        await ungroupedTabs.add(tab.id, group);
+      } else if (group) {
         try { await groupTabInto(tab.id, group); } catch {}
       }
       // Most targets attach immediately. Transient failures get bounded, growing
@@ -2434,7 +2469,8 @@ async function handleForwardCdpCommand(msg) {
       if (params?.creationId && url === 'about:blank') {
         firstTabReceipts.remember(params.creationId, agentSession, tab.id, t.targetId);
       }
-      return { targetId: t.targetId };
+      // The hint is confirmed: an extension without it makes the group, and the CLI says so.
+      return ungrouped ? { targetId: t.targetId, tabGroup: false } : { targetId: t.targetId };
     } finally {
       creatingTabGroups.delete(tab.id);
     }
@@ -3987,13 +4023,20 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (userTouched.removed(tabId)) saveUserTouched();
 });
+// The records of tabs without a group follow their tabs, and end with the browser run.
+chrome.tabs.onRemoved.addListener(tabId => void loadOwnedTabs().then(() => ungroupedTabs.forget(tabId)));
+chrome.tabs.onReplaced.addListener((added, removed) => void loadOwnedTabs().then(() => ungroupedTabs.replaced(removed, added)));
+chrome.runtime.onStartup.addListener(() => void loadOwnedTabs().then(ungroupedTabs.clear));
 // The same event is the one trustworthy record of who opened the tab, so it
-// also marks the pop-up as the agent's and keeps it in the source's group: in
-// a window with user tabs, the click's attach check could not tell otherwise.
+// also marks the pop-up as the agent's and keeps it in the source's group, or
+// out of any other when the source's session has none (Chrome adds a background
+// tab's pop-up to the group of the tab in front, which can be the user's): in a
+// window with user tabs, the click's attach check could not tell otherwise.
 chrome.webNavigation?.onCreatedNavigationTarget?.addListener(({ sourceTabId, tabId }) =>
   void whenReady(async () => {
     await Promise.all([loadOwnedTabs(), loadAgentPopups()]);
     if (!ownedTabs.has(sourceTabId) && !agentPopups.has(sourceTabId)) return;
+    const ungrouped = ungroupedTabs.opened(sourceTabId, tabId);
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (!tab) return;
     bringBack(frontTabGuard.agentOpened(tabId, tab.windowId, tab.active));
@@ -4003,4 +4046,5 @@ chrome.webNavigation?.onCreatedNavigationTarget?.addListener(({ sourceTabId, tab
     const source = await chrome.tabs.get(sourceTabId).catch(() => null);
     if (source?.groupId >= 0 && source.windowId === tab.windowId && tab.groupId !== source.groupId)
       await chrome.tabs.group({ groupId: source.groupId, tabIds: tabId }).catch(() => {});
+    else if (ungrouped && tab.groupId >= 0 && tab.groupId !== source?.groupId) await chrome.tabs.ungroup(tabId).catch(() => {});
   }));

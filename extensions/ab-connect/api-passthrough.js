@@ -184,6 +184,7 @@ export async function mutationTargets(call, lookups) {
  *   - isOwned:   (tabId) => boolean
  *   - tabsInGroup / tabsInWindow: see `mutationTargets`
  *   - ungroup:   optional (tabId) => Promise; run before `tabs.remove`
+ *   - tabsAnswer: optional (answer) => answer; applied to what a `tabs` method gives back
  *
  * Resolves to `{ result }` or throws an Error whose message names the rule
  * that refused it. A Chrome API rejection is passed through with the
@@ -235,7 +236,8 @@ export async function executeCall(request, env) {
   }
   try {
     const result = await fn.apply(ns, v.args);
-    return { result: result === undefined ? null : result };
+    const answer = v.namespace === 'tabs' && env.tabsAnswer ? env.tabsAnswer(result) : result;
+    return { result: answer === undefined ? null : answer };
   } catch (e) {
     const msg = String((e && e.message) || e);
     throw new Error(`${v.namespace}.${v.method}: ${msg}`);

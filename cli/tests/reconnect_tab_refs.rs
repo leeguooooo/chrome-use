@@ -51,6 +51,18 @@ struct Browser {
     attached: u32,
     /// The `dedicatedWindow` hint of each `Target.createTarget`.
     dedicated: Vec<Option<bool>>,
+    /// The `agentGroup` and `tabGroup` hints of each `Target.createTarget`
+    /// and `ABExt.duplicateTab`.
+    groups: Vec<(Option<String>, Option<bool>)>,
+    /// The extension duplicates tabs natively.
+    duplicates: bool,
+    /// The extension follows `tabGroup: false` and confirms it in its reply.
+    knows_tab_group: bool,
+    /// Each tab filed under a session without a group: its target and the name.
+    kept_ungrouped: Vec<(String, String)>,
+    /// `ABExt.inspectTab` answers without a session, as putting a tab back in
+    /// its group asks.
+    inspects_by_target: bool,
     /// Page evaluations answered with the extension's `reply_too_large`.
     huge_replies: u32,
 }
@@ -214,7 +226,8 @@ impl Fake {
             "ABExt.inspectTab" => {
                 let target = params["targetId"].as_str().unwrap_or_default();
                 let session = params["sessionId"].as_str().unwrap_or_default();
-                if session != format!("S-{target}") {
+                let by_target = b.inspects_by_target && session.is_empty();
+                if session != format!("S-{target}") && !by_target {
                     return json!({"__error":"inspectTab: session and target do not match"});
                 }
                 let Some((id, url)) = b.targets.iter().find(|(id, _)| id == target).cloned() else {
@@ -238,7 +251,7 @@ impl Fake {
                     let Some((_, url)) = b.targets.iter().find(|(target, _)| target == &id) else {
                         return json!({"__error":"tabs.get: exact tab no longer exists"});
                     };
-                    json!({"result":{"id":params["args"][0],"url":url,"groupId":-1}})
+                    json!({"result":{"id":params["args"][0],"windowId":1,"url":url,"groupId":-1}})
                 } else {
                     let windows = b
                         .windows
@@ -265,13 +278,34 @@ impl Fake {
                 }
                 json!({"targetInfos": list})
             }
-            "Target.createTarget" => {
+            "ABRelay.getCapabilities" if b.duplicates => {
+                json!({"capabilities": ["nativeTabDuplicate"]})
+            }
+            "Target.createTarget" | "ABExt.duplicateTab" => {
                 b.created += 1;
                 b.dedicated.push(params["dedicatedWindow"].as_bool());
+                b.groups.push((
+                    params["agentGroup"].as_str().map(str::to_string),
+                    params["tabGroup"].as_bool(),
+                ));
                 let id = format!("T{}", b.created);
                 let url = params["url"].as_str().unwrap_or("about:blank").to_string();
                 b.targets.push((id.clone(), url));
-                json!({"targetId": id})
+                if b.knows_tab_group && params["tabGroup"] == false {
+                    json!({"targetId": id, "tabGroup": false})
+                } else {
+                    json!({"targetId": id})
+                }
+            }
+            "ABExt.keepUngrouped" if b.knows_tab_group => {
+                b.kept_ungrouped.push((
+                    params["targetId"].as_str().unwrap_or("").to_string(),
+                    params["agentGroup"].as_str().unwrap_or("").to_string(),
+                ));
+                json!({"kept": true})
+            }
+            "ABExt.keepUngrouped" => {
+                json!({"__error": "'ABExt.keepUngrouped' wasn't found"})
             }
             "Target.attachToTarget" => {
                 b.attached += 1;
@@ -410,17 +444,22 @@ struct Daemon {
     relay: tempfile::TempDir,
     session: String,
     cdp: String,
+    env: Vec<(&'static str, &'static str)>,
 }
 
 impl Daemon {
     fn start(session: &str, cdp: &str) -> Self {
+        Self::start_with_env(session, cdp, &[])
+    }
+
+    fn start_with_env(session: &str, cdp: &str, env: &[(&'static str, &'static str)]) -> Self {
         let home = tempfile::tempdir().unwrap();
         let sock = tempfile::Builder::new()
             .prefix("cur")
             .tempdir_in("/tmp")
             .unwrap();
         let relay = tempfile::tempdir().unwrap();
-        let child = Self::spawn(session, cdp, &home, &sock, &relay);
+        let child = Self::spawn(session, cdp, &home, &sock, &relay, env);
         let d = Daemon {
             child,
             home,
@@ -428,6 +467,7 @@ impl Daemon {
             relay,
             session: session.to_string(),
             cdp: cdp.to_string(),
+            env: env.to_vec(),
         };
         d.wait_listening();
         d
@@ -445,6 +485,7 @@ impl Daemon {
             &self.home,
             &self.sock,
             &self.relay,
+            &self.env,
         );
         self.wait_listening();
     }
@@ -455,6 +496,7 @@ impl Daemon {
         home: &tempfile::TempDir,
         sock: &tempfile::TempDir,
         relay: &tempfile::TempDir,
+        env: &[(&str, &str)],
     ) -> Child {
         Command::new(BIN)
             .env("AGENT_BROWSER_DAEMON", "1")
@@ -467,7 +509,9 @@ impl Daemon {
             .env("AGENT_BROWSER_RELAY_REVIVE_SECS", "3")
             .env_remove("AGENT_BROWSER_AUTO_CONNECT")
             .env_remove("AGENT_BROWSER_PROVIDER")
+            .env_remove("AGENT_BROWSER_NO_TAB_GROUP")
             .env("NO_COLOR", "1")
+            .envs(env.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -1372,6 +1416,163 @@ fn open_profile_window_opens_one_in_the_background_and_says_so() {
         fake.0.lock().unwrap().dedicated,
         vec![Some(true), Some(true)]
     );
+}
+
+/// With `AGENT_BROWSER_NO_TAB_GROUP=1` every tab of the session, the first one
+/// too, is asked for without a tab group. It is still filed under the
+/// session's name, and an extension that knows the hint needs no warning.
+#[test]
+fn a_session_without_a_tab_group_says_so_with_every_tab_it_opens() {
+    let (fake, cdp) = Fake::start();
+    {
+        let mut b = fake.0.lock().unwrap();
+        b.knows_tab_group = true;
+        b.duplicates = true;
+    }
+    let d = Daemon::start_with_env("rc-no-group", &cdp, &[("AGENT_BROWSER_NO_TAB_GROUP", "1")]);
+    publish_profile_endpoint(&d, &cdp);
+    for args in [["tab", "list"], ["tab", "new"], ["tab", "duplicate"]] {
+        let all = text(&d.cli(&args));
+        assert!(all.contains("\"success\":true"), "{args:?}: {all}");
+        assert!(!all.contains("tab group"), "{args:?}: {all}");
+    }
+    let status = text(&d.cli(&["--no-tab-group", "status"]));
+    assert!(status.contains("\"tabGroup\":null"), "{status}");
+    let b = fake.0.lock().unwrap();
+    assert_eq!(b.groups.len(), 3);
+    for (scope, grouped) in &b.groups {
+        assert!(scope.as_deref().is_some_and(|s| !s.is_empty()), "{scope:?}");
+        assert_eq!(*grouped, Some(false));
+    }
+}
+
+/// An extension from before the hint ignores it and makes the group. The
+/// session works as it did, and each answer that opened a tab says what the
+/// user sees. The first tab opens while the CLI connects, with a command whose
+/// reply it does not show, so the next one says it.
+#[test]
+fn an_older_extension_keeps_the_group_and_the_answer_says_so() {
+    let (fake, cdp) = Fake::start();
+    fake.0.lock().unwrap().duplicates = true;
+    let d = Daemon::start_with_env("rc-old-group", &cdp, &[("AGENT_BROWSER_NO_TAB_GROUP", "1")]);
+    publish_profile_endpoint(&d, &cdp);
+    let connected =
+        d.send(json!({"id": "c", "action": "launch", "cdpUrl": cdp, "_internal": true}));
+    assert_eq!(connected["success"], true, "{connected}");
+    assert_eq!(fake.0.lock().unwrap().created, 1);
+    let warning = |args: &[&str]| -> Option<String> {
+        let all = text(&d.cli(args));
+        let v: Value = all
+            .lines()
+            .find_map(|l| serde_json::from_str::<Value>(l).ok())
+            .unwrap_or_else(|| panic!("no JSON in: {all}"));
+        assert_eq!(v["success"], true, "{v}");
+        v["warning"].as_str().map(str::to_string)
+    };
+    for args in [
+        &["tab", "list"][..],
+        &["tab", "new"][..],
+        &["tab", "duplicate"][..],
+    ] {
+        let said = warning(args).unwrap_or_else(|| panic!("{args:?} did not say so"));
+        assert!(
+            said.contains("--no-tab-group") && said.contains("tab group"),
+            "{args:?}: {said}"
+        );
+    }
+    assert_eq!(fake.0.lock().unwrap().created, 3);
+    assert_eq!(warning(&["tab", "list"]), None, "no tab was opened");
+    let plain = text(&d.cli_plain(&["tab", "new"]));
+    assert!(plain.contains("does not know --no-tab-group"), "{plain}");
+}
+
+/// The tabs of an ended session wait outside its group. The daemon that
+/// takes them over puts them back in it. For a session without a tab group it
+/// has the extension file them under the session instead. An extension from
+/// before the option gets the group, and the answer says so.
+#[test]
+fn tabs_taken_over_stay_ungrouped_in_a_session_without_a_tab_group() {
+    for (value, knows, regrouped) in [("0", true, true), ("1", true, false), ("1", false, true)] {
+        let (fake, cdp) = Fake::start();
+        {
+            let mut b = fake.0.lock().unwrap();
+            b.inspects_by_target = true;
+            b.knows_tab_group = knows;
+        }
+        let session = format!("rc-regroup-{value}-{knows}");
+        let mut d =
+            Daemon::start_with_env(&session, &cdp, &[("AGENT_BROWSER_NO_TAB_GROUP", value)]);
+        publish_profile_endpoint(&d, &cdp);
+        let all = text(&d.cli(&["tab", "new"]));
+        assert!(all.contains("\"success\":true"), "{all}");
+        d.replace();
+        fake.0.lock().unwrap().calls.clear();
+        let all = text(&d.cli(&["tab", "list"]));
+        let what = format!("{value}, knows the option: {knows}: {all}");
+        assert!(all.contains("\"tabId\":\"t1\""), "{what}");
+        assert_eq!(
+            all.contains("does not know --no-tab-group"),
+            value == "1" && !knows,
+            "{what}"
+        );
+        let b = fake.0.lock().unwrap();
+        assert_eq!(
+            b.calls.contains(&"tabs.group".to_string()),
+            regrouped,
+            "{what}"
+        );
+        let name = b.groups[0].0.as_deref().unwrap();
+        let mut filed: Vec<_> = b
+            .kept_ungrouped
+            .iter()
+            .filter(|(_, group)| group == name)
+            .map(|(target, _)| target.as_str())
+            .collect();
+        filed.sort_unstable();
+        let own: &[&str] = if regrouped { &[] } else { &["T1", "T2"] };
+        assert_eq!(filed, own, "{what}");
+    }
+}
+
+/// A browser not driven through the extension has no tab groups: the option
+/// does nothing there and says nothing.
+#[test]
+fn off_the_relay_no_tab_group_is_asked_for_or_missed() {
+    let (fake, cdp) = Fake::start();
+    let d = Daemon::start_with_env("rc-no-relay", &cdp, &[("AGENT_BROWSER_NO_TAB_GROUP", "1")]);
+    let all = text(&d.cli(&["tab", "new"]));
+    assert!(all.contains("\"success\":true"), "{all}");
+    assert!(!all.contains("tab group"), "{all}");
+    let b = fake.0.lock().unwrap();
+    assert!(!b.groups.is_empty());
+    assert!(
+        b.groups.iter().all(|hints| *hints == (None, None)),
+        "{:?}",
+        b.groups
+    );
+}
+
+/// Without the option nothing changes: no hint and no warning.
+#[test]
+fn a_session_with_its_tab_group_sends_no_hint() {
+    let (fake, cdp) = Fake::start();
+    let d = Daemon::start("rc-group", &cdp);
+    publish_profile_endpoint(&d, &cdp);
+    let all = text(&d.cli(&["tab", "new"]));
+    assert!(all.contains("\"success\":true"), "{all}");
+    assert!(!all.contains("tab group"), "{all}");
+    // Its daemon read the option when it started: given later, the flag does
+    // nothing, and the command says so.
+    let late = text(&d.cli_plain(&["--no-tab-group", "tab", "new"]));
+    assert!(late.contains("--no-tab-group ignored"), "{late}");
+    let status = text(&d.cli(&["status"]));
+    assert!(status.contains("\"tabGroup\":\"✦ "), "{status}");
+    let b = fake.0.lock().unwrap();
+    assert!(b.groups.len() >= 2);
+    for (scope, grouped) in &b.groups {
+        assert!(scope.is_some());
+        assert_eq!(*grouped, None);
+    }
 }
 
 /// An answer that does not show a real normal window is not "open", and it is

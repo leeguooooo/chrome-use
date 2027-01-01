@@ -106,6 +106,7 @@ export async function duplicateTab(params, deps) {
   if (!sourceTargetId) throw new Error('duplicateTab: no sourceTargetId')
   const group = typeof params?.agentGroup === 'string' ? params.agentGroup.trim() : ''
   if (!group) throw new Error('duplicateTab: no agentGroup')
+  const ungrouped = params.tabGroup === false
   const sourceTabId = deps.tabForTarget(sourceTargetId)
   if (sourceTabId == null) throw new Error(`duplicateTab: unknown target ${sourceTargetId}`)
 
@@ -160,7 +161,7 @@ export async function duplicateTab(params, deps) {
     await deps.markOwned(duplicateTabId)
     await completeBefore(
       clock,
-      () => deps.groupTabInto(duplicateTabId, group),
+      () => (ungrouped ? deps.keepUngrouped : deps.groupTabInto)(duplicateTabId, group),
       transactionDeadline,
       'tab grouping',
     )
@@ -197,7 +198,8 @@ export async function duplicateTab(params, deps) {
       )
     }
     deps.completeTab(duplicateTabId)
-    return { sourceTargetId, targetId: entry.targetId }
+    const result = { sourceTargetId, targetId: entry.targetId }
+    return ungrouped ? { ...result, tabGroup: false } : result
   } catch (error) {
     transactionActive = false
     const cleanupDeadline = clock.now() + cleanupTimeoutMs

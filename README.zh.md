@@ -306,6 +306,8 @@ macOS 先使用 PATH 中的 `sqlite3`，只有工具缺失或可执行格式不�
 
 AI 标签默认开在你正在用的窗口里，以后台标签打开、不抢焦点；每个项目有自己的标签组，组名前面带 ✦，一眼能和你自己的标签分开。会话的 daemon 启动时带 `--window dedicated`（或 `AGENT_BROWSER_DEDICATED_WINDOW=1`），则同一 Chrome profile 里这样启动的会话共用一个后台专用窗口（这个参数只在 daemon 启动时读取，之后的命令改不了已在运行的会话）：已有窗口只要标签归属都能确认是 AI，就会复用，全屏也不另开窗口。归属不明或空白占位页清理失败时会报错，避免继续增加窗口。不会为回收窗口而搬走或删除用户页。你在 AI 窗口里开了或拖进了自己的页面，这个窗口就归你：里面已有的 AI 标签照常工作，新的 AI 标签开到一个新的 AI 窗口，之后的会话共用它。
 
+`--no-tab-group`（或 `AGENT_BROWSER_NO_TAB_GROUP=1`）让会话的标签不进任何标签组，你看到的是普通的后台标签。窗口关闭时还开着的标签组会被 Chrome 保存下来并显示在书签栏，扩展无法删除它，所以这个选项适合经常在你关闭 Chrome 时还开着标签的会话。标签归哪个会话与标签组无关。这个选项在会话的 daemon 启动时读取，已连接的扩展也要支持它：旧版扩展照样会把标签放进标签组，每条打开了标签的命令都会在返回里带上警告。Chrome 恢复上次会话时，没有标记能说明这样的标签属于 agent：即使打开了下文的「关闭 Chrome 恢复的 agent 标签页」，它也会留着。
+
 Chrome 恢复上次会话时，退出时还开着的 agent 标签组会一起回来。扩展会把这些标签移出标签组（Chrome 保存的标签组也随之删除），标签留给你；仍在运行的会话不会收回它们，它的下一条命令会新开一个标签。给 agent 无人值守使用的浏览器，可以在扩展设置的「任务标签页」里打开「关闭 Chrome 恢复的 agent 标签页」，或把托管策略 `closeRestoredAgentTabs` 设为 `true`（见[权限](https://chrome-use.leeguoo.com/permissions.html#managed)），设置了策略时以策略为准：扩展会在浏览器启动时关闭这些标签，除非这样会关掉浏览器的最后一个窗口。`chrome-use extension state` 的 `closeRestoredAgentTabs` 字段是下次启动时采用的设置。
 
 扩展设置中有 **将新任务标签页静音** 的版本默认启用这项功能。Chrome 按原有导航流程打开任务标签页，扩展会在 Chrome 返回新标签页后立即将其静音，跨站嵌入的播放器也会静音。Chrome 报告弹窗来自 agent 标签页后，扩展会将弹窗静音。用 `tab duplicate` 复制原生标签页时，扩展会在 Chrome 返回新标签页 ID 后静音。你自己的标签页和交给 agent 操作的已有标签页保留原有声音设置。关闭该设置后，之后新开的任务标签页和弹窗可以播放声音。`keep` 和 `done --keep` 只尝试撤销扩展自动设置的静音。走扩展中继时，运行 `chrome-use --json done --keep t2` 可查看 `kept[].audioRestored` 和 `notes`。之后用 `keep --release` 收回标签页时，仍保留它当时的声音设置。
@@ -478,6 +480,7 @@ Agent 在你的 Chrome 里操作：你能实时看到开标签、加载、点击
 | `--allow-focus-recovery` | 仅为本次命令允许一次 Windows 中继原生 Escape 恢复，可能切换焦点 |
 | `chrome-use extension install --user-data-dir <path>` | macOS/Linux：为已有的自定义 Chrome 数据目录注册 host，可重复指定，也接受等号形式；还会自动扫描正在运行的自定义目录。Windows 使用 HKCU，不支持此选项。 |
 | `--window user`（默认）/ `--window dedicated` | 扩展连接：AI 标签开在你当前的窗口里，每个项目一个标签组，组名前面带 ✦；`dedicated` 在会话的 daemon 启动时读取，这样启动的会话共用同一 profile 的一个后台窗口 |
+| `--no-tab-group` | 扩展连接：会话的标签不进任何标签组，是普通的后台标签；在会话的 daemon 启动时读取（环境变量 `AGENT_BROWSER_NO_TAB_GROUP=1`） |
 | `chrome-use open <url>` | 连接你的 Chrome 并导航。25 秒后 `load` 仍没到、但标签页里的页面明显可用时算成功，附 ⚠ 警告；如果无法确认这个页面来自这次请求（走扩展中继时总是如此），返回里带 `commit: "unverified"` 和标签页的真实 URL。页面不可用时报 `navigation_incomplete:`，写明已知的信息（是否提交、readyState、候选资源）。Chrome 根本加载不了的页面（停在错误页：DNS、连接被拒、TLS）报 `navigation_incomplete:` 并带错误码 |
 | `chrome-use snapshot -i` | 等页面稳定后读取，不等待滚动联动动画（`-u` 给链接带上绝对 URL） |
 | `chrome-use read --links` | 页面正文，外加一段有上限的 `## Links`：`[文字](绝对 URL)`（默认前 100 个，`--max-links <n>` 最多 1000） |

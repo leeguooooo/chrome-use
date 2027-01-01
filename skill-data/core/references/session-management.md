@@ -22,6 +22,11 @@ the renderer and leaves the discarded tabs in place. Older relays without
 another tab anyway; `tab new <url>` always does. Different
 projects never share tabs. The user's own tabs are never moved or grouped.
 `AGENT_BROWSER_DEDICATED_WINDOW=1` puts them in a separate agent window instead.
+`--no-tab-group` or `AGENT_BROWSER_NO_TAB_GROUP=1`, read when the session's daemon
+starts, leaves the session's tabs out of any group: Chrome saves a group that is
+open when its window closes, and no extension can delete it. An extension older
+than the option makes the group all the same; the reply that opened the tab then
+carries a `warning`, and the session works as usual.
 `tab list --all` uses a passive connection even in a fresh session: no daemon,
 window, tab or page attachment is created. Its `--match`, `--host` and
 `--owner` filters work on that passive path too. When a daemon is running,

@@ -101,6 +101,7 @@ function fixture(overrides = {}) {
     markOwned: (tabId) => calls.push(['markOwned', tabId]),
     unmarkOwned: (tabId) => calls.push(['unmarkOwned', tabId]),
     groupTabInto: async (tabId, group) => calls.push(['group', tabId, group]),
+    keepUngrouped: async (tabId, group) => calls.push(['keepUngrouped', tabId, group]),
     attachTab: async (tabId) => {
       calls.push(['attach', tabId])
       return { targetId: 'duplicate-target' }
@@ -114,7 +115,7 @@ function fixture(overrides = {}) {
   }
   // Every duplicate runs on the fake clock: a stage that would hang on real
   // timers fails loudly here instead of waiting for a test timeout.
-  const run = () => clock.run(duplicateTab(params, deps))
+  const run = (more = {}) => clock.run(duplicateTab({ ...params, ...more }, deps))
   return { calls, clock, deps, run }
 }
 
@@ -161,6 +162,21 @@ test('native duplicate is grouped, attached, owned, and restores the foreground 
     ['complete', 22],
   ])
   assert.equal(clock.now(), 0, 'a healthy duplicate waits on no timer')
+})
+
+test('a session without a tab group gets its duplicate outside any group', async () => {
+  const { calls, run } = fixture()
+  const result = await run({ tabGroup: false })
+  assert.equal(result.tabGroup, false, 'the reply confirms that the hint was followed')
+  assert.deepEqual(calls.slice(0, 4), [
+    ['duplicate', 11],
+    ['markOwned', 22],
+    ['keepUngrouped', 22, 'agent-a'],
+    ['attach', 22],
+  ])
+  const grouped = fixture()
+  assert.equal('tabGroup' in (await grouped.run({ tabGroup: true })), false)
+  assert.deepEqual(grouped.calls[2], ['group', 22, 'agent-a'])
 })
 
 test('native duplicate restores the active tab and focus from another window', async () => {

@@ -4518,7 +4518,9 @@ mod picker_ownership_geometry_tests {
 /// `ours` opened (#456): absent from `before`, not ours, and
 ///
 /// - in the tab group of one of our tabs, or
-/// - in no group at all, with one of our tabs as its `openerTabId`.
+/// - in no group at all, with one of our tabs as its `openerTabId`, or
+/// - recorded by the extension as opened by one of our tabs, which have no
+///   group (see [`tab_source_of`]).
 ///
 /// A tab in any OTHER group is never ours, whatever its opener says: the group
 /// is an explicit ownership claim by another session (or the user), and on a
@@ -4550,6 +4552,14 @@ fn tab_opener_of(t: &Value) -> Option<i64> {
     t.get("openerTabId").and_then(Value::as_i64)
 }
 
+/// The tab whose page opened `t`, as the extension recorded it for a session
+/// without a tab group. It decides alone: for a background tab Chrome names
+/// the window's front tab as the opener, and puts the pop-up in that tab's
+/// group, which can be the user's.
+fn tab_source_of(t: &Value) -> Option<i64> {
+    t.get("sourceTabId").and_then(Value::as_i64)
+}
+
 /// The tab groups our tabs (`ours`, Chrome tab ids) are in.
 fn relay_groups_of(tabs: &[Value], ours: &HashSet<i64>) -> HashSet<i64> {
     tabs.iter()
@@ -4568,6 +4578,9 @@ fn opened_by_ours(t: &Value, ours: &HashSet<i64>, our_groups: &HashSet<i64>) -> 
     if ours.contains(&tab_id) {
         return false;
     }
+    if let Some(source) = tab_source_of(t) {
+        return ours.contains(&source);
+    }
     match tab_group_of(t) {
         Some(g) => our_groups.contains(&g),
         None => tab_opener_of(t).is_some_and(|o| ours.contains(&o)),
@@ -4579,6 +4592,7 @@ fn opened_by_ours(t: &Value, ours: &HashSet<i64>, our_groups: &HashSet<i64>) -> 
 /// click returned is attached later, by `tab adopt` or `tab list`, and counts
 /// as the session's own only with session-specific provenance:
 ///
+/// - a source the extension recorded decides alone (see [`tab_source_of`]);
 /// - another explicit tab group always loses (belongs to another session or
 ///   the user);
 /// - ungrouped tabs require `openerTabId` in `ours`;
@@ -4599,6 +4613,9 @@ pub(crate) fn relay_tab_opened_by_ours(
     };
     if ours.contains(&chrome_tab_id) {
         return false;
+    }
+    if let Some(source) = tab_source_of(t) {
+        return ours.contains(&source);
     }
     let opened_by_our_tab = tab_opener_of(t).is_some_and(|o| ours.contains(&o));
     match tab_group_of(t) {
@@ -5081,6 +5098,44 @@ pub fn dedicated_window_enabled() -> bool {
             )
         })
         .unwrap_or(false)
+}
+
+/// Whether the session's tabs stay out of any tab group on the extension
+/// relay. **Default: off**, every project has its group. Chrome saves a group
+/// that is still open when its window closes, and no extension API can delete
+/// one (#692): where an agent's tab is open whenever the user closes Chrome,
+/// the group's label stays in their bookmarks bar. Opt in via `--no-tab-group`
+/// or `AGENT_BROWSER_NO_TAB_GROUP` set to an on value (`1`/`true`/`on`/`yes`).
+/// Whose a tab is does not depend on its group.
+pub fn no_tab_group_enabled() -> bool {
+    std::env::var("AGENT_BROWSER_NO_TAB_GROUP")
+        .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on" | "yes"))
+}
+
+/// The warning on an answer that put a tab in a group although the session
+/// asked for none.
+pub(crate) const TAB_GROUP_KEPT: &str = "The tab is in the session's tab group: the connected \
+     chrome-use extension does not know --no-tab-group (AGENT_BROWSER_NO_TAB_GROUP). Update the \
+     extension to keep this session's tabs out of a group.";
+
+/// Whether that happened since the last reply the client read. The daemon runs
+/// one command at a time per process.
+static PUT_IN_GROUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the extension answered to a tab asked for with `hint`: one from before
+/// the hint ignores it and makes the group.
+fn note_tab_group(hint: Option<bool>, answered: Option<bool>) {
+    if hint == Some(false) && answered != Some(false) {
+        PUT_IN_GROUP.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// Put [`TAB_GROUP_KEPT`] on the reply the client reads, once.
+pub(crate) fn report_tab_group_kept(response: &mut Value) {
+    if PUT_IN_GROUP.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let merged = crate::profiles::merge_warning(response["warning"].as_str(), TAB_GROUP_KEPT);
+        response["warning"] = json!(merged);
+    }
 }
 
 /// Where a relay `open` should load its URL after checking matching tabs.
@@ -9903,6 +9958,7 @@ impl BrowserManager {
         let opens_window = self.require_open_profile_window_by(work).await?;
 
         let agent_group = self.agent_group();
+        let tab_group = self.tab_group_hint();
         let dedicated_window = if opens_window {
             Some(true)
         } else {
@@ -9914,6 +9970,7 @@ impl BrowserManager {
             agent_group,
             background: None,
             dedicated_window,
+            tab_group,
         })
         .map_err(|e| e.to_string())?;
         let creation_id = self
@@ -9941,7 +9998,10 @@ impl BrowserManager {
         .unwrap_or_else(|_| Err("no answer within the first-tab budget".into()));
         let target_id =
             match created {
-                Ok(result) => result.target_id,
+                Ok(result) => {
+                    note_tab_group(tab_group, result.tab_group);
+                    result.target_id
+                }
                 Err(error) => {
                     let opened = first_tab::window_opened_after(&error);
                     let mut recovered = None;
@@ -12507,6 +12567,12 @@ impl BrowserManager {
         }
     }
 
+    /// `tabGroup` for the extension: `Some(false)` when this session asked for
+    /// no tab group, else `None`, so nothing else ever sends it.
+    fn tab_group_hint(&self) -> Option<bool> {
+        (self.agent_group().is_some() && no_tab_group_enabled()).then_some(false)
+    }
+
     /// Tell the relay which tab group this session owns so it can scope
     /// `Target.getTargets` to us (issue #40). Only meaningful on the relay; a
     /// no-op (returns false) on a launched/real-CDP connection. Sets and returns
@@ -12576,14 +12642,27 @@ impl BrowserManager {
     /// Put this session's own ungrouped tabs back in its group (relay only):
     /// the tabs it took over from an ended session of the project, which
     /// ungrouped them on its way out. A tab in some other group stays there.
-    /// Best effort.
+    /// For a session without a tab group the extension files them under its
+    /// name instead; one from before that option gets the group, as it does for
+    /// the tabs the session opens. Best effort.
     async fn regroup_own_tabs(&self) {
         let Some(title) = self.agent_group() else {
             return;
         };
+        let hint = self.tab_group_hint();
         for page in &self.pages {
             if !self.created_targets.contains(&page.target_id) {
                 continue;
+            }
+            if hint.is_some() {
+                let params = json!({ "targetId": page.target_id, "agentGroup": title });
+                let kept = self
+                    .client
+                    .send_command_typed::<_, Value>("ABExt.keepUngrouped", &params, None)
+                    .await;
+                if kept.is_ok() {
+                    continue;
+                }
             }
             let Ok(info) = self
                 .client
@@ -12646,6 +12725,7 @@ impl BrowserManager {
                     }
                 }
             }
+            note_tab_group(hint, None);
         }
     }
 
@@ -12804,6 +12884,7 @@ impl BrowserManager {
             .await?;
 
         let agent_group = self.agent_group();
+        let tab_group = self.tab_group_hint();
         let dedicated_window = if opens_window {
             Some(true)
         } else {
@@ -12819,6 +12900,7 @@ impl BrowserManager {
                     agent_group,
                     background: Some(true),
                     dedicated_window,
+                    tab_group,
                 },
                 None,
             )
@@ -12836,6 +12918,7 @@ impl BrowserManager {
             }
         }
         let result = created?;
+        note_tab_group(tab_group, result.tab_group);
         // We created this tab — own it so close() can clean it up.
         self.remember_created_target(&result.target_id);
         if !crate::group_lifecycle::is_blank_url(target_url) {
@@ -13080,17 +13163,20 @@ impl BrowserManager {
             "Native tab duplication requires an extension session group".to_string()
         })?;
 
+        let tab_group = self.tab_group_hint();
+        let mut params = json!({
+            "sourceTargetId": source.target_id,
+            "agentGroup": agent_group,
+        });
+        if let Some(grouped) = tab_group {
+            params["tabGroup"] = json!(grouped);
+        }
+
         let duplicate: CreateTargetResult = self
             .client
-            .send_command_typed(
-                "ABExt.duplicateTab",
-                &json!({
-                    "sourceTargetId": source.target_id,
-                    "agentGroup": agent_group,
-                }),
-                None,
-            )
+            .send_command_typed("ABExt.duplicateTab", &params, None)
             .await?;
+        note_tab_group(tab_group, duplicate.tab_group);
         self.remember_created_target(&duplicate.target_id);
 
         let attach: AttachToTargetResult = match self
@@ -15356,7 +15442,8 @@ mod honest_close_tests {
 mod relay_popup_tests {
     use super::{
         adopts_new_targets_by_diff, relay_chrome_tab_id, relay_popup_attach_verdict,
-        relay_popup_candidate, relay_url_is_attachable, RelayPopupVerdict,
+        relay_popup_candidate, relay_tab_opened_by_ours, relay_url_is_attachable,
+        RelayPopupVerdict,
     };
     use serde_json::{json, Value};
     use std::collections::HashSet;
@@ -15453,6 +15540,29 @@ mod relay_popup_tests {
         assert_eq!(pick(vec![popup]), Some(500));
         let no_field = json!({ "id": 501, "openerTabId": OURS, "url": "http://h/p" });
         assert_eq!(pick(vec![no_field]), Some(501));
+    }
+
+    /// A session without a tab group: the extension names the tab whose page
+    /// opened the pop-up. Chrome names the user's front tab, and puts the
+    /// pop-up in that tab's group when it has one.
+    #[test]
+    fn a_source_the_extension_recorded_decides_alone() {
+        let popup = |group: i64, opener: i64, source: i64| {
+            json!({ "id": 347, "groupId": group, "openerTabId": opener, "sourceTabId": source,
+                    "url": "http://h/p" })
+        };
+        assert_eq!(pick(vec![popup(-1, 326, OURS)]), Some(347));
+        assert_eq!(pick(vec![popup(9999, 326, OURS)]), Some(347));
+        // Opened by a tab of another session, whatever Chrome reports.
+        assert_eq!(pick(vec![popup(-1, OURS, 999)]), None);
+        assert_eq!(pick(vec![popup(OUR_GROUP, OURS, 999)]), None);
+
+        let mut tabs = base();
+        tabs.push(popup(9999, 326, OURS));
+        let ours: HashSet<i64> = [OURS].into();
+        assert!(relay_tab_opened_by_ours(&tabs, 347, &ours, true));
+        let other: HashSet<i64> = [326].into();
+        assert!(!relay_tab_opened_by_ours(&tabs, 347, &other, false));
     }
 
     /// Conflicting ownership: a tab in ANOTHER session's group whose opener is
@@ -16224,6 +16334,17 @@ mod tests {
         for off in ["", "0", "false", "off", "user", "shared", "current"] {
             guard.set("AGENT_BROWSER_DEDICATED_WINDOW", off);
             assert!(!dedicated_window_enabled(), "{off:?} should stay shared");
+        }
+    }
+
+    #[test]
+    fn test_no_tab_group_enabled() {
+        let guard = crate::test_utils::EnvGuard::new(&["AGENT_BROWSER_NO_TAB_GROUP"]);
+        guard.remove("AGENT_BROWSER_NO_TAB_GROUP");
+        assert!(!no_tab_group_enabled(), "unset → a group per project");
+        for (value, on) in [("1", true), (" true ", true), ("0", false), ("", false)] {
+            guard.set("AGENT_BROWSER_NO_TAB_GROUP", value);
+            assert_eq!(no_tab_group_enabled(), on, "{value:?}");
         }
     }
 

@@ -129,6 +129,7 @@ async fn collect_storage_via_temp_target(
                 background: None,
                 dedicated_window: (on_relay && crate::native::browser::dedicated_window_enabled())
                     .then_some(true),
+                tab_group: None,
             },
             None,
         )

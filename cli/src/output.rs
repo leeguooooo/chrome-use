@@ -3479,6 +3479,11 @@ Global Options:
                        window per profile instead.
                        Extension-relay path only; applies when the session starts.
                        Env: AGENT_BROWSER_DEDICATED_WINDOW=1 (on) / 0 (off).
+  --no-tab-group       Leave this session's tabs out of any tab group: plain
+                       background tabs. Chrome saves a group that is open when
+                       its window closes, and no extension can delete it.
+                       Extension-relay path only; applies when the session starts.
+                       Env: AGENT_BROWSER_NO_TAB_GROUP=1.
   --enable react-devtools   Inject the React DevTools hook before any page JS
   --init-script <path>      Register a page init script (repeatable)
   --prefer-spa         When the page is already on the target's origin and the
@@ -7857,7 +7862,8 @@ Sessions:
   are grouped per project (git repository or working directory): when a
   project's last session idles out its tabs leave the group, so Chrome keeps
   no saved tab group for it, and the project's next session takes them over
-  and groups them again. When Chrome restores its last session, the extension
+  and groups them again. --no-tab-group leaves a session's tabs out of any
+  group from the start. When Chrome restores its last session, the extension
   takes the restored agent tabs out of their group and leaves them for the
   user, or closes them when the extension's option "Close agent tabs Chrome
   restores" or the managed policy closeRestoredAgentTabs says so.
@@ -8117,6 +8123,8 @@ Options:
   --confirm-interactive      Interactive confirmation prompts; auto-denies if stdin is not a TTY (or AGENT_BROWSER_CONFIRM_INTERACTIVE)
   --engine <name>            Browser engine: chrome (default), lightpanda (or AGENT_BROWSER_ENGINE)
   --no-auto-dialog           Disable automatic dismissal of alert/beforeunload dialogs (or AGENT_BROWSER_NO_AUTO_DIALOG)
+  --no-tab-group             Leave the session's tabs out of any tab group on the extension relay;
+                             applies when the session starts (or AGENT_BROWSER_NO_TAB_GROUP)
   --if-present, --optional   Skip a selector action (success, no-op) instead of
                              erroring when the target element is absent
   --observe                  After a mutating action, return only what changed
@@ -8233,6 +8241,8 @@ Environment:
   AGENT_BROWSER_KEEP_HIDDEN      1: background agent tabs stay hidden and unfocused (no focus
                                  emulation; frames are drawn without showing the page).
                                  Read by the daemon: `chrome-use daemon restart` after a change
+  AGENT_BROWSER_NO_TAB_GROUP     1: the session's tabs stay out of any tab group (same as
+                                 --no-tab-group). Read when the session's daemon starts
   AGENT_BROWSER_EXECUTABLE_PATH  Custom browser executable path
   AGENT_BROWSER_EXTENSIONS       Comma-separated browser extension paths
   AGENT_BROWSER_INIT_SCRIPTS     Comma-separated paths to page init scripts
