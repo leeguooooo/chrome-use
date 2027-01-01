@@ -3244,6 +3244,8 @@ chrome.debugger.onDetach.addListener(
     void whenReady(async () => {
       const tabId = source.tabId;
       if (!tabId) return;
+      // A new detach (including Cancel or DevTools) supersedes a pending retry.
+      navigationRecoveries.delete(tabId);
       if (releasedTabs.has(tabId)) return;
       if (attachmentHealth.isRecovering(tabId)) return;
       const known = tabs.get(tabId);
@@ -3268,37 +3270,55 @@ chrome.debugger.onDetach.addListener(
       if (reason === 'canceled_by_user' || reason === 'replaced_with_devtools') return;
       if (!port) return;
       if (nativeDuplicateTabs.has(tabId)) return;
-      const detached = await chrome.tabs.get(tabId).catch(() => null);
-      if (!detached || !reattachable(detached) || detached.discarded) return;
-      // The swapped-in process needs a moment to settle; retry with backoff.
-      for (let i = 0; i < 6; i++) {
-        await new Promise((r) => setTimeout(r, 250 + i * 200));
-        if (tabs.get(tabId)?.attached) return; // already re-attached (e.g. via onUpdated)
-        if (nativeDuplicateTabs.has(tabId)) return;
-        const tab = await chrome.tabs.get(tabId).catch(() => null);
-        if (!tab || !reattachable(tab) || tab.discarded) return; // gone, restricted or discarded
-        try {
-          await attachTab(tabId);
-          return;
-        } catch (e) {
-          // The tab became a page we can never attach to (another extension's page,
-          // chrome://, restricted). Retrying can't help — bail quietly instead of
-          // logging the same failure 6×. (`eligible()` filters most of these, but a
-          // tab can navigate into one between our check and the attach.)
-          if (isPermanentAttachError(e)) return;
-          console.warn(`ab-connect: reattach attempt ${i + 1} for tab ${tabId} failed:`, e);
+      // detachTab drops the entry while a cross-process navigation settles.
+      // Only a previously attached, owned tab may open a popup during recovery.
+      const recovery = { port, owned: known?.attached === true && ownedTabs.has(tabId) };
+      navigationRecoveries.set(tabId, recovery);
+      const current = () => navigationRecoveries.get(tabId) === recovery &&
+        port === recovery.port && !releasedTabs.has(tabId) && !tabs.has(tabId) &&
+        (!recovery.owned || ownedTabs.has(tabId));
+      try {
+        const detached = await chrome.tabs.get(tabId).catch(() => null);
+        if (!detached || !reattachable(detached) || detached.discarded) return;
+        // The swapped-in process needs a moment to settle; retry with backoff.
+        for (let i = 0; i < 6; i++) {
+          await new Promise((r) => setTimeout(r, 250 + i * 200));
+          if (!current()) return;
+          if (nativeDuplicateTabs.has(tabId)) return;
+          const tab = await chrome.tabs.get(tabId).catch(() => null);
+          if (!current() || !tab || !reattachable(tab) || tab.discarded) return; // gone, restricted or discarded
+          try {
+            await attachTab(tabId);
+            return;
+          } catch (e) {
+            // The tab became a page we can never attach to (another extension's page,
+            // chrome://, restricted). Retrying can't help — bail quietly instead of
+            // logging the same failure 6×. (`eligible()` filters most of these, but a
+            // tab can navigate into one between our check and the attach.)
+            if (isPermanentAttachError(e)) return;
+            console.warn(`ab-connect: reattach attempt ${i + 1} for tab ${tabId} failed:`, e);
+          }
         }
+      } finally {
+        if (navigationRecoveries.get(tabId) === recovery) navigationRecoveries.delete(tabId);
       }
     })
 );
+
+const navigationRecoveries = new Map();
 
 // ---- tab lifecycle --------------------------------------------------------
 
 // Chrome also supplies openerTabId for the user's "Open link in new tab".
 // Cancel and idle detach retain the entry for later commands. Ownership or a
 // remembered entry alone must not start a new debugger session on the child.
-function hasAttachedOpener(tab) {
-  return typeof tab?.openerTabId === 'number' && tabs.get(tab.openerTabId)?.attached === true;
+function hasActiveOpener(tab) {
+  const id = tab?.openerTabId;
+  if (!port || typeof id !== 'number' || releasedTabs.has(id)) return false;
+  const entry = tabs.get(id);
+  if (entry) return entry.attached === true;
+  const retry = navigationRecoveries.get(id);
+  return retry?.owned === true && retry.port === port && ownedTabs.has(id);
 }
 
 // EARLY-attach a popup our own tab opened (window.open / OAuth account-chooser),
@@ -3321,17 +3341,17 @@ chrome.tabs.onCreated.addListener(
     void whenReady(async () => {
       if (!port || !tab || tab.id == null) return;
       if (await isNativeDuplicateLifecycleEvent(tab)) return;
-      if (!hasAttachedOpener(tab)) return;
+      if (!hasActiveOpener(tab)) return;
       // Opened by an agent tab (created by the agent, or a verified agent
       // pop-up): the agent's. Opened by a merely attached tab (a user tab taken
       // with adopt/inspect): attached as before, but it keeps user identity.
       await loadAgentPopups();
       // A failed query is unknown (null), never an empty list.
       const all = await chrome.tabs.query({}).catch(() => null);
-      if (!hasAttachedOpener(tab)) return;
+      if (!hasActiveOpener(tab)) return;
       if (isVerifiedAgentPopup(tab, all, agentTabPredicate(ownedTabs, agentPopups)))
         await markAgentPopup(tab.id);
-      if (tabs.has(tab.id) || !hasAttachedOpener(tab)) return;
+      if (tabs.has(tab.id) || !hasActiveOpener(tab)) return;
       // A fresh popup is often still at about:blank (no url yet) — that's fine to
       // attach; only bail on a clearly-restricted scheme. attachTab tolerates the
       // rest, and the cross-process onDetach reattach picks up the OAuth nav.
@@ -3359,7 +3379,7 @@ chrome.tabs.onUpdated.addListener(
       }
       // Only tabs that are ours (agent-created) or opened BY ours (an OAuth popup
       // that was still about:blank when created) — never the user's own tabs.
-      const ours = ownedTabs.has(tabId) || hasAttachedOpener(tab);
+      const ours = ownedTabs.has(tabId) || hasActiveOpener(tab);
       if (changeInfo.status === 'complete' && eligible(tab) && !tabs.has(tabId) && port && ours) {
         try {
           await attachTab(tabId);
