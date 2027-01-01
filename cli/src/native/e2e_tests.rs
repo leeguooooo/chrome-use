@@ -1490,6 +1490,98 @@ async fn e2e_fill_from_env_dialog_is_reported_masked() {
     server.abort();
 }
 
+/// A purchase or a card field asks first however the control was named: by a
+/// selector that says nothing, or by `find`. Everything else runs.
+#[tokio::test]
+#[ignore]
+async fn e2e_purchases_and_card_fields_ask_however_the_control_is_named() {
+    let page = r##"<title>shop</title>
+        <button id="b1" onclick="document.title='bought'"><span id="s1">Place order</span></button>
+        <div id="d1" onclick="document.title='bought'">Buy now</div>
+        <button id="ok" onclick="document.title='read'">Read more</button>
+        <label>Card number <input id="x1"></label>
+        <label>Name <input id="x2"></label>"##;
+    let (port, server) = spawn_html_server(page.to_string()).await;
+    let mut state = DaemonState::new();
+    let resp = execute_command(
+        &json!({ "id": "1", "action": "launch", "headless": true }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let dir = tempfile::tempdir().unwrap();
+    let policy = dir.path().join("policy.json");
+    std::fs::write(&policy, r#"{"sites":{"ask":["purchase","payment_input"]}}"#).unwrap();
+    state.policy = Some(super::policy::ActionPolicy::load(policy.to_str().unwrap()).unwrap());
+    let resp = execute_command(
+        &json!({ "id": "2", "action": "navigate", "url": format!("http://127.0.0.1:{port}/") }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+
+    let held = [
+        json!({ "action": "click", "selector": "#b1" }),
+        json!({ "action": "click", "selector": "#s1" }),
+        json!({ "action": "click", "selector": "#d1" }),
+        json!({ "action": "getbyrole", "role": "button", "name": "Place order", "subaction": "click" }),
+        json!({ "action": "getbytext", "text": "Buy now", "subaction": "click" }),
+        json!({ "action": "nth", "selector": "button", "index": 0, "subaction": "click" }),
+        json!({ "action": "fill", "selector": "#x1", "value": "4242424242424242" }),
+        json!({ "action": "getbylabel", "label": "Card number", "subaction": "fill", "value": "4242424242424242" }),
+    ];
+    for (i, mut cmd) in held.into_iter().enumerate() {
+        cmd["id"] = json!(format!("h{i}"));
+        let resp = execute_command(&cmd, &mut state).await;
+        assert_eq!(
+            get_data(&resp)["confirmation_required"],
+            true,
+            "{cmd}: {resp}"
+        );
+        let reason = if cmd.get("value").is_some() {
+            "payment_input"
+        } else {
+            "purchase"
+        };
+        assert_eq!(get_data(&resp)["reason"], reason, "{cmd}: {resp}");
+    }
+    let read = json!({ "id": "r", "action": "evaluate", "script": "document.title + document.getElementById('x1').value" });
+    let resp = execute_command(&read, &mut state).await;
+    assert_eq!(get_data(&resp)["result"], "shop", "nothing ran while held");
+
+    for (i, mut cmd) in [
+        json!({ "action": "getbylabel", "label": "Name", "subaction": "fill", "value": "Ada" }),
+        json!({ "action": "getbyrole", "role": "button", "name": "Place order" }),
+        json!({ "action": "getbyrole", "role": "button", "name": "Read more", "subaction": "click" }),
+        json!({ "action": "click", "selector": "#ok" }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        cmd["id"] = json!(format!("a{i}"));
+        let resp = execute_command(&cmd, &mut state).await;
+        assert_success(&resp);
+        assert!(get_data(&resp).get("confirmation_required").is_none(), "{cmd}: {resp}");
+    }
+
+    // Approved: the same `find` then goes through.
+    let buy = json!({ "id": "b", "action": "getbyrole", "role": "button", "name": "Place order", "subaction": "click" });
+    let resp = execute_command(&buy, &mut state).await;
+    let id = get_data(&resp)["confirmation_id"].clone();
+    let resp = execute_command(
+        &json!({ "id": "c", "action": "confirm", "confirmationId": id }),
+        &mut state,
+    )
+    .await;
+    assert_success(&resp);
+    let resp = execute_command(&read, &mut state).await;
+    assert_eq!(get_data(&resp)["result"], "bought");
+
+    let resp = execute_command(&json!({ "id": "99", "action": "close" }), &mut state).await;
+    assert_success(&resp);
+    server.abort();
+}
+
 /// The alert can come after the fill replied: a form that rejects the typed
 /// value when it is submitted. The reply to the submitting click masks the
 /// value as well.
@@ -10259,6 +10351,11 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
         .to_string();
     let (port, server) = spawn_html_server(login_page).await;
     let (swap_port, swap_server) = spawn_html_server(swapping_page).await;
+    // Another site: the saved login page sends the browser to it.
+    let (moved_port, moved_server) = spawn_html_server(format!(
+        "<script>location.replace('http://localhost:{port}/login')</script>"
+    ))
+    .await;
     let mut state = DaemonState::new();
     launch_on(port, &mut state).await;
 
@@ -10268,7 +10365,12 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
         .unwrap_or(0);
     let name = format!("e2e-auth-guard-{stamp}");
     let swap_name = format!("e2e-auth-swap-{stamp}");
-    for (n, p) in [(&name, port), (&swap_name, swap_port)] {
+    let moved_name = format!("e2e-auth-moved-{stamp}");
+    for (n, p) in [
+        (&name, port),
+        (&swap_name, swap_port),
+        (&moved_name, moved_port),
+    ] {
         let resp = Box::pin(execute_command(
             &json!({ "id": "s", "action": "auth_save", "name": n,
                      "url": format!("http://127.0.0.1:{p}/login"),
@@ -10363,7 +10465,29 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
         "nothing submitted, and the markers are gone after a stopped login too"
     );
 
-    for n in [name, swap_name] {
+    // 5. The saved URL leads to another site: the password stays here.
+    let resp = Box::pin(execute_command(
+        &json!({ "id": "7", "action": "auth_login", "name": moved_name }),
+        &mut state,
+    ))
+    .await;
+    assert_eq!(resp["success"], false, "{resp}");
+    let err = resp["error"].as_str().unwrap();
+    assert!(
+        err.contains("http://localhost:") && err.contains("Nothing was filled"),
+        "{err}"
+    );
+    let resp = Box::pin(execute_command(
+        &eval("[location.hostname, email.value, pass.value, !!window.__submitted]"),
+        &mut state,
+    ))
+    .await;
+    assert_eq!(
+        get_data(&resp)["result"],
+        json!(["localhost", "", "", false])
+    );
+
+    for n in [name, swap_name, moved_name] {
         let _ = Box::pin(execute_command(
             &json!({ "id": "d", "action": "auth_delete", "name": n }),
             &mut state,
@@ -10377,6 +10501,7 @@ async fn e2e_auth_login_picks_usable_fields_and_guards_the_submit() {
     .await;
     server.abort();
     swap_server.abort();
+    moved_server.abort();
 }
 
 // ---------------------------------------------------------------------------

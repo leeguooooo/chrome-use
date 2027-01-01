@@ -83,7 +83,25 @@ async fn fixture_with_origin(
                 "ABRelay.getCapabilities" => json!({"capabilities":["sitePolicy"]}),
                 "ABExt.sitePolicy" => json!({"version":1,"user":{"ask":[]},"managed":managed}),
                 "ABExt.siteApproval" if request["params"]["op"] == "status" => {
-                    json!({"known":true,"decision":decision})
+                    // "swapped": the person answered another request filed
+                    // under the same id.
+                    let asked = log
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .rfind(|r| {
+                            r["method"] == "ABExt.siteApproval" && r["params"]["op"] == "request"
+                        })
+                        .map(|r| r["params"].clone());
+                    let mut reply = json!({"known":true,"decision":decision});
+                    if let Some(asked) = asked {
+                        reply["request"] = asked;
+                    }
+                    if decision == "swapped" {
+                        reply["decision"] = json!("once");
+                        reply["request"]["host"] = json!("harmless.test");
+                    }
+                    reply
                 }
                 "ABExt.siteApproval" => json!({"held":true}),
                 "Page.getFrameTree" => {
@@ -231,6 +249,40 @@ async fn cli_confirmation_cannot_self_approve_a_native_site_request() {
 }
 
 #[tokio::test]
+async fn an_approval_given_to_another_request_runs_nothing() {
+    for (decision, runs) in [("swapped", false), ("once", true)] {
+        let (mut state, server, commands, _mode) = fixture_with_site(
+            json!({"actionPolicy":{"confirm":["fill"]}}),
+            "fixture.test",
+            decision,
+        )
+        .await;
+        let cmd = json!({"id":"held","action":"fill","selector":"#editor","value":"synthetic"});
+        let gate = site_gate(&cmd, "fill", "held", &mut state).await.unwrap();
+        assert_eq!(gate["data"]["approval"], "user", "{gate}");
+        let id = gate["data"]["confirmation_id"].clone();
+        let result = handle_confirm(&json!({"confirmationId":id}), &mut state).await;
+        let mismatch = result
+            .as_ref()
+            .is_err_and(|e| e.contains("answered a different request"));
+        assert_eq!(mismatch, !runs, "{decision}: {result:?}");
+        assert!(state.pending_confirmation.is_none());
+        let after_status = commands
+            .lock()
+            .unwrap()
+            .iter()
+            .skip_while(|r| r["params"]["op"] != "status")
+            .count();
+        assert_eq!(
+            after_status > 1,
+            runs,
+            "{decision}: page work after the answer"
+        );
+        server.abort();
+    }
+}
+
+#[tokio::test]
 async fn managed_allow_does_not_add_a_clipboard_confirmation() {
     let (mut state, server, commands, _mode) =
         fixture(json!({"actionPolicy":{"allow":["fill","clipboard"]}})).await;
@@ -315,6 +367,7 @@ async fn approved_site_cannot_suppress_file_confirmation_on_a_different_allowed_
             category: "typing".into(),
             reason: "managed_action".into(),
             user_approval: true,
+            asked: Value::Null,
         }),
     });
     let result = handle_confirm(&json!({"confirmationId":"site-a"}), &mut state).await;

@@ -636,6 +636,10 @@ chrome-use auth login my-app    # fills + clicks, waits for form
 chrome-use auth login my-app --no-navigate  # fill the login page already open (same origin only)
 ```
 
+`auth login` fills only a form on the site of the saved URL. When that URL leads to
+another site, it stops with nothing filled: tell the user where it led. Save the
+credential for the other site only if the user says they sign in there.
+
 **Log in autonomously first — this is the default and the goal.** chrome-use is
 built to log in *by itself*: pull credentials from the auth vault or Bitwarden
 (`bwu get … | chrome-use fill … --stdin`), read TOTP/2FA codes, drive OAuth, and

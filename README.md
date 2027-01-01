@@ -142,7 +142,10 @@ browser concurrently; outside the cases above, none drives another's tabs, or
 yours. The session comes from `--session`, else `AGENT_BROWSER_SESSION`, else a
 `session` in the config: the `chrome-use.json` in the current directory over
 `~/.chrome-use/config.json`, or the one file `--config` or
-`AGENT_BROWSER_CONFIG` names. An `AGENT_BROWSER_SESSION` set to an empty value
+`AGENT_BROWSER_CONFIG` names. A project's `chrome-use.json` sets preferences and
+may add guards; it cannot choose a browser, profile, extension, script, proxy or
+policy file, or drop a guard you set, unless you list the folder under
+`trustedProjects` in `~/.chrome-use/config.json`. An `AGENT_BROWSER_SESSION` set to an empty value
 skips the config's `session` too. Otherwise chrome-use derives a stable session
 from the agent's ID, such as Codex's `CODEX_THREAD_ID`, else from the terminal's
 ID, such as `TMUX_PANE`, and otherwise uses the `default` session. Agents that
@@ -266,7 +269,7 @@ The permission switch applies to one conversation. New conversations start with 
 
 - **Codex / Claude Code:** turn it off for **Ask first** and review approval requests. Full access runs without those permission prompts and automatically answers supported approvals; agent questions still need your response.
 - **OpenCode:** turning it off selects **CLI permissions**. OpenCode's own rules may allow tools without asking. Requests it does send appear in the panel; full access answers them with **Allow once** and does not change its stored permission rules.
-- **Pi:** there is no per-tool approval mechanism. Turning full access off selects **Browser only**, exposing only the `chrome_use` MCP tools, without shell or file tools. Turning it on enables the CLI's full tool set.
+- **Pi:** there is no per-tool approval mechanism. Turning full access off selects **Browser only**, exposing only the `chrome_use` MCP tools, without shell or file tools; those can give a page only files you attached to the conversation or files it saved itself. Turning it on enables the CLI's full tool set.
 
 Open the side panel’s … menu and choose Language. Follow Chrome or select English, Simplified or Traditional Chinese, Japanese, Korean, Spanish, Brazilian Portuguese, German, French, Russian, Italian or Indonesian. Apply reloads this panel. Finish drafts first. Quick tasks insert localized prompts. Existing messages and agent replies are unchanged.
 

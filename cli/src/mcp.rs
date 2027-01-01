@@ -802,7 +802,7 @@ fn extended_tools() -> Vec<Value> {
         }),
         json!({
             "name": TOOL_SITE,
-            "description": "Run a community site adapter: navigates to the adapter's domain (reusing the tab if already there) and returns structured JSON. See `chrome-use site list` for available adapters.",
+            "description": "Run a community site adapter: navigates to the adapter's domain (reusing the tab if already there) and returns structured JSON. See `chrome-use site list` for available adapters. Adapter sources are added and removed by the user in a terminal, not here.",
             "inputSchema": build_schema(obj(&[
                 ("spec", json!({ "type": "string", "description": "Adapter spec \"<name>/<command>\", e.g. \"github/repo\"." })),
                 ("args", json!({ "type": "array", "items": { "type": "string" }, "description": "Positional arguments for the adapter command." })),
@@ -2551,24 +2551,54 @@ fn call_network_route(arguments: &Value) -> Result<Value, ProtocolError> {
     run_tool(arguments, args)
 }
 
-/// `site <name>/<command> [positional...] [--key value]`.
-fn call_site(arguments: &Value) -> Result<Value, ProtocolError> {
+/// `site <name>/<command> [positional...] [--key value]`. Runs an adapter, or
+/// reads what is installed; adding a source installs code that later runs on
+/// this computer, which only the user decides, in a terminal.
+fn site_args(arguments: &Value) -> Result<Vec<String>, ProtocolError> {
     let spec = required_string(arguments, "spec")?;
+    let adapter = |s: &str| {
+        !s.starts_with('-')
+            && s.split_once('/')
+                .is_some_and(|(site, command)| !site.is_empty() && !command.is_empty())
+    };
+    if !adapter(&spec) && !matches!(spec.as_str(), "list" | "info" | "analyze" | "verify") {
+        return Err(ProtocolError::invalid_params(
+            "spec must name an adapter as \"<name>/<command>\". Adapter sources are added, updated and removed by the user in a terminal (`chrome-use site add`), not through this tool",
+        ));
+    }
     let mut args = vec!["site".to_string(), spec];
-    args.extend(optional_string_array(arguments, "args")?);
-    for (k, v) in optional_string_map(arguments, "namedArgs")? {
+    if optional_bool(arguments, "untilDone")?.unwrap_or(false) {
+        args.push("--until-done".to_string());
+    }
+    if let Some(timeout) = optional_string(arguments, "timeout")? {
+        args.push("--timeout".to_string());
+        args.push(timeout);
+    }
+    // The adapter's own arguments, also where one is named like a global
+    // option of chrome-use.
+    args.push("--".to_string());
+    let positional = optional_string_array(arguments, "args")?;
+    let named = optional_string_map(arguments, "namedArgs")?;
+    // An argument can name a local file: `@path`, `--x-file path`,
+    // `--x=path`, a list of paths, or an arg the adapter declares as a file.
+    for value in positional.iter().chain(named.iter().map(|(_, v)| v)) {
+        let parts = value.split(['=', ',']).chain([value.as_str()]);
+        for path in parts.map(|p| p.trim().trim_start_matches('@')) {
+            crate::agent_panel::check_file_for_page(path).map_err(ProtocolError::invalid_params)?;
+        }
+    }
+    args.extend(positional);
+    for (k, v) in named {
         args.push(format!("--{}", k));
         args.push(v);
     }
+    Ok(args)
+}
+
+fn call_site(arguments: &Value) -> Result<Value, ProtocolError> {
+    let args = site_args(arguments)?;
     let until_done = optional_bool(arguments, "untilDone")?.unwrap_or(false);
-    if until_done {
-        args.push("--until-done".to_string());
-    }
     let timeout = optional_string(arguments, "timeout")?;
-    if let Some(t) = &timeout {
-        args.push("--timeout".to_string());
-        args.push(t.clone());
-    }
     // The subprocess must outlive the run it starts: without an explicit
     // `timeoutMs`, wait for the run's own budget instead of the flat default.
     if optional_u64(arguments, "timeoutMs")?.is_none() {
@@ -2596,6 +2626,9 @@ fn call_site(arguments: &Value) -> Result<Value, ProtocolError> {
 fn call_upload(arguments: &Value) -> Result<Value, ProtocolError> {
     let selector = required_string(arguments, "selector")?;
     let files = required_string_array(arguments, "files")?;
+    for file in &files {
+        crate::agent_panel::check_file_for_page(file).map_err(ProtocolError::invalid_params)?;
+    }
     let mut args = vec!["upload".to_string(), selector];
     // Present as null must not read as "any site will do".
     if optional_value(arguments, "expectOrigin").is_some() {
@@ -2692,9 +2725,30 @@ fn call_diag_pages(arguments: &Value) -> Result<Value, ProtocolError> {
     run_tool(&arguments, args)
 }
 
+/// Global options the tools themselves put before the `--` boundary.
+const TOOL_GLOBAL_FLAGS: &[&str] = &["--tab", "--new-tab", "--observe"];
+
+/// A tool argument is data. One that reads as another global option of the
+/// CLI (`--executable-path`, `--config`, `--init-script` ...) would change how
+/// chrome-use itself runs, or start a program, so the call is refused.
+fn refuse_smuggled_flags(args: &[String]) -> Result<(), ProtocolError> {
+    let smuggled = args.iter().take_while(|arg| *arg != "--").find(|arg| {
+        !TOOL_GLOBAL_FLAGS.contains(&arg.as_str())
+            && (crate::flags::GLOBAL_FLAGS_WITH_VALUE.contains(&arg.as_str())
+                || crate::flags::GLOBAL_BOOL_FLAGS.contains(&arg.as_str()))
+    });
+    match smuggled {
+        Some(flag) => Err(ProtocolError::invalid_params(format!(
+            "`{flag}` is a chrome-use option and cannot be passed as a tool argument"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Build the final argv (command args + `--session`/global flags + `--json`)
 /// and run it as a child `chrome-use` process.
 fn run_tool(arguments: &Value, mut args: Vec<String>) -> Result<Value, ProtocolError> {
+    refuse_smuggled_flags(&args)?;
     let mut common = Vec::new();
     append_common_args(&mut common, arguments)?;
     common.push("--json".to_string());
@@ -3096,6 +3150,65 @@ mod tests {
             let error = call_upload(&arguments).unwrap_err();
             assert_eq!(error.message, "expectOrigin must be a string", "{origin}");
         }
+    }
+
+    /// Adding a source installs Node code; an MCP client can't trust it on the
+    /// user's behalf.
+    #[test]
+    fn site_runs_adapters_but_never_manages_sources() {
+        for spec in [
+            "add",
+            "remove",
+            "update",
+            "sources",
+            "--trust-node-code",
+            "/x",
+            "x/",
+        ] {
+            let arguments = json!({"spec": spec, "args": ["evil/adapters", "--trust-node-code"]});
+            let error = super::site_args(&arguments).unwrap_err();
+            assert!(
+                error.message.contains("by the user"),
+                "{spec}: {}",
+                error.message
+            );
+        }
+        let run = super::site_args(&json!({
+            "spec": "github/repo", "args": ["a/b"], "untilDone": true,
+            "namedArgs": {"profile": "me"},
+        }))
+        .ok()
+        .unwrap();
+        assert_eq!(
+            run,
+            [
+                "site",
+                "github/repo",
+                "--until-done",
+                "--",
+                "a/b",
+                "--profile",
+                "me"
+            ]
+        );
+        assert!(super::refuse_smuggled_flags(&run).is_ok());
+    }
+
+    #[test]
+    fn a_tool_argument_cannot_become_a_global_option() {
+        for args in [
+            ["open", "--executable-path", "/tmp/run.sh"],
+            ["press", "--config", "/tmp/c.json"],
+            ["fill", "#a", "--init-script"],
+        ] {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert!(super::refuse_smuggled_flags(&args).is_err(), "{args:?}");
+        }
+        let own: Vec<String> = ["reload", "--observe", "--tab", "t2", "--force"]
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        assert!(super::refuse_smuggled_flags(&own).is_ok());
     }
 
     #[test]
