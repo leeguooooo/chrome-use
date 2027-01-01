@@ -58,6 +58,10 @@ struct Browser {
     duplicates: bool,
     /// The extension follows `tabGroup: false` and confirms it in its reply.
     knows_tab_group: bool,
+    /// `Target.createTarget` opens the tab, but its reply gets lost. The
+    /// extension's receipt then says what the reply said.
+    loses_create_reply: bool,
+    receipt: Value,
     /// Each tab filed under a session without a group: its target and the name.
     kept_ungrouped: Vec<(String, String)>,
     /// `ABExt.inspectTab` answers without a session, as putting a tab back in
@@ -291,12 +295,19 @@ impl Fake {
                 let id = format!("T{}", b.created);
                 let url = params["url"].as_str().unwrap_or("about:blank").to_string();
                 b.targets.push((id.clone(), url));
-                if b.knows_tab_group && params["tabGroup"] == false {
+                let reply = if b.knows_tab_group && params["tabGroup"] == false {
                     json!({"targetId": id, "tabGroup": false})
                 } else {
                     json!({"targetId": id})
+                };
+                if b.loses_create_reply {
+                    b.receipt = reply;
+                    json!({"__error": "the reply got lost"})
+                } else {
+                    reply
                 }
             }
+            "ABExt.firstTabReceipt" => b.receipt.clone(),
             "ABExt.keepUngrouped" if b.knows_tab_group => {
                 b.kept_ungrouped.push((
                     params["targetId"].as_str().unwrap_or("").to_string(),
@@ -1436,8 +1447,6 @@ fn a_session_without_a_tab_group_says_so_with_every_tab_it_opens() {
         assert!(all.contains("\"success\":true"), "{args:?}: {all}");
         assert!(!all.contains("tab group"), "{args:?}: {all}");
     }
-    let status = text(&d.cli(&["--no-tab-group", "status"]));
-    assert!(status.contains("\"tabGroup\":null"), "{status}");
     let b = fake.0.lock().unwrap();
     assert_eq!(b.groups.len(), 3);
     for (scope, grouped) in &b.groups {
@@ -1484,6 +1493,66 @@ fn an_older_extension_keeps_the_group_and_the_answer_says_so() {
     assert_eq!(warning(&["tab", "list"]), None, "no tab was opened");
     let plain = text(&d.cli_plain(&["tab", "new"]));
     assert!(plain.contains("does not know --no-tab-group"), "{plain}");
+}
+
+/// The reply to the first tab can get lost. The receipt that stands in for it
+/// says as well whether the extension left the tab out of a group.
+#[test]
+fn a_first_tab_found_by_its_receipt_says_whether_it_is_in_a_group() {
+    for knows in [true, false] {
+        let (fake, cdp) = Fake::start();
+        {
+            let mut b = fake.0.lock().unwrap();
+            b.knows_tab_group = knows;
+            b.loses_create_reply = true;
+        }
+        let session = format!("rc-receipt-{knows}");
+        let d = Daemon::start_with_env(&session, &cdp, &[("AGENT_BROWSER_NO_TAB_GROUP", "1")]);
+        publish_profile_endpoint(&d, &cdp);
+        let all = text(&d.cli(&["tab", "list"]));
+        assert!(all.contains("\"success\":true"), "{all}");
+        assert_eq!(fake.0.lock().unwrap().created, 1, "{all}");
+        assert_eq!(
+            all.contains("does not know --no-tab-group"),
+            !knows,
+            "knows the option: {knows}: {all}"
+        );
+    }
+}
+
+/// `status` says what the running daemon does, whatever this command line asks
+/// for: the option is read when the daemon starts. Without a daemon it says
+/// what this command line would get.
+#[test]
+fn status_names_the_group_the_running_daemon_uses() {
+    let asks = [
+        &["status"][..],
+        &["--no-tab-group", "status"][..],
+        &["--no-tab-group", "false", "status"][..],
+    ];
+    let without_group = |d: &Daemon, args: &[&str]| {
+        let all = text(&d.cli(args));
+        assert!(all.contains("\"tabGroup\":"), "{args:?}: {all}");
+        all.contains("\"tabGroup\":null")
+    };
+    for (value, none) in [("1", true), ("0", false)] {
+        let (_fake, cdp) = Fake::start();
+        let session = format!("rc-status-{value}");
+        let mut d =
+            Daemon::start_with_env(&session, &cdp, &[("AGENT_BROWSER_NO_TAB_GROUP", value)]);
+        for args in asks {
+            assert_eq!(without_group(&d, args), none, "{value}: {args:?}");
+        }
+        // A daemon from before the option says nothing of it, and has a group.
+        let record = d.sock.path().join(format!("{session}.origin.json"));
+        std::fs::write(&record, r#"{"agent":null}"#).unwrap();
+        assert!(!without_group(&d, asks[1]), "{value}");
+        let _ = d.child.kill();
+        let _ = d.child.wait();
+        for (args, none) in asks.iter().zip([false, true, false]) {
+            assert_eq!(without_group(&d, args), none, "no daemon: {args:?}");
+        }
+    }
 }
 
 /// The tabs of an ended session wait outside its group. The daemon that

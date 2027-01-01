@@ -2485,7 +2485,7 @@ async function handleForwardCdpCommand(msg) {
       recordIdle?.(t.targetId);
       if (blankCreation) blankCreation.targetId = t.targetId;
       if (params?.creationId && url === 'about:blank') {
-        firstTabReceipts.remember(params.creationId, agentSession, tab.id, t.targetId);
+        firstTabReceipts.remember(params.creationId, agentSession, tab.id, t.targetId, ungrouped);
       }
       // The hint is confirmed: an extension without it makes the group, and the CLI says so.
       return ungrouped ? { targetId: t.targetId, tabGroup: false } : { targetId: t.targetId };

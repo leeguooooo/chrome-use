@@ -948,7 +948,19 @@ fn agent_conversation(
         })
 }
 
-/// What a daemon records about who started it (`<session>.origin.json`).
+/// Whether the session's running daemon leaves its tabs out of a tab group. A
+/// daemon reads the option once, at its start, and notes it in its origin
+/// record. One from before the option notes nothing and makes the group.
+pub fn daemon_without_tab_group(session: &str) -> bool {
+    let record = crate::connection::get_socket_dir().join(format!("{session}.origin.json"));
+    std::fs::read(record)
+        .ok()
+        .and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
+        .is_some_and(|origin| origin["tabGroup"] == false)
+}
+
+/// What a daemon records about who started it, and whether its tabs get a tab
+/// group (`<session>.origin.json`).
 pub fn session_origin() -> serde_json::Value {
     let vars: Vec<(String, String)> = env::vars().collect();
     let claude = |pid: &str| {
@@ -970,6 +982,7 @@ pub fn session_origin() -> serde_json::Value {
         "keyedOn": pick_agent_id_with_source(&vars).map(|(key, _)| key),
         "cwd": env::current_dir().ok(),
         "startedAt": chrono::Utc::now().timestamp_millis(),
+        "tabGroup": !crate::native::browser::no_tab_group_enabled(),
     })
 }
 
@@ -1687,7 +1700,7 @@ pub fn parse_flags(args: &[String]) -> Flags {
                 // Surfaced as AGENT_BROWSER_NO_TAB_GROUP so the daemon (a child
                 // that inherits this env) picks it up when its session launches.
                 let (value, consumed) = parse_bool_arg(args, i);
-                flags.cli_no_tab_group = value;
+                flags.cli_no_tab_group = true;
                 if value {
                     std::env::set_var("AGENT_BROWSER_NO_TAB_GROUP", "1");
                 } else {
@@ -2776,8 +2789,9 @@ mod tests {
         assert!(std::env::var(VAR).is_err(), "off by default");
         assert!(parse_flags(&args("--no-tab-group tab new")).cli_no_tab_group);
         assert_eq!(std::env::var(VAR).as_deref(), Ok("1"));
-        // `false` wins over a variable set for every command.
-        assert!(!parse_flags(&args("--no-tab-group false tab new")).cli_no_tab_group);
+        // `false` wins over a variable set for every command. It is given all the
+        // same, so a running daemon that cannot follow it is reported.
+        assert!(parse_flags(&args("--no-tab-group false tab new")).cli_no_tab_group);
         assert!(std::env::var(VAR).is_err());
         assert_eq!(clean_args(&args("--no-tab-group tab new")), args("tab new"));
         assert!(is_reserved_global_flag("no-tab-group"));

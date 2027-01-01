@@ -10076,6 +10076,7 @@ impl BrowserManager {
                                     if let Some(tid) =
                                         reply["targetId"].as_str().filter(|t| !t.is_empty())
                                     {
+                                        note_tab_group(tab_group, reply["tabGroup"].as_bool());
                                         recovered = Some(tid.to_owned());
                                         break;
                                     }

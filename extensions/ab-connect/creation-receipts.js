@@ -4,10 +4,11 @@ export function creationReceipts(now = Date.now) {
   const pending = new Map()
   const valid = (key, session) => typeof key === 'string' && /^[a-f0-9]{32}$/.test(key) && !!session
   return {
-    remember(key, session, tabId, targetId) {
+    // `ungrouped`: the tab was left out of a tab group, as the lost reply said.
+    remember(key, session, tabId, targetId, ungrouped) {
       if (!valid(key, session) || !Number.isInteger(tabId) || !targetId) return
       if (pending.size >= 64) pending.delete(pending.keys().next().value)
-      pending.set(key, { session, tabId, targetId, until: now() + 30000 })
+      pending.set(key, { session, tabId, targetId, ungrouped, until: now() + 30000 })
     },
     async read(key, session, getTab, stillOwned) {
       if (!valid(key, session)) return {}
@@ -19,7 +20,7 @@ export function creationReceipts(now = Date.now) {
       if (now() >= record.until || tab?.id !== record.tabId || tab.url !== 'about:blank' ||
           (tab.pendingUrl && tab.pendingUrl !== 'about:blank') || tab.active ||
           !stillOwned(record.tabId, record.targetId)) return {}
-      return { targetId: record.targetId }
+      return record.ungrouped ? { targetId: record.targetId, tabGroup: false } : { targetId: record.targetId }
     },
   }
 }

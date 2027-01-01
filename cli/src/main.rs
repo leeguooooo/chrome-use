@@ -1851,8 +1851,12 @@ fn run_status(session: &str, json_mode: bool, browser: Option<&str>) {
         warnings.push(notice.message.clone());
     }
 
-    let tab_group =
-        (!native::browser::no_tab_group_enabled()).then(|| session_title::display_name(session));
+    // A running daemon keeps to the option it started with.
+    let without_group = match current {
+        Some(_) => flags::daemon_without_tab_group(session),
+        None => native::browser::no_tab_group_enabled(),
+    };
+    let tab_group = (!without_group).then(|| session_title::display_name(session));
 
     if json_mode {
         let sessions: Vec<_> = inventory

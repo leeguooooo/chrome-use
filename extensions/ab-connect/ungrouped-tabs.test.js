@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { creationReceipts } from './creation-receipts.js'
 import { executeCall } from './api-passthrough.js'
 import { UserTouchedTabs } from './user-touched.js'
 import { createUngroupedTabs, UNGROUPED_TABS_KEY } from './ungrouped-tabs.js'
@@ -231,6 +232,7 @@ function createTarget(ungroupedTabs, { tabs = new Map(), calls = [] } = {}) {
     },
     shouldMuteTaskTabs: async () => false, onExtensionPage: () => false, logTaskAudioError: (e) => { throw e },
     conversationWindows: { observe: async () => {} }, markOwned: async () => {},
+    firstTabReceipts: creationReceipts(), blankTargetRecovery: { remember: () => null },
     groupTabInto: async (id, name) => { calls.push(['group', id, name]) },
     attachCreatedTab: async (id) => {
       calls.push(['announced under', (await context.tabScopeHints(id)).abGroup])
@@ -255,6 +257,17 @@ test('a session that asked for no group gets its tab without one, filed under it
   assert.equal(reply.tabGroup, false, 'the reply confirms that the hint was followed')
   assert.equal(context.creatingTabGroups.size, 0)
   assert.equal((await context.tabScopeHints(1)).abGroup, '✦ shop', 'announced again, with no group to read it from')
+})
+
+test('the receipt of a first tab says what its answer said about the group', async () => {
+  const creationId = 'a'.repeat(32)
+  for (const [hint, said] of [[{ tabGroup: false }, { tabGroup: false }], [{}, {}]]) {
+    const context = createTarget(createUngroupedTabs(localStorage()))
+    const reply = await context.create({ url: 'about:blank', agentGroup: '✦ shop', creationId, ...hint })
+    const receipt = await context.firstTabReceipts.read(creationId, 's1', async (id) => ({ id, url: 'about:blank' }), () => true)
+    assert.deepEqual(structuredClone(reply), { targetId: 'T1', ...said })
+    assert.deepEqual(receipt, { targetId: 'T1', ...said })
+  }
 })
 
 test('every other session keeps its group', async () => {
