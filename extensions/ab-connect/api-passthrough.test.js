@@ -167,6 +167,17 @@ test('what a tabs method gives back passes through `tabsAnswer`; other namespace
   assert.deepEqual(await call('windows', 'getAll', []), [tab]);
 });
 
+test('`ungrouped` is told of each tab once Chrome took it out of its group, and of no other call', async () => {
+  const told = [];
+  const api = { tabs: { ungroup: async () => { told.push('Chrome'); }, reload: async () => {} } };
+  const call = (request, more) => executeCall({ namespace: 'tabs', ...request }, { api, isOwned: () => true, ...more });
+  const ungrouped = async (id) => { told.push(id); };
+  await call({ method: 'ungroup', args: [[3, 4]] }, { ungrouped });
+  await call({ method: 'reload', args: [3] }, { ungrouped });
+  assert.deepEqual(told, ['Chrome', 3, 4]);
+  assert.deepEqual(await call({ method: 'ungroup', args: [3] }), { result: null });
+});
+
 test('undefined results become null so the daemon always gets a JSON value', async () => {
   const e = env({ owned: [1], api: { tabs: { reload: async () => undefined } } });
   assert.deepEqual(await executeCall({ namespace: 'tabs', method: 'reload', args: [1] }, e), { result: null });

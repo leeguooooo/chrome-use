@@ -184,6 +184,7 @@ export async function mutationTargets(call, lookups) {
  *   - isOwned:   (tabId) => boolean
  *   - tabsInGroup / tabsInWindow: see `mutationTargets`
  *   - ungroup:   optional (tabId) => Promise; run before `tabs.remove`
+ *   - ungrouped: optional (tabId) => Promise; run for each tab after a `tabs.ungroup` that went through
  *   - tabsAnswer: optional (answer) => answer; applied to what a `tabs` method gives back
  *
  * Resolves to `{ result }` or throws an Error whose message names the rule
@@ -236,6 +237,9 @@ export async function executeCall(request, env) {
   }
   try {
     const result = await fn.apply(ns, v.args);
+    if (v.namespace === 'tabs' && v.method === 'ungroup' && env.ungrouped) {
+      for (const id of scope.tabIds) await env.ungrouped(id);
+    }
     const answer = v.namespace === 'tabs' && env.tabsAnswer ? env.tabsAnswer(result) : result;
     return { result: answer === undefined ? null : answer };
   } catch (e) {

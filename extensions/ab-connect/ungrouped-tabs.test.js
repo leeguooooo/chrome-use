@@ -4,6 +4,7 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { creationReceipts } from './creation-receipts.js'
 import { executeCall } from './api-passthrough.js'
+import { attachTabById } from './attach-by-id.js'
 import { UserTouchedTabs } from './user-touched.js'
 import { createUngroupedTabs, UNGROUPED_TABS_KEY } from './ungrouped-tabs.js'
 
@@ -91,6 +92,96 @@ test('a tab that may be another one stays as it is, and the record goes', async 
   }
 })
 
+test('a page and a place that another tab shared name no tab after the restart', async () => {
+  // Two windows had the page at the same place. Chrome restores both, or one of them.
+  const [first, second] = [{ id: 7, index: 1, url: PAGE }, { id: 8, index: 1, url: PAGE }]
+  for (const [what, owner, ...noted] of [
+    ["the user's own tab", '', [first, second]],
+    ["another session's tab", '✦ other', [first, second]],
+    ["another session's tab, opened when this one was closed", '✦ other', [first], [second]],
+  ]) {
+    const storage = localStorage()
+    const before = createUngroupedTabs(storage)
+    await before.add(7, '✦ shop')
+    if (owner) await before.add(8, owner)
+    for (const tabs of noted) await before.note(async () => tabs)
+    for (const restored of [[OURS], [OURS, { ...OURS, id: 108 }]]) {
+      const ungrouped = createUngroupedTabs(storage)
+      await ungrouped.load()
+      const stored = storage.data[UNGROUPED_TABS_KEY]
+      await ungrouped.restore(async () => restored, () => true)
+      assert.deepEqual([7, 8].map(ungrouped.restoredFor), [undefined, undefined], what)
+      assert.deepEqual([107, 108].map(ungrouped.scope), ['', ''], what)
+      storage.data[UNGROUPED_TABS_KEY] = stored
+    }
+  }
+})
+
+test("a place that changed does not make the user's tab the session's", async () => {
+  const at = (index, id, url = PAGE) => ({ id, index, url })
+  for (const [why, noted, restored] of [
+    ['Chrome restored them behind the tab of a new window', [at(0, 2), at(1, 7)], [at(0, 3, ''), at(1, 102), at(2, 107)]],
+    ['Chrome left out a tab that had not loaded anything', [at(0, 1, ''), at(1, 7), at(2, 2)], [at(0, 107), at(1, 102)]],
+  ]) {
+    const storage = localStorage()
+    const before = createUngroupedTabs(storage)
+    await before.add(7, '✦ shop')
+    await before.note(async () => noted)
+    const ungrouped = createUngroupedTabs(storage)
+    await ungrouped.load()
+    await ungrouped.restore(async () => restored, () => true)
+    assert.equal(ungrouped.restoredFor(7), undefined, why)
+    assert.deepEqual([102, 107].map(ungrouped.scope), ['', ''], why)
+  }
+})
+
+test('other tabs with the page count as they last were, in any order, and an incognito one not at all', async () => {
+  const ours = { id: 7, index: 1, url: PAGE }
+  for (const [what, first, last, ...restored] of [
+    ['it has gone to another page', { id: 1, index: 1, url: PAGE }, { id: 1, index: 1, url: 'https://mail.test/sent' }],
+    ['it was closed', { id: 1, index: 1, url: PAGE }, null],
+    ['it is incognito', { id: 1, index: 1, url: PAGE, incognito: true }, { id: 1, index: 1, url: PAGE, incognito: true }],
+    ['its window comes back first', { id: 1, index: 3, url: PAGE }, { id: 1, index: 3, url: PAGE }, { ...USERS, index: 3 }],
+    ['another window has another page there', null, null, { ...USERS, index: 1, url: 'https://mail.test/sent' }],
+  ]) {
+    const storage = localStorage()
+    const before = createUngroupedTabs(storage)
+    await before.add(7, '✦ shop')
+    for (const other of [first, last]) await before.note(async () => [ours, other].filter(Boolean))
+    const ungrouped = createUngroupedTabs(storage)
+    await ungrouped.load()
+    await ungrouped.restore(async () => [...restored, OURS], () => true)
+    assert.equal(ungrouped.restoredFor(7), 107, what)
+  }
+})
+
+test("a tab that changed places with one of the user's is known at its new place", async () => {
+  const storage = localStorage()
+  const before = createUngroupedTabs(storage)
+  await before.add(7, '✦ shop')
+  await before.note(async () => [{ id: 7, index: 0, url: PAGE }, { id: 1, index: 1, url: PAGE }])
+  await before.note(async () => [{ id: 1, index: 0, url: PAGE }, { id: 7, index: 1, url: PAGE }])
+  const ungrouped = createUngroupedTabs(storage)
+  await ungrouped.load()
+  await ungrouped.restore(async () => [USERS, OURS], () => true)
+  assert.equal(ungrouped.restoredFor(7), 107)
+})
+
+test('a tab that has a record already keeps it', async () => {
+  const ungrouped = await lastRun()
+  await ungrouped.add(107, '✦ other')
+  await ungrouped.restore(async () => [USERS, OURS], () => true)
+  assert.equal(ungrouped.restoredFor(7), undefined)
+  assert.equal(ungrouped.scope(107), '✦ other')
+  assert.equal(ungrouped.isRestored(107), false)
+})
+
+test('a tab let go while Chrome is asked for its tabs leaves no record', async () => {
+  const ungrouped = await lastRun()
+  await ungrouped.restore(async () => { await ungrouped.forget(7); return [USERS, OURS] }, () => true)
+  assert.equal(ungrouped.restoredFor(7), undefined)
+})
+
 test('while Chrome has no window open, the records wait for the next one', async () => {
   const ungrouped = await lastRun()
   for (const nothing of [async () => [], async () => { throw new Error('no window') }]) {
@@ -127,7 +218,7 @@ test('a tab without a noted page is not looked for, and one of this run keeps it
     return [{ id: 9, index: undefined, url: undefined }, { id: 8, index: 0, url: PAGE }]
   }
   await ungrouped.restore(tabs, () => true)
-  assert.deepEqual([7, 8, 11].map(ungrouped.scope), ['', '✦ new', '✦ newer'], 'Chrome can have listed its tabs before one opened')
+  assert.deepEqual([7, 8, 9, 11].map(ungrouped.scope), ['', '✦ new', '', '✦ newer'], 'Chrome can have listed its tabs before one opened')
   assert.equal(ungrouped.isRestored(8), false)
 })
 
@@ -146,7 +237,7 @@ test('the noted page and place are the last ones, and an incognito page is not w
   await ungrouped.note(rows({ id: 7, index: 2, url: 'https://mail.test/sent' }))
   await ungrouped.note(rows({ id: 7, index: 2, url: PAGE }))
   assert.equal(writes.length, 6)
-  await ungrouped.note(rows({ id: 7, index: 2, url: PAGE }, { id: 1, index: 0, url: PAGE }))
+  await ungrouped.note(rows({ id: 7, index: 2, url: PAGE }, { id: 1, index: 0, url: 'https://mail.test/sent' }))
   await ungrouped.note(async () => { throw new Error('no tabs') })
   assert.equal(writes.length, 6, 'nothing changed, nothing written')
   assert.deepEqual(storage.data[UNGROUPED_TABS_KEY].map(([id, { url, index }]) => [id, url, index]),
@@ -414,6 +505,58 @@ test('a tab the cleanup leaves to the user is filed under no session, also once 
   }
 })
 
+test('a tab keeps its session when taking it out of its group is refused or fails', async () => {
+  for (const [args, ungroup, error] of [
+    [[[7, 99]], async () => {}, /not owned/],
+    [[7], async () => { throw new Error('Tabs cannot be edited right now') }, /cannot be edited/],
+  ]) {
+    const ungroupedTabs = createUngroupedTabs(localStorage())
+    await ungroupedTabs.add(7, '✦ shop')
+    const context = {
+      ownedTabs: new Set([7]), ungroupedTabs, executeCall, agentTabRemoval: {}, loadOwnedTabs: async () => {},
+      onExtensionPage: () => false, chrome: { tabs: { ungroup } },
+    }
+    vm.createContext(context)
+    vm.runInContext('async function call(params) { const method = "ABExt.call";\n' +
+      section("  if (method === 'ABExt.call') {", '\n  }\n') + '\n  }\n}', context)
+    await assert.rejects(context.call({ namespace: 'tabs', method: 'ungroup', args }), error)
+    assert.equal(ungroupedTabs.scope(7), '✦ shop')
+  }
+})
+
+test("a restored tab that a session adopts is the user's, like any other adopted tab", async () => {
+  for (const [method, params, wait] of [
+    ['ABExt.adoptByUrl', { spec: PAGE }, 0], ['ABExt.attachTabById', { chromeTabId: 107 }, 0],
+    // Chrome is still asked which tabs it restored when the session asks for one.
+    ['ABExt.adoptByUrl', { spec: PAGE }, 5], ['ABExt.attachTabById', { chromeTabId: 107 }, 5],
+  ]) {
+    const ungroupedTabs = await lastRun()
+    await ungroupedTabs.add(109, '✦ shop')
+    const announced = []
+    const tabs = [USERS, OURS, { id: 109, index: 2, url: 'https://mail.test/sent' }]
+    const ungroupedRestored = ungroupedTabs.restore(() => new Promise((resolve) => setTimeout(resolve, wait, tabs)), () => true)
+    if (!wait) await ungroupedRestored
+    const context = vm.createContext({
+      ungroupedTabs, attachTabById, tabs: new Map(), agentSession: 's2', ownedTabs: new Set(), agentPopups: new Set(), ungroupedRestored,
+      loadOwnedTabs: async () => {}, loadAgentPopups: async () => {}, guardTab() {}, eligible: () => true, reattachable: () => true,
+      attachTab: async (id) => { announced.push([id, ungroupedTabs.scope(id)]); return { targetId: `T${id}` } },
+      confirmAttachedPopup: async (result) => result, agentTabPredicate: () => () => false, markAgentPopup() {},
+      chrome: { tabs: { query: async () => [OURS], get: async (id) => tabs.find((tab) => tab.id === id) } },
+    })
+    vm.runInContext(section('// A tab Chrome restored for a session without a tab group is', '\n}\n') + '\n}\n', context)
+    vm.runInContext(`async function adopt(params) { const method = "${method}";\n` +
+      section(`  if (method === '${method}') {`, '\n  }\n') + '\n  }\n}', context)
+    assert.equal((await context.adopt(params)).targetId, 'T107', method)
+    await ungroupedRestored
+    assert.deepEqual(announced, [[107, '']], "it is not announced under the other session's name")
+    assert.equal(ungroupedTabs.restoredFor(7), undefined, method)
+    if (method === 'ABExt.attachTabById') {
+      await context.adopt({ chromeTabId: 109 })
+      assert.equal(ungroupedTabs.scope(109), '✦ shop', "a session's own tab keeps its record")
+    }
+  }
+})
+
 test("a duplicate leaves the group Chrome put it in with its source, and is filed under the session's name", async () => {
   const ungroupedTabs = createUngroupedTabs(localStorage())
   const calls = []
@@ -438,10 +581,11 @@ async function browserRun(storage, { tabs = [], windows = [{}] } = {}) {
   await ungroupedTabs.load()
   const listeners = {}
   const on = (name) => ({ addListener: (fn) => { (listeners[name] ||= []).push(fn) } })
-  const timers = []
+  let timers = []
+  let now = 0
   const run = { tabs, windows, ungroupedTabs }
   const context = vm.createContext({
-    ungroupedTabs, loadOwnedTabs: async () => {}, setTimeout: (fn) => { timers.push(fn) },
+    ungroupedTabs, loadOwnedTabs: async () => {}, setTimeout: (fn, ms) => { timers.push({ fn, at: now + ms }) },
     withRelayTimeout: (answer) => answer,
     chrome: {
       debugger: {
@@ -468,8 +612,11 @@ async function browserRun(storage, { tabs = [], windows = [{}] } = {}) {
     for (const listener of listeners[name]) listener(...args)
     await settled()
   }
-  run.later = async () => {
-    for (const fn of timers.splice(0)) fn()
+  run.later = async (ms = 2000) => {
+    now += ms
+    const due = timers.filter(({ at }) => at <= now)
+    timers = timers.filter(({ at }) => at > now)
+    for (const { fn } of due) fn()
     await settled()
   }
   run.firstPages = () => vm.runInContext('firstPages.size', context)
@@ -534,6 +681,21 @@ test('after a browser start the CLI is told which tab Chrome restored for a sess
   }
 })
 
+test("a tab that comes once Chrome has restored its own is the user's", async () => {
+  // With its last tabs, or with a start page, as after a crash. The user then brings back the rest, or copies a tab.
+  const start = { id: 100, index: 0, url: 'chrome://newtab/', status: 'complete', active: true }
+  for (const first of [{ ...USERS, status: 'unloaded' }, start]) {
+    const storage = localStorage()
+    await lastRun(storage)
+    const run = await browserRun(storage, { tabs: [first] })
+    await run.event('Startup')
+    run.tabs = [{ ...USERS, status: 'unloaded' }, { ...OURS, status: 'unloaded' }]
+    for (const event of ['Created', 'WindowCreated']) await run.event(event, { id: 107 })
+    await run.later(60000)
+    assert.deepEqual(await run.restored(7), {}, first.url)
+  }
+})
+
 test('a question that arrives while Chrome is still asked for its tabs waits for the answer', async () => {
   const storage = localStorage()
   await lastRun(storage)
@@ -549,7 +711,7 @@ test('a question that arrives while Chrome is still asked for its tabs waits for
 
 test('tabs Chrome restores into the first window after its last one closed are followed as well', async () => {
   const storage = localStorage()
-  const run = await browserRun(storage, { tabs: [{ id: 7, index: 1, url: PAGE }] })
+  const run = await browserRun(storage, { tabs: [{ id: 1, index: 0, url: PAGE }, { id: 7, index: 1, url: PAGE }] })
   await run.ungroupedTabs.add(7, '✦ shop')
   await run.event('Updated', 7, { url: PAGE })
   Object.assign(run, { tabs: [], windows: [] })
@@ -599,7 +761,7 @@ test("a restored tab the user turns to before its session asks is the user's fro
     const context = vm.createContext({
       ungroupedTabs, ownedTabs: new Set(), agentPopups: new Set(what === 'restored' ? [] : [107]), UserTouchedTabs, DWELL_MS: 1500,
       saveUserTouched() {}, userTouchedLoaded: null, loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
-      setTimeout: (fn) => { dwelled = fn() },
+      ungroupedRestored: null, setTimeout: (fn) => { dwelled = fn() },
       chrome: { tabs: { onActivated: { addListener: (fn) => { activated = fn } }, get: async () => ({ id: 107, active }) } },
     })
     vm.runInContext(section('const userTouched = new UserTouchedTabs(', "const USER_TOUCHED_KEY = "), context)
@@ -615,6 +777,28 @@ test("a restored tab the user turns to before its session asks is the user's fro
     await ungroupedTabs.replaced(107, 207)
     assert.equal(ungroupedTabs.scope(207), mine ? '✦ shop' : '', `${label}: also once Chrome discards it`)
   }
+})
+
+test('a visit to a restored tab counts while Chrome is still asked for its tabs', async () => {
+  const ungroupedTabs = await lastRun()
+  let answer
+  let activated
+  let dwelled
+  const context = vm.createContext({
+    ungroupedTabs, ownedTabs: new Set(), agentPopups: new Set(), UserTouchedTabs, DWELL_MS: 1500,
+    saveUserTouched() {}, userTouchedLoaded: null, loadOwnedTabs: async () => {}, loadAgentPopups: async () => {},
+    ungroupedRestored: ungroupedTabs.restore(() => new Promise((resolve) => { answer = resolve }), () => true),
+    setTimeout: (fn) => { dwelled = fn() },
+    chrome: { tabs: { onActivated: { addListener: (fn) => { activated = fn } }, get: async () => ({ id: 107, active: true }) } },
+  })
+  vm.runInContext(section('const userTouched = new UserTouchedTabs(', "const USER_TOUCHED_KEY = "), context)
+  vm.runInContext(section('chrome.tabs.onActivated.addListener(({ tabId }) => {', 'chrome.tabs.onRemoved.addListener('), context)
+  activated({ tabId: 107 })
+  await new Promise((resolve) => setImmediate(resolve))
+  answer([USERS, OURS])
+  await new Promise((resolve) => setImmediate(resolve))
+  await dwelled
+  assert.equal(ungroupedTabs.restoredFor(7), undefined, 'the tab is theirs')
 })
 
 test('session name counts the ungrouped tabs that took the new name', async () => {

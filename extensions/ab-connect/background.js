@@ -766,6 +766,13 @@ if (chrome.windows && chrome.windows.onFocusChanged) {
 const ownedTabs = new Set();
 // The ones whose session asked for no tab group, loaded with them.
 const ungroupedTabs = createUngroupedTabs(chrome.storage.local);
+// A tab Chrome restored for a session without a tab group is the user's once a
+// session adopts it, as any adopted tab is: no `close` takes it along, and it is
+// not announced under the name of the session that had it.
+async function letGoOfRestored(tabId) {
+  await Promise.all([loadOwnedTabs(), ungroupedRestored]);
+  if (ungroupedTabs.isRestored(tabId)) await ungroupedTabs.handOver(tabId);
+}
 
 const blankTargetRecovery = createBlankTargetRecovery();
 // Agent tabs the user switched to and stayed on (see user-touched.js). The
@@ -1920,7 +1927,7 @@ async function handleForwardCdpCommand(msg) {
       getTab: (tabId) => chrome.tabs.get(tabId),
       eligible,
       reattachable,
-      attachTab: (tabId) => attachTab(tabId),
+      attachTab: (tabId) => letGoOfRestored(tabId).then(() => attachTab(tabId)),
     });
     // Recorded as an agent pop-up only when the tab itself shows it is one:
     // opened by an agent tab, or in a group that holds an agent tab. The
@@ -1982,6 +1989,7 @@ async function handleForwardCdpCommand(msg) {
       return { targetId: null, candidateCount };
     }
     guardTab(match.id, agentSession);
+    await letGoOfRestored(match.id);
     const entry = await attachTab(match.id); // attaches + announces attachedToTarget
     // Do NOT markOwned: an adopted tab is the USER'S — attach it for this session,
     // but never persist it into the re-attach set. Persisting would re-attach the
@@ -2337,14 +2345,12 @@ async function handleForwardCdpCommand(msg) {
     if (params?.namespace === 'tabs' && params?.method === 'update' && params?.args?.[1]?.active === true) {
       for (const id of [params.args[0]].flat()) if (Number.isInteger(id)) userTouched.agentActivating(id);
     }
-    // The CLI's cleanup leaves a tab to the user this way, also one that has no group.
-    if (params?.namespace === 'tabs' && params?.method === 'ungroup') {
-      for (const id of [params.args?.[0]].flat()) await ungroupedTabs.handOver(id);
-    }
     return await executeCall(params, {
       api: chrome,
       isOwned: (tabId) => ownedTabs.has(tabId),
       ungroup: agentTabRemoval.ungroup,
+      // The CLI's cleanup leaves a tab to the user this way, also one that has no group.
+      ungrouped: ungroupedTabs.handOver,
       tabsInGroup: async (groupId) =>
         (await chrome.tabs.query({ groupId }).catch(() => [])).map((t) => t.id),
       tabsInWindow: async (windowId) =>
@@ -4030,7 +4036,7 @@ chrome.debugger.onDetach.addListener(({ tabId }) => blankTargetRecovery.forget(t
 // Which agent tabs the user switched to and stayed on (see userTouched).
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   void (async () => {
-    await Promise.all([loadOwnedTabs(), loadAgentPopups(), userTouchedLoaded]);
+    await Promise.all([loadOwnedTabs(), loadAgentPopups(), userTouchedLoaded, ungroupedRestored]);
     if (!userTouched.activated(tabId)) return;
     setTimeout(async () => {
       const tab = await chrome.tabs.get(tabId).catch(() => null);
@@ -4065,6 +4071,9 @@ chrome.tabs.onRemoved.addListener(tabId => firstPages.delete(tabId));
 const cameBack = ({ id, status, url, pendingUrl }) =>
   firstPages.has(id) ? firstPages.get(id) === 'reload' : status === 'unloaded' || url === pendingUrl;
 // Chrome can run on without a window, as on macOS, and restore the tabs into the next one.
+// It opens them all at once (seen with Chrome 159), so one look is enough. A tab that comes
+// later is one the user brings back or copies, and a later look, as in restoredGroupPasses,
+// could take it.
 let ungroupedRestored = null;
 for (const event of [chrome.runtime.onStartup, chrome.windows.onCreated]) {
   event.addListener(() => {

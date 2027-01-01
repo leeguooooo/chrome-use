@@ -19,9 +19,18 @@ export const UNGROUPED_TABS_KEY = 'ab_ungrouped_tabs'
 /** How many dropped records are kept for a tab that comes back under a new id. */
 const DROPPED_LIMIT = 16
 
+/**
+ * Where every tab with this page stands, each in its window. The places can be
+ * others once Chrome has restored its tabs: it puts them behind the tab of a
+ * window an extension opened, it leaves out a tab that had not loaded anything,
+ * and a window closed just before the last one does not come back.
+ */
+const placesOf = (tabs, page) =>
+  tabs.filter(({ url, incognito }) => url === page && !incognito).map(({ index }) => index).sort().join()
+
 /** `storage` is chrome.storage.local. Call `load()` before reading or changing a record. */
 export function createUngroupedTabs(storage) {
-  const records = new Map() // tabId -> { scope, source, url, index, was }
+  const records = new Map() // tabId -> { scope, source, url, index, places, was }
   const dropped = new Map()
   const save = () => storage.set({ [UNGROUPED_TABS_KEY]: [...records] }).catch(() => {})
   const drop = (tabId) => {
@@ -91,17 +100,20 @@ export function createUngroupedTabs(storage) {
     },
 
     /**
-     * Note the page and the place in its window of every recorded tab. `query`
-     * gives Chrome's tabs. An incognito tab is never restored, and its address
-     * is not written down.
+     * Note the page and the place in its window of every recorded tab, and the
+     * places of all tabs with that page. `query` gives Chrome's tabs. An
+     * incognito tab is never restored, and its address is not written down.
      */
     async note(query) {
       if (!records.size) return
       let changed = false
-      for (const { id, url, index, incognito } of await query().catch(() => [])) {
+      const tabs = await query().catch(() => [])
+      for (const { id, url, index, incognito } of tabs) {
         const record = records.get(id)
-        if (!record || incognito || (record.url === url && record.index === index)) continue
-        Object.assign(record, { url, index })
+        if (!record || incognito) continue
+        const places = placesOf(tabs, url)
+        if (record.url === url && record.index === index && record.places === places) continue
+        Object.assign(record, { url, index, places })
         changed = true
       }
       if (changed) await save()
@@ -110,20 +122,23 @@ export function createUngroupedTabs(storage) {
     /**
      * Once Chrome may have restored tabs: the record of a tab that is gone
      * moves to the one Chrome restored for it, or goes. `cameBack(tab)` says
-     * whether Chrome restored a tab. The user can have the same page open, so a
-     * tab is taken only when no other one has its page and its place too, and
-     * not when it is in front of its window. With no tab at all, Chrome has yet
-     * to open a window.
+     * whether Chrome restored a tab. The user can have the same page open, and
+     * so can another session. So a tab is taken only when no other one has, or
+     * had, its page and its place too, when every tab with that page stands
+     * where it stood, and when it is not in front of its window. With no tab at
+     * all, Chrome has yet to open a window.
      */
     async restore(query, cameBack) {
-      const before = [...records.keys()]
+      const before = [...records]
       const tabs = before.length ? await query().catch(() => []) : []
-      const gone = tabs.length ? before.filter((id) => !tabs.some((tab) => tab.id === id)) : []
-      for (const id of gone) {
-        const { scope, url, index, was = [] } = drop(id) || {}
-        const [tab, ...others] = tabs.filter((tab) => url && tab.url === url && tab.index === index)
-        if (!tab || others.length || tab.active || !cameBack(tab)) continue
-        records.set(tab.id, { scope, url, index, was: [...was, id] })
+      const gone = tabs.length ? before.filter(([id]) => !tabs.some((tab) => tab.id === id)) : []
+      for (const [id] of gone) {
+        const { scope, url, index, places, was = [] } = drop(id) || {}
+        const alike = (other) => other.url === url && other.index === index
+        const [tab, ...others] = tabs.filter(alike)
+        const alone = !others.length && placesOf(tabs, url) === places && before.filter(([, other]) => alike(other)).length === 1
+        if (!tab || !alone || records.has(tab.id) || tab.active || !cameBack(tab)) continue
+        records.set(tab.id, { scope, url, index, places, was: [...was, id] })
       }
       if (gone.length) await save()
     },
