@@ -1,8 +1,48 @@
 # Changelog
 
-## 1.7.12
+## 1.7.13
 
 <!-- release:start -->
+### Security
+
+- **A password from your vault stays out of the agent's reach.** After `auth login --bwu` or `--1password` types a password, commands that could read it back (`eval`, raw HTML, the `value` attribute, request details, HAR export and others) are refused until the login page is left or the field is empty. `snapshot`, `click`, `fill` and `wait` keep working with field values masked, and screenshots work while the field shows dots. Passwords and codes sent from the login page are left out of the request log and HAR. A script that was in the page before the login, or another debugger on the browser, can still see them (#1046).
+- **Vault values no longer pass through the environment**, where other programs of the same user could read them during a login. Bitwarden needs bitwarden-use 0.13.0 or later for this: run `bwu upgrade`. An older one still works, with a warning (#1049).
+
+### Changed
+
+- **An action policy file that is missing or not valid JSON now refuses every action** except `close`, `done` and `deny`, and the error names the file and the reason. Before, it was ignored and nothing was denied. If commands are refused after upgrading, check the path in `--action-policy` or `AGENT_BROWSER_ACTION_POLICY` (#1044).
+
+### New Features
+
+- **See where a login would go before it happens.** `auth login --check` fills nothing and prints the site, the frame and the vault login that would be used. `--origin` and `--frame` then sign in only if the form is still there (#1049).
+- **`network ws` and `network sse`** record WebSocket frames and server-sent events without adding anything to the page. On your own Chrome, `network sse` needs extension 0.7.5 (#1016).
+- **`tab list --all` filters** by `--match`, `--host` and `--owner` before limiting, so other tabs stay out of the output (#1035, #1041).
+- **`upload --expect-origin <origin>`** hands files over only if the input belongs to that site, even if the page redirects in between (#1029).
+- **Longer downloads**: `download` and `download-url` take `--timeout <ms>`, and `wait --download <path>` saves the finished file there (#1015).
+- **The side panel can be turned off** in the extension's options, leaving only the connection popup (extension 0.7.5, #1038).
+
+### Bug Fixes
+
+- **A download never hands you another download's file** when Chrome's start event was lost. It reports `action_outcome_unknown` instead (#1039).
+- **`tab close chrome-tab:<id> --force` closes leftover `about:blank` tabs** and no longer opens one of its own. Closing any blank tab needs extension 0.7.5 (#1040, #1042).
+- **`status` and `doctor` name the switch that grants site access**: right-click the toolbar icon, Options, Site access (#1032, #1043).
+- **The daemon exits right after `close`** instead of waiting for a site adapter install (#1036).
+
+Extension 0.7.5 reaches you once the Chrome Web Store has reviewed it.
+
+### Contributors
+
+- @fengwk
+- @zmievsa
+- @IndelibleVivi
+- @Jerryx333
+- @beilo
+- @benzntech
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.12
+
 ### Bug Fixes
 
 - **Reads survive a dropped connection to your Chrome.** `snapshot`, `get`, `screenshot` and other read-only commands reconnect and read again once instead of failing with `action_outcome_unknown`. Clicks, typing and scripts are still never repeated (#1020).
@@ -20,7 +60,6 @@ The `done --keep` and `tab adopt` changes work fully with extension 0.7.4, which
 - @fengwk
 - @benzntech
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.11
 
