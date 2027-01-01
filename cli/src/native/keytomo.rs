@@ -185,8 +185,9 @@ pub fn choose<'a>(
             refused(
                 "no_grant",
                 &format!(
-                    "the owner allowed a sign-in on {site}, but not for this project or item \
-                     (`keytomo grant list`). KEYTOMO_PROJECT names the project, --item the login."
+                    "the owner's permission for {site} is not for this project or this login. Ask \
+                     for one for the current project with `keytomo grant request`. Do not \
+                     change the project name to fit."
                 ),
             )
         }
@@ -319,7 +320,9 @@ mod tests {
         for other in [None, Some("blog")] {
             let e = choose(&[shop.clone()], site, None, other).unwrap_err();
             assert_eq!(exit_code(&e), Some(20));
-            assert!(e.contains("KEYTOMO_PROJECT"), "{e}");
+            // Never how to pass for the other project.
+            assert!(e.contains("grant request"), "{e}");
+            assert!(!e.contains("KEYTOMO_PROJECT") && !e.contains("shop"), "{e}");
         }
         // The same login allowed twice is not a choice to make.
         assert!(choose(&[shop, any], site, None, Some("shop")).is_ok());
