@@ -178,6 +178,18 @@ pub fn choose<'a>(
             "expired",
             &format!("the permission for {site} has expired. The owner can renew it in KeyTomo."),
         ),
+        _ if grants
+            .iter()
+            .any(|g| g["site"] == site && g["state"] == "active") =>
+        {
+            refused(
+                "no_grant",
+                &format!(
+                    "the owner allowed a sign-in on {site}, but not for this project or item \
+                     (`keytomo grant list`). KEYTOMO_PROJECT names the project, --item the login."
+                ),
+            )
+        }
         _ => refused(
             "no_grant",
             &format!(
@@ -307,6 +319,7 @@ mod tests {
         for other in [None, Some("blog")] {
             let e = choose(&[shop.clone()], site, None, other).unwrap_err();
             assert_eq!(exit_code(&e), Some(20));
+            assert!(e.contains("KEYTOMO_PROJECT"), "{e}");
         }
         // The same login allowed twice is not a choice to make.
         assert!(choose(&[shop, any], site, None, Some("shop")).is_ok());
