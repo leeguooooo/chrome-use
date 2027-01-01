@@ -886,12 +886,34 @@ fn unproven_origin(opts: &LaunchOptions) -> Option<String> {
     }
     // Its extensions are not ours to see, nor whether it is Chrome at all.
     if opts.executable_path.is_some() {
-        return Some("it is not the installed Chrome (--executable-path)".into());
+        return Some(
+            "it is not the installed Chrome (--executable-path or AGENT_BROWSER_EXECUTABLE_PATH)"
+                .into(),
+        );
     }
     super::keytomo::doubtful_arg(&opts.args).map(|a| {
         let name = a.split('=').next().unwrap_or(a);
         format!("it was started with {name}")
     })
+}
+
+#[cfg(test)]
+mod unproven_origin_tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_named_by_its_path_proves_no_site() {
+        assert_eq!(unproven_origin(&LaunchOptions::default()), None);
+        let why = unproven_origin(&LaunchOptions {
+            executable_path: Some("/opt/chrome".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        // Whoever set the variable has to recognise it.
+        for name in ["--executable-path", "AGENT_BROWSER_EXECUTABLE_PATH"] {
+            assert!(why.contains(name), "{why}");
+        }
+    }
 }
 
 /// Compute a hash of the [`LaunchOptions`] fields that require a browser

@@ -9073,6 +9073,8 @@ c.onsubmit = (e) => { e.preventDefault(); location.href = '/home'; };
         json!({ "id": "l", "action": "auth_login_keytomo", "task": "t1", "caller": "test" });
     let mut state = DaemonState::new();
     launch_on(port, &mut state).await;
+    // CI names its Chrome in AGENT_BROWSER_EXECUTABLE_PATH, which is refused.
+    state.unproven_origin = None;
     let open =
         |path: &str| json!({ "id": "n", "action": "navigate", "url": format!("{origin}{path}") });
 
@@ -9256,6 +9258,8 @@ self.onfetch = (e) => e.respondWith(caches.match(e.request).then((r) => r || fet
     let (_dir, asked, agent) = keytomo_agent(&origin);
     let mut state = DaemonState::new();
     launch_on(port, &mut state).await;
+    // CI names its Chrome in AGENT_BROWSER_EXECUTABLE_PATH, which is refused.
+    state.unproven_origin = None;
     let open =
         |path: &str| json!({ "id": "n", "action": "navigate", "url": format!("{origin}{path}") });
     let plant = format!(
