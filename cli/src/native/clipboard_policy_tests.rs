@@ -354,6 +354,16 @@ async fn approved_site_cannot_suppress_file_confirmation_on_a_different_allowed_
     let path = temp.path().join("policy.json");
     fs::write(&path, r#"{"confirm":["fill"]}"#).unwrap();
     state.policy = Some(ActionPolicy::load(path.to_str().unwrap()).unwrap());
+    // Seed the original card so the mock extension can echo a valid
+    // approval. The subsequent host check must still refuse the new page.
+    let asked = json!({
+        "op":"request", "id":"site-a", "host":"fixture.test", "category":"typing",
+        "reason":"managed_action", "action":"fill", "session":"fixture",
+        "description":"Confirm fill"
+    });
+    commands.lock().unwrap().push(json!({
+        "method":"ABExt.siteApproval", "params":asked
+    }));
     state.pending_confirmation = Some(PendingConfirmation {
         action: "fill".into(),
         target: Some(ConfirmationTarget::Document {
@@ -367,7 +377,7 @@ async fn approved_site_cannot_suppress_file_confirmation_on_a_different_allowed_
             category: "typing".into(),
             reason: "managed_action".into(),
             user_approval: true,
-            asked: Value::Null,
+            asked,
         }),
     });
     let result = handle_confirm(&json!({"confirmationId":"site-a"}), &mut state).await;
