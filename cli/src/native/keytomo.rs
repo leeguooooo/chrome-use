@@ -120,7 +120,7 @@ pub fn choose<'a>(
 ) -> Result<&'a Value, String> {
     let here: Vec<&Value> = grants
         .iter()
-        .filter(|g| g["site"] == site && g["state"] != "revoked")
+        .filter(|g| g["site"] == site)
         // Allowed for any project, or for this one.
         .filter(|g| match g["project"].as_str() {
             None | Some("") => true,
@@ -167,7 +167,14 @@ pub fn choose<'a>(
             ));
         }
     }
-    Err(match here.first().and_then(|g| g["state"].as_str()) {
+    // The agent lists grants oldest first. A later revocation supersedes
+    // an earlier rejected password when no matching grant is active.
+    let latest = here.iter().max_by_key(|g| g["createdAt"].as_str());
+    Err(match latest.and_then(|g| g["state"].as_str()) {
+        Some("revoked") => refused(
+            "revoked",
+            &format!("the owner revoked permission for {site}. Ask for a new grant in KeyTomo."),
+        ),
         Some("stale") => refused(
             "stale",
             &format!(
@@ -329,8 +336,28 @@ mod tests {
     }
 
     #[test]
+    fn a_revocation_after_reapproval_supersedes_the_rejected_password() {
+        let site = "https://example.com";
+        let mut stale = grant("a", site, "stale");
+        stale["createdAt"] = json!("2027-01-01T00:00:00Z");
+        let mut revoked = grant("a", site, "revoked");
+        revoked["createdAt"] = json!("2027-01-02T00:00:00Z");
+        for rows in [
+            [stale.clone(), revoked.clone()],
+            [revoked.clone(), stale.clone()],
+        ] {
+            let err = choose(&rows, site, None, None).unwrap_err();
+            assert_eq!(exit_code(&err), Some(22));
+        }
+        revoked["project"] = json!("another");
+        let rows = [stale, revoked];
+        let err = choose(&rows, site, None, None).unwrap_err();
+        assert_eq!(exit_code(&err), Some(23));
+    }
+
+    #[test]
     fn a_grant_that_cannot_be_used_says_why() {
-        for (state, code) in [("stale", 23), ("expired", 21), ("revoked", 20)] {
+        for (state, code) in [("stale", 23), ("expired", 21), ("revoked", 22)] {
             let grants = [grant("a", "https://example.com", state)];
             let e = choose(&grants, "https://example.com", None, None).unwrap_err();
             assert_eq!(exit_code(&e), Some(code), "{e}");
