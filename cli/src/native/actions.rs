@@ -4687,7 +4687,15 @@ async fn bound_relay_endpoint_by(
 /// Only the bound profile's own endpoint is ever tried, and anything
 /// ambiguous is refused as in [`bound_relay_endpoint`].
 async fn connect_bound_relay(profile_id: &str, launch: bool) -> Result<BrowserManager, String> {
-    let deadline = std::time::Instant::now() + relay_restart_budget(launch);
+    let budget = relay_restart_budget(launch);
+    let start = std::time::Instant::now();
+    let deadline = start + budget;
+    // Zero disables retries, but still permits one bounded initial handshake.
+    let handshake_deadline = if budget.is_zero() {
+        start + Duration::from_secs(3)
+    } else {
+        deadline
+    };
     // The address that refused the last connect, and why.
     let mut refused: Option<(String, String)> = None;
     loop {
@@ -4712,7 +4720,7 @@ async fn connect_bound_relay(profile_id: &str, launch: bool) -> Result<BrowserMa
                 }
             }
         }
-        match BrowserManager::connect_cdp(&ws).await {
+        match BrowserManager::connect_relay_until(&ws, handshake_deadline).await {
             Ok(mgr) => return Ok(mgr),
             Err(e) if is_ws_connect_failure(&e) && std::time::Instant::now() < deadline => {
                 refused = Some((ws, e));
@@ -32892,6 +32900,20 @@ mod tests {
         assert!(!is_final_relay_refusal(
             "CDP WebSocket connect failed: connection refused"
         ));
+    }
+
+    #[tokio::test]
+    async fn relay_tcp_accept_without_a_websocket_reply_is_bounded() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/relay", listener.local_addr().unwrap());
+        let deadline = std::time::Instant::now() + Duration::from_millis(250);
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            BrowserManager::connect_relay_until(&url, deadline),
+        )
+        .await
+        .expect("the handshake must release the session");
+        assert!(result.is_err_and(|e| e.contains("WebSocket handshake timed out")));
     }
 
     #[test]
