@@ -1,3 +1,4 @@
+import { debuggerUrlDenial } from './debugger-access.js'
 // #530: a reply over Chrome's 64 MiB native-messaging limit used to vanish
 // (postMessage threw, the worker took it for a dead port), so the CLI timed
 // out. Pure helpers first, then the real postToHost and onHostMessage in a vm
@@ -73,6 +74,7 @@ function slice(start, end) {
 function worker(limit) {
   const delivered = []
   const context = {
+    debuggerUrlDenial,
     console,
     oversizeReplyError,
     port: {
@@ -139,4 +141,14 @@ test('an oversized event is dropped without breaking anything', () => {
   assert.deepEqual(w.delivered, [])
   w.context.postToHost({ method: 'ping' })
   assert.deepEqual(w.delivered, [{ method: 'ping' }])
+})
+
+test('a denial before dispatch reports the scheme without the address', async () => {
+  const w = worker(1000)
+  w.context.handleForwardCdpCommand = async () => {
+    throw new Error('Cannot access contents of url "app://secret/?timeout=1". Extension manifest must request permission to access this host.')
+  }
+  await w.context.onHostMessage({ id: 77, method: 'forwardCDPCommand', params: { method: 'DOM.enable' } })
+  assert.match(w.delivered[0].error, /^debugger_url_denied:.*app:/)
+  assert.doesNotMatch(w.delivered[0].error, /secret|timeout/)
 })

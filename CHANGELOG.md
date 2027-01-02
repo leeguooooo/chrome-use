@@ -1,8 +1,22 @@
 # Changelog
 
-## 1.7.15
+## 1.7.16
 
 <!-- release:start -->
+### Bug Fixes
+
+- **Cancel stays in effect for new tabs.** Opening a link from a detached tab no longer starts debugging the new tab just because Chrome remembers its opener. Popups from an actively controlled tab still work during navigation recovery (#1054).
+- **Restricted URLs stop the command.** When Chrome refuses access to a URL, the extension reports the scheme without the private address and leaves the tab attached. The CLI reports `debugger_url_denied` with `retryable: false`. Save your work before opening the intended HTTPS page in a separate tab (#1013).
+- **Relay recovery.** The native host keeps listening after a failed accept. A pinned session can reconnect when the same endpoint starts accepting connections again. Commands selecting an installed, enabled profile in running Chrome can wait up to 35 seconds for its relay to appear. Set `AGENT_BROWSER_RELAY_REVIVE_SECS=0` to skip that wait (#1019).
+
+### Contributors
+
+- @afate123
+- @leeguooooo
+<!-- release:end -->
+
+## 1.7.15
+
 ### New Features
 
 - **Keep agent tabs out of Chrome's tab groups.** Start a new session with `--no-tab-group` or set `AGENT_BROWSER_NO_TAB_GROUP=1`. This avoids saved group labels in the bookmarks bar. Extension 0.7.7 remembers the address and position of these tabs locally for session recovery. An older extension still groups them and the CLI warns you (#1052).
@@ -20,7 +34,6 @@
 
 - @DeMonkeyCoder
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.14
 

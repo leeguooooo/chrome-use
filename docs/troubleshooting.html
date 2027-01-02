@@ -81,6 +81,9 @@
 
       <p>旧 relay 仅在明确不支持 <code>ABExt.inspectTab</code> 时，回退到原有 renderer 方式读取 <code>get url</code>；权限、受保护框架等其他错误仍报错。显式导航遇到已消失的 tab id 时，只沿已有的 Chrome replacement/target 记录恢复并复查授权，已关闭的标签仍拒绝。</p>
       <p>自动填充扩展的框架阻止调试器访问时，<code>get url</code> 仍可读取 Chrome 中当前固定标签页的实时记录。 显式 <code>open &lt;url&gt;</code> 会先走浏览器标签 API，再处理调试器恢复，旧页面的受保护框架或恢复失败 不会永久拦住这次导航。标签页授权检查仍然生效；子框架导航和带 referrer 的导航仍需要 CDP。 不会重放输入、表单提交或登录。这提供的是显式离开阻塞页的路径，不保证隐身模式下能自动关闭 第三方扩展的弹层。导航恢复需要 relay 扩展 0.5.98+。</p>
+      <h2>中继恢复和网址权限</h2>
+      <p>Chrome 运行时，已安装并启用扩展的指定个人资料最多等 35 秒，让中继重新连接。用 <code>AGENT_BROWSER_RELAY_REVIVE_SECS=0</code> 跳过这次等待。不会切换到其他个人资料。若出现 <code>debugger_url_denied</code>，请保留当前标签页的未保存内容，检查地址，在另一个标签页打开目标 HTTPS 页面。重新连接调试器无法授予网址访问权限。</p>
+
       <h2>Bitwarden 菜单阻挡调试器访问</h2>
       <p>Windows 中继可对确认尚未执行的新命令显式加 <code>--allow-focus-recovery</code>，允许一次原生 Escape 恢复，需要扩展 0.5.103 或更新版本及支持恢复的 native host。这可能短暂聚焦绑定的 agent 专用窗口。无法核验原生前台、检测到用户输入变化或不能确认菜单时会拒绝输入。请检查 <code>nativeFocus</code>、其中的 <code>foregroundAuthorization</code> 记录和焦点恢复警告。前台资格申请需要 CLI 与 native host 来自匹配的构建；不匹配时先更新并重启 host，再发起新命令。不要用该开关盲目重试 <code>action_outcome_unknown</code> 的操作。调试器无法附加时，<code>close</code> 仍可通过精确的浏览器实时 target 记录关闭 agent 自有标签；这条路径不能关闭用户标签或借用标签。macOS 原生恢复暂不支持。完整限制见<a href="real-chrome.html">真实 Chrome</a>。</p>
       <h2>企业管理的 Chrome</h2>
