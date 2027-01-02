@@ -10447,7 +10447,8 @@ async fn handle_screenshot(cmd: &Value, state: &mut DaemonState) -> Result<Value
     let live_url = match mgr.get_url().await {
         Ok(url) => url,
         Err(e)
-            if super::browser::is_debugger_access_denied(&e)
+            if super::browser::is_debugger_url_denied(&e)
+                || super::browser::is_debugger_access_denied(&e)
                 || super::browser::is_relay_timeout(&e)
                 || super::browser::is_stale_target_error(&e) =>
         {

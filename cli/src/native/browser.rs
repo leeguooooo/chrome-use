@@ -2626,7 +2626,7 @@ fn target_was_closed(result: &Result<CloseTargetResult, String>) -> bool {
 /// fresh tab instead of erroring on every command until the user runs `tab new`.
 pub(crate) fn is_stale_target_error(error: &str) -> bool {
     let lower = error.to_lowercase();
-    if is_debugger_access_denied(error) {
+    if is_debugger_url_denied(error) || is_debugger_access_denied(error) {
         return false;
     }
     if lower.contains("action_outcome_unknown:") {
@@ -2679,6 +2679,15 @@ fn still_open_unattachable_reason(error: &str) -> Option<&str> {
     }
     let rest = &error[error.find(MARK)? + MARK.len()..];
     rest.find(')').map(|end| &rest[..end])
+}
+
+/// Keep URL refusals separate from extension menu recovery. The quoted
+/// address may contain words such as "timeout" or "stale session".
+pub(crate) fn is_debugger_url_denied(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("debugger_url_denied:")
+        || (lower.contains("cannot access contents of url ")
+            && lower.contains("extension manifest must request permission to access this host"))
 }
 
 /// A Chrome access decision is not a lost tab and cannot be fixed by reattachment.
@@ -3962,6 +3971,12 @@ pub fn to_ai_friendly_error(error: &str) -> String {
     // Already says what the page is still waiting for (#502); the generic
     // timeout rewrite below would replace that with "Operation timed out".
     if lower.contains(NAVIGATION_INCOMPLETE_PREFIX) {
+        return error.to_string();
+    }
+    if is_debugger_url_denied(error) {
+        if lower.contains("cannot access contents of url ") {
+            return "debugger_url_denied: Chrome denied access to a URL in this tab. Preserve unsaved work and open the intended HTTPS page in a separate tab.".into();
+        }
         return error.to_string();
     }
     if is_debugger_access_denied(error) {

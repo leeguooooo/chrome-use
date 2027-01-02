@@ -87,7 +87,7 @@ import { createTaskTabAudio, shouldMuteTaskTabs, UnverifiedTaskAudioError } from
 import { createAttachmentHealth, isAttachmentCleanup, markTimedOut, sendTabCommand } from './tab-command.js';
 import { prepareScreenshotWindow } from './screenshot-window.js';
 import { HostConnectionState, HostReconnectScheduler } from './host-connection.js';
-import { isDebuggerAccessDenied, debuggerAccessError, foreignFrameExtensions } from './debugger-access.js';
+import { isDebuggerAccessDenied, debuggerAccessError, debuggerUrlDenial, foreignFrameExtensions } from './debugger-access.js';
 import {
   IDLE_DETACH_DEFAULT_SECS,
   idleDetachMsFrom,
@@ -1522,8 +1522,11 @@ async function onHostMessage(msg) {
       const result = await handleForwardCdpCommand(msg);
       if (port === commandPort) postToHost({ id: msg.id, result }, method);
     } catch (err) {
-      if (port === commandPort)
-        postToHost({ id: msg.id, error: err instanceof Error ? err.message : String(err) }, method);
+      if (port === commandPort) {
+        // Attach and reattach can fail before sendTabCommand runs.
+        const error = debuggerUrlDenial(err)?.message ?? (err instanceof Error ? err.message : String(err));
+        postToHost({ id: msg.id, error }, method);
+      }
     } finally {
       if (counts) {
         hostCommandsInFlight = Math.max(0, hostCommandsInFlight - 1);

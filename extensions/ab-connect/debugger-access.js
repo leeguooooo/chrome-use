@@ -1,10 +1,10 @@
 // A browser permission decision can concern a child frame. Report only
 // the scheme, since a custom URL can carry private data in any other part.
 export function debuggerUrlDenial(error) {
-  const match = /Cannot access contents of url ["']([a-z][a-z0-9+.-]*:)[^"']*["']\. Extension manifest must request permission to access this host/i.exec(String(error?.message || error))
+  const match = /Cannot access contents of url (["'])([a-z][a-z0-9+.-]*:).*?\1\. Extension manifest must request permission to access this host/i.exec(String(error?.message || error))
   if (!match) return null
   return new Error(
-    `debugger_url_denied: Chrome denied access to a ${match[1]} URL in this tab. ` +
+    `debugger_url_denied: Chrome denied access to a ${match[2]} URL in this tab. ` +
     'Reattaching cannot grant access. Preserve any unsaved work. Check the address bar and open the intended HTTPS page in a separate tab.'
   )
 }

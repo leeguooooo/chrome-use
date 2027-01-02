@@ -186,10 +186,7 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
     }
     // A host permission refusal cannot be repaired by reattaching the tab.
     // Also recognize the message from older extension versions.
-    if lower.contains("debugger_url_denied:")
-        || (lower.contains("cannot access contents of url ")
-            && lower.contains("extension manifest must request permission to access this host"))
-    {
+    if crate::native::browser::is_debugger_url_denied(message) {
         return ErrorMetadata {
             code: "debugger_url_denied",
             retryable: false,
@@ -595,8 +592,10 @@ mod tests {
             "CDP error (DOM.enable): debugger_url_denied: Chrome denied access to a bytedance: URL",
             "Cannot access contents of url 'app://timeout/'. Extension manifest must request permission to access this host.",
         ] {
-            assert_eq!(classify_error(message).code, "debugger_url_denied");
-            assert!(!classify_error(message).retryable);
+            let formatted = crate::native::browser::to_ai_friendly_error(message);
+            assert!(!formatted.contains("app://timeout"));
+            assert_eq!(classify_error(&formatted).code, "debugger_url_denied");
+            assert!(!classify_error(&formatted).retryable);
         }
     }
 

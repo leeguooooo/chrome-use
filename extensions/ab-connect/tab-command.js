@@ -91,7 +91,7 @@ export function createAttachmentHealth({ now = () => Date.now(), retryBackoffMs 
             if (!isCurrent()) throw new Error('recovery expired')
             unhealthy.delete(tabId)
           }).catch(error => {
-            const failure = new Error(`tab_reset_failed: tab ${tabId} was reset; debugger recovery could not be confirmed. ` +
+            const failure = debuggerUrlDenial(error) ?? new Error(`tab_reset_failed: tab ${tabId} was reset; debugger recovery could not be confirmed. ` +
               `It is retried on a later command after ${Math.round(retryBackoffMs / 1000)} s; reload or navigate the tab to retry now. ${error.message}`)
             if (isCurrent() && token.cacheFailure) failed.set(tabId, { error: failure, at: now() })
             throw failure
