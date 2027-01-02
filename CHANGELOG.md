@@ -1,8 +1,15 @@
 # Changelog
 
-## 1.7.16
+## 1.7.17
 
 <!-- release:start -->
+### New Features
+
+- **Experimental KeyTomo sign-in on macOS.** With the signed app bundle, run `chrome-use auth login --keytomo` to sign in to an HTTPS site using an account you approved in KeyTomo. Revoking access stops further sign-ins and returns exit code 22. This integration has not had an independent security review. Use test accounts only (#1048).
+<!-- release:end -->
+
+## 1.7.16
+
 ### Bug Fixes
 
 - **Cancel stays in effect for new tabs.** Opening a link from a detached tab no longer starts debugging the new tab just because Chrome remembers its opener. Popups from an actively controlled tab still work during navigation recovery (#1054).
@@ -13,7 +20,6 @@
 
 - @afate123
 - @leeguooooo
-<!-- release:end -->
 
 ## 1.7.15
 

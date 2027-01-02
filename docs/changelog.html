@@ -98,6 +98,7 @@
 
       <h2>v1.5.x</h2>
       <ul class="du-changelog">
+        <li><strong>v1.7.17</strong>（未发布）。macOS 签名应用支持用 <code>chrome-use auth login --keytomo</code> 登录已授权的 HTTPS 网站。收回授权后，命令会停止登录并返回退出码 22。此功能仍在试验，尚未经过独立安全审查，请只用测试账号（#1048）。</li>
         <li><strong>v1.7.16</strong>（未发布）。取消调试后，从原标签页打开链接不会让新标签页重新进入调试（#1054）。Chrome 拒绝访问网址时，命令会停止，保留当前标签连接（#1013）。中继接收连接失败后仍会继续监听，原地址恢复后可重新连接。命令可以等待指定的个人资料恢复连接（#1019）。 贡献者 @afate123, @leeguooooo.</li>
         <li><strong>v1.7.15</strong>（2027-01-02）。新会话可用 <code>--no-tab-group</code> 让后台标签页不编组。扩展在本地记录这些标签页的网址和位置，用于识别 Chrome 恢复的标签页（#1052）。收到 HTTP 429 时停止切换适配器重试。企业 Chrome 用户可查看权限策略提示。首页按任务分流到中英文指南。 贡献者 @DeMonkeyCoder, @leeguooooo.</li>
         <li><strong>v1.7.14</strong>（2027-01-01）。请配合扩展 0.7.6 核对审批。<code>find</code> 也会检查购买和银行卡操作。跨站跳转时停止填写密码。需要项目配置指定程序时，先检查目录再加入 <code>trustedProjects</code>。限制浏览器工具、技能改写和手机审批权限。域名限制需要 <code>--launch</code>。Appium 仅监听本机。 贡献者 @zmievsa、@leeguooooo。</li>
