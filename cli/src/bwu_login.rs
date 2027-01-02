@@ -29,7 +29,7 @@ use crate::commands::ParseError;
 use crate::flags::Flags;
 
 const USAGE: &str =
-    "chrome-use auth login --bwu|--1password [--item <id|name>] [--passkey | --totp] [--no-submit] [--origin <origin> [--frame <origin>]] | --check";
+    "chrome-use auth login --bwu|--1password|--keytomo [--item <id|name>] [--passkey | --totp] [--no-submit] [--origin <origin> [--frame <origin>]] | --check";
 
 /// The password manager `auth login` takes the account from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,6 +38,9 @@ pub enum Manager {
     Bitwarden,
     /// `--1password`: the official 1Password CLI, `op`.
     OnePassword,
+    /// `--keytomo`: what the owner allowed in KeyTomo, asked by the daemon
+    /// itself ([`crate::native::keytomo`]); no child process is involved.
+    KeyTomo,
 }
 
 impl Manager {
@@ -47,6 +50,7 @@ impl Manager {
         match s.trim().to_ascii_lowercase().as_str() {
             "bwu" | "bitwarden" | "bitwarden-use" => Some(Self::Bitwarden),
             "1password" | "op" | "onepassword" => Some(Self::OnePassword),
+            "keytomo" => Some(Self::KeyTomo),
             _ => None,
         }
     }
@@ -105,6 +109,7 @@ impl Manager {
         match self {
             Self::Bitwarden => "--bwu",
             Self::OnePassword => "--1password",
+            Self::KeyTomo => "--keytomo",
         }
     }
 
@@ -112,6 +117,7 @@ impl Manager {
         match self {
             Self::Bitwarden => "Bitwarden",
             Self::OnePassword => "1Password",
+            Self::KeyTomo => "KeyTomo",
         }
     }
 
@@ -119,6 +125,7 @@ impl Manager {
         match self {
             Self::Bitwarden => "bwu",
             Self::OnePassword => "1password",
+            Self::KeyTomo => "keytomo",
         }
     }
 
@@ -134,6 +141,8 @@ impl Manager {
                 };
                 format!("{var}=op://{}/{id}/{field}", vault.unwrap_or_default())
             }
+            // Never put into an environment.
+            Self::KeyTomo => String::new(),
         }
     }
 
@@ -148,6 +157,7 @@ impl Manager {
                  through the 1Password app or OP_SERVICE_ACCOUNT_TOKEN: \
                  https://developer.1password.com/docs/cli/get-started/"
             }
+            Self::KeyTomo => "KeyTomo signs in through its own agent, not a command on PATH",
         }
     }
 
@@ -156,6 +166,7 @@ impl Manager {
         find_on_path(match self {
             Self::Bitwarden => &["bwu", "bitwarden-use"],
             Self::OnePassword => &["op"],
+            Self::KeyTomo => &[],
         })
     }
 
@@ -164,6 +175,7 @@ impl Manager {
         match self {
             Self::Bitwarden => "bwu-items.json",
             Self::OnePassword => "1password-items.json",
+            Self::KeyTomo => "keytomo-items.json",
         }
     }
 }
@@ -213,9 +225,14 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
         origin: None,
         frame: None,
     };
-    if args.contains(&"--bwu") && args.contains(&"--1password") {
+    if ["--bwu", "--1password", "--keytomo"]
+        .iter()
+        .filter(|m| args.contains(m))
+        .count()
+        > 1
+    {
         return Err(ParseError::InvalidValue {
-            message: "pick one of --bwu and --1password".to_string(),
+            message: "pick one of --bwu, --1password and --keytomo".to_string(),
             usage: USAGE,
         });
     }
@@ -224,6 +241,7 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
         match args[i] {
             "--bwu" => {}
             "--1password" => o.manager = Manager::OnePassword,
+            "--keytomo" => o.manager = Manager::KeyTomo,
             "--no-submit" => o.no_submit = true,
             "--passkey" => o.passkey = true,
             "--totp" => o.totp = true,
@@ -257,16 +275,26 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
         }
         i += 1;
     }
-    if o.passkey && o.manager == Manager::OnePassword {
+    if o.passkey && o.manager != Manager::Bitwarden {
         return Err(ParseError::InvalidValue {
-            message: "--passkey needs --bwu: 1Password cannot hand a passkey to chrome-use"
-                .to_string(),
+            message: format!(
+                "--passkey needs --bwu: {} cannot hand a passkey to chrome-use",
+                o.manager.label()
+            ),
             usage: USAGE,
         });
     }
     if o.passkey && o.no_submit {
         return Err(ParseError::InvalidValue {
             message: "--passkey has nothing to fill, so --no-submit would do nothing".to_string(),
+            usage: USAGE,
+        });
+    }
+    if o.manager == Manager::KeyTomo && (o.check || o.origin.is_some() || o.frame.is_some()) {
+        return Err(ParseError::InvalidValue {
+            message: "--check, --origin and --frame are not for --keytomo: the owner's permission \
+                      already names the site and the login"
+                .to_string(),
             usage: USAGE,
         });
     }
@@ -295,6 +323,9 @@ fn opts(args: &[&str]) -> Result<Opts, ParseError> {
 /// `login`).
 pub fn parse(args: &[&str], id: &str) -> Result<Value, ParseError> {
     let o = opts(args)?;
+    if o.manager == Manager::KeyTomo {
+        return Ok(keytomo_command(id, o.item, o.no_submit, o.totp));
+    }
     if std::env::var_os(CHILD).is_none() {
         return Ok(json!({
             "id": id, "action": "auth_login_bwu_probe", "manager": o.manager.name(),
@@ -385,6 +416,18 @@ fn given_values(
             message: "auth login: the password manager's values did not arrive".to_string(),
             usage: USAGE,
         })
+}
+
+/// The daemon asks KeyTomo's agent itself. `KEYTOMO_TASK` (a UUID) names the
+/// task a sign-in belongs to, `KEYTOMO_CALLER` the session shown to the owner.
+fn keytomo_command(id: &str, item: Option<String>, no_submit: bool, totp: bool) -> Value {
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    json!({
+        "id": id, "action": "auth_login_keytomo", "secret": true, "item": item,
+        "noSubmit": no_submit, "totpOnly": totp,
+        "task": env("KEYTOMO_TASK"), "caller": env("KEYTOMO_CALLER"),
+        "project": env("KEYTOMO_PROJECT"),
+    })
 }
 
 fn fail(flags: &Flags, msg: &str) -> i32 {
@@ -864,6 +907,7 @@ fn page_logins(flags: &Flags, manager: Manager) -> Result<PageLogins, String> {
             )?,
             &host,
         ),
+        Manager::KeyTomo => return Err(manager.missing().into()),
     };
     Ok(PageLogins {
         tool,
@@ -993,7 +1037,9 @@ fn prepare(
         // No probe: `op item get` would hand this process the item's values.
         // A Login item always has a username and a password field; a code
         // the item lacks makes `op run` fail, which is reported.
-        Manager::OnePassword => json!({ "username": "", "password": "", "code": "" }),
+        Manager::OnePassword | Manager::KeyTomo => {
+            json!({ "username": "", "password": "", "code": "" })
+        }
     };
     let mut steps: Option<Vec<String>> = item["autotype"].as_array().map(|a| {
         a.iter()
@@ -1189,6 +1235,7 @@ fn child_command(
             run.env(STDIN, "1").env_remove("OP_SERVICE_ACCOUNT_TOKEN");
             (run, Some(op_values(p)?))
         }
+        Manager::KeyTomo => return Err(p.manager.missing().to_string()),
     };
     run.args(child_args);
     run.env(CHILD, "1")
@@ -1249,6 +1296,7 @@ fn run_inner(flags: &Flags, cmd: &Value) -> Result<i32, String> {
             Manager::OnePassword => {
                 "the 1Password app asks for approval unless op signs in with a service account"
             }
+            Manager::KeyTomo => "allowed in KeyTomo",
         };
         eprintln!(
             "logging in to {} as vault item '{}' ({approval})",
@@ -1479,6 +1527,39 @@ fn retry_after_unknown_outcome(err: &str) -> bool {
 pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
     let mut out = json!({ "ok": false, "item": null, "error": null });
     let manager = Manager::configured();
+    if manager == Manager::KeyTomo {
+        // Once: the agent holds the site back until a sign-in was confirmed.
+        let answer = crate::connection::send_command(
+            crate::connection::internal(keytomo_command(
+                &crate::commands::gen_id(),
+                None,
+                false,
+                false,
+            )),
+            &flags.session,
+        );
+        match answer {
+            Ok(r) if r.success => {
+                let data = r.data.unwrap_or_default();
+                out["item"] = data["item"].clone();
+                if data["signedIn"] != true && data["alreadySignedIn"] != true {
+                    out["error"] = json!(data["next"]
+                        .as_str()
+                        .unwrap_or("the sign-in was not confirmed"));
+                    return out;
+                }
+            }
+            Ok(r) => {
+                out["error"] = json!(r.error);
+                return out;
+            }
+            Err(e) => {
+                out["error"] = json!(e);
+                return out;
+            }
+        }
+        return return_to_wall(flags, wall, out);
+    }
     let p = match prepare(flags, manager, None, false, false, false) {
         Ok(p) => p,
         Err(e) => {
@@ -1548,6 +1629,11 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
             }
         }
     }
+    with_login_dialogs(return_to_wall(flags, wall, out), dialogs)
+}
+
+/// Signed in: go back to the page the wall came up on.
+fn return_to_wall(flags: &Flags, wall: &Value, mut out: Value) -> Value {
     out["ok"] = json!(true);
     if let Some(back) = wall["returnTo"].as_str() {
         let resp = crate::connection::send_command(
@@ -1569,7 +1655,7 @@ pub fn auto_login(flags: &Flags, wall: &Value) -> Value {
             Err(e) => out["returnError"] = json!(e),
         }
     }
-    with_login_dialogs(out, dialogs)
+    out
 }
 
 /// `out` with the dialogs auto-login's sign-in reported, when there are any.
@@ -2297,6 +2383,19 @@ print(json.dumps({'success': True, 'data': {'signedIn': True, 'filled': ['userna
             "1password"
         );
         assert!(parse(&["--bwu", "--1password"], "1").is_err());
+        assert!(parse(&["--keytomo", "--bwu"], "1").is_err());
+        for flag in [
+            &["--passkey"][..],
+            &["--check"],
+            &["--origin", "https://a.example"],
+        ] {
+            let args: Vec<&str> = ["--keytomo"].iter().chain(flag).copied().collect();
+            assert!(parse(&args, "1").is_err(), "{args:?}");
+        }
+        let keytomo = parse(&["--keytomo", "--item", "x", "--no-submit"], "1").unwrap();
+        assert_eq!(keytomo["action"], "auth_login_keytomo");
+        assert_eq!(keytomo["item"], "x");
+        assert_eq!(keytomo["noSubmit"], true);
         assert!(parse(&["--1password", "--passkey"], "1").is_err());
 
         for (k, v) in [

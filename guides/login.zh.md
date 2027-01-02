@@ -67,7 +67,23 @@ chrome-use --session passkey-demo --launch snapshot -i
 
 `op` 照常登录：经 1Password App（可能弹窗确认），或用 `OP_SERVICE_ACCOUNT_TOKEN`。登录前不读取条目，所以 `_autotype` 只有 Bitwarden 支持；条目没有一次性密码字段时，会停在验证码那一步。1Password 不能交出 passkey，`--passkey` 只能配 `--bwu`。每个主机上次登录成功的条目记在 `~/.chrome-use/1password-items.json`，和 Bitwarden 的分开。
 
-登录墙和错误提示里用哪个密码管理器：先看 `AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password`，再看写了管理器名的 `AGENT_BROWSER_AUTO_LOGIN`，再看 `~/.chrome-use/config.json` 里的 `"auth": {"passwordManager": "1password"}` 和写了管理器名的 `auth.autoLogin`，都没有就用 Bitwarden。写了 `--bwu` 或 `--1password` 时总是用写明的那个。
+## 用 KeyTomo 登录
+
+试验功能：还没有独立的安全审查，先别用它放真密码。
+
+`chrome-use auth login --keytomo` 用本人在 KeyTomo 里授权过的账号登录，不需要有人守着。本人对一个条目和一个网站批准一次，在 Mac 上或配对过的手机上都行，可以只限这次、今天，或者以后都可以。到期或收回之前，chrome-use 可以在这个网站用它。只支持 macOS，而且要用 `install.sh` 或 Homebrew 默认安装的应用包：KeyTomo 不认裸程序（`AGENT_BROWSER_NO_APP_BUNDLE=1`）。
+
+- 守护进程直接向 KeyTomo 的本机代理要值。密码不进命令参数、环境变量、子进程和返回结果。正常流程里密码不经过 AI，但挡不住存心要偷的会话，见最后一段。
+- 网站和登录框所在的来源从浏览器读取，只认 https 页面。有几份授权时用 `--item <id|name>` 选。
+- 密码只填进这条命令自己新开的标签，地址和原来一样，之前跑过的脚本碰不到它。要点一下才弹出来的登录框用不了，请打开能直接看到登录框的地址。用过 `route`、启动脚本（包括 `--init-script` 和 `--enable`）或调试地址（`get cdp-url`、`inspect`）的会话不填，请换新会话。自带代理、另指定浏览器程序、忽略证书错误、加了额外扩展、带了不在无害名单里的 `--args` 的浏览器，以及通过调试地址接入的浏览器，也不填。`--bwu` 和 `--1password` 不做这些检查。
+- 已登录后又要求输入密码的页面和改密码的页面会拒绝。靠网址判断，可能有漏。
+- 只试一次。网站不接受密码时授权作废，要本人重新确认。没确认登录成功时，KeyTomo 会先停住这个网站（`held`）：重新申请后本人可以选再试一次，没人回答就一小时后恢复。`--no-submit` 也算没确认。
+
+支持 `--no-submit` 和 `--totp`，不支持 `--passkey`、`--check`、`--origin` 和 `--frame`。`KEYTOMO_TASK`（UUID）写明登录属于哪个任务，`KEYTOMO_PROJECT` 是申请授权时用的项目名，`KEYTOMO_CALLER` 是 KeyTomo 记录里显示的名字。后两个 KeyTomo 核实不了。被拒时输出 `keytomo <code>: …`，退出码和 `keytomo` 命令一致：10 没设置，12 没运行，20 没授权，21 到期，22 已收回，23 要重新确认，24 网站不符，26 次数用完，27 先停住了，40 这里不支持。
+
+挡不住的：同时调试这个浏览器的其他程序、事先动过手脚的浏览器资料目录、脚本留在网站自己的存储里又被网站执行的代码，以及登录之后会话在网站上做的事。用 `--totp` 时，动态码直接填在当前标签里。
+
+登录墙和错误提示里用哪个密码管理器：先看 `AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password|keytomo`，再看写了管理器名的 `AGENT_BROWSER_AUTO_LOGIN`，再看 `~/.chrome-use/config.json` 里的 `"auth": {"passwordManager": "1password"}` 和写了管理器名的 `auth.autoLogin`，都没有就用 Bitwarden。写了 `--bwu`、`--1password` 或 `--keytomo` 时总是用写明的那个。
 
 命令落到登录页，或者 `site` 适配器发现站点没登录（返回 `loginRequired: true`，或运行失败且请求拿到过 HTTP 401）时，会输出 `login wall: …`，`--json` 里带 `loginWall`。
 某个站点第一次遇到登录墙时，chrome-use 会问要不要用密码库登录：这次登录、以后这个站点都自动登录、不登录也不再问（终端里直接提问；agent 调用时 `loginWall.ask` 里给出问题和每个选项对应的命令，由 agent 转问你）。选了「以后都自动登录」后会自己登录，并把没登录的适配器命令重跑一次。`chrome-use auth autologin status` 查看，`auth autologin off <host>` 撤销。

@@ -93,7 +93,7 @@ Add this entry to your client's MCP configuration. The client must be able to ru
 | Choose a profile or skip groups with `--no-tab-group` | Run `chrome-use browsers` · [Profiles and sessions](guides/chrome.md) |
 | Connect an agent or record a workflow | [Agent setup](guides/agents.md) · [Teach by demonstration](https://chrome-use.leeguoo.com/en/teach.html) |
 | Read pages, fill forms or capture screenshots | [CLI examples](guides/commands.md) · [Command reference](https://chrome-use.leeguoo.com/en/commands.html) |
-| Sign in with Bitwarden or 1Password | [Login and credentials](guides/login.md) |
+| Use Bitwarden, 1Password or experimental KeyTomo | [Login and credentials](guides/login.md) |
 | Resolve a relay disconnect or `debugger_url_denied` | Run `chrome-use status` · [Troubleshooting](https://chrome-use.leeguoo.com/en/troubleshooting.html) |
 
 [Managed Chrome permissions](https://chrome-use.leeguoo.com/en/troubleshooting.html) · [Handling HTTP 429](https://chrome-use.leeguoo.com/en/site-adapters.html)

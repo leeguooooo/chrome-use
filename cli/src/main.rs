@@ -5570,7 +5570,14 @@ fn main() {
                 exit(if pass { 0 } else { 1 });
             }
             if !success {
-                exit(1);
+                // `auth login --keytomo` says why with `keytomo`'s own codes.
+                exit(
+                    resp.error
+                        .as_deref()
+                        .filter(|_| action == Some("auth_login_keytomo"))
+                        .and_then(native::keytomo::exit_code)
+                        .unwrap_or(1),
+                );
             }
             // A per-site gate (#781) did not run the action: exit non-zero so
             // `a && b` chains stop here instead of acting on a page the first

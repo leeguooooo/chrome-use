@@ -53,6 +53,10 @@ pub struct FilledSecret {
 #[derive(Default)]
 pub struct LoginGuard {
     records: Vec<FilledSecret>,
+    /// This session answers requests itself, adds code to new pages or handed
+    /// out a way to debug them: a tab it opens is not proof of what the site
+    /// sent.
+    rewrites: bool,
     /// Events queued before the page was seen to be replaced are being read.
     pub draining: bool,
 }
@@ -80,6 +84,24 @@ enum Held {
 }
 
 impl LoginGuard {
+    /// This session was started with code for every page it opens.
+    pub fn rewrites_pages(&mut self) {
+        self.rewrites = true;
+    }
+
+    /// Remember an `action` after which even a new tab is not the site's own.
+    pub fn note(&mut self, action: &str) {
+        self.rewrites |= matches!(
+            action,
+            "route" | "addinitscript" | "cdp_url" | "inspect" | "tab_inspect" | "extension_call"
+        );
+    }
+
+    /// Whether this session could change or read a tab it opens from now on.
+    pub fn reaches_new_tabs(&self) -> bool {
+        self.rewrites
+    }
+
     pub fn add(&mut self, record: FilledSecret) {
         if self.records.len() >= MAX_RECORDS {
             let i = self.records.iter().position(|r| !r.open).unwrap_or(0);
@@ -435,6 +457,22 @@ mod tests {
     }
 
     #[test]
+    fn what_reaches_new_tabs_is_remembered() {
+        for (action, reaches) in [
+            ("evaluate", false),
+            ("snapshot", false),
+            ("route", true),
+            ("addinitscript", true),
+            ("cdp_url", true),
+        ] {
+            let mut guard = LoginGuard::default();
+            guard.note(action);
+            guard.note("unroute");
+            assert_eq!(guard.reaches_new_tabs(), reaches, "{action}");
+        }
+    }
+
+    #[test]
     fn refuses_readers_on_the_login_tab_only() {
         let mut guard = LoginGuard::default();
         guard.add(record("T1", true));
@@ -742,6 +780,7 @@ mod tests {
         "auth_save",
         "auth_login",
         "auth_login_bwu",
+        "auth_login_keytomo",
         "auth_list",
         "auth_delete",
         "auth_show",

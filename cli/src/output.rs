@@ -865,7 +865,9 @@ fn print_response_body(resp: &Response, action: Option<&str>, opts: &OutputOptio
             println!("{} Device emulation off: metrics, user-agent and touch overrides cleared (native viewport {}x{})", color::success_indicator(), data["width"], data["height"]);
             return;
         }
-        if action == Some("auth_login_bwu") && data["confirmation_required"] != true {
+        if matches!(action, Some("auth_login_bwu" | "auth_login_keytomo"))
+            && data["confirmation_required"] != true
+        {
             let (ok, message) = bwu_login_message(data);
             println!(
                 "{} {}",
@@ -5806,6 +5808,7 @@ Subcommands:
   login <name>             Login using saved credentials (waits for form fields)
   login --bwu [opts]        Login on the current page from your Bitwarden vault
   login --1password [opts]  Login on the current page from your 1Password vault
+  login --keytomo [opts]    Login with an account the owner allowed in KeyTomo (macOS)
   list                     List saved profiles (names and URLs only)
   show <name>              Show profile metadata (no passwords)
   delete <name>            Delete a saved profile
@@ -5842,6 +5845,14 @@ Bitwarden Login Options:
                            on PATH (`op item list`, `op inject`). Same options
                            except --passkey (1Password cannot hand out passkeys;
                            keep those in Bitwarden) and _autotype
+  --keytomo                Experimental, not independently reviewed: do not use
+                           it with real passwords yet.
+                           Use what the owner allowed for this site in KeyTomo;
+                           no prompt. Takes --item, --totp and --no-submit.
+                           Tried once: a refused password withdraws the
+                           permission. Refusals read `keytomo <code>: …` and
+                           exit with keytomo's own status (20 no permission,
+                           21 expired, 23 confirm again, 26 used up, 27 held)
   --passkey                Sign in with a vault passkey in --launch mode (bwu 0.9.0+)
   --totp                   Only fill/submit the current authenticator challenge;
                            read no username/password; ignore _autotype
@@ -5883,16 +5894,19 @@ Auto-login decisions (per site, ~/.chrome-use/autologin.json):
                                      (a signed-out site adapter is run once more)
   auth autologin never <host>        Don't sign in and don't ask
   auth autologin off <host>|--all    Forget: ask again next time
-  AGENT_BROWSER_AUTO_LOGIN=bwu|1password|ask|off overrides them; "auth":
+  AGENT_BROWSER_AUTO_LOGIN=bwu|1password|keytomo|ask|off overrides them; "auth":
   {"autoLogin": "bwu"} in ~/.chrome-use/config.json counts as `always --all`.
   Which password manager login walls use, and which flag hints name:
-  AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password, else an AGENT_BROWSER_AUTO_LOGIN
-  that names one, else "auth": {"passwordManager": "1password"} in config.json,
+  AGENT_BROWSER_PASSWORD_MANAGER=bwu|1password|keytomo, else an
+  AGENT_BROWSER_AUTO_LOGIN that names one, else "auth": {"passwordManager": "1password"} in config.json,
   else an auth.autoLogin that names one, else Bitwarden.
 
 Login behavior:
   auth login waits for form selectors to appear before filling/clicking.
-  After --bwu or --1password typed the password, scripts and raw reads of
+  With --keytomo the password is typed only into a new tab the command opens at
+  the same address; a session that used route, an init script or a debugging
+  address is refused.
+  After --bwu, --1password or --keytomo typed it, scripts and raw reads of
   that tab are refused (login_guard) until the field is gone, and screenshots
   while the page shows the password in plain text.
   Selector wait timeout follows the default action timeout.
@@ -5913,6 +5927,7 @@ Examples:
   chrome-use auth login --bwu
   chrome-use auth login --bwu --totp --item <id>
   chrome-use auth login --1password
+  chrome-use auth login --keytomo
   chrome-use --session passkey-demo --launch open https://github.com/login
   chrome-use --session passkey-demo --launch auth login --bwu --item github.com --passkey
   chrome-use auth list
@@ -7820,6 +7835,7 @@ Auth Vault:
   auth login <name> [opts]   Login using saved credentials (--no-navigate: fill the open page)
   auth login --bwu [opts]    Bitwarden login (--item, --passkey, --totp, --no-submit)
   auth login --1password     1Password login (same options except --passkey)
+  auth login --keytomo       Login with an account allowed in KeyTomo (macOS)
   auth list                  List saved auth profiles
   auth show <name>           Show auth profile metadata
   auth delete <name>         Delete auth profile
@@ -8272,7 +8288,10 @@ Environment:
   AGENT_BROWSER_IGNORE_HTTPS_ERRORS Ignore HTTPS certificate errors
   AGENT_BROWSER_PROVIDER         Browser provider (ios, browserbase, kernel, browseruse, browserless, agentcore)
   AGENT_BROWSER_AUTO_CONNECT     Auto-discover and connect to running Chrome
-  AGENT_BROWSER_PASSWORD_MANAGER Password manager for login walls and hints (bwu, 1password)
+  AGENT_BROWSER_PASSWORD_MANAGER Password manager for login walls and hints (bwu, 1password, keytomo)
+  KEYTOMO_TASK                   Task (UUID) an `auth login --keytomo` belongs to
+  KEYTOMO_PROJECT                Project its permission was asked for
+  KEYTOMO_CALLER                 Name KeyTomo's log shows for it
   AGENT_BROWSER_ALLOW_FILE_ACCESS Allow file:// URLs to access local files
   AGENT_BROWSER_HIDE_SCROLLBARS  Hide scrollbars in headless Chromium screenshots (default: true)
   AGENT_BROWSER_COLOR_SCHEME     Color scheme preference (dark, light, no-preference)
