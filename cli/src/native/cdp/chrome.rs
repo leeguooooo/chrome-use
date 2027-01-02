@@ -184,6 +184,17 @@ pub fn launches_headless(options: &LaunchOptions) -> bool {
     launch_headless() && options.extensions.as_ref().is_none_or(Vec::is_empty)
 }
 
+/// Whether a launched Chrome gets `--disable-background-networking`.
+///
+/// The switch also stops Chrome from downloading policy-installed extensions.
+/// With our own force-install policy on the machine, a fresh launched profile
+/// then never receives the extension, and adding it by hand from the Web Store
+/// fails with "blocked by the administrator". So a headed launch leaves the
+/// switch out when that policy is active. Headless has no window to add it in.
+fn disables_background_networking(headless: bool, policy_installed: bool) -> bool {
+    headless || !policy_installed
+}
+
 /// Decide the `--force-webrtc-ip-handling-policy` value, if any, for a launched
 /// Chrome. Returns `None` to leave WebRTC at Chrome's default behavior.
 fn webrtc_ip_handling_policy(has_proxy: bool) -> Option<&'static str> {
@@ -261,13 +272,13 @@ fn build_chrome_args(options: &LaunchOptions) -> Result<ChromeArgs, String> {
         "--disable-blink-features=AutomationControlled".to_string(),
         "--use-gl=angle".to_string(),
         "--use-angle=default".to_string(),
-        "--disable-background-networking".to_string(),
         "--disable-backgrounding-occluded-windows".to_string(),
         // No `--disable-component-update`: it keeps Google Chrome from
         // registering its bundled Widevine CDM, so `requestMediaKeySystemAccess`
         // fails where every real Chrome succeeds (Clearcote's
         // `widevine-vs-chrome-branding`). Background traffic stays off through
-        // `--disable-background-networking`.
+        // `--disable-background-networking`, except as noted on
+        // `disables_background_networking`.
         "--disable-default-apps".to_string(),
         "--disable-hang-monitor".to_string(),
         "--disable-prompt-on-repost".to_string(),
@@ -276,6 +287,13 @@ fn build_chrome_args(options: &LaunchOptions) -> Result<ChromeArgs, String> {
         "--enable-features=NetworkService,NetworkServiceInProcess".to_string(),
         "--metrics-recording-only".to_string(),
     ];
+
+    if disables_background_networking(
+        launch_headless(),
+        crate::connect::extension_is_policy_installed(),
+    ) {
+        args.push("--disable-background-networking".to_string());
+    }
 
     if !options.use_real_keychain {
         args.push("--password-store=basic".to_string());
@@ -2004,13 +2022,32 @@ mod tests {
             .args
             .iter()
             .any(|a| a == "--disable-component-update"));
-        assert!(result
-            .args
-            .iter()
-            .any(|a| a == "--disable-background-networking"));
         if let Some(dir) = result.temp_user_data_dir {
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn background_networking_stays_on_only_for_a_headed_policy_install() {
+        assert!(!disables_background_networking(false, true));
+        assert!(disables_background_networking(false, false));
+        assert!(disables_background_networking(true, true));
+        assert!(disables_background_networking(true, false));
+    }
+
+    #[test]
+    fn launch_args_follow_the_background_networking_decision() {
+        let g = EnvGuard::new(&["AGENT_BROWSER_ALLOW_HEADLESS"]);
+        g.remove("AGENT_BROWSER_ALLOW_HEADLESS");
+        let has_switch =
+            |args: &[String]| args.iter().any(|a| a == "--disable-background-networking");
+        // Depends on the machine: the policy is present on some and not on others.
+        assert_eq!(
+            has_switch(&launch_args_for_test(&LaunchOptions::default())),
+            !crate::connect::extension_is_policy_installed()
+        );
+        g.set("AGENT_BROWSER_ALLOW_HEADLESS", "1");
+        assert!(has_switch(&launch_args_for_test(&LaunchOptions::default())));
     }
 
     #[test]

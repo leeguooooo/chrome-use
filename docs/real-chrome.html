@@ -284,6 +284,8 @@
         <code>--launch</code> 会开一个<strong>隔离的空白测试 profile</strong>——没有 cookie、没有登录、没有扩展
         （所以扩展 relay 路径是关闭的）。它的窗口在 Chrome 的 profile 菜单里标为
         <code>chrome-use (&lt;session&gt;)</code>，让盯着桌面的人一眼看出这个窗口属于哪个 session。
+        装了强制安装描述文件的机器是例外：Chrome 会在有窗口的启动里自动装上 chrome-use 扩展，
+        session 仍然直接驱动这个窗口，不走 relay。
         如果一个 launched session 需要更多东西：
       </p>
 

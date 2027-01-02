@@ -76,7 +76,9 @@ isolated browser is fine.
 `--launch` opens an **isolated, empty test profile** — no cookies, no login, no
 extensions (so the extension-relay path is off). Its window is labelled
 `chrome-use (<session>)` in Chrome's profile menu so a human watching the
-desktop knows which session owns it. If a launched session needs more:
+desktop knows which session owns it. With the force-install profile approved,
+Chrome also installs the chrome-use extension in a headed launch; the session still drives
+the window directly, not through the relay. If a launched session needs more:
 
 - **Real cookies / login / extensions** → drop `--launch`, use `--profile auto`
   (reuses the user's real Chrome profile), or set `AGENT_BROWSER_PROFILE=auto`
