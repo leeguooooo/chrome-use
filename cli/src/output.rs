@@ -6659,7 +6659,10 @@ Defaults (~/.chrome-use/config.json):
   On a session's first connect without --browser: the first route matching the
   first `open` URL, then a ChooseBrowser rule, then "default". With multiple
   connected profiles and no match, choose --browser before starting a session.
-  Existing sessions keep their binding.
+  Existing sessions keep their binding. A selected installed profile in running
+  Chrome can wait up to 35s for its relay. AGENT_BROWSER_RELAY_REVIVE_SECS=0
+  skips this wait. A debugger_url_denied error requires checking the page
+  address. Reattaching cannot grant Chrome permission to read the URL.
   The choice is printed once: `profile: Davian (Profile 14, …) — <rule>`.
 
 ChooseBrowser rules are binding (macOS, when that app is installed):

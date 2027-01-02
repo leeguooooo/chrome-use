@@ -522,6 +522,58 @@ pub fn resolve_connected_in(rows: &[ProfileRow], selector: &str) -> Result<usize
     }
 }
 
+/// Allow a selected profile's extension to wake before refusing a command.
+/// Inventory and diagnostics still return immediately. Never open a window
+/// or substitute another profile that starts matching the same selector.
+pub(crate) fn resolve_for_command(selector: &str) -> Result<ProfileRow, String> {
+    let rows = load_rows();
+    let first = &rows[resolve_in(&rows, selector)?];
+    if first.connected() {
+        return Ok(first.clone());
+    }
+    if !first.has_extension
+        || first.extension_disabled
+        || first.dir.is_none()
+        || first.root.is_none()
+        || std::env::var_os("AGENT_BROWSER_NO_AUTO_RECONNECT").is_some()
+        || !connect::host_installed()
+        || connect::chrome_process() != connect::ChromeProcess::Running
+    {
+        return Err(not_connected_message(selector, first));
+    }
+    let secs = std::env::var("AGENT_BROWSER_RELAY_REVIVE_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(35)
+        .min(35);
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    wait_for_selected_profile(first, selector, || {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        std::thread::sleep(left.min(Duration::from_secs(1)));
+        Some(load_rows())
+    })
+}
+
+fn wait_for_selected_profile(
+    first: &ProfileRow,
+    selector: &str,
+    mut next: impl FnMut() -> Option<Vec<ProfileRow>>,
+) -> Result<ProfileRow, String> {
+    while let Some(rows) = next() {
+        let row = &rows[resolve_in(&rows, selector)?];
+        if !first.same_profile(row) {
+            return Err("Chrome profile selection changed during reconnect. Check `chrome-use browsers` before retrying.".into());
+        }
+        if row.connected() {
+            return Ok(row.clone());
+        }
+        if row.extension_disabled || !row.has_extension {
+            return Err(not_connected_message(selector, row));
+        }
+    }
+    Err(not_connected_message(selector, first))
+}
+
 pub fn resolve_connected(selector: &str) -> Result<ProfileRow, String> {
     let rows = load_rows();
     resolve_connected_in(&rows, selector).map(|i| rows[i].clone())
@@ -2082,6 +2134,30 @@ mod tests {
             match_selector(&r, "@gmail.com"),
             Match::Ambiguous(vec![0, 1, 2, 3, 4])
         );
+    }
+
+    #[test]
+    fn selected_relay_can_wake_but_another_profile_cannot_replace_it() {
+        let mut original = rows()[4].clone();
+        original.has_extension = true;
+        let mut awake = original.clone();
+        awake.ws = Some("ws://localhost:1234/relay".into());
+        let mut updates = [vec![original.clone()], vec![awake.clone()]].into_iter();
+        assert_eq!(
+            wait_for_selected_profile(&original, "dora", || updates.next()).unwrap(),
+            awake
+        );
+        let mut other = awake.clone();
+        other.root = Some("/other".into());
+        assert!(
+            wait_for_selected_profile(&original, "dora", || Some(vec![other.clone()])).is_err()
+        );
+        assert!(wait_for_selected_profile(&original, "dora", || None).is_err());
+        assert!(wait_for_selected_profile(&original, "dora", || Some(vec![
+            awake.clone(),
+            other.clone()
+        ]))
+        .is_err());
     }
 
     #[test]

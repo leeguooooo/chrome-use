@@ -1,8 +1,19 @@
+// A browser permission decision can concern a child frame. Report only
+// the scheme, since a custom URL can carry private data in any other part.
+export function debuggerUrlDenial(error) {
+  const match = /Cannot access contents of url ["']([a-z][a-z0-9+.-]*:)[^"']*["']\. Extension manifest must request permission to access this host/i.exec(String(error?.message || error))
+  if (!match) return null
+  return new Error(
+    `debugger_url_denied: Chrome denied access to a ${match[1]} URL in this tab. ` +
+    'Reattaching cannot grant access. Preserve any unsaved work. Check the address bar and open the intended HTTPS page in a separate tab.'
+  )
+}
+
 // Chrome may reject an entire web tab when it contains another extension's
 // protected frame. Reattaching the same tab does not change that access decision.
 export function isDebuggerAccessDenied(error) {
   const message = String(error?.message || error)
-  return /Cannot access a chrome-extension:\/\/ URL of (?:a )?different extension/i.test(message)
+  return !!debuggerUrlDenial(message) || /Cannot access a chrome-extension:\/\/ URL of (?:a )?different extension/i.test(message)
 }
 
 // webNavigation.getAllFrames omits another extension's frame, but
@@ -19,6 +30,8 @@ export function foreignFrameExtensions(targets, ownId) {
 }
 
 export function debuggerAccessError(error, extensionIds = []) {
+  const denied = debuggerUrlDenial(error)
+  if (denied) return denied
   const culprits = extensionIds.length
     ? `Frames of other extensions open in this browser: ${extensionIds
       .map(id => `${id} (chrome://extensions/?id=${id})`).join(', ')}; these are browser-wide candidates, ` +

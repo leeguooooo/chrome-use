@@ -4682,7 +4682,7 @@ async fn bound_relay_endpoint_by(
 /// after a restart the profile's record can still name the dead host's
 /// address until the new host writes its own. A connect that address refuses
 /// is not the answer: the record is read again until it names a different
-/// address, for as long as a restarted host takes to come back
+/// address or the same listener accepts connections again, for as long as a restarted host takes to come back
 /// ([`relay_restart_budget`]).
 /// Only the bound profile's own endpoint is ever tried, and anything
 /// ambiguous is refused as in [`bound_relay_endpoint`].
@@ -4700,8 +4700,16 @@ async fn connect_bound_relay(profile_id: &str, launch: bool) -> Result<BrowserMa
                          and no new relay endpoint appeared for it: {err}"
                     ));
                 }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                continue;
+                // A temporary refusal need not come with a new address. Only
+                // retry the handshake after a TCP probe and a fresh pin check.
+                if !crate::connect::relay_tcp_live(&ws).await {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
+                let current = bound_relay_endpoint_by(profile_id, deadline).await?;
+                if !same_ws_endpoint(&current, &ws) {
+                    continue;
+                }
             }
         }
         match BrowserManager::connect_cdp(&ws).await {

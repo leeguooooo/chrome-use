@@ -521,7 +521,7 @@ fn session_command_route(sub: Option<&str>) -> SessionCommandRoute {
 /// relay endpoint, or stop with the reason — the user wrote that rule, so a
 /// silent fallback to another profile would be the wrong account (#437).
 fn configured_profile_ws(selector: &str, why: &str) -> String {
-    match profiles::resolve_connected(selector) {
+    match profiles::resolve_for_command(selector) {
         Ok(row) => row.ws.unwrap_or_default(),
         Err(msg) => {
             eprintln!(
@@ -1644,6 +1644,19 @@ fn run_tabs_cleanup(flags: &flags::Flags, rest: &[String]) {
     }
 }
 
+/// A stale relay file can outlive its listener. A definite refusal should
+/// enter the normal reconnect wait rather than bypass it. Keep uncertain
+/// probes on the ordinary connection path; never launch based on a timeout.
+fn relay_available_for_recovery(target: Option<&str>) -> bool {
+    connect::relay_url_for_selector_or_default(target)
+        .ok()
+        .flatten()
+        .is_some_and(|url| {
+            connect::relay_endpoint_accepts_within(&url, std::time::Duration::from_millis(300))
+                != Some(false)
+        })
+}
+
 /// Wait up to 45s for the relay of `target_browser` to come up, polling every
 /// `poll`. With `check_closed`, a running Chrome's unlisted extension profile
 /// is observed for 20s before requesting a window, allowing a recent
@@ -1657,12 +1670,7 @@ fn wait_for_relay(
     poll: std::time::Duration,
     check_closed: bool,
 ) -> Option<(connect::ChromeProfileInfo, bool)> {
-    let relay_down = || {
-        connect::relay_url_for_selector_or_default(target_browser)
-            .ok()
-            .flatten()
-            .is_none()
-    };
+    let relay_down = || !relay_available_for_recovery(target_browser);
     let started = std::time::Instant::now();
     let mut recovery = profile_recovery::Recovery::new(check_closed);
     loop {
@@ -3789,9 +3797,10 @@ fn main() {
     if is_close {
         // Nothing to choose: see `is_close`.
     } else if let Some(sel) = browser_selector.as_ref() {
-        match connect::relay_profile_for_browser(sel) {
-            Ok((_, email, url)) => {
-                browser_email = email;
+        match profiles::resolve_for_command(sel) {
+            Ok(row) => {
+                let url = row.ws.expect("connected profile has an endpoint");
+                browser_email = row.relay_email.or(row.email);
                 let why = if flags.browser.is_some() {
                     "--browser"
                 } else {
@@ -4318,10 +4327,24 @@ fn main() {
     // relay is not theirs to wait for or to fail on.
     let explicit_endpoint = cmd.get("cdpPort").is_some() || cmd.get("cdpUrl").is_some();
     let target_browser = flags.browser.as_deref().or(flags.profile.as_deref());
-    let relay_target_up = connect::relay_url_for_selector_or_default(target_browser)
-        .ok()
-        .flatten()
-        .is_some();
+    // Passive commands and a live daemon need no extra connection.
+    let relay_target_up = if first_attach
+        && flags.auto_connect
+        && flags.cdp.is_none()
+        && heal_relay
+        && !flags.force_launch
+        && !explicit_endpoint
+        && flags.provider.is_none()
+        && bound_relay_profile.is_none()
+        && connect::host_installed()
+    {
+        relay_available_for_recovery(target_browser)
+    } else {
+        connect::relay_url_for_selector_or_default(target_browser)
+            .ok()
+            .flatten()
+            .is_some()
+    };
     // The relay is down and Chrome has the extension disabled: nothing this
     // command could wait for will bring it up, so say why now instead of
     // sitting through the reconnect waits below and the daemon's own (which
@@ -4378,10 +4401,7 @@ fn main() {
                 exit(1);
             }
         };
-        if connect::relay_url_for_selector_or_default(target_browser)
-            .ok()
-            .flatten()
-            .is_none()
+        if !relay_available_for_recovery(target_browser)
             && !connection::probe_daemon_healthy(&flags.session, std::time::Duration::from_secs(3))
         {
             // A running daemon skipped the check above; the relay is still
@@ -4461,11 +4481,7 @@ fn main() {
             // Still down after that wait: the daemon would only wait for the
             // same relay again (about a minute more) before failing with the
             // same advice. Fail now, saying what was waited for.
-            if connect::relay_url_for_selector_or_default(target_browser)
-                .ok()
-                .flatten()
-                .is_none()
-            {
+            if !relay_available_for_recovery(target_browser) {
                 let message = relay_never_came_up_message(started_wait.elapsed().as_secs());
                 if flags.json {
                     print_json_error(message);
