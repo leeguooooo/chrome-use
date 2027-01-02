@@ -1865,16 +1865,24 @@ pub fn clean_args(args: &[String]) -> Vec<String> {
 
     // ChooseBrowser switches are parsed globally but can also be literal
     // positionals elsewhere (e.g. batch "fill #editor --remember"). Strip
-    // them only for session name and only before the option boundary.
+    // them, before the option boundary, for session name and for the
+    // commands that open a url, where they are always switches. Written
+    // before the command, they are switches for every command.
     let is_switch = |arg: &str| matches!(arg, "--no-choosebrowser" | "--remember");
-    let naming = result
+    let mut command = result
         .iter()
         .map(String::as_str)
-        .filter(|arg| !is_switch(arg))
-        .take(2)
-        .eq(["session", "name"]);
+        .filter(|arg| !is_switch(arg));
+    let naming = match command.next() {
+        Some("session") => command.next() == Some("name"),
+        Some("open" | "goto" | "navigate" | "tab") => true,
+        _ => false,
+    };
     if naming {
         result.retain(|arg| !is_switch(arg));
+    } else {
+        let leading = result.iter().take_while(|arg| is_switch(arg)).count();
+        result.drain(..leading);
     }
 
     if i < args.len() {
@@ -2106,6 +2114,33 @@ mod tests {
             )),
             args("session name true -- --remember")
         );
+    }
+
+    #[test]
+    fn choosebrowser_switches_are_stripped_where_they_cannot_be_text() {
+        for (line, clean) in [
+            ("--remember open https://a.test", "open https://a.test"),
+            (
+                "open https://a.test --no-choosebrowser",
+                "open https://a.test",
+            ),
+            (
+                "tab new https://a.test --remember",
+                "tab new https://a.test",
+            ),
+            ("goto https://a.test --remember", "goto https://a.test"),
+            // Literal text after the command stays.
+            (
+                "--remember fill #editor --remember",
+                "fill #editor --remember",
+            ),
+            (
+                "type #editor --no-choosebrowser",
+                "type #editor --no-choosebrowser",
+            ),
+        ] {
+            assert_eq!(clean_args(&args(line)), args(clean), "{line}");
+        }
     }
 
     #[test]
