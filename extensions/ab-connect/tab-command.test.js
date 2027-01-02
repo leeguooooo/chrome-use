@@ -516,3 +516,40 @@ test('background reset on a detached target fails once without replacement recov
   assert.deepEqual(f.detached, [])
   assert.deepEqual(f.recovered, [])
 })
+
+test('a URL permission denial preserves the tab and does not expose the URL (#1013)', async () => {
+  const denied = new Error('Cannot access contents of url "bytedance://dispatch_message/o\'neil?private=1". Extension manifest must request permission to access this host.')
+  for (const child of [undefined, 'child-frame']) {
+    const f = fixture(denied)
+    await assert.rejects(sendTabCommand(7, 'DOM.enable', {}, child, f.deps), error => {
+      assert.match(error.message, /^debugger_url_denied:.*bytedance:/)
+      assert.doesNotMatch(error.message, /private=1|dispatch_message|autofill/)
+      return true
+    })
+    assert.equal(f.sent.length, 1)
+    assert.deepEqual(f.detached, [])
+    assert.deepEqual(f.recovered, [])
+  }
+})
+
+test('reset refusal is redacted before caching and never dispatches', async () => {
+  const { createAttachmentHealth } = await import('./tab-command.js')
+  const health = createAttachmentHealth()
+  health.mark(7)
+  let attempts = 0
+  const deps = {
+    health,
+    detachDebugger: async () => {},
+    detachTab() {},
+    async attachTab() {
+      attempts++
+      throw new Error('Cannot access contents of url "app://secret/". Extension manifest must request permission to access this host.')
+    },
+    sendCommand() { assert.fail('unexpected dispatch') },
+  }
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(sendTabCommand(7, 'DOM.enable', {}, undefined, deps), e =>
+      e.message.startsWith('debugger_url_denied:') && !e.message.includes('secret'))
+  }
+  assert.equal(attempts, 1)
+})

@@ -53,6 +53,10 @@ impl Fake {
 
     /// Serve the browser on a new port until this listener is retired.
     fn listen(&self) -> String {
+        self.listen_after(Duration::ZERO)
+    }
+
+    fn listen_after(&self, delay: Duration) -> String {
         let retired = Arc::new(AtomicBool::new(false));
         *self.retired.lock().unwrap() = retired.clone();
         let shared = self.clone();
@@ -64,12 +68,18 @@ impl Fake {
                 .build()
                 .unwrap();
             rt.block_on(async move {
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                let port = listener.local_addr().unwrap().port();
-                tx.send(format!(
-                    "ws://127.0.0.1:{port}/devtools/browser/relay-{port}"
-                ))
-                .unwrap();
+                let socket = tokio::net::TcpSocket::new_v4().unwrap();
+                socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+                let port = socket.local_addr().unwrap().port();
+                let url = format!("ws://127.0.0.1:{port}/devtools/browser/relay-{port}");
+                if !delay.is_zero() {
+                    tx.send(url.clone()).unwrap();
+                    tokio::time::sleep(delay).await;
+                }
+                let listener = socket.listen(128).unwrap();
+                if delay.is_zero() {
+                    tx.send(url).unwrap();
+                }
                 while !retired.load(Ordering::SeqCst) {
                     let accepted =
                         tokio::time::timeout(Duration::from_millis(50), listener.accept()).await;
@@ -467,6 +477,23 @@ fn first_browser_command_after_a_relay_restart_waits_out_the_stale_endpoint() {
     assert_eq!(r["data"]["reused"], true, "{r}");
     let r = ref_probe(&d, &button);
     assert!(!lost_ref(&r), "{r}");
+}
+
+/// A short refusal can clear without a change in the published endpoint.
+#[test]
+fn a_relay_listener_can_return_on_the_same_address() {
+    let (fake, ws) = Fake::start();
+    let d = Daemon::start_bound("rb-same", &ws, 8);
+    let button = bound_session_with_refs(&d, &ws);
+    fake.retired.lock().unwrap().store(true, Ordering::SeqCst);
+    fake.browser.lock().unwrap().generation += 1;
+    std::thread::sleep(Duration::from_millis(300));
+    let endpoint = fake.listen_after(Duration::from_millis(1500));
+    write_profile_endpoint(d.relay(), PROFILE, &endpoint);
+    let reply = d.launch(&endpoint);
+    assert_eq!(reply["success"], true, "{reply}");
+    assert_same_ids(&d);
+    assert!(!lost_ref(&ref_probe(&d, &button)));
 }
 
 /// The other order from the issue: the new host's record is already written,

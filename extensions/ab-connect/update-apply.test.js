@@ -1,3 +1,4 @@
+import { debuggerUrlDenial } from './debugger-access.js'
 // #524: a downloaded update used to wait for "no attached tab", which a
 // long-lived driven tab never gives, so a Chrome sat on an old build for good.
 // Pure rules first, then the real background.js handlers in a vm with a fake
@@ -122,6 +123,7 @@ function worker({ tabs = [], storage = {} } = {}) {
     return Promise.resolve({})
   }
   const context = {
+    debuggerUrlDenial,
     console,
     Promise,
     Map,

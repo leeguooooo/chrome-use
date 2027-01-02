@@ -7,6 +7,121 @@ import { idleDetachMsFrom, rememberReplayable, selectIdleTabs } from './idle-det
 
 const background = readFileSync(new URL('./background.js', import.meta.url), 'utf8')
 
+// Exercise both listeners. A popup that is still loading gets a second
+// opportunity to attach when Chrome reports status=complete.
+function popupWorker(owned, entry, duringQuery = () => {}) {
+  const calls = []
+  const tabs = new Map(entry ? [[1, entry]] : [])
+  let created, updated, detached, pending, retry
+  const context = {
+    tabs, ownedTabs: new Set(owned ? [1] : []), agentPopups: new Set(),
+    port: {}, SKIP_URL: /^chrome:/, tabGrants: new Map(),
+    releasedTabs: new Set(), nativeDuplicateTabs: new Set(),
+    attachmentHealth: { isRecovering: () => false },
+    detachTab: id => tabs.delete(id),
+    reattachable: () => true,
+    setTimeout: fn => { retry = fn },
+    whenReady: fn => { pending = fn() },
+    isNativeDuplicateLifecycleEvent: async () => false,
+    loadAgentPopups: async () => {},
+    isVerifiedAgentPopup: () => false, agentTabPredicate: () => () => false,
+    eligible: () => true,
+    attachTab: async id => { calls.push(id) },
+    chrome: {
+      debugger: { onDetach: { addListener: fn => { detached = fn } } },
+      tabs: {
+        get: async id => ({ id }),
+        onCreated: { addListener: fn => { created = fn } },
+        onUpdated: { addListener: fn => { updated = fn } },
+        query: async () => { duringQuery(tabs); return [] },
+      },
+    },
+  }
+  const start = background.indexOf('chrome.debugger.onDetach.addListener(')
+  const end = background.indexOf('chrome.tabs.onReplaced.addListener(', start)
+  assert.ok(start >= 0 && end > start)
+  vm.runInNewContext(background.slice(start, end), context)
+  const child = { id: 2, openerTabId: 1, url: 'https://example.org/' }
+  return {
+    calls, context,
+    detach(reason) { detached({ tabId: 1 }, reason); return pending },
+    async pauseRecovery() {
+      const operation = this.detach('target_closed')
+      await new Promise(resolve => setImmediate(resolve))
+      assert.equal(typeof retry, 'function')
+      return async () => { retry(); await operation }
+    },
+    create() { created(child); return pending },
+    complete() { updated(child.id, { status: 'complete' }, child); return pending },
+  }
+}
+
+test('only a previously attached, owned opener can trigger popup attachment during navigation recovery', async () => {
+  for (const event of ['create', 'complete']) {
+    for (const owned of [false, true]) {
+      const w = popupWorker(owned, { attached: true })
+      const resume = await w.pauseRecovery()
+      await w[event]()
+      assert.deepEqual(w.calls, owned ? [2] : [])
+      await resume()
+      assert.deepEqual(w.calls, owned ? [2, 1] : [1])
+      // The mock attach records the call without creating a new opener entry.
+      // A completed retry must no longer authorize any child.
+      w.calls.length = 0
+      await w[event]()
+      assert.deepEqual(w.calls, [])
+    }
+  }
+})
+
+test('cancel, DevTools, release or a changed host stops an in-flight navigation retry', async () => {
+  for (const stop of [
+    w => w.detach('canceled_by_user'),
+    w => w.detach('replaced_with_devtools'),
+    w => w.context.releasedTabs.add(1),
+    w => w.context.ownedTabs.delete(1),
+    w => { w.context.port = {} },
+  ]) {
+    const w = popupWorker(true, { attached: true })
+    const resume = await w.pauseRecovery()
+    await stop(w)
+    await w.create()
+    await w.complete()
+    await resume()
+    assert.deepEqual(w.calls, [])
+  }
+})
+
+test('a detached opener cannot start debugging a new tab on creation or load', async () => {
+  for (const owned of [false, true]) {
+    for (const userDetached of [false, true]) {
+      const w = popupWorker(owned, { attached: false, userDetached })
+      await w.create()
+      await w.complete()
+      assert.deepEqual(w.calls, [])
+    }
+  }
+})
+
+test('popup discovery rechecks the opener after asynchronous tab lookup', async () => {
+  const w = popupWorker(true, { attached: true }, tabs => { tabs.get(1).attached = false })
+  await w.create()
+  assert.deepEqual(w.calls, [])
+})
+
+test('both popup paths still attach for live openers and ignore unrelated tabs', async () => {
+  for (const owned of [false, true]) {
+    for (const event of ['create', 'complete']) {
+      const w = popupWorker(owned, { attached: true })
+      await w[event]()
+      assert.deepEqual(w.calls, [2])
+      const unrelated = popupWorker(owned, undefined)
+      await unrelated[event]()
+      assert.deepEqual(unrelated.calls, [])
+    }
+  }
+})
+
 function idleWorker(getTab) {
   const released = []
   const context = {

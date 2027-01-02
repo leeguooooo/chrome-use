@@ -1,5 +1,5 @@
 import { RELAY_COMMAND_TIMEOUT_MS, isRelayTimeoutError, isScriptEvaluation, relayCommandBudgetMs, withRelayTimeout } from './relay-timeout.js'
-import { isDebuggerAccessDenied, debuggerAccessError } from './debugger-access.js'
+import { isDebuggerAccessDenied, debuggerAccessError, debuggerUrlDenial } from './debugger-access.js'
 
 // Reads and domain subscriptions can be repeated after a transport failure.
 // Runtime.evaluate/callFunctionOn and Input commands can change application state;
@@ -91,7 +91,7 @@ export function createAttachmentHealth({ now = () => Date.now(), retryBackoffMs 
             if (!isCurrent()) throw new Error('recovery expired')
             unhealthy.delete(tabId)
           }).catch(error => {
-            const failure = new Error(`tab_reset_failed: tab ${tabId} was reset; debugger recovery could not be confirmed. ` +
+            const failure = debuggerUrlDenial(error) ?? new Error(`tab_reset_failed: tab ${tabId} was reset; debugger recovery could not be confirmed. ` +
               `It is retried on a later command after ${Math.round(retryBackoffMs / 1000)} s; reload or navigate the tab to retry now. ${error.message}`)
             if (isCurrent() && token.cacheFailure) failed.set(tabId, { error: failure, at: now() })
             throw failure
@@ -141,6 +141,8 @@ export async function sendTabCommand(tabId, method, params, childSessionId, deps
       markTimedOut(deps.health, tabId, method)
       throw e
     }
+    const denied = debuggerUrlDenial(e)
+    if (denied) throw denied
     if (isDebuggerAccessDenied(e)) {
       // Candidate lookup is diagnostic only; its failure must not hide Chrome's denial.
       let candidates = []
@@ -173,6 +175,8 @@ export async function sendTabCommand(tabId, method, params, childSessionId, deps
         { payloadScaled: method === 'Input.insertText' && relayCommandBudgetMs(method, params) !== RELAY_COMMAND_TIMEOUT_MS },
       )
     } catch (retryError) {
+      const denied = debuggerUrlDenial(retryError)
+      if (denied) throw denied
       if (isRelayTimeoutError(retryError)) markTimedOut(deps.health, recoveredTabId, method)
       // The initial attempt may have been rejected before dispatch, but the
       // attempt after reattachment can execute before losing its response.

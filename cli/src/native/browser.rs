@@ -2626,7 +2626,7 @@ fn target_was_closed(result: &Result<CloseTargetResult, String>) -> bool {
 /// fresh tab instead of erroring on every command until the user runs `tab new`.
 pub(crate) fn is_stale_target_error(error: &str) -> bool {
     let lower = error.to_lowercase();
-    if is_debugger_access_denied(error) {
+    if is_debugger_url_denied(error) || is_debugger_access_denied(error) {
         return false;
     }
     if lower.contains("action_outcome_unknown:") {
@@ -2679,6 +2679,15 @@ fn still_open_unattachable_reason(error: &str) -> Option<&str> {
     }
     let rest = &error[error.find(MARK)? + MARK.len()..];
     rest.find(')').map(|end| &rest[..end])
+}
+
+/// Keep URL refusals separate from extension menu recovery. The quoted
+/// address may contain words such as "timeout" or "stale session".
+pub(crate) fn is_debugger_url_denied(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("debugger_url_denied:")
+        || (lower.contains("cannot access contents of url ")
+            && lower.contains("extension manifest must request permission to access this host"))
 }
 
 /// A Chrome access decision is not a lost tab and cannot be fixed by reattachment.
@@ -3962,6 +3971,12 @@ pub fn to_ai_friendly_error(error: &str) -> String {
     // Already says what the page is still waiting for (#502); the generic
     // timeout rewrite below would replace that with "Operation timed out".
     if lower.contains(NAVIGATION_INCOMPLETE_PREFIX) {
+        return error.to_string();
+    }
+    if is_debugger_url_denied(error) {
+        if lower.contains("cannot access contents of url ") {
+            return "debugger_url_denied: Chrome denied access to a URL in this tab. Preserve unsaved work and open the intended HTTPS page in a separate tab.".into();
+        }
         return error.to_string();
     }
     if is_debugger_access_denied(error) {
@@ -5634,7 +5649,16 @@ impl BrowserManager {
     }
 
     pub async fn connect_cdp(url: &str) -> Result<Self, String> {
-        Self::connect_cdp_inner(url, false, None, false).await
+        Self::connect_cdp_inner(url, false, None, false, None).await
+    }
+
+    /// Bound only the WebSocket handshake. Once connected, page setup and
+    /// cleanup must finish under their own budgets.
+    pub(crate) async fn connect_relay_until(
+        url: &str,
+        deadline: std::time::Instant,
+    ) -> Result<Self, String> {
+        Self::connect_cdp_inner(url, false, None, false, Some(deadline)).await
     }
 
     /// Inventory-only connection: no discovery, attachments, page creation or
@@ -5645,6 +5669,7 @@ impl BrowserManager {
             false,
             Some(vec![("x-chrome-use-diagnostic".into(), "1".into())]),
             true,
+            None,
         )
         .await
     }
@@ -5652,14 +5677,14 @@ impl BrowserManager {
     /// Connect to a provider CDP proxy where the WebSocket IS the page session.
     /// Skips browser-level Target.* commands that most proxies don't support.
     pub async fn connect_cdp_direct(url: &str) -> Result<Self, String> {
-        Self::connect_cdp_inner(url, true, None, false).await
+        Self::connect_cdp_inner(url, true, None, false, None).await
     }
 
     pub async fn connect_cdp_with_headers(
         url: &str,
         headers: Option<Vec<(String, String)>>,
     ) -> Result<Self, String> {
-        Self::connect_cdp_inner(url, false, headers, false).await
+        Self::connect_cdp_inner(url, false, headers, false, None).await
     }
 
     async fn connect_cdp_inner(
@@ -5667,6 +5692,7 @@ impl BrowserManager {
         direct_page: bool,
         headers: Option<Vec<(String, String)>>,
         inventory_only: bool,
+        handshake_deadline: Option<std::time::Instant>,
     ) -> Result<Self, String> {
         let ws_url = resolve_cdp_url(url).await?;
         // Record the transport so a reappearing "Allow remote debugging?" modal
@@ -5680,7 +5706,13 @@ impl BrowserManager {
                 .unwrap_or("default"),
             None,
         );
-        let client = Arc::new(CdpClient::connect_with_headers(&ws_url, headers).await?);
+        let handshake = CdpClient::connect_with_headers(&ws_url, headers);
+        let client = Arc::new(match handshake_deadline {
+            Some(deadline) => tokio::time::timeout_at(deadline.into(), handshake)
+                .await
+                .map_err(|_| "Relay WebSocket handshake timed out")??,
+            None => handshake.await?,
+        });
         let created_targets: HashSet<String> = DAEMON_SESSION
             .get()
             .map(|session| crate::connection::read_created_targets(session, &ws_url))

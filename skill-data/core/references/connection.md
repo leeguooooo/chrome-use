@@ -1,5 +1,9 @@
 # Connecting to Chrome
 
+## Relay recovery and URL permissions
+
+When Chrome is running, a selected profile with the extension enabled can wait up to 35 seconds for the relay. Set `AGENT_BROWSER_RELAY_REVIVE_SECS=0` to skip this wait. The command never substitutes another profile. On `debugger_url_denied`, preserve unsaved work, check the address and open the intended HTTPS page in a separate tab. Reattaching cannot grant access to a restricted URL.
+
 ## Managed Chrome
 
 If managed Chrome has no site access switch, ask your administrator to check `runtime_blocked_hosts` and `runtime_allowed_hosts` under `ExtensionSettings` in `chrome://policy`. The extension checks access across HTTP and HTTPS sites. This does not establish whether one specific site is accessible.

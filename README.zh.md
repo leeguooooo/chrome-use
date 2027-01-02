@@ -94,7 +94,7 @@ chrome-use done
 | 接入助手或录制流程 | [助手配置](guides/agents.zh.md) · [示范录制与重放](https://chrome-use.leeguoo.com/teach.html) |
 | 读页面、填表、截图 | [命令行示例](guides/commands.zh.md) · [命令手册](https://chrome-use.leeguoo.com/commands.html) |
 | 用 Bitwarden、1Password 或实验版 KeyTomo 登录 | [登录与凭据](guides/login.zh.md) |
-| 排查连接问题 | 运行 `chrome-use status` · [故障排查](https://chrome-use.leeguoo.com/troubleshooting.html) |
+| 排查中继断线或 `debugger_url_denied` | 运行 `chrome-use status` · [故障排查](https://chrome-use.leeguoo.com/troubleshooting.html) |
 
 [企业 Chrome 权限排查](https://chrome-use.leeguoo.com/troubleshooting.html) · [HTTP 429 限流处理](https://chrome-use.leeguoo.com/site-adapters.html)
 

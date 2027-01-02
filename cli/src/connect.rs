@@ -4991,7 +4991,7 @@ async fn probe_relay_health(url: &str, budget: std::time::Duration) -> RelayHeal
 }
 
 /// TCP liveness deliberately performs no WebSocket handshake or CDP request.
-async fn relay_tcp_live(url: &str) -> bool {
+pub(crate) async fn relay_tcp_live(url: &str) -> bool {
     let Ok(uri) = url.parse::<tokio_tungstenite::tungstenite::http::Uri>() else {
         return false;
     };
@@ -5960,6 +5960,33 @@ pub fn run_nm_host() {
     rt.block_on(nm_host_main());
 }
 
+/// A failed accept is not a closed native messaging port. Dropping the
+/// listener here would leave Chrome receiving pongs for an unreachable relay.
+/// Delay consecutive errors to avoid spinning under resource pressure.
+async fn accept_relay_client<T, F, Fut>(mut accept: F, log: impl Fn(&str)) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = std::io::Result<T>>,
+{
+    let mut delay = std::time::Duration::from_millis(50);
+    let mut failures = 0u64;
+    loop {
+        match accept().await {
+            Ok(client) => return client,
+            Err(error) => {
+                failures += 1;
+                if failures.is_power_of_two() {
+                    log(&format!(
+                        "[nm-host] relay accept failed ({failures}): {error}; retrying"
+                    ));
+                }
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(std::time::Duration::from_secs(1));
+            }
+        }
+    }
+}
+
 async fn nm_host_main() {
     use crate::native::relay::{RelayOut, RelayState};
     use std::collections::HashMap;
@@ -6051,10 +6078,7 @@ async fn nm_host_main() {
         let guid = guid.clone();
         tokio::spawn(async move {
             loop {
-                let (stream, _) = match listener.accept().await {
-                    Ok(x) => x,
-                    Err(_) => break,
-                };
+                let (stream, _) = accept_relay_client(|| listener.accept(), nm_log).await;
                 let st = state.clone();
                 let client_id = next_client_id.fetch_add(1, Ordering::Relaxed);
                 let (ctx, crx) = mpsc::unbounded_channel::<String>();
@@ -7713,6 +7737,19 @@ printf '%s\000' "$HOME" "${CHROME_USE_RELAY_DIR-__unset__}" "$@"
             server.await.unwrap();
             drop(relay_tx);
         }
+    }
+
+    #[tokio::test]
+    async fn relay_accept_survives_connection_and_resource_errors() {
+        let mut attempts = [
+            Err(std::io::Error::from(std::io::ErrorKind::ConnectionAborted)),
+            Err(std::io::Error::other("temporary resource exhaustion")),
+            Ok(42),
+        ]
+        .into_iter();
+        let client =
+            accept_relay_client(|| std::future::ready(attempts.next().unwrap()), |_| {}).await;
+        assert_eq!(client, 42);
     }
 
     #[tokio::test]

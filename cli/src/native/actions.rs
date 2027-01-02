@@ -4731,12 +4731,20 @@ async fn bound_relay_endpoint_by(
 /// after a restart the profile's record can still name the dead host's
 /// address until the new host writes its own. A connect that address refuses
 /// is not the answer: the record is read again until it names a different
-/// address, for as long as a restarted host takes to come back
+/// address or the same listener accepts connections again, for as long as a restarted host takes to come back
 /// ([`relay_restart_budget`]).
 /// Only the bound profile's own endpoint is ever tried, and anything
 /// ambiguous is refused as in [`bound_relay_endpoint`].
 async fn connect_bound_relay(profile_id: &str, launch: bool) -> Result<BrowserManager, String> {
-    let deadline = std::time::Instant::now() + relay_restart_budget(launch);
+    let budget = relay_restart_budget(launch);
+    let start = std::time::Instant::now();
+    let deadline = start + budget;
+    // Zero disables retries, but still permits one bounded initial handshake.
+    let handshake_deadline = if budget.is_zero() {
+        start + Duration::from_secs(3)
+    } else {
+        deadline
+    };
     // The address that refused the last connect, and why.
     let mut refused: Option<(String, String)> = None;
     loop {
@@ -4749,11 +4757,19 @@ async fn connect_bound_relay(profile_id: &str, launch: bool) -> Result<BrowserMa
                          and no new relay endpoint appeared for it: {err}"
                     ));
                 }
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                continue;
+                // A temporary refusal need not come with a new address. Only
+                // retry the handshake after a TCP probe and a fresh pin check.
+                if !crate::connect::relay_tcp_live(&ws).await {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    continue;
+                }
+                let current = bound_relay_endpoint_by(profile_id, deadline).await?;
+                if !same_ws_endpoint(&current, &ws) {
+                    continue;
+                }
             }
         }
-        match BrowserManager::connect_cdp(&ws).await {
+        match BrowserManager::connect_relay_until(&ws, handshake_deadline).await {
             Ok(mgr) => return Ok(mgr),
             Err(e) if is_ws_connect_failure(&e) && std::time::Instant::now() < deadline => {
                 refused = Some((ws, e));
@@ -10494,7 +10510,8 @@ async fn handle_screenshot(cmd: &Value, state: &mut DaemonState) -> Result<Value
     let live_url = match mgr.get_url().await {
         Ok(url) => url,
         Err(e)
-            if super::browser::is_debugger_access_denied(&e)
+            if super::browser::is_debugger_url_denied(&e)
+                || super::browser::is_debugger_access_denied(&e)
                 || super::browser::is_relay_timeout(&e)
                 || super::browser::is_stale_target_error(&e) =>
         {
@@ -33301,6 +33318,20 @@ mod tests {
         assert!(!is_final_relay_refusal(
             "CDP WebSocket connect failed: connection refused"
         ));
+    }
+
+    #[tokio::test]
+    async fn relay_tcp_accept_without_a_websocket_reply_is_bounded() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/relay", listener.local_addr().unwrap());
+        let deadline = std::time::Instant::now() + Duration::from_millis(250);
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            BrowserManager::connect_relay_until(&url, deadline),
+        )
+        .await
+        .expect("the handshake must release the session");
+        assert!(result.is_err_and(|e| e.contains("WebSocket handshake timed out")));
     }
 
     #[test]

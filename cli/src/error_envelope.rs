@@ -184,6 +184,14 @@ pub fn classify_error(message: &str) -> ErrorMetadata {
             retryable: false,
         };
     }
+    // A host permission refusal cannot be repaired by reattaching the tab.
+    // Also recognize the message from older extension versions.
+    if crate::native::browser::is_debugger_url_denied(message) {
+        return ErrorMetadata {
+            code: "debugger_url_denied",
+            retryable: false,
+        };
+    }
     if lower.contains("debugger_access_denied:")
         || (lower.contains("cannot access a chrome-extension://")
             && lower.contains("different extension"))
@@ -576,6 +584,19 @@ mod tests {
                 retryable: true
             }
         );
+    }
+
+    #[test]
+    fn url_denial_is_not_a_stale_session() {
+        for message in [
+            "CDP error (DOM.enable): debugger_url_denied: Chrome denied access to a bytedance: URL",
+            "Cannot access contents of url 'app://timeout/'. Extension manifest must request permission to access this host.",
+        ] {
+            let formatted = crate::native::browser::to_ai_friendly_error(message);
+            assert!(!formatted.contains("app://timeout"));
+            assert_eq!(classify_error(&formatted).code, "debugger_url_denied");
+            assert!(!classify_error(&formatted).retryable);
+        }
     }
 
     /// #530: the extension's size refusal mentions neither a timeout nor a
